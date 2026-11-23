@@ -7,7 +7,7 @@ description: >
   全新项目创建路径，以及子代理调度（backend-developer / frontend-developer，Task 派发重型阶段）。
 license: MIT
 metadata:
-  version: "2.55.8"
+  version: "2.55.9"
   author: thirdnet
 ---
 
@@ -260,7 +260,7 @@ Task(
 
 前端定义枚举时，需考虑后端 `[SystemDict]` 的处理方式：
 
-1. **后端管理的枚举**（`dict_source=0`）：前端通过 `GET /api/manager/dict/options/{dict_type}` 接口动态获取，不硬编码
+1. **后端管理的枚举**（`dict_source=0`）：下拉选项通过 `GET /api/manager/dict/options/{dict_type}` 接口动态获取，不硬编码；**业务判断**（if/switch/v-if/:disabled）用镜像后端枚举的 TS enum 成员比较，禁 `=== 0` 裸数字（`vue-enum-dict` 场景 E；后端侧 `net-enum-dict`「业务判断必须用枚举成员」）
 2. **前端先定义的枚举**：如果前端先定义了枚举（稳定不变的选项），后端实现时需在 `[SystemDict]` 中保持相同的值
 
 ## RBAC 前后端桥接

@@ -114,6 +114,7 @@
 | 响应 DTO 的字典字段**必须** `{field}`+`{field}_label` 配对 | `net-enum-dict` | `*ItemMap`/`*DetailMap` 字典字段有成对 `_label` |
 | DTO 字段类型：枚举字典 `int`/`int?`；自定义字典 `string`/`string?`（DB 列 `text`） | `net-enum-dict` | 字段类型匹配 |
 | 自定义字典**全程不写 C# 代码**（无对应枚举） | `net-enum-dict` | 自定义字典类型在 `Common/Enums` 无对应枚举 |
+| 业务分支判断（`if`/`switch`/`Where`/三元）用枚举成员或 `(int)枚举成员`，**禁**裸数字比较字典字段；原生 SQL 用 `{(int)枚举}` 内插或行内注释标注 | `net-enum-dict` | 无 `status == 0` 式魔法数字判断（SQL 值有枚举出处） |
 | 后台任务继承 `BackgroundRunner`（设 `SleepTime`/`Name`，实现 `Check`+`WorkAsync`） | `net-background-job` | 任务类 derive `BackgroundRunner` |
 | `BackgroundRunner` 为 Singleton，通过 `IServiceScopeFactory` 取 Scoped 服务，**禁**直接注入 `DbContext` | `net-background-job` | 构造参数含 `IServiceScopeFactory` |
 | 内置任务（`DatabaseOperLogLogger`/`OnlineUserHeartbeatLogger`/`VisitLogCleanupRunner`）**不重复注册** | `net-background-job` | 业务代码无重复 `AddHostedService<...>` |
@@ -135,7 +136,7 @@
 | 字段全 snake_case，**禁** camelCase | `api-typescript-spec` | 接口/mock 字段为 snake_case |
 | 成功响应直接返回实体或 `PaginatedResponse<T>`，**禁** `{code,message,data}` 信封 | `api-typescript-spec` | 无信封包装 |
 | URL 模式 `/api/{endpoint}/{module}/{action}`（创建端点统一 `/create`，存量 `/add` 见已知歧义） | `api-typescript-spec` | URL 与项目既有约定一致 |
-| TS `enum` **仅**用于纯前端常量（每成员 JSDoc）；后端字典字段用 `number`/`string`，**禁** union/const object 替代 | `api-typescript-spec` | 字典驱动字段未用 enum；无非 enum 替代 |
+| TS `enum` **仅**两种用途：纯前端常量、业务判断的后端枚举镜像（数值与后端一致）；纯展示字典字段用 `number`/`string`，**禁** union/const object 替代 | `api-typescript-spec` | 字典驱动字段未用 enum；无非 enum 替代 |
 
 ### B2. CRUD 页面（Admin 模板）
 
@@ -159,6 +160,7 @@
 | API 调用按钮**必须** Loading+disabled（同变量）+ `try/finally`；**禁**仅靠防抖/节流或裸 async | `frontend-workflow` | 提交/删除按钮有 :loading+:disabled+try/finally |
 | 字典字段：枚举字典用 `useDict`(int，`/options`)；自定义字典用 `getDictDataByType`(string，`/data/type`)；**不混** | `vue-enum-dict` | 调用与字典类型匹配 |
 | **禁**硬编码下拉选项数组；**禁**提交 label 串；表列**直接用**后端 `*_label`（**禁** `useDict.formatLabel` 在表列） | `vue-enum-dict` | 无硬编码 options；表列用 `*_label` |
+| 业务判断（`if`/`switch`/`v-if`/`:disabled`/`computed`）用镜像 TS enum 成员比较，**禁** `=== 0`/`=== 1` 裸数字或硬编码字符串；自定义字典值**不参与**业务分支 | `vue-enum-dict`（场景 E） | 无裸数字字典判断 |
 
 ### B4. 状态 / 路由 / 移动端 / 注释
 
@@ -201,7 +203,7 @@
 | 边界与异常：空值/零值/负数/超长字符串/并发写入的兜底 | 审查关键分支与异常路径 |
 | 每个变更端点都有对应权限覆盖（无越权裸奔接口） | 端点 ↔ `[PermissionAuthorize]` 全覆盖 |
 | 数据完整性：唯一约束/外键关联（应用层）/事务边界/乐观并发 | 检查写入路径与并发控制 |
-| 软删语义正确（`StatusEnum` 生效，查询过滤 `status=0`） | 查询是否带状态过滤 |
+| 软删语义正确（`StatusEnum` 生效，查询过滤 `StatusEnum.Normal`） | 查询是否带状态过滤 |
 | 列表查询的过滤条件与 spec 的查询字段一致（模糊、范围、字典） | QueryMap 字段 ↔ spec 查询项 |
 | 前端交互闭环：表单校验规则覆盖必填/格式/长度；提交后刷新列表/关弹窗 | 检查 `handleSubmit` 流程 |
 

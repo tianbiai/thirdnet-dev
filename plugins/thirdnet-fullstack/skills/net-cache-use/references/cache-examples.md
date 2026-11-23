@@ -101,8 +101,8 @@ namespace {ProjectName}.Cache.Domain
         private async Task<UserView?> QueryUser(long id)
         {
             await using var db = await _dbFactory.CreateDbContextAsync();
-            var sql = @"SELECT id, user_name, nick_name, dept_id, include_sub_depts, status, avatar
-                        FROM admin.t_sys_user WHERE id = {0} AND status = 0";
+            var sql = $@"SELECT id, user_name, nick_name, dept_id, include_sub_depts, status, avatar
+                        FROM admin.t_sys_user WHERE id = {{0}} AND status = {(int)StatusEnum.Normal}";
             return await db.Database.SqlQueryRaw<UserView>(sql, id)
                 .FirstOrDefaultAsync();
         }
@@ -113,8 +113,8 @@ namespace {ProjectName}.Cache.Domain
         private async Task<Dictionary<long, UserView>> QueryUserList()
         {
             await using var db = await _dbFactory.CreateDbContextAsync();
-            var sql = @"SELECT id, user_name, nick_name, dept_id, include_sub_depts, status, avatar
-                        FROM admin.t_sys_user WHERE status = 0";
+            var sql = $@"SELECT id, user_name, nick_name, dept_id, include_sub_depts, status, avatar
+                        FROM admin.t_sys_user WHERE status = {(int)StatusEnum.Normal}";
             var list = await db.Database.SqlQueryRaw<UserView>(sql).ToListAsync();
             return list.ToDictionary(x => x.id);
         }
@@ -126,14 +126,14 @@ namespace {ProjectName}.Cache.Domain
         private async Task<List<string>> QueryUserPermissions(long userId)
         {
             await using var db = await _dbFactory.CreateDbContextAsync();
-            var sql = @"SELECT DISTINCT rm.permission_string
+            var sql = $@"SELECT DISTINCT rm.permission_string
                         FROM admin.t_sys_user_role ur
                         INNER JOIN admin.t_sys_role_menu rm ON rm.role_id = ur.role_id
                         INNER JOIN admin.t_sys_role r ON r.id = ur.role_id
                         INNER JOIN admin.t_sys_menu m ON m.id = rm.menu_id
-                        WHERE ur.user_id = {0}
-                          AND r.status = 0
-                          AND m.status = 0
+                        WHERE ur.user_id = {{0}}
+                          AND r.status = {(int)StatusEnum.Normal}
+                          AND m.status = {(int)StatusEnum.Normal}
                           AND rm.permission_string IS NOT NULL
                           AND rm.permission_string != ''";
             return await db.Database.SqlQueryRaw<string>(sql, userId).ToListAsync();
@@ -225,10 +225,10 @@ namespace {ProjectName}.Cache.Domain
         private async Task<List<MenuView>> QueryMenuList()
         {
             await using var db = await _dbFactory.CreateDbContextAsync();
-            var sql = @"SELECT id, parent_id, menu_name, menu_type,
+            var sql = $@"SELECT id, parent_id, menu_name, menu_type,
                                path, component, permission, permission_prefix,
                                icon, order_num, visible, status, is_external
-                        FROM admin.t_sys_menu WHERE status = 0 ORDER BY order_num";
+                        FROM admin.t_sys_menu WHERE status = {(int)StatusEnum.Normal} ORDER BY order_num";
             return await db.Database.SqlQueryRaw<MenuView>(sql).ToListAsync();
         }
 

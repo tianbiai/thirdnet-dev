@@ -5,7 +5,7 @@ description: >
   触发词：API、接口、Mock、请求、adapter、类型定义、DTO、策略模式、工厂模式、接口契约、IXxxApi、管理端、用户端、驾驶舱、第三方对接、管理后台、小程序、frontend/web、frontend/minigram、frontend/cockpit、按工程分端、URL 前缀。
 license: MIT
 metadata:
-  version: "2.5.0"
+  version: "2.6.0"
   author: thirdnet
 ---
 
@@ -25,7 +25,7 @@ API 层采用**接口契约的策略工厂模式**——组合策略（`IXxxApi`
 4. **错误走 HTTP 状态码**：通过 401/403/404/500 等区分错误
 5. **API 与 Mock 文件对应**：`api/modules/{module}.ts` 对应 `mock/api/{module}.ts` + `mock/data/{module}.ts`（工程内扁平，不按端分组；端由工程本身决定，见「前端按工程分端」）
 6. **全面 TypeScript**：所有前端代码必须使用 `.ts` 扩展名，Vue 组件必须使用 `<script setup lang="ts">`
-7. **TS 枚举仅用于纯前端常量**：仅当某选项集是**纯前端常量**（不来自后端字典、不会由运营改动）时，才定义 TS `enum`（每个成员加 JSDoc，禁止 union type / const object 替代）。**后端字典驱动字段不定义 TS enum**：枚举字典（`dict_source=0`，int）下拉走 `useDict(dictType)`、显示走后端 `*_label`、提交 number；自定义字典（`dict_source=1`，string）走 `dictApi.getDictDataByType`、提交 string。这类字段的 TS 类型直接用 `number` 或 `string`。详见 `vue-enum-dict` 技能
+7. **TS 枚举的两种合法用途**：(a) **纯前端常量**（不来自后端字典、不会由运营改动）；(b) **镜像后端枚举字典供业务判断**——枚举字典（`dict_source=0`，int）字段参与 `if`/`switch`/三元/`v-if`/`:disabled` 等分支判断时，定义数值与后端 `[EnumMeta]` 一致的镜像 TS enum，判断写枚举成员，**禁止 `=== 0` 裸数字**。两种用途每个成员都加 JSDoc，禁止 union type / const object 替代。**纯展示/提交/筛选的后端字典字段仍不定义 TS enum**：枚举字典下拉走 `useDict(dictType)`、显示走后端 `*_label`、提交 number；自定义字典（`dict_source=1`，string）走 `dictApi.getDictDataByType`、提交 string，类型直接用 `number`/`string`，且自定义字典值**不参与**业务分支判断。详见 `vue-enum-dict` 技能（场景 E）
 
 ## 前端按工程分端（目录扁平）
 
@@ -134,7 +134,7 @@ interface RequestConfig<TData = unknown> {
 interface ApiError { status: number; message: string }
 ```
 
-**枚举规范**：命名格式 `{Entity}{Property}Enum`，每个成员加 JSDoc。何时用 enum 见核心约定 #7（仅纯前端常量；后端字典驱动字段直接 `number`/`string`，详见 `vue-enum-dict`）。通用枚举放 `api/types/enums.ts`，模块专属放 `api/types/{module}.ts`。完整枚举示例见下方 3.1。
+**枚举规范**：命名格式 `{Entity}{Property}Enum`，每个成员加 JSDoc。何时用 enum 见核心约定 #7（纯前端常量，或业务判断用的后端枚举镜像——数值与后端一致；纯展示字典字段直接 `number`/`string`，详见 `vue-enum-dict` 场景 E）。通用枚举放 `api/types/enums.ts`，模块专属放 `api/types/{module}.ts`。完整枚举示例见下方 3.1。
 
 ### 步骤 2：请求适配器
 
@@ -168,7 +168,7 @@ interface ApiError { status: number; message: string }
 import type { PaginationParams } from './common'
 
 // ---- 枚举 ----
-// 纯前端常量枚举（不依赖后端字典）；字典字段见 #7 用 number + useDict。
+// 纯前端常量枚举（不依赖后端字典）；字典字段见 #7——纯展示用 number + useDict，业务判断用镜像 enum。
 
 /** 订单状态枚举 */
 export enum OrderStatusEnum {
@@ -295,7 +295,7 @@ export const mockOrderList: OrderItem[] = [
 **要点**：
 - 只放纯数据导出，不放任何业务逻辑
 - `import type` 引入类型，`import` 引入枚举（enum 是值，不用 `import type`）
-- 枚举字段必须使用 enum 值（如 `OrderStatusEnum.Paid`），禁止硬编码字符串
+- 枚举字段必须使用 enum 值（如 `OrderStatusEnum.Paid`），禁止硬编码字符串或裸数字
 - 从 `@/api/types/` 导入类型和枚举（不依赖 api/modules 或 api/interfaces）
 
 #### 3.5 Mock 实现 — `mock/api/order.ts`

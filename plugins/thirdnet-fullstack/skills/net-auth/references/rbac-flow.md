@@ -99,7 +99,7 @@ public class CachePermissionProvider(RoleCache roleCache) : IPermissionProvider
 //   INNER JOIN admin.t_sys_role r ON r.id = ur.role_id
 //   INNER JOIN admin.t_sys_menu m ON m.id = rm.menu_id
 //   WHERE ur.user_id = {userId}
-//     AND r.status = 0 AND m.status = 0
+//     AND r.status = 0 AND m.status = 0    ← 0 = StatusEnum.Normal（此为框架实际 SQL 的行为记录）
 //     AND rm.permission_string IS NOT NULL AND rm.permission_string != ''
 ```
 

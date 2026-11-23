@@ -4,12 +4,12 @@ description: >
   ThirdNet 枚举字典与自定义字典后端开发规范。区分两类字典：枚举字典
   （C# enum + 特性，dict_source=0，value=int，启动时反射幂等同步）与自定义字典（运营手建，
   dict_source=1，value=string，后端无需写 C#）。覆盖响应 DTO 带 *_label、EnumHelper/DictCache
-  用法、int vs string 决策。当用户提到"枚举字典"、"自定义字典"、"dict_source"、"SystemDict"、
+  用法、int vs string 决策、业务判断用枚举成员（禁魔法数字）。当用户提到"枚举字典"、"自定义字典"、"dict_source"、"SystemDict"、
   "EnumHelper"、"DictCache"、"字典类型"、"新增枚举"、"加个下拉"、"int 还是 string"、
-  "*_label"时，必须使用此技能。
+  "*_label"、"魔法数字"、"枚举判断"时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
   author: thirdnet
 ---
 
@@ -38,12 +38,47 @@ metadata:
 
 > **这个选项集，会不会在不发版的情况下由运营/管理员改动？**
 
-- **不会** → 写成 **C# 枚举**（`dict_source=0`，int）。适用于：选项**稳定、与代码逻辑强绑定**（代码里有 `if (status==0)` 之类的分支判断）。
+- **不会** → 写成 **C# 枚举**（`dict_source=0`，int）。适用于：选项**稳定、与代码逻辑强绑定**（代码里有 `if (user.status == StatusEnum.Normal)` 之类的分支判断）。
   - 例：`StatusEnum`（正常/停用）、`MenuTypeEnum`（菜单类型）、`BusinessTypeEnum`（操作类型）、`PriorityEnum`（优先级）。
 - **会** → 在字典管理页建 **自定义字典**（`dict_source=1`，string）。适用于：**业务运营性质、经常增删、带业务编码**、代码只存值不做逻辑判断。
   - 例：`user_source`（用户来源渠道 `web`/`app`/`mini_program`）、`id_card_type`（证件类型）、`bank_code`（银行编码）。
 
 **原则**：后端流程依赖的值不能让运营随意增删改，否则代码逻辑会失效；反之，纯展示性的业务编码不必发版，交由运营维护。
+
+## 业务判断必须用枚举成员（禁止裸值比较）
+
+凡**有枚举定义**的字段（状态 / 类型等字典字段），业务分支判断（`if` / `switch` / LINQ `Where` / 三元表达式）必须写**枚举成员**，禁止裸数字（`0`/`1`/`2`）或裸字符串：
+
+```csharp
+// ✅ 变量是枚举类型：直接比枚举成员
+if (user.status == StatusEnum.Normal) { ... }
+
+// ✅ 实体/DTO 是裸 int（兼容 PostgreSQL bulk copy 的实体多为裸 int）：比 (int)枚举成员
+if (dto.status != (int)StatusEnum.Normal)
+    throw new WebApiException(HttpStatusCode.Forbidden, "不能禁用自己");
+
+queryable = queryable.Where(t => t.status == (int)TaskStatusEnum.Pending);
+
+// ❌ 禁止：魔法数字判断——读代码的人不知道 0 是什么；
+//    枚举插入新成员 / 调整显式赋值时，数字判断会静默错位且编译器无法发现
+if (dto.status == 0) { ... }
+queryable = queryable.Where(t => t.status == 1);
+```
+
+**原生 SQL 字符串**无法直接引用枚举，用 C# 内插把枚举常量织入（编译期常量，无注入风险），保持单一事实来源：
+
+```csharp
+var sql = $@"SELECT * FROM admin.t_sys_user WHERE status = {(int)StatusEnum.Normal}";
+
+// EF 部分索引过滤器同理（net-efcore-developer「部分索引通用规则」）
+builder.HasIndex(x => x.user_name)
+    .HasFilter($"status = {(int)StatusEnum.Normal}")
+    .IsUnique();
+```
+
+确实无法内插的场合（迁移快照、DB 侧存储过程等），数字旁必须行内注释标注枚举含义：`status = 0 /* StatusEnum.Normal */`。
+
+**边界**：本规则只约束「有枚举定义的字典 / 状态 / 类型字段」。HTTP 状态码、分页页码、数组下标、数量 / 金额等**本身就是数字语义**的值不在此列。
 
 ## §1 定义一个新枚举（唯一文件）
 
@@ -252,7 +287,7 @@ foreach (var m in list)
 | 4 | 响应 DTO Map | `DTOs/{Endpoint}/<模块>/XxxItem{Endpoint}Map.cs` | 加 `priority`(int) + `priority_label`(string)，`FromEntity` 里用 `EnumHelper.GetLabel(typeof(PriorityEnum), entity.priority)` |
 | 5 | 创建/更新 DTO | `DTOs/{Endpoint}/<模块>/XxxCreate{Endpoint}Map.cs` 等 | 加 `int priority` 字段 |
 | 6 | 查询 DTO + Service | `XxxQuery{Endpoint}Map.cs` + `Services/{Endpoint}/Xxx{Endpoint}Service.cs` | 加 `int? priority`，Service 按 int 精确匹配 |
-| 7 | 前端页面 | `views/**/*.vue` | `useDict('priority')` 取下拉；表格列用 `priority_label`；表单提交 number（详见 **`vue-enum-dict`** 技能） |
+| 7 | 前端页面 | `views/**/*.vue` | `useDict('priority')` 取下拉；表格列用 `priority_label`；表单提交 number；业务判断用镜像 TS enum（`vue-enum-dict` 场景 E，详见 **`vue-enum-dict`** 技能） |
 
 > 行 4–6 的 `{Endpoint}` ∈ `Manager` / `App` / `Cockpit`（按需）/ `Third`，跨端共用的枚举放 Common 无端段（见 net-api-developer「端类型分层组织」）；该模块归属哪个端，DTO/Service 就放哪个端目录、类名带对应端段。枚举字典本身（`[SystemDict]` 定义、`EnumHelper`、`DictCache`）属**端无关基础设施**，不按端划分。
 
@@ -265,8 +300,9 @@ foreach (var m in list)
 | 3 | DTO 枚举字段声明为 `string` 或枚举名类型 | 破坏数值口径 |
 | 4 | 自定义字典 label 用 `EnumHelper.GetLabel`，或以为 `DictDataView.GetLabel` 存在 | `EnumHelper` 只认 C# 枚举；`DictDataView` 是 POCO 无查询方法。自定义字典须用 `DictCache.GetDictData` 取列表 LINQ 查找 |
 | 5 | 自定义字典业务字段用 int 存储 | 即便值是 `"1"`/`"2"` 数字形态，自定义字典值统一 string；`"web"` 等更存不进 int |
+| 6 | 业务分支判断写裸数字 / 裸字符串（`if (dto.status == 0)`、`Where(t => t.status == 1)`、原生 SQL 裸值且无注释） | 魔法数字无语义，枚举调整赋值 / 插入成员时静默错位；必须写枚举成员或 `(int)枚举成员`，SQL 用内插或行内注释（见「业务判断必须用枚举成员」） |
 
-> 前端禁止事项（硬编码选项数组、用 `getDictDataByType` 给枚举字典做下拉、表格列用 `formatLabel` 等）见 **`vue-enum-dict`** 技能。
+> 前端禁止事项（硬编码选项数组、用 `getDictDataByType` 给枚举字典做下拉、表格列用 `formatLabel`、业务判断用裸数字等）见 **`vue-enum-dict`** 技能。
 
 ## 相关技能
 

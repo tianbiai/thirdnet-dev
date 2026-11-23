@@ -8,7 +8,7 @@ description: >
   "分布式锁"、"加缓存"、"CacheDbContext"时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.0.2"
+  version: "1.0.3"
   author: thirdnet
 ---
 
@@ -173,8 +173,8 @@ public class XxxCache : RedisCacheManager
     private async Task<XxxView?> QueryXxx(long id)
     {
         await using var db = await _dbFactory.CreateDbContextAsync();
-        var sql = @"SELECT id, field1, field2
-                    FROM admin.t_xxx_xxx WHERE id = {0} AND status = 0";
+        var sql = $@"SELECT id, field1, field2
+                    FROM admin.t_xxx_xxx WHERE id = {{0}} AND status = {(int)StatusEnum.Normal}";
         return await db.Database.SqlQueryRaw<XxxView>(sql, id)
             .FirstOrDefaultAsync();
     }

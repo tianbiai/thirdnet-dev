@@ -7,7 +7,7 @@ description: >
   当执行前端开发任务时必须使用，尤其是新建前端项目、创建页面规格、生成 changelog/viewer、校验交付物。
 license: MIT
 metadata:
-  version: "2.7.0"
+  version: "2.7.1"
   author: thirdnet
 ---
 # 前端开发工作流

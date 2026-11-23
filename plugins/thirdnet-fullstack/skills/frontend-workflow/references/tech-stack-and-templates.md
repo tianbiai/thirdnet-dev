@@ -13,7 +13,7 @@
 
 - **Pinia 版本选择**：Vue 3.5+ / Vite 8+ 项目使用 Pinia 3.x（以 npm 最新稳定版为准）；Vue 3.4 / uniapp 项目使用 Pinia 2.x
 - **TypeScript 强制**：所有代码 `.ts` 扩展名，Vue 组件 `<script setup lang="ts">`，禁止 `.js`
-- **枚举规范**：→ 枚举/字典规范见 `api-typescript-spec`（约定 #7：纯前端常量才用 TS enum）与 `vue-enum-dict`（int/string 字典字段用法）
+- **枚举规范**：→ 枚举/字典规范见 `api-typescript-spec`（约定 #7：纯前端常量或业务判断镜像 enum 才用 TS enum）与 `vue-enum-dict`（int/string 字典字段用法、场景 E 业务判断禁裸数字）
 - **移动端**：**微信小程序一律 uniapp，禁止原生小程序 / Taro / mpvue**；开发用 H5 模式，最终发布微信小程序（`mp-weixin`），代码须兼容 H5 + 小程序
 - **组件双端策略（uniapp 工程）**：跨端 UI 优先用 uni 内置组件（`uni.xxx` / `view`/`text` 等）；H5 专属增强用 Vant 4 并以 `#ifdef H5` 条件编译；微信小程序专属增强用 `@vant/weapp`（easycom 引入）并以 `#ifdef MP-WEIXIN` 条件编译——**Vant 4 依赖 DOM、无法编译进小程序**，禁止双端共用同一套 Vant 组件
 - **API 模块**：接口契约策略工厂模式（`IXxxApi` + `RealXxxApi` + `MockXxxApi` + `createXxxApi()`，`VITE_MOCK_ENABLED` 切换；完整规范见 `api-typescript-spec`）

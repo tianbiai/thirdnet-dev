@@ -1,11 +1,11 @@
 ---
 name: vue-enum-dict
 description: >
-  ThirdNet 前端枚举字典与自定义字典使用规范：枚举字典（dict_source=0，int，useDict）与自定义字典（dict_source=1，string，getDictDataByType），覆盖表单下拉、表单提交（禁止提交 label）、表格列（直接用后端 *_label）、筛选下拉场景。
-  当用户涉及"下拉选项"、"枚举字典"、"自定义字典"、"useDict"、"getDictDataByType"、"el-select"、"*_label"、"dict_type"、"int 还是 string"、"加个下拉"时，必须使用此技能。
+  ThirdNet 前端枚举字典与自定义字典使用规范：枚举字典（dict_source=0，int，useDict）与自定义字典（dict_source=1，string，getDictDataByType），覆盖表单下拉、表单提交（禁止提交 label）、表格列（直接用后端 *_label）、筛选下拉、业务分支判断（镜像 TS enum，禁裸数字）场景。
+  当用户涉及"下拉选项"、"枚举字典"、"自定义字典"、"useDict"、"getDictDataByType"、"el-select"、"*_label"、"dict_type"、"int 还是 string"、"加个下拉"、"魔法数字"、"枚举判断"时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.0.2"
+  version: "1.1.0"
   author: thirdnet
 ---
 
@@ -34,6 +34,7 @@ metadata:
 2. **禁止提交 label 字符串或枚举名**——提交数值（枚举）或编码（自定义），类型与后端 DTO 对齐。
 3. **表格列直接用后端 `*_label`**——不要前端翻译，不要在表格列用 `useDict.formatLabel`。
 4. **两类字典不可混用接口**——枚举字典走 `/options`（int），自定义字典走 `/data/type`（string），混用会导致 int/string 错配、下拉无法回显选中态。
+5. **业务判断用枚举成员，禁裸数字**——`if` / `switch` / 三元 / `v-if` / `:disabled` / `computed` 按字典字段值分支时，枚举字典（int）字段必须用**镜像后端枚举的 TS enum** 成员比较（见场景 E），禁止 `=== 0`/`=== 1` 裸数字或硬编码字符串；自定义字典（string）字段**不参与**业务分支判断。
 
 ## 决策准则（前端视角）
 
@@ -185,6 +186,33 @@ onMounted(async () => {
 </template>
 ```
 
+## 场景 E：业务分支判断（枚举字典专用）
+
+枚举字典（int）字段参与前端逻辑分支（`if` / `switch` / 三元、模板 `v-if` / `:disabled`、`computed`）时，**必须定义镜像后端枚举的 TS enum**，判断写枚举成员，禁止裸数字：
+
+```vue
+<script setup lang="ts">
+import { computed } from 'vue'
+import { UserStatusEnum } from '@/api/types/user'   // 镜像后端 StatusEnum，数值与 [EnumMeta] 显式值一致
+
+// ✅ 枚举成员判断：读得懂，后端调值时 TS enum 同步改、漏改有类型/评审兜底
+const canDisable = computed(() => row.value.status === UserStatusEnum.Normal)
+</script>
+
+<template>
+  <el-button :disabled="row.status !== UserStatusEnum.Normal">禁用</el-button>
+  <!-- ❌ 禁止：row.status !== 0 —— 魔法数字：读不懂语义，后端枚举调整赋值/插值时静默错位 -->
+</template>
+```
+
+镜像 TS enum 的约定：
+
+- 命名 `{Entity}{Property}Enum`（如 `UserStatusEnum` 镜像后端 `StatusEnum`），**成员数值与后端 `[EnumMeta]` 显式赋值逐一一致**，每个成员加 JSDoc 并标注「镜像后端 XxxEnum，调整须两端同步」；放 `api/types/enums.ts`（通用）或 `api/types/{module}.ts`（模块专属）。
+- 仅**参与业务判断**的字段才需要镜像 enum；纯展示 / 提交 / 筛选场景维持 `number` + `useDict` 即可（与 `api-typescript-spec` 核心约定 #7 一致）。
+- 表格列的显示**仍走后端 `*_label`**，不要因为有了镜像 enum 就改回前端翻译。
+
+**自定义字典（string）不参与业务分支判断**——运营可随时增删改字典值，前端硬编码分支会静默失效（与后端决策准则一致：自定义字典「代码只存值不做逻辑判断」）。发现需要按自定义字典值分支时，回到 `net-enum-dict` 决策准则重新评估——该选项集应改为枚举字典（后端写 C# 枚举）；仅需展示差异的场景用 `*_label` 或 `tag_type` 驱动样式，不做值分支。
+
 ## 前后端速查对照表
 
 | 操作 | 枚举字典（int） | 自定义字典（string） |
@@ -195,6 +223,7 @@ onMounted(async () => {
 | el-option `:value` | `o.value` | `o.dict_value` |
 | el-option `:label` | `o.label` | `o.dict_label` |
 | 提交 | number | string |
+| 业务判断 | 镜像 TS enum 成员比较（场景 E） | **不参与**业务分支判断 |
 | 后端 label 来源 | `EnumHelper.GetLabel(enumType, int)` | `DictCache.GetDictData(type)` + LINQ 查找 |
 | 前端缓存 | `useDict` 自带（dict store） | 需自行 `ref` 缓存（或仿 `useDict` 封装一个 string 版） |
 
@@ -254,11 +283,11 @@ interface DictDataItem {
 4. **表单字段类型必须匹配**：枚举字典→`number`，自定义字典→`string`。混用会导致 el-select 的 `v-model` 与 `:value` 类型不等、下拉无法回显选中态。
 5. **别硬编码 `XXX_OPTIONS` 选项数组**——唯一事实来源是后端枚举/字典，前端硬编码改了会漏。
 6. **表格列别用 `useDict.formatLabel` 翻译**——直接用后端 `*_label` 字段；`formatLabel` 仅用于后端未给 label 的零星非表格场景。
-7. **TS `enum` 常量是可选的**——后端字典驱动的字段（枚举字典 int / 自定义字典 string）**不需要**定义 TS enum，类型直接用 `number`/`string`，选项走 `useDict`/`getDictDataByType`。TS enum 仅保留给纯前端常量（与 `api-typescript-spec` 核心约定 #7 一致）。
+7. **TS `enum` 的取舍**——后端字典驱动字段**默认不定义** TS enum（纯展示 / 提交 / 筛选用 `number`/`string` + `useDict`/`getDictDataByType`）；但**参与业务判断**的枚举字典（int）字段**必须**定义镜像后端的 TS enum 并用成员比较（场景 E），禁止 `=== 0` 裸数字。纯前端常量照旧用 TS enum（与 `api-typescript-spec` 核心约定 #7 一致）。
 
 ## 相关技能
 
 - **net-enum-dict**：后端枚举字典与自定义字典规范——前后端配套技能
-- **api-typescript-spec**：TS 枚举规范（仅纯前端常量用 TS enum；后端字典字段不用）
+- **api-typescript-spec**：TS 枚举规范（纯前端常量与业务判断镜像 enum 用 TS enum；纯展示字典字段用 number/string）
 - **vue-best-practices**：Vue 3 通用最佳实践
 - **admin-template-setup**：CRUD 页面模板（含字典列的表格）

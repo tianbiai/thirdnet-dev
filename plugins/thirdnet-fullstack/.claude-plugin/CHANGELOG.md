@@ -1,5 +1,28 @@
 # Changelog
 
+## 2.55.9 - 2026-11-23
+
+### Added
+**前后端新增「业务判断必须用枚举成员（禁魔法数字）」规范，消除规范缺口与自相矛盾反例**：
+
+- **后端 `net-enum-dict`（1.1.0 → 1.2.0）**：新增「业务判断必须用枚举成员（禁止裸值比较）」专节——`if`/`switch`/`Where`/三元必须写枚举成员（裸 int 实体/DTO 用 `(int)枚举成员`），原生 SQL 用 `{(int)枚举}` C# 内插（编译期常量无注入风险），无法内插处行内注释标注枚举含义；边界说明（HTTP 状态码/分页/下标/数量金额等数字语义值不在此列）；§8 禁止事项加对应条目；决策准则中 `if (status==0)` 反例表述改为 `if (user.status == StatusEnum.Normal)`；§7 前端步骤补「业务判断用镜像 TS enum」；description 增「魔法数字/枚举判断」触发词
+- **前端 `vue-enum-dict`（1.0.2 → 1.1.0）**：核心原则增第 5 条（业务判断用枚举成员禁裸数字）；新增「场景 E：业务分支判断」——镜像后端枚举的 TS enum 约定（`{Entity}{Property}Enum`、数值与 `[EnumMeta]` 一致、JSDoc 标注两端同步）、自定义字典不参与业务分支（与后端决策准则对齐，需分支时改枚举字典）；速查表增「业务判断」行；常见坑 #7 放宽 TS enum 限制（默认不建，参与业务判断的枚举字典字段必须建镜像 enum）；description 增触发词
+- **`api-typescript-spec`（2.5.0 → 2.6.0）**：核心约定 #7 由「TS 枚举仅用于纯前端常量」改为「两种合法用途」——纯前端常量 + 业务判断的后端枚举镜像（禁 `=== 0` 裸数字）；枚举规范段落、3.1 示例注释、Mock 数据规则（禁裸数字）同步
+- **`fullstack-review`（1.2.1 → 1.3.0）**：审查清单 A7 增后端枚举判断检查行、B3 增前端镜像 enum 检查行、B1 TS enum 行改为两种用途表述；D 区软删检查 `status=0` 改 `StatusEnum.Normal`
+
+### Fixed
+**修正规范文档中与该规则相悖的示例**（改前均为魔法数字反例）：
+
+- `net-background-job`（1.0.0 → 1.0.1）：`Where(t => t.status == 0)` → `Where(t => t.status == (int)TaskStatusEnum.Pending)`
+- `net-cache-use`（1.0.2 → 1.0.3）：SKILL.md 与 cache-examples.md 共 5 处原生 SQL `status = 0` 改 `{(int)StatusEnum.Normal}` C# 内插（含 `{0}` 占位符的改 `$@` + `{{0}}` 转义）
+- `net-efcore-developer`（1.2.2 → 1.2.3）：dbcontext-and-queries.md 3 处 SQL 改内插；postgres-best-practices.md `HasFilter("status = 0")` 改内插、复合索引注释标注 `StatusEnum.Normal(0)`
+- `net-auth`（1.0.2 → 1.0.3）：rbac-flow.md 框架实际 SQL 行为记录处补 `0 = StatusEnum.Normal` 注释（行为文档不改值）
+- `frontend-workflow`（2.7.0 → 2.7.1）：tech-stack-and-templates.md 枚举规范指针同步两种用途表述
+- 协调技能 `thirdnet-fullstack` 枚举映射节补「业务判断用镜像 TS enum」两端指引
+
+### 版本同步
+`plugin.json` 与 `marketplace.json` 条目 2.55.8 → 2.55.9；marketplace `metadata.version` 0.86.0 → 0.87.0；协调技能 frontmatter → 2.55.9；`README.md` 版本行与根 `CLAUDE.md` 版本引用同步。
+
 ## 2.55.8 - 2026-11-21
 
 ### Fixed

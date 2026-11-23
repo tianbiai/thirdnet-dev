@@ -7,7 +7,7 @@ description: >
   "BackgroundRunner"、"循环任务"、"心跳检测"时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
   author: thirdnet
 ---
 
@@ -140,7 +140,7 @@ public class DataSyncTask : BackgroundRunner
 
         // 使用 dbContext 和 userCache 进行业务操作
         var pendingItems = await dbContext.TaskQueue
-            .Where(t => t.status == 0)
+            .Where(t => t.status == (int)TaskStatusEnum.Pending)   // 字典字段判断用枚举成员，禁裸数字（net-enum-dict）
             .ToListAsync(cancellationToken);
 
         foreach (var item in pendingItems)

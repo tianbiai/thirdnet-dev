@@ -189,7 +189,7 @@ return await _db.Database.SqlQueryRaw<UserView>(sql, id)
     .AsNoTracking().FirstOrDefaultAsync();
 
 // 列表查询
-var sql = @"SELECT * FROM admin.t_sys_user WHERE status = 0";
+var sql = $@"SELECT * FROM admin.t_sys_user WHERE status = {(int)StatusEnum.Normal}";
 return await _db.Database.SqlQueryRaw<UserView>(sql)
     .AsNoTracking().ToListAsync();
 
@@ -199,16 +199,16 @@ return await _db.Database.SqlQueryRaw<UserView>(
     sql, new NpgsqlParameter("ids", ids)).AsNoTracking().ToListAsync();
 
 // 多表 JOIN
-var sql = @"SELECT u.id, u.user_name, d.name as department_name
+var sql = $@"SELECT u.id, u.user_name, d.name as department_name
             FROM admin.t_sys_user u
             LEFT JOIN admin.t_sys_department d ON u.department_id = d.id
-            WHERE u.status = 0";
+            WHERE u.status = {(int)StatusEnum.Normal}";
 return await _db.Database.SqlQueryRaw<UserWithDeptView>(sql)
     .AsNoTracking().ToListAsync();
 
 // 字典查询
 var list = await _db.Database.SqlQueryRaw<UserView>(
-    @"SELECT * FROM admin.t_sys_user WHERE status = 0").AsNoTracking().ToListAsync();
+    $@"SELECT * FROM admin.t_sys_user WHERE status = {(int)StatusEnum.Normal}").AsNoTracking().ToListAsync();
 return list.ToDictionary(f => f.id, f => f);
 ```
 

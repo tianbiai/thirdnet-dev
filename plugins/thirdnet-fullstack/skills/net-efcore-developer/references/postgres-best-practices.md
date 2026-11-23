@@ -54,7 +54,7 @@ CREATE INDEX idx_sys_user_email ON admin.t_sys_user (email) INCLUDE (nick_name, 
 ```csharp
 // 软删除场景：仅查未删除行（本插件用 StatusEnum，而非 deleted_at，原理相同）
 builder.HasIndex(x => x.user_name)
-    .HasFilter("status = 0")   // 0=正常，仅索引正常行
+    .HasFilter($"status = {(int)StatusEnum.Normal}")   // 仅索引正常行（StatusEnum.Normal）
     .IsUnique();
 ```
 
@@ -63,7 +63,7 @@ builder.HasIndex(x => x.user_name)
 复合索引遵循**左前缀原则**：等值列在前、范围列在后。`HasIndex(x => new { x.a, x.b })` 的顺序即索引列序，写错会导致无法命中。
 
 ```csharp
-// 查询：WHERE status = 0 AND created_time > @since
+// 查询：WHERE status = StatusEnum.Normal(0) AND created_time > @since
 // ✅ 等值列 status 在前
 builder.HasIndex(x => new { x.status, x.created_time });
 // ❌ 反过来则 created_time 的范围扫描无法利用 status 过滤

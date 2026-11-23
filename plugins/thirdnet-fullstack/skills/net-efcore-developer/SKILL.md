@@ -8,7 +8,7 @@ description: >
   timestamp with time zone/DateTime.UtcNow/UtcNow"等时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.2.2"
+  version: "1.2.3"
   author: thirdnet
 ---
 

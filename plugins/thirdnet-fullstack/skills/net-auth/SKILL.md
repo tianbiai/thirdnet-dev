@@ -8,7 +8,7 @@ description: >
   "Token"、"JWT"、"ApiKey"、"X-API-Key"、"permission"等时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.0.2"
+  version: "1.0.3"
   author: thirdnet
 ---
 
