@@ -11,11 +11,11 @@ ThirdNet 模板与脚手架依赖内部 NuGet / npm 源。本文件是**唯一�
 
 一次性配置：`dotnet nuget add source http://192.168.1.156:8088/nuget -n ThirdNet`（外网同理）。
 
-## npm 源（前端脚手架 `create-thirdnet-admin`）
+## npm 源（前端脚手架 `create-thirdnet-admin` / `create-thirdnet-uniapp`）
 
 | 网络 | 地址 | 用途 |
 |------|------|------|
-| 内网（默认） | `http://192.168.1.207:4873/` | `create-thirdnet-admin` 安装 |
+| 内网（默认） | `http://192.168.1.207:4873/` | `create-thirdnet-admin` 与 `create-thirdnet-uniapp` 安装 |
 | 外网（内网不可达时） | `http://61.164.57.61:14873/` | 同上 |
 
 > ⚠️ **端口差异**：外网 npm 端口是 **14873**（不是内网的 4873）。内网用 4873、外网用 14873，二者不要混用。

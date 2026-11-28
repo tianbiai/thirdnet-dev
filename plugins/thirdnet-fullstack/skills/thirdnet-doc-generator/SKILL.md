@@ -6,7 +6,7 @@ description: >
   未指明类型时用 AskUserQuestion 询问并推荐全部 4 类交付套件；表结构文档需 dbhub 已连接，未连接走 thirdnet-mcp-setup。
 license: MIT
 metadata:
-  version: "1.6.0"
+  version: "1.7.0"
   author: thirdnet
 ---
 > **定位**：本技能是功能开发完成后的**文档交付**技能，与 `fullstack-review` 同级——前者产出审查报告，本技能产出可交付的项目文档。属于质量/交付类技能，**不触发** PreToolUse 编码门禁，也不修改任何代码（扫描阶段只读）。本插件自包含，直接可用。

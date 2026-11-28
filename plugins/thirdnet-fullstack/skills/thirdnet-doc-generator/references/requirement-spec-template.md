@@ -37,7 +37,7 @@
 
 ### 2.2 技术栈
 
-.NET 10 + PostgreSQL + EF Core + Redis + JWT（国密）；前端 Vue 3 + Element Plus（Web）、uni-app + Vant（小程序）。
+.NET 10 + PostgreSQL + EF Core + Redis + JWT（国密）；前端 Vue 3 + Element Plus（Web）、ThirdNet 小程序模板 uni-app（小程序）。
 
 ### 2.3 运行环境
 

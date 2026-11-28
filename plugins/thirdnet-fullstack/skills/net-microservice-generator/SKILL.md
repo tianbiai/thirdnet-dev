@@ -8,7 +8,7 @@ description: >
   "创建微服务"、"新建服务"、"AddThirdNetMvc"、"appsettings"、"中间件"时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.2.0"
+  version: "1.2.1"
   author: thirdnet
 ---
 
@@ -125,11 +125,11 @@ backend/
         └── Models/                     # 空，待开发
 ```
 
-> 上树仅 seed 了 `Controllers/Manager/`（健康检查占位）。`Controllers/`、`Services/`、`DTOs/` 的**官方命名端子目录**（`Manager/`、`App/`、`Cockpit/`、`Third/`、`Shared/`；脚手架仅 seed Manager 占位，其余按需创建，其他端可扩展）由 net-api-developer「端类型分层组织」规定，**按需创建**——不要把此处仅含 Manager 的脚手架误读为完整布局。
+> 上树仅 seed 了 `Controllers/Manager/`（健康检查占位）。`Controllers/`、`DTOs/` 的**官方命名端子目录**（`Manager/`、`App/`、`Cockpit/`、`Third/`、`Shared/`；脚手架仅 seed Manager 占位，其余按需创建，其他端可扩展）由 net-api-developer「端类型分层组织」规定，**按需创建**；Service 不按端分目录、按业务域归档（同见该节）——不要把此处仅含 Manager 的脚手架误读为完整布局。
 
 ## 生成后校验与修复（已知模板缺陷）
 
-> 以下两处源自 `ThirdNet.Service.Template`（当前 0.0.43）的已知缺陷。执行 `dotnet new thirdnet-service` 后**必须立即修补**，否则 Service 项目无法编译。待模板包发布修复版后本节可移除。
+> 以下两处源自 `ThirdNet.Service.Template` 的已知缺陷（当前模板版本仍存在，2026-11-28 复核）。执行 `dotnet new thirdnet-service` 后**必须立即修补**，否则 Service 项目无法编译。待模板包发布修复版后本节可移除。
 
 ### 修复 A —— Tools 的 ProjectReference 路径
 

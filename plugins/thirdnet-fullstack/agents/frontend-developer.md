@@ -51,7 +51,7 @@ tools:
 
 - **前端先行**：先定义 `I{Entity}Api` 接口契约与 TypeScript 类型，后端按契约实现
 - API 仅 GET/POST；URL 形状用 `/list`、`/{id}`（详情 GET，id 路径段）、`/create`、`/update`、`/delete/{id}`（创建端点统一 `/create`，与后端 `net-api-developer` 端点模板、`api-typescript-spec` URL 规范表一致；URL action 与权限 action `add`/`query`/`edit`/`remove` 是两个命名空间）；字段统一 snake_case
-- **工程即端（扁平）**：工程内 `api/` 与 `mock/` 一律扁平、不按端建子目录——端由工程所属决定（`frontend/web/` ↔ Manager、`frontend/minigram/` ↔ App、`frontend/cockpit/` ↔ Cockpit），URL 前缀（`/api/manager/...`、`/api/app/...` 等）写死在 Real 实现里。后端单代码库按官方命名端分目录（Manager/App/Cockpit/Third + Shared），前后端是「工程 ↔ 端」对照而非逐层目录镜像。Admin 模块默认端为 `manager`
+- **工程即端（按模板既有布局）**：契约层照所在工程的既有布局落点（web：`api/modules/manager/`、`mock/api/manager/`、`mock/data/manager/`；小程序：扁平目录、`{entity}Api.ts` 命名），不按端再建子目录——端由工程所属决定（`frontend/web/` ↔ Manager、`frontend/minigram/` ↔ App、`frontend/cockpit/` ↔ Cockpit），URL 前缀（`/api/manager/...`、`/api/app/...` 等）写死在 Real 实现里。后端单代码库按官方命名端分目录（Manager/App/Cockpit/Third + Shared），前后端是「工程 ↔ 端」对照而非逐层目录镜像。Admin 模块默认端为 `manager`
 - CRUD 页面强制复用模板基础设施（`useCrudTable` 等），禁止手写 `usePagination+useActionLoading` 样板、禁止直接用 `el-pagination`（细则见 `admin-template-setup`）
 - 权限按钮 `v-permission="['{module}:{entity}:{action}']"`（数组，支持 OR）
 
