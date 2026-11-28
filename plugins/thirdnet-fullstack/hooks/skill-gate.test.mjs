@@ -6,7 +6,38 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { collectSkillCalls, requiredFrontendSkills } from './skill-gate.mjs'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import {
+  collectSkillCalls,
+  requiredFrontendSkills,
+  companionPaths,
+  isFunctionalFrontendPath,
+  needsPermissionWarn,
+} from './skill-gate.mjs'
+
+const HOOK = fileURLToPath(new URL('./skill-gate.mjs', import.meta.url))
+
+// 建一个临时目录并在用例结束后清理
+function tempDir(t, prefix) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  return dir
+}
+
+// 写文件到 dir/relPath，自动创建嵌套目录
+function put(dir, relPath, content = '') {
+  const abs = path.join(dir, relPath)
+  fs.mkdirSync(path.dirname(abs), { recursive: true })
+  fs.writeFileSync(abs, content)
+}
+
+// 以钩子的真实调用方式（node skill-gate.mjs --post，stdin 喂 hook 输入）跑一次，返回解析后的输出
+function runPost(input) {
+  const r = spawnSync(process.execPath, [HOOK, '--post'], { input: JSON.stringify(input), encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr)
+  return r.stdout.trim() ? JSON.parse(r.stdout) : null
+}
 
 // 与脚本内缓存文件名同一算法
 const cacheFile = (t) => path.join(os.tmpdir(),
@@ -50,4 +81,115 @@ test('反斜杠与正斜杠路径得到相同的路由', () => {
     requiredFrontendSkills('D:\\x\\frontend\\web\\src\\stores\\a.ts', false),
     requiredFrontendSkills('D:/x/frontend/web/src/stores/a.ts', false),
   )
+})
+
+// ---- 五件套配套检查（按模板真实布局：web 在 manager/ 子目录，小程序用 {entity}Api.ts）----
+
+const slash = p => p.split(path.sep).join('/')
+
+test('配套检查：web 的 manager/ 布局', () => {
+  const r = companionPaths('D:/p/frontend/web/src/api/modules/manager/notice.ts')
+  assert.equal(r.root, 'D:/p/frontend/web')
+  assert.deepEqual(r.files, [
+    'src/api/interfaces/notice.ts',
+    'src/mock/api/manager/notice.ts',
+    'src/mock/data/manager/notice.ts',
+  ])
+})
+
+test('配套检查：小程序的 {entity}Api.ts 布局（反斜杠输入同样识别）', () => {
+  const r = companionPaths('D:\\p\\frontend\\minigram\\src\\api\\modules\\noticeApi.ts')
+  assert.equal(r.root, 'D:/p/frontend/minigram')
+  assert.deepEqual(r.files, [
+    'src/api/interfaces/noticeApi.ts',
+    'src/mock/api/noticeApi.ts',
+    'src/mock/data/notice.ts',
+  ])
+})
+
+test('配套检查：其余扁平命名按 {module}.ts 三件套', () => {
+  assert.deepEqual(companionPaths('D:/p/app/src/api/modules/order.ts').files, [
+    'src/api/interfaces/order.ts',
+    'src/mock/api/order.ts',
+    'src/mock/data/order.ts',
+  ])
+})
+
+test('配套检查：mock 侧反查——web 的 manager/ 与小程序的 {entity}Api.ts', () => {
+  assert.deepEqual(companionPaths('D:/p/frontend/web/src/mock/api/manager/notice.ts').files, [
+    'src/api/modules/manager/notice.ts',
+    'src/mock/data/manager/notice.ts',
+  ])
+  assert.deepEqual(companionPaths('D:/p/frontend/web/src/mock/data/manager/notice.ts').files, [
+    'src/api/modules/manager/notice.ts',
+    'src/mock/api/manager/notice.ts',
+  ])
+  assert.deepEqual(companionPaths('D:/p/frontend/minigram/src/mock/api/noticeApi.ts').files, [
+    'src/api/modules/noticeApi.ts',
+    'src/mock/data/notice.ts',
+  ])
+})
+
+test('配套检查：mock/data/{x}.ts 按同目录下是否有 {x}Api.ts 判定命名', (t) => {
+  const dir = slash(tempDir(t, 'gate-companion-'))
+  // 只有 src/api/modules/noticeApi.ts 存在 → 小程序命名
+  put(dir, 'src/api/modules/noticeApi.ts')
+  assert.deepEqual(companionPaths(dir + '/src/mock/data/notice.ts').files, [
+    'src/api/modules/noticeApi.ts',
+    'src/mock/api/noticeApi.ts',
+  ])
+  // 没有 {x}Api.ts → 扁平命名
+  assert.deepEqual(companionPaths(dir + '/src/mock/data/order.ts').files, [
+    'src/api/modules/order.ts',
+    'src/mock/api/order.ts',
+  ])
+})
+
+test('配套检查：types / interfaces 与非模块文件不检查', () => {
+  assert.equal(companionPaths('D:/p/frontend/web/src/api/types/notice.ts'), null)
+  assert.equal(companionPaths('D:/p/frontend/minigram/src/api/interfaces/authApi.ts'), null)
+  // web 的 mock/api/helpers.ts 不是契约模块，不得被当成缺配套的模块误报
+  assert.equal(companionPaths('D:/p/frontend/web/src/mock/api/helpers.ts'), null)
+  assert.equal(companionPaths('D:/p/frontend/web/src/stores/user.ts'), null)
+})
+
+test('--post 端到端：五件套齐全的 web 模块不再被告警，缺文件时点名缺失项', (t) => {
+  const dir = slash(tempDir(t, 'gate-post-'))
+  const module = 'src/api/modules/manager/notice.ts'
+  const edit = { tool_name: 'Edit', cwd: dir, tool_input: { file_path: dir + '/' + module, old_string: 'a', new_string: 'b' }, transcript_path: '' }
+
+  const files = companionPaths(dir + '/' + module).files.filter(f => f !== module)
+  put(dir, module, 'export const x = 1')
+  for (const f of files) put(dir, f)
+  let out = runPost(edit)
+  const messages = () => (out && out.systemMessage) || ''
+  assert.ok(messages().includes('前端功能性变更'), '功能性变更的文档提醒应保留')
+  assert.equal(messages().includes('API 策略工厂架构不完整'), false)
+
+  fs.rmSync(path.join(dir, 'src/mock/data/manager/notice.ts'))
+  out = runPost(edit)
+  assert.ok(messages().includes('API 策略工厂架构不完整，缺：src/mock/data/manager/notice.ts'))
+})
+
+test('--post 端到端：小程序 {entity}Api.ts 五件套齐全时不被告警', (t) => {
+  const dir = slash(tempDir(t, 'gate-post-mp-'))
+  const module = 'src/api/modules/orderApi.ts'
+  put(dir, module, 'export const x = 1')
+  for (const f of ['src/api/interfaces/orderApi.ts', 'src/mock/api/orderApi.ts', 'src/mock/data/order.ts']) put(dir, f)
+  const out = runPost({ tool_name: 'Edit', cwd: dir, tool_input: { file_path: dir + '/' + module, old_string: 'a', new_string: 'b' }, transcript_path: '' })
+  assert.equal(((out && out.systemMessage) || '').includes('API 策略工厂架构不完整'), false)
+})
+
+test('功能性目录含 tracker / bootstrap 等内置模块目录', () => {
+  assert.equal(isFunctionalFrontendPath('x/src/tracker/tracker.ts'), true)
+  assert.equal(isFunctionalFrontendPath('x/src/bootstrap/authBootstrap.ts'), true)
+  assert.equal(isFunctionalFrontendPath('x/src/utils/appJump.ts'), true)
+  assert.equal(isFunctionalFrontendPath('D:\\x\\src\\layouts\\index.vue'), true)
+  assert.equal(isFunctionalFrontendPath('x/src/whatever.txt'), false)
+})
+
+test('App 控制器不再被提示缺权限标注', () => {
+  assert.equal(needsPermissionWarn('[Authorize(Policy = AppAuthSchemes.AppUserPolicy)]\n[AppAuthGate]\n[HttpPost("list")]'), false)
+  assert.equal(needsPermissionWarn('[Authorize]\n[AppUserActive]\n[HttpPost("list")]'), false)
+  assert.equal(needsPermissionWarn('[HttpPost("list")]'), true)
 })

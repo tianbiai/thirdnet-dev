@@ -164,6 +164,72 @@ const FRONTEND_HINT = {
   'design-apple': '编写样式（.scss/.css/styles/）时必须（Apple 风格视觉规范）',
 };
 
+// ---- 五件套配套检查：被编辑的契约层文件对应的「必须存在」的工程相对路径（按模板真实布局）----
+// web（frontend/web/）：契约 api/interfaces/{m}.ts、Real+工厂 api/modules/manager/{m}.ts、Mock 实现 mock/api/manager/{m}.ts、Mock 数据 mock/data/manager/{m}.ts
+// 小程序（frontend/minigram/）：契约 api/interfaces/{e}Api.ts、Real+工厂 api/modules/{e}Api.ts、Mock 实现 mock/api/{e}Api.ts、Mock 数据 mock/data/{e}.ts
+// 与 api-typescript-spec 技能的落点表一致：新模块照同工程邻近模块的落点与命名。
+// types / interfaces 只定义类型、mock 侧的非模块文件（如 web 的 mock/api/helpers.ts）不参与检查，返回 null。
+function companionPaths(p) {
+  const s = norm(p);
+  const hit = s.match(/(?:^|\/)src\/((?:api|mock)\/[^/]+\/(?:[^/]+\/)?[^/]+\.ts)$/);
+  if (!hit) return null;
+  const root = s.slice(0, s.length - hit[0].length).replace(/\/$/, '');
+  const rel = hit[1];
+  const fileExists = f => { try { return fs.existsSync(path.resolve(root, f)); } catch { return false; } };
+
+  // api/modules/[目录/]名字.ts → 契约 + Mock 实现 + Mock 数据
+  const api = rel.match(/^api\/modules\/(?:([^/]+)\/)?([^/]+)\.ts$/);
+  if (api) {
+    if (api[1]) {
+      return { root, files: [`src/api/interfaces/${api[2]}.ts`, `src/mock/api/${api[1]}/${api[2]}.ts`, `src/mock/data/${api[1]}/${api[2]}.ts`] };
+    }
+    // 小程序命名：{e}Api.ts 的 Mock 数据文件名去掉 Api 后缀
+    const entity = api[2].match(/^(.+)Api$/);
+    if (entity) {
+      return { root, files: [`src/api/interfaces/${api[2]}.ts`, `src/mock/api/${api[2]}.ts`, `src/mock/data/${entity[1]}.ts`] };
+    }
+    return { root, files: [`src/api/interfaces/${api[2]}.ts`, `src/mock/api/${api[2]}.ts`, `src/mock/data/${api[2]}.ts`] };
+  }
+
+  // mock 侧反查 Real+工厂与同模块另一侧 mock 文件
+  const mk = rel.match(/^mock\/(api|data)\/(?:([^/]+)\/)?([^/]+)\.ts$/);
+  if (!mk) return null;
+  const [_, side, dir, name] = mk;
+  if (dir) {
+    return { root, files: [`src/api/modules/${dir}/${name}.ts`, `src/mock/${side === 'api' ? 'data' : 'api'}/${dir}/${name}.ts`] };
+  }
+  // 无目录段：小程序的 mock/api/{e}Api.ts → 数据文件 mock/data/{e}.ts；
+  // mock/data/{x}.ts 按同目录下是否有 {x}Api.ts 判定命名（有 → 小程序命名），否则按扁平命名
+  const mpApi = side === 'api' ? name.match(/^(.+)Api$/) : null;
+  if (mpApi) {
+    return { root, files: [`src/api/modules/${name}.ts`, `src/mock/data/${mpApi[1]}.ts`] };
+  }
+  if (side === 'data') {
+    if (fileExists(`src/api/modules/${name}Api.ts`)) {
+      return { root, files: [`src/api/modules/${name}Api.ts`, `src/mock/api/${name}Api.ts`] };
+    }
+    return { root, files: [`src/api/modules/${name}.ts`, `src/mock/api/${name}.ts`] };
+  }
+  return null;
+}
+
+// 前端功能性目录（改动须同步 spec / changelog）；含小程序内置模块目录 tracker / bootstrap / utils 等
+const FE_FUNCTIONAL_DIRS = [
+  'src/pages/', 'src/views/', 'src/api/', 'src/stores/', 'src/mock/', 'src/router/', 'src/styles/',
+  'src/components/', 'src/composables/', 'src/config/', 'src/tracker/', 'src/bootstrap/', 'src/utils/',
+  'src/constants/', 'src/layouts/', 'src/directives/',
+];
+function isFunctionalFrontendPath(p) {
+  const s = norm(p);
+  return FE_FUNCTIONAL_DIRS.some(k => s.includes(k));
+}
+
+// 端点权限标注提醒是否仍然适用：App 端控制器在类级用 [Authorize(Policy = …)] + [AppAuthGate] / [AppUserActive] 把关，
+// 不逐端点标 [PermissionAuthorize]，这类内容不再提醒。
+function needsPermissionWarn(content) {
+  return !/\[\s*(PermissionAuthorize|AllowAnonymous|Authorize\s*\(|AppAuthGate|AppUserActive)/.test(content);
+}
+
 function main() {
   const j = JSON.parse(readStdinSync() || '{}');
   const p = norm(j.tool_input && j.tool_input.file_path);
@@ -208,7 +274,7 @@ function main() {
         if (/Http(Put|Delete|Patch)\s*[\(\]]/.test(content)) msgs.push('API 规范：仅允许 [HttpGet] / [HttpPost]（网关限制），发现 HttpPut/HttpDelete/HttpPatch。');
         if (/return\s+\w+\s*\(\s*new\s*\{/.test(content)) msgs.push('API 规范：禁止匿名对象返回（如 return Ok(new {...})），必须使用类型化 Response DTO。');
         if (/\[\s*Http(Get|Post)/.test(content) && !/\[\s*ProducesResponseType/.test(content)) msgs.push('API 规范：每个 HTTP 端点方法都应添加 [ProducesResponseType]。');
-        if (/\[\s*Http(Get|Post)/.test(content) && !/\[\s*(PermissionAuthorize|AllowAnonymous)/.test(content)) msgs.push('API 规范：端点应有 [PermissionAuthorize] 权限标注或显式 [AllowAnonymous]。');
+        if (/\[\s*Http(Get|Post)/.test(content) && needsPermissionWarn(content)) msgs.push('API 规范：端点应有 [PermissionAuthorize] 权限标注或显式 [AllowAnonymous]。');
         if (/\[\s*Route\s*\(\s*"api\/(manager|app|cockpit|third)\//.test(content) === false && /\[\s*Route\s*\(/.test(content)) msgs.push('API 规范：路由应遵循 api/{端标识}/{模块名} 格式（端标识 ∈ manager/app/cockpit/third）。');
       }
       if (/DbContext\.cs$/i.test(p)) {
@@ -230,25 +296,17 @@ function main() {
     }
 
     if (isFe) {
-      const functional = ['src/pages/', 'src/views/', 'src/api/', 'src/stores/', 'src/mock/', 'src/router/', 'src/styles/', 'src/components/', 'src/composables/', 'src/config/'].some(k => p.includes(k));
-      if (functional) {
+      if (isFunctionalFrontendPath(p)) {
         msgs.push('本次编辑可能涉及前端功能性变更。结束前请确保更新 spec.md（子项目级/页面级）与 changelog 相关文件（Web: public/changelog.md + viewer.html + marked.min.js；小程序: src/static/ 同名三件套）。');
       }
-      const m = p.match(/(^|\/)src\/api\/modules\/([^/]+)\.ts$/);
-      if (m) {
-        const mod = m[2];
-        const dir = path.dirname(base);
-        const missing = [];
-        if (isWrite && (!/class\s+Real\w*Api/.test(content) || !/function\s+create\w*Api/.test(content))) missing.push('RealXxxApi 实现类 + createXxxApi() 工厂函数 + 导出单例（内容级完整性检查仅对 Write 生效——Edit 片段不含全文件定义，不做此检查）');
-        for (const [rel, label] of [['../interfaces/' + mod + '.ts', 'src/api/interfaces/' + mod + '.ts'], ['../../mock/api/' + mod + '.ts', 'src/mock/api/' + mod + '.ts'], ['../../mock/data/' + mod + '.ts', 'src/mock/data/' + mod + '.ts']]) {
-          try { if (!fs.existsSync(path.resolve(dir, rel))) missing.push(label); } catch { /* 忽略 */ }
-        }
+      // 五件套配套：按模板真实布局（web 的 manager/ 子目录 / 小程序的 {entity}Api.ts）列出缺失文件
+      const cp = companionPaths(base);
+      if (cp) {
+        const missing = cp.files.filter(f => { try { return !fs.existsSync(path.resolve(cp.root, f)); } catch { return false; } });
         if (missing.length) msgs.push('API 策略工厂架构不完整，缺：' + missing.join('、') + '。');
       }
-      const mk = p.match(/(^|\/)src\/mock\/(api|data)\/([^/]+)\.ts$/);
-      if (mk) {
-        const dir = path.dirname(base);
-        try { if (!fs.existsSync(path.resolve(dir, '../../api/modules/' + mk[3] + '.ts'))) msgs.push('新增/修改了 mock 文件，对应的 src/api/modules/' + mk[3] + '.ts 未同步。'); } catch { /* 忽略 */ }
+      if (isWrite && /(^|\/)src\/api\/modules\//.test(p) && (!/class\s+Real\w*Api/.test(content) || !/function\s+create\w*Api/.test(content))) {
+        msgs.push('RealXxxApi 实现类 + createXxxApi() 工厂函数 + 导出单例（内容级完整性检查仅对 Write 生效——Edit 片段不含全文件定义，不做此检查）。');
       }
     }
 
@@ -272,4 +330,12 @@ if (isDirectRun()) {
   try { main(); } catch { /* fail-open */ }
 }
 
-export { requiredBackendSkills, requiredFrontendSkills, collectSkillCalls, parseSkillCallsFromText };
+export {
+  requiredBackendSkills,
+  requiredFrontendSkills,
+  collectSkillCalls,
+  parseSkillCallsFromText,
+  companionPaths,
+  isFunctionalFrontendPath,
+  needsPermissionWarn,
+};
