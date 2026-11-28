@@ -83,6 +83,64 @@ test('反斜杠与正斜杠路径得到相同的路由', () => {
   )
 })
 
+test('小程序工程：新建页面与样式路由到 uniapp-template-setup，web 规则不变', () => {
+  // 新建小程序页面：anyOf 组加入 uniapp-template-setup，提示以它为首选
+  const page = requiredFrontendSkills('x/frontend/minigram/src/pages/order/index.vue', true)
+  const group = page.find(s => typeof s === 'object' && Array.isArray(s.anyOf))
+  assert.ok(group, '应包含 anyOf 组')
+  assert.deepEqual(group.anyOf, ['uniapp-template-setup', 'admin-template-setup', 'frontend-design', 'design-apple'])
+  assert.ok(group.hint.includes('uniapp-template-setup（小程序页面开发指南，首选）'))
+
+  // 小程序样式：由 uniapp-template-setup 约束（--tn-* token），不再要求 design-apple
+  const scss = requiredFrontendSkills('x/frontend/minigram/src/styles/themes.scss', false)
+  assert.ok(scss.includes('uniapp-template-setup'))
+  assert.equal(scss.includes('design-apple'), false)
+  assert.ok(requiredFrontendSkills('x/frontend/minigram/src/uni.scss', false).includes('uniapp-template-setup'))
+
+  // web 样式与 web 新建页面保持原规则
+  assert.deepEqual(requiredFrontendSkills('x/frontend/web/src/styles/a.scss', false), ['design-apple'])
+  const webGroup = requiredFrontendSkills('x/frontend/web/src/views/notice/index.vue', true)
+    .find(s => typeof s === 'object')
+  assert.deepEqual(webGroup.anyOf, ['admin-template-setup', 'frontend-design', 'design-apple'])
+  assert.equal(webGroup.hint.includes('uniapp-template-setup'), false)
+
+  // 反斜杠路径与相对路径同样识别小程序工程
+  assert.ok(requiredFrontendSkills('D:\\x\\frontend\\minigram\\src\\pages\\a.vue', true)
+    .some(s => typeof s === 'object' && s.anyOf[0] === 'uniapp-template-setup'))
+  assert.ok(requiredFrontendSkills('src/pages/a/index.vue', true)
+    .some(s => typeof s === 'object' && s.anyOf[0] === 'uniapp-template-setup'))
+})
+
+test('--pre 端到端：小程序新建页面未加载技能时阻断并点名 uniapp-template-setup，加载后放行', (t) => {
+  const dir = slash(tempDir(t, 'gate-pre-mp-'))
+  const transcript = path.join(dir, 'transcript.jsonl')
+  t.after(() => fs.rmSync(cacheFile(transcript), { force: true }))
+  const run = () => {
+    const r = spawnSync(process.execPath, [HOOK, '--pre'], {
+      input: JSON.stringify({ tool_name: 'Write', cwd: dir, tool_input: { file_path: 'src/pages/order/index.vue' }, transcript_path: transcript }),
+      encoding: 'utf8',
+    })
+    return { status: r.status, out: r.stdout.trim() }
+  }
+  const skillCall = name => JSON.stringify({ type: 'assistant', message: { content: [
+    { type: 'tool_use', name: 'Skill', input: { skill: name } },
+  ] } }) + '\n'
+
+  // transcript 可核验且没有任何 Skill 调用 → 阻断，原因点名首选技能
+  fs.writeFileSync(transcript, JSON.stringify({ type: 'user', message: { role: 'user', content: '新增订单页' } }) + '\n')
+  const blocked = run()
+  assert.equal(blocked.status, 2)
+  const reason = JSON.parse(blocked.out).reason
+  assert.ok(reason.includes('uniapp-template-setup'))
+  assert.ok(reason.includes('vue-best-practices'))
+
+  // 加载 vue-best-practices 与 uniapp-template-setup 后放行
+  fs.appendFileSync(transcript, skillCall('thirdnet-fullstack:vue-best-practices') + skillCall('uniapp-template-setup'))
+  const passed = run()
+  assert.equal(passed.status, 0)
+  assert.equal(passed.out, '')
+})
+
 // ---- 五件套配套检查（按模板真实布局：web 在 manager/ 子目录，小程序用 {entity}Api.ts）----
 
 const slash = p => p.split(path.sep).join('/')

@@ -129,21 +129,33 @@ function requiredBackendSkills(p) {
   return [...out];
 }
 
+// 小程序工程判定：路径含 minigram/ 段，或页面落在 src/pages/（web 用 src/views/）
+function isMinigramProject(s) {
+  return /(^|\/)minigram\//.test(s) || /(^|\/)src\/pages\//.test(s);
+}
+
 // 返回元素为字符串（必需技能）或 { anyOf: [...], hint }（组内任一已加载即满足）
+// 小程序工程（frontend/minigram/）：新建页面与样式都路由到 uniapp-template-setup（模板的 --tn-* token、pages.json 注册等约束）
 function requiredFrontendSkills(p, isWrite) {
   const s = norm(p).toLowerCase();
+  const minigram = isMinigramProject(s);
   const out = [];
   if (/\.(vue|ts|tsx)$/.test(s)) out.push('vue-best-practices');
   if (s.includes('api/') || s.includes('mock/')) out.push('api-typescript-spec');
   if (s.includes('stores/')) out.push('vue-pinia-best-practices');
   if (s.includes('router/')) out.push('vue-router-best-practices');
   if (isWrite && /(^|\/)(views|pages|components)\//.test(s) && s.endsWith('.vue')) {
-    out.push({
-      anyOf: ['admin-template-setup', 'frontend-design', 'design-apple'],
-      hint: '新建页面/组件必须先加载其一：admin-template-setup（Admin CRUD 页，首选）/ frontend-design（设计方向参考）/ design-apple（Apple 风格视觉规范）',
-    });
+    out.push(minigram
+      ? {
+        anyOf: ['uniapp-template-setup', 'admin-template-setup', 'frontend-design', 'design-apple'],
+        hint: '新建小程序页面必须先加载：uniapp-template-setup（小程序页面开发指南，首选）/ frontend-design（设计方向参考）/ admin-template-setup、design-apple（Admin 模板规则，对小程序仅作参考）',
+      }
+      : {
+        anyOf: ['admin-template-setup', 'frontend-design', 'design-apple'],
+        hint: '新建页面/组件必须先加载其一：admin-template-setup（Admin CRUD 页，首选）/ frontend-design（设计方向参考）/ design-apple（Apple 风格视觉规范）',
+      });
   }
-  if (s.includes('styles/') || /\.(scss|css)$/.test(s)) out.push('design-apple');
+  if (s.includes('styles/') || /\.(scss|css)$/.test(s)) out.push(minigram ? 'uniapp-template-setup' : 'design-apple');
   return out;
 }
 
@@ -162,6 +174,7 @@ const FRONTEND_HINT = {
   'vue-pinia-best-practices': 'Store 开发必须',
   'vue-router-best-practices': '路由开发必须',
   'design-apple': '编写样式（.scss/.css/styles/）时必须（Apple 风格视觉规范）',
+  'uniapp-template-setup': '小程序模板的页面、样式与契约模块开发必须（--tn-* token、pages.json 注册、埋点）',
 };
 
 // ---- 五件套配套检查：被编辑的契约层文件对应的「必须存在」的工程相对路径（按模板真实布局）----
