@@ -60,6 +60,8 @@ ThirdNet 全栈 Admin 开发插件—— Claude Code 插件，为后端 .NET 10 
 /plugin install frontend-design@thirdnet-plugins
 ```
 
+安装后须重启会话；调用名是 `插件名:技能名`（如 `vue-best-practices:vue-best-practices`）。已装官方市场 `frontend-design` 的机器不必重复安装它。安装外部技能需要能访问 GitHub；市场尚未登记时先 `/plugin marketplace add tianbiai/thirdnet-dev`。
+
 外部技能内容随上游更新，本仓库不做修改；ThirdNet 对它们的适用范围约定见 `frontend-workflow` 的「ThirdNet 覆盖约定」。
 
 ### 全栈协调（1 个）
@@ -114,7 +116,7 @@ ThirdNet 全栈 Admin 开发插件—— Claude Code 插件，为后端 .NET 10 
 ## 钩子（插件根 `hooks/hooks.json`，2 个 prompt 钩子 + 3 个 command 钩子）
 
 - **PreToolUse**：①`Write|Edit` 技能合规门（command 型 `hooks/skill-gate.mjs --pre`，零模型 token：按会话 transcript（主记录 ∪ 同会话 `subagents/` 子代理记录）核验必需技能的 Skill 调用记录，带错误结果的失败调用不计，裸名/所属插件的 `插件名:技能名` 前缀名均认；外部技能接受任意 `插件名:` 前缀，不认已失效的 `thirdnet-fullstack:` 旧名，缺失则阻断；主 transcript 不可读 / 为空时 fail-open；小程序工程的新建页面与样式路由到 `uniapp-template-setup`）；②`Skill` 重复调用守卫（prompt 型：技能正文仍完整可见时阻断重复注入，防上下文等量重复占用；已被压缩/摘要化则放行重调）；③`Read` 拦截（command 型，零模型 token：工作区外 `skills/*/SKILL.md` 禁止 Read，改走 Skill 工具；工作区内放行以支持插件源码维护）。
-- **PostToolUse**（command 型 `--post`，零模型 token）：编辑功能性代码后输出软规范告警（仅 GET/POST、类型化 DTO、Fluent API、单文件单类型、API 工厂四件套配套检查、文档同步提醒），不阻断。
+- **PostToolUse**（command 型 `--post`，零模型 token）：编辑功能性代码后输出软规范告警（仅 GET/POST、类型化 DTO、Fluent API、单文件单类型、契约层五件套配套检查、文档同步提醒），不阻断。
 - **Stop**（1 个 prompt 型，三门合一）：文档门（功能性变更须同步前后端 spec/changelog，脚手架产物与纯 Bug 修复/重构豁免）+ 注释门（中文注释完整性）+ 审查门（功能性变更须通过 `fullstack-review` 且无 Critical/Major；用户明确要求跳过则豁免）。
 
 ## 安装
@@ -125,7 +127,7 @@ ThirdNet 全栈 Admin 开发插件—— Claude Code 插件，为后端 .NET 10 
 claude --plugin-dir /path/to/thirdnet-dev/plugins/thirdnet-fullstack
 ```
 
-安装本插件后，还需安装它引用的 6 个外部技能（命令见「外部技能（引用，6 个）」）。
+安装本插件后，还需安装它引用的 6 个外部技能（命令见「外部技能（引用，6 个）」）。以 `--plugin-dir` 本地加载时 `thirdnet-plugins` 市场尚未登记，安装外部技能前先执行 `/plugin marketplace add tianbiai/thirdnet-dev`，安装后重启会话。
 
 ## 前置条件
 
@@ -144,5 +146,5 @@ claude --plugin-dir /path/to/thirdnet-dev/plugins/thirdnet-fullstack
 ## 开发约定
 
 - 所有文档与 commit message 使用中文。
-- 修改插件内容后，**同步更新版本号于三处**并保持一致：`plugin.json`、协调技能 `SKILL.md` 的 `metadata.version`、`marketplace.json` 中 `thirdnet-fullstack` 条目 `version`（CHANGELOG 与 marketplace 顶层 `metadata.version` 锁步）。
+- 修改插件内容后，**同步更新版本号于五处**并保持一致：`plugin.json`、协调技能 `SKILL.md` 的 `metadata.version`、`marketplace.json` 中 `thirdnet-fullstack` 条目 `version`、本 `README.md` 版本行、仓库根 `CLAUDE.md` 的版本引用；每次改动在 `CHANGELOG.md` 记录条目，marketplace 顶层 `metadata.version` 与之锁步。发版前运行 `node scripts/check-layout.mjs` 断言钩子位置、版本号五处一致与外部技能条目。
 - 变更历史见 [`.claude-plugin/CHANGELOG.md`](.claude-plugin/CHANGELOG.md)。
