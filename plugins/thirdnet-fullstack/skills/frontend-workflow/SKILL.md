@@ -44,7 +44,7 @@ metadata:
 
 > **说明**：`AskUserQuestion` 指 Claude Code Agent 内置的用户交互能力——通过向用户输出结构化问题列表（含选项）并等待回复来实现需求澄清。在 Claude Code 环境中直接使用 `AskUserQuestion` 工具，在其他环境中通过等价的用户提问机制实现。
 2. **项目结构检查** —— 确认 frontend/ 目录和子系统布局
-3. **调用路由技能** —— 根据技能路由表加载所有适用的编码规范
+3. **调用路由技能** —— 根据技能路由表加载所有适用的编码规范；调用前先完成下文「外部技能依赖检查」
 4. **文档先行** —— 生成/更新 changelog.md、spec.md、specs/{页面名}.md
 5. **编码实现** —— 遵循技能规则和项目结构规范
 6. **开发完成校验** —— 逐项检查流程合规、代码规范、文件结构
@@ -74,7 +74,7 @@ metadata:
 编写任何代码之前，必须通过 Skill 工具调用对应的技能。此规则没有例外。
 
 1. **先调用后编写。** 先调用 Skill 工具读取规则，再编写符合规则的代码。
-2. **知识入口唯一。** 加载技能规则一律用 Skill 工具（裸名或 `thirdnet-fullstack:` 前缀名均可）；禁止用 Read 读取 `skills/*/SKILL.md`——等价内容会重复占用上下文。Read 仅用于 `skills/*/references/*.md`。
+2. **知识入口唯一。** 加载技能规则一律用 Skill 工具（本插件自有技能：裸名或 `thirdnet-fullstack:` 前缀名；外部技能：裸名或其所属插件的 `插件名:` 前缀名）；禁止用 Read 读取 `skills/*/SKILL.md`——等价内容会重复占用上下文。Read 仅用于 `skills/*/references/*.md`。
 3. **即使 prompt 中包含预写代码**（例如来自父代理的计划），也必须调用技能来校验代码是否符合规则。发现违规时先修正再继续。
 4. **多个技能可能同时适用。** 如果任务同时涉及 API 创建和 Store 设置，则 `api-typescript-spec` 和 `vue-pinia-best-practices` 都必须调用。
 5. **永远不要因为"代码看起来正确"就跳过技能调用。** 技能规则中包含仅从代码本身无法看到的细节要求。
@@ -90,12 +90,12 @@ metadata:
 | 开发 Admin 模板中的新 CRUD 页面                     | `thirdnet-fullstack:admin-template-setup`（阅读 CRUD 指南） |
 | 新建小程序 / C 端移动应用项目（脚手架安装）         | `thirdnet-fullstack:uniapp-template-setup`      |
 | 在小程序模板里新增页面、API 模块、埋点、主题样式     | `thirdnet-fullstack:uniapp-template-setup`（阅读页面开发指南） |
-| 创建或修改任何 `.vue` / `.ts` / `.tsx` 文件       | `thirdnet-fullstack:vue-best-practices`          |
+| 创建或修改任何 `.vue` / `.ts` / `.tsx` 文件       | `vue-best-practices`（外部）          |
 | 创建或修改任何 API 模块（`api/**/*.ts`）          | `thirdnet-fullstack:api-typescript-spec`         |
-| 创建或修改任何 Pinia Store（`stores/**/*.ts`）    | `thirdnet-fullstack:vue-pinia-best-practices`    |
-| 创建或修改路由配置（`router/**/*.ts`，**仅 Web 工程**） | `thirdnet-fullstack:vue-router-best-practices`   |
+| 创建或修改任何 Pinia Store（`stores/**/*.ts`）    | `vue-pinia-best-practices`（外部）    |
+| 创建或修改路由配置（`router/**/*.ts`，**仅 Web 工程**） | `vue-router-best-practices`（外部）   |
 | 编写 CSS/SCSS 或落地 Apple 风格视觉系统（配色/排版/间距/组件规范；小程序工程的样式由 `uniapp-template-setup` 约束——只用 `--tn-*` token） | `thirdnet-fullstack:design-apple`（Web 工程；小程序工程改调 `uniapp-template-setup`）                |
-| 新建页面/组件时确定设计方向和创意风格               | `thirdnet-fullstack:frontend-design`             |
+| 新建页面/组件时确定设计方向和创意风格               | `frontend-design`（外部）             |
 | 功能开发完成后 / 交付前全栈审查（编码后）            | `thirdnet-fullstack:fullstack-review`（Stop Hook 强制） |
 
 > **小程序路由例外**：uniapp 工程（`frontend/minigram/`）**没有 `src/router/`，禁止使用 vue-router**——路由由 `src/pages.json` 声明，跳转用 `uni.navigateTo` / `uni.redirectTo` / `uni.reLaunch` 等 API。`vue-router-best-practices` 仅适用于 Web 工程（`frontend/web/` 等）。
@@ -104,14 +104,51 @@ metadata:
 
 | 场景           | 按需技能                                        |
 | -------------- | ----------------------------------------------- |
-| Composable     | `thirdnet-fullstack:create-adaptable-composable` |
-| JSX            | `thirdnet-fullstack:vue-jsx-best-practices`      |
+| Composable     | `create-adaptable-composable`（外部；`MaybeRef` / `MaybeRefOrGetter` 直接从 `'vue'` 导入，不自定义副本） |
+| JSX（仅模板语法无法表达的动态渲染，如按 schema 生成列/表单；默认 SFC） | `vue-jsx-best-practices`（外部；先加载 `vue-best-practices`）      |
 | 枚举字典 / 自定义字典 / 下拉选项 / `*_label` | `thirdnet-fullstack:vue-enum-dict` |
+
+### 外部技能依赖检查（编码前必做）
+
+本插件不内置通用 Vue 规范与设计方向技能，它们由外部插件市场提供（清单条目见仓库根 `.claude-plugin/marketplace.json`）：
+
+| 技能 | 来源 |
+| ---- | ---- |
+| `vue-best-practices`、`vue-pinia-best-practices`、`vue-router-best-practices`、`vue-jsx-best-practices`、`create-adaptable-composable` | [vuejs-ai/skills](https://github.com/vuejs-ai/skills) |
+| `frontend-design` | [anthropics/skills](https://github.com/anthropics/skills) 的 `skills/frontend-design` |
+
+编写任何前端代码前，先在当前可用技能列表里确认这 6 个技能都存在（调用名是 `插件名:技能名`，如 `vue-best-practices:vue-best-practices`；任意 `插件名:` 前缀均可，裸名也可）。**任一缺失：停止，不写代码，不用模型自身知识代替**，向用户给出安装命令后等待（ZCode 等其他环境用其等价的插件安装入口）：
+
+```text
+/plugin marketplace update thirdnet-plugins
+/plugin install vue-best-practices@thirdnet-plugins
+/plugin install vue-pinia-best-practices@thirdnet-plugins
+/plugin install vue-router-best-practices@thirdnet-plugins
+/plugin install vue-jsx-best-practices@thirdnet-plugins
+/plugin install create-adaptable-composable@thirdnet-plugins
+/plugin install frontend-design@thirdnet-plugins
+```
+
+安装后须重启会话。备选：`/plugin marketplace add vuejs-ai/skills` 后 `/plugin install vue-skills-bundle@vue-skills` 一次装齐前 5 个（会多装 3 个技能）；已装官方 `frontend-design@claude-plugins-official` 的机器不必重复安装。
+
+### ThirdNet 覆盖约定
+
+外部技能的内容随上游更新，本仓库不修改。下表是 ThirdNet 对它们的适用范围约定，**冲突时以本表为准**：
+
+| 外部技能 | ThirdNet 约定 | 权威出处 |
+| -------- | ------------- | -------- |
+| `vue-best-practices` | ① Admin 模板 CRUD 页以单文件模式（`src/views/{module}/index.vue` + `useCrudTable`）为准，其组件拆分建议不强制适用于模板 CRUD 页；拆分适用于非模板项目、复杂自研页面与大型组件重构。② SFC 行数硬上限继续有效：`.vue` > 300 行、`<script setup>` > 200 行、`<template>` > 150 行、`<style scoped>` > 100 行必须重构。③ 小程序模板锁定 Vue 3.4：不用 `useTemplateRef`、`useId`、响应式 props 解构 | ① `admin-template-setup`「核心原则」；② [sfc-large-component-refactoring](references/sfc-large-component-refactoring.md)；③ `uniapp-template-setup` |
+| `vue-pinia-best-practices` | Web 用 Pinia 3.x，小程序用 Pinia 2.x（不用 Pinia 3 专属用法）；Admin CRUD 页筛选由 `useCrudTable` 的 `defaultQuery` 内存管理，不入 URL | 本文「模板文件索引与技术栈」；`admin-template-setup` |
+| `vue-router-best-practices` | 仅 Web 工程；小程序禁止 vue-router（`pages.json` + `uni.navigateTo` 等）；无 `src/router/` 时跳过 | 本文「小程序路由例外」 |
+| `vue-jsx-best-practices` | 默认 SFC；仅模板语法无法表达的动态渲染才用 `.tsx`，且先加载 `vue-best-practices` | 本文「按需技能」 |
+| `create-adaptable-composable` | `MaybeRef` / `MaybeRefOrGetter` 直接从 `'vue'` 导入（Vue 3.3+ 内置），不自定义类型副本 | 本文「按需技能」 |
+| `frontend-design` | 仅作创意探索参考。Web 落地视觉以 `design-apple` 为强制规范，小程序以模板 `--tn-*` token 为准；偏离须记录在页面 spec 并经用户确认。主要适用于 C 端营销页、官网、海报等创意场景 | `design-apple`「何时使用」；`uniapp-template-setup` |
 
 ### 技能调用检查清单
 
 编码前必须逐项确认：
 
+- [ ] 6 个外部技能都在可用技能列表里（缺失 → 停止并提示安装，见「外部技能依赖检查」）
 - [ ] 涉及 `.vue` / `.ts` 文件 → 已调用 `vue-best-practices`
 - [ ] 涉及 `api/` 或 `mock/` 文件 → 已调用 `api-typescript-spec`
 - [ ] 涉及下拉选项 / 字典字段（`*_label`、`useDict`、`getDictDataByType`）→ 已调用 `vue-enum-dict`
@@ -244,7 +281,7 @@ metadata:
 
 | 场景             | 处理方式           |
 | ---------------- | ------------------ |
-| 技能文档不存在   | 停止，提示用户检查技能插件安装 |
+| 技能文档不存在（含外部技能未安装） | 停止，提示用户检查技能插件安装；外部技能给出 `/plugin install <技能名>@thirdnet-plugins` |
 | 参考文档不存在   | 继续工作，记录警告 |
 | spec.md 无法创建 | 询问用户           |
 | 设计需求不明确   | AskUserQuestion    |
