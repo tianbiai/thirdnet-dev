@@ -34,6 +34,7 @@
 - **位置**：页面可视区域右上角（固定定位）
 - **图标**：`QuestionFilled` 或类似图标
 - **交互**：点击弹出帮助内容（气泡/Popover/Drawer）
+- **小程序工程的做法**：右上角帮助入口是 `<view v-if="XXX_HELP" @tap="onHelpTap">?</view>`，点击用 `uni.showModal` 弹出；文案集中在 `src/config/helpTexts.ts`（`INDEX_HELP`、`LOGIN_HELP` 等常量，同样用 `MOCK_ENABLED` 守卫）——小程序新增页面时在该文件登记文案，不在页面里写字面量（见 `uniapp-template-setup`）
 - **内容**：页面功能说明、业务流程、注意事项
 - **安全**：禁止使用 `v-show`，必须用 `v-if` 确保生产环境无信息泄露
 - **文案剥离**：帮助文案必须通过 `MOCK_ENABLED` 条件守卫定义，生产环境 `MOCK_ENABLED` 静态为 `false`，触发 tree-shaking 彻底移除字符串：
@@ -69,16 +70,17 @@
 ### 数据来源
 
 - **数据类型**：[列表/单据/配置/...]
-- **数据源**：Mock 数据（`mock/data/{模块名}.ts`）←→ API 接口（`api/modules/{模块名}.ts`）；DTO `api/types/{模块名}.ts`
+- **数据源**：Mock 数据 ←→ API 接口 ←→ DTO（落点按工程：web `mock/data/manager/{模块名}.ts`、`api/modules/manager/{模块名}.ts`、`api/types/{模块名}.ts`；小程序 `mock/data/{实体}.ts`、`api/modules/{实体}Api.ts`、`api/types/{实体}.ts`）
 - **关键字段**：`field1`: [说明], `field2`: [说明]
 
 #### API 接口规范
 
 > 遵循 `api-typescript-spec` 技能规范
-> - API 模块（`api/modules/{module}.ts`）采用策略工厂模式：定义 `IXxxApi` 接口契约 + `RealXxxApi`（HTTP）+ `MockXxxApi`（本地数据）+ `createXxxApi()` 工厂函数
-> - Mock 数据（`mock/data/{module}.ts`）使用 `import type` 保证类型一致，枚举使用 `import` 引入
-> - DTO 类型 `api/types/{module}.ts`，通用类型 `api/types/common.ts`/`enums.ts`（工程内扁平，不按端分组）
+> - API 模块（web `api/modules/manager/{module}.ts`；小程序 `api/modules/{entity}Api.ts`）采用策略工厂模式：定义 `IXxxApi` 接口契约 + `RealXxxApi`（HTTP）+ `MockXxxApi`（本地数据）+ `createXxxApi()` 工厂函数
+> - Mock 数据（web `mock/data/manager/{module}.ts`；小程序 `mock/data/{entity}.ts`）使用 `import type` 保证类型一致，枚举使用 `import` 引入
+> - DTO 类型 `api/types/{module}.ts`（小程序为 `{entity}.ts`），通用类型 `api/types/common.ts`（web 另有 `enums.ts`）
 > - 路径 `/api/{endpoint}/{模块名}/{操作}`，`{endpoint}` 由工程所属端决定（admin=`manager`、小程序=`app`、第三方=`third`），直接返回数据或 `PaginatedResponse<T>`，禁止 `code` 字段
+> - **小程序工程的业务端点一律 POST + JSON body**（列表、详情也是），URL 前缀 `/api/app`
 > - **字段命名强制 snake_case**：所有 API 入参、出参、Mock 数据的字段名必须使用 `snake_case`（如 `order_id`、`created_at`、`user_name`），与后端 DTO 保持一致，禁止使用 `camelCase`
 > - 通过 `.env` 中 `VITE_MOCK_ENABLED=true/false` 无缝切换 Real/Mock，业务代码零修改
 
@@ -118,7 +120,7 @@
 
 ### 响应式适配
 
-> uniapp 项目必须以 H5 模式开发和验证，代码需兼容微信小程序（mp-weixin）
+> 小程序项目（uni-app）必须以 H5 模式开发和验证，代码需兼容微信小程序（mp-weixin）；尺寸用 rpx，颜色只用 `--tn-*` token
 
 - **桌面端（≥1200px）**：[布局描述]
 - **平板端（768-1199px）**：[布局调整]

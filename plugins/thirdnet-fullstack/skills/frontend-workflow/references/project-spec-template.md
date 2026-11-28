@@ -20,9 +20,9 @@
 
 **项目类型**：
 
-- [ ] 移动端应用（uniapp）- 必须以 H5 模式开发验证（`npm run dev:h5`），最终发布为微信小程序（mp-weixin），代码需兼容微信小程序
+- [ ] 移动端应用（ThirdNet 小程序模板，uni-app）- 必须以 H5 模式开发验证（`npm run dev:h5`），最终发布为微信小程序（mp-weixin），代码需兼容微信小程序
 - [ ] Web 应用（Vue 3）
-- [ ] 双端应用（uniapp + Vue 3）
+- [ ] 双端应用（小程序 + Web 两个工程）
 
 ### 核心定位
 
@@ -108,10 +108,10 @@
 
 ### 技术栈
 
-**uniapp 项目**：H5 模式开发（`npm run dev:h5`），最终发布为微信小程序，需兼容小程序环境（详见 api-typescript-spec 技能）
+**小程序项目**（`frontend/minigram/`）：H5 模式开发（`npm run dev:h5`），最终发布为微信小程序，需兼容小程序环境（详见 `uniapp-template-setup` 与 api-typescript-spec 技能）
 
 **默认版本**：
-- **移动端**：Vue 3.4.x、Vant 4.x、Vite 5.x、Pinia 2.x；路由：pages.json（禁 vue-router）；请求：uni.request（adapter.uni.ts）
+- **移动端**：uni-app（`3.0.0-5030420261029002`）、Vue 3.4.x、Vite 5.x、Pinia 2.x；UI 用 uni 内置组件 + `--tn-*` token；路由：pages.json（禁 vue-router）；请求：uni.request（adapter.uni.ts）
 - **Web端**：Vue 3.5.x、Vite 8.x、Element Plus 2.x、Vue Router 4.x、Pinia 3.x（以 npm 最新稳定版为准）、Axios 1.x
 
 ### 项目结构
@@ -121,42 +121,38 @@ frontend/[子系统名]/
 ├── spec.md                    # 子项目级功能说明书（本文档）
 ├── specs/                     # 页面级规格说明目录
 │   └── [页面名].md
-├── {public 或 static}/        # 位置：Web 为 src/public/ 或工程根 public/（按模板实际）；小程序为 src/static/
+├── public/ 或 src/static/     # changelog 三件套：Web 在工程根 public/；小程序在 src/static/
 │   ├── changelog.md           # 变更日志
 │   ├── viewer.html            # 通用 Markdown 查看器
 │   └── marked.min.js          # Markdown 解析库
 ├── src/
 │   ├── main.ts                # 应用入口
 │   ├── App.vue                # 根组件
-│   ├── config/                # 配置文件
-│   │   └── index.ts           # MOCK_ENABLED、API_BASE_URL 等配置
+│   ├── config/ 或 env.ts      # Web：config/index.ts（MOCK_ENABLED、API_BASE_URL、AUTH_CLIENT_ID、LOGIN_SCOPE）；小程序：env.ts（API_TARGET、APP_KEY、APP_SECRET、MOCK_ENABLED）
 │   ├── {pages 或 views}/      # 移动端: pages/  Web端: views/
-│   ├── components/            # 通用组件（含 HelpBubble）
+│   ├── components/            # 通用组件（Web 含 HelpBubble；小程序模板无此目录）
 │   ├── composables/           # 可复用逻辑
-│   ├── api/                   # API 接口层（TypeScript，工程内扁平，不按端分组）
+│   ├── api/                   # API 接口层（TypeScript）——落点按工程：web 收在 manager/ 子目录，小程序扁平 + Api 后缀
 │   │   ├── types/            # DTO 类型
 │   │   │   ├── common.ts     # 基础类型（PaginationParams、PaginatedResponse、RequestConfig）
 │   │   │   ├── enums.ts      # 跨模块枚举类型（enum + JSDoc 注释）
 │   │   │   └── {module}.ts   # 模块专属类型
-│   │   ├── interfaces/       # 接口契约（I{Entity}Api）
+│   │   ├── interfaces/       # 接口契约（I{Entity}Api）：web {module}.ts / 小程序 {entity}Api.ts
 │   │   │   └── {module}.ts
 │   │   ├── adapter.ts        # RequestAdapter 接口定义
-│   │   ├── adapter.web.ts    # Web 端 Axios 实现
-│   │   ├── adapter.uni.ts    # 移动端 uni.request 实现
+│   │   ├── adapter.web.ts    # Web 端 Axios 实现（仅 web 工程）
+│   │   ├── adapter.uni.ts    # 小程序 uni.request 实现（仅小程序工程）
 │   │   ├── request.ts        # 统一 request<T>() 导出
 │   │   └── modules/          # API 模块（策略工厂：IXxxApi + Real + Mock + factory）
-│   │       ├── auth.ts
-│   │       ├── order.ts
-│   │       └── {module}.ts
+│   │       ├── manager/{module}.ts     # web：Real + 工厂 + 单例收在 manager/
+│   │       └── {entity}Api.ts          # 小程序：扁平 + Api 后缀
 │   ├── mock/                  # Mock 数据（TypeScript）
-│   │   ├── api/              # Mock 实现（与 api/modules/ 一一对应）
-│   │   │   └── {module}.ts   # ←→ api/modules/{module}.ts
-│   │   └── data/             # Mock 数据（与 api/modules/ 一一对应）
-│   │       └── {module}.ts   # ←→ api/modules/{module}.ts
+│   │   ├── api/              # Mock 实现（与 api/modules 一一对应）：web manager/{module}.ts / 小程序 {entity}Api.ts
+│   │   └── data/             # Mock 数据：web manager/{module}.ts / 小程序 {entity}.ts
 │   ├── stores/                # 状态管理（Pinia）
 │   ├── router/                # 路由配置（Web端）
 │   ├── utils/                 # 工具函数
-│   │   └── token.ts          # Token 存取（双平台适配）
+│   │   └── token.ts          # Token 存取（web 用 sessionStorage；小程序用 uni.*StorageSync，各工程一份）
 │   ├── styles/                # 全局样式
 │   └── assets/                # 静态资源
 └── ...
@@ -170,12 +166,12 @@ frontend/[子系统名]/
 - **设计模式**：策略模式（可互换实现）+ 简单工厂（配置驱动创建）+ 适配器模式（多数据源适配同一契约）
 - **类型安全**：`request<T>()` 泛型请求，`PaginationParams`/`PaginatedResponse<T>` 分页类型，`RequestConfig<TData>` 请求配置
 - **枚举规范**：所有枚举使用 `enum` 关键字 + JSDoc 注释，禁止 union type 替代
-- **适配器**：Web 端使用 Axios（`adapter.web.ts`），移动端使用 uni.request（`adapter.uni.ts`），条件编译自动选择
-- **端点组织**：前端按工程分端（`frontend/web/` 管理后台、`frontend/minigram/` 小程序是独立工程），工程内 `api/` 扁平——接口 `api/modules/{module}.ts`、契约 `api/interfaces/{module}.ts`、DTO `api/types/{module}.ts`、通用类型 `api/types/common.ts`/`enums.ts`，不按端分子目录；端由工程决定，对应后端 Controller 目录
+- **适配器**：web 工程用 Axios（`adapter.web.ts`），小程序工程用 uni.request（`adapter.uni.ts`）；各工程一份 `request.ts`，不做条件编译切换
+- **端点组织**：前端按工程分端（`frontend/web/` 管理后台、`frontend/minigram/` 小程序是独立工程），契约层照各工程的既有布局——web：`api/modules/manager/{module}.ts`、`api/interfaces/{module}.ts`、`api/types/{module}.ts`；小程序：`api/modules/{entity}Api.ts`、`api/interfaces/{entity}Api.ts`、`api/types/{entity}.ts`；通用类型 `api/types/common.ts`（web 另有 `enums.ts`）；端由工程决定，对应后端 Controller 目录
 - **路径**：`/api/{endpoint}/{模块名}/{操作}`，`{endpoint}` 由工程所属端决定（admin 工程=`manager`、小程序工程=`app`、第三方=`third`），是工程级常量
 - **字段命名强制 snake_case**：所有 API 入参、出参、Mock 数据的字段名必须使用 `snake_case`（`user_name`, `order_id`, `created_at`），与后端 DTO 保持一致，**禁止使用 camelCase**
 - **响应**：直接返回数据或 `PaginatedResponse<T>`，HTTP 状态码表达结果，禁止 `code` 字段
-- **认证**：`api/modules/auth.ts` 使用 ThirdNet 应用加密认证（HMAC-SM3 Basic 签名）（**非 IdentityServer `/connect/token`**）；`utils/token.ts` 双平台 Token 管理
+- **认证**：web（`api/modules/manager/auth.ts`）登录走 `public-login` / `public-refresh`（不做 Basic 签名）；小程序（`api/modules/authApi.ts`）走 `/api/app/auth/*`，AppBasic 签名由 `adapter.uni.ts` 注入。均**非 IdentityServer `/connect/token`**；`utils/token.ts` 各工程一份
 - **无缝切换**：`.env` 中 `VITE_MOCK_ENABLED=true/false` 控制，业务代码零修改
 
 ### 演示模式控制

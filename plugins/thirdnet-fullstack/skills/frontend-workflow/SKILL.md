@@ -2,12 +2,12 @@
 name: frontend-workflow
 description: >
   前端开发工作流程与规范：需求澄清、文档驱动（plan/changelog/spec）、演示模式控制、技术栈强制分工。
-  微信小程序/C 端移动应用一律 uniapp + Vant（禁止原生小程序、Taro）；管理后台（Admin）与用户 Web 一律
+  微信小程序/C 端移动应用一律 ThirdNet 小程序模板（uni-app：create-thirdnet-uniapp + uniapp-template-setup，禁止原生小程序、Taro）；管理后台（Admin）与用户 Web 一律
   thirdnet Vue 栈（create-thirdnet-admin + Element Plus）；后端 .NET 由 backend-workflow 负责。
   当执行前端开发任务时必须使用，尤其是新建前端项目、创建页面规格、生成 changelog/viewer、校验交付物。
 license: MIT
 metadata:
-  version: "2.7.1"
+  version: "2.8.0"
   author: thirdnet
 ---
 # 前端开发工作流
@@ -24,13 +24,13 @@ metadata:
 
 | 目标平台                                   | 强制技术栈                                              | 创建方式                                                                                   |
 | ------------------------------------------ | ------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| 微信小程序 / C 端移动应用（H5 + 小程序双端） | **uniapp**（Vue 3.4 + Vite 5 + Pinia 2；组件库双端策略：H5 用 Vant 4、微信小程序用 @vant/weapp） | 按 [project-init](references/project-init.md) 用官方 `uni-preset-vue`（vite-ts）模板创建，禁止其他方案 |
+| 微信小程序 / C 端移动应用（H5 + 小程序双端） | **ThirdNet 小程序模板**（uni-app：Vue 3.4 + Vite 5 + Pinia 2） | `uniapp-template-setup` 技能 + `create-thirdnet-uniapp` 模板安装，禁止手动搭建（含官方 `uni-preset-vue`、原生小程序、Taro） |
 | 管理后台 / 用户 Web（Admin）                | **thirdnet Vue 栈**（Vue 3.5 + Vite 8 + Element Plus）   | `admin-template-setup` 技能 + `create-thirdnet-admin` 模板安装，禁止手动搭建                 |
 | 后端 API / 服务                             | **.NET 10 微服务**（thirdnet 模板）                      | `backend-workflow` 技能 + `dotnet new thirdnet-admin`，不属于前端技能范围                     |
 
 **禁止项**：
 
-- 小程序**禁止**使用原生微信小程序、Taro、mpvue、Remax 或任何非 uniapp 方案——代码必须同时编译 H5 与 `mp-weixin` 两个目标
+- 小程序**必须**由 `create-thirdnet-uniapp` 模板创建（见 `uniapp-template-setup`），**禁止**用原生微信小程序、Taro、mpvue、Remax 或任何非 uniapp 方案手搭——代码必须同时编译 H5 与 `mp-weixin` 两个目标
 - Admin / Web 工程**禁止** `npm create vite` 从零手动搭建——必须走 `create-thirdnet-admin` 模板
 - 所有前端工程**禁止**引入本表之外的框架（React / Angular 等；3D 数字孪生场景的 Three.js 由 `thirdnet-fullstack:thirdnet-digital-twin` 技能豁免，仅经该技能引入）
 
@@ -55,7 +55,7 @@ metadata:
 - **简单优先** —— 最少代码、无推测设计，不为假设的未来需求预留扩展
 - **精准修改** —— 只改必须改的，匹配现有风格，不做附带清理
 - **目标驱动执行** —— 定义成功标准，每步验证是否向目标推进
-- **模板功能代码保护** —— → 模板内置模块（`src/views/system/`、`src/views/api/`、`src/api/modules/`、`src/mock/data/`、`src/router/`、`src/stores/auth.ts`、`src/utils/token.ts`、`src/api/adapter.web.ts` 等）业务逻辑受保护、不可修改，仅允许 `<style scoped>` 视觉调整；扩展业务应新建独立模块。其中 `src/api/modules/`、`src/mock/data/`：目录内模板已有文件不可修改，新增业务模块文件时可在这些目录内新建文件（见 `admin-template-setup` CRUD 指南）。详见 `admin-template-setup`「核心原则」。
+- **模板功能代码保护** —— → 模板内置模块（`src/views/system/`、`src/views/api/`、`src/api/modules/`、`src/mock/data/`、`src/router/`、`src/stores/auth.ts`、`src/utils/token.ts`、`src/api/adapter.web.ts` 等）业务逻辑受保护、不可修改，仅允许 `<style scoped>` 视觉调整；扩展业务应新建独立模块。其中 `src/api/modules/`、`src/mock/data/`：目录内模板已有文件不可修改，新增业务模块文件时可在这些目录内新建文件（见 `admin-template-setup` CRUD 指南）。详见 `admin-template-setup`「核心原则」。小程序模板同理：受保护模块清单（8 个内置页面、5 个内置契约模块、`tracker/`、`bootstrap/`、`api/adapter.uni.ts`、`utils/`、`styles/tokens.ts`）见 `uniapp-template-setup`「核心原则」。
 
 ## 代码注释规范
 
@@ -88,15 +88,17 @@ metadata:
 | ------------------------------------------------- | ----------------------------------------------- |
 | 新建 Admin 管理后台前端项目（脚手架安装）           | `thirdnet-fullstack:admin-template-setup`        |
 | 开发 Admin 模板中的新 CRUD 页面                     | `thirdnet-fullstack:admin-template-setup`（阅读 CRUD 指南） |
+| 新建小程序 / C 端移动应用项目（脚手架安装）         | `thirdnet-fullstack:uniapp-template-setup`      |
+| 在小程序模板里新增页面、API 模块、埋点、主题样式     | `thirdnet-fullstack:uniapp-template-setup`（阅读页面开发指南） |
 | 创建或修改任何 `.vue` / `.ts` / `.tsx` 文件       | `thirdnet-fullstack:vue-best-practices`          |
 | 创建或修改任何 API 模块（`api/**/*.ts`）          | `thirdnet-fullstack:api-typescript-spec`         |
 | 创建或修改任何 Pinia Store（`stores/**/*.ts`）    | `thirdnet-fullstack:vue-pinia-best-practices`    |
 | 创建或修改路由配置（`router/**/*.ts`，**仅 Web 工程**） | `thirdnet-fullstack:vue-router-best-practices`   |
-| 编写 CSS/SCSS 或落地 Apple 风格视觉系统（配色/排版/间距/组件规范） | `thirdnet-fullstack:design-apple`                |
+| 编写 CSS/SCSS 或落地 Apple 风格视觉系统（配色/排版/间距/组件规范；小程序工程的样式由 `uniapp-template-setup` 约束——只用 `--tn-*` token） | `thirdnet-fullstack:design-apple`（Web 工程；小程序工程改调 `uniapp-template-setup`）                |
 | 新建页面/组件时确定设计方向和创意风格               | `thirdnet-fullstack:frontend-design`             |
 | 功能开发完成后 / 交付前全栈审查（编码后）            | `thirdnet-fullstack:fullstack-review`（Stop Hook 强制） |
 
-> **小程序路由例外**：uniapp 工程（`frontend/minigram/`）**没有 `src/router/`，禁止使用 vue-router**——路由由根目录 `pages.json` 声明，跳转用 `uni.navigateTo` / `uni.redirectTo` / `uni.reLaunch` 等 API。`vue-router-best-practices` 仅适用于 Web 工程（`frontend/web/` 等）。
+> **小程序路由例外**：uniapp 工程（`frontend/minigram/`）**没有 `src/router/`，禁止使用 vue-router**——路由由 `src/pages.json` 声明，跳转用 `uni.navigateTo` / `uni.redirectTo` / `uni.reLaunch` 等 API。`vue-router-best-practices` 仅适用于 Web 工程（`frontend/web/` 等）。
 
 ### 按需技能
 
@@ -129,9 +131,10 @@ metadata:
 
 确认后直接按 [project-init](references/project-init.md) 中的 Admin 路径，调用 `admin-template-setup` 技能执行安装。
 
+**小程序模板项目创建**同样是简化确认：一次 `AskUserQuestion` 确认 `--brand`（应用名）与 `--api-target`（开发环境后端地址，默认 `http://localhost:5000`，可直接用默认值），随后调用 `uniapp-template-setup` 在 `frontend/` 内以项目名 `minigram` 创建。
+
 **此例外不适用于以下场景**（这些场景仍须执行完整澄清流程）：
-- 在已有 Admin 项目上新增业务页面或模块
-- 创建用户端/小程序项目
+- 在已有项目（Admin 或小程序模板）上新增业务页面或模块
 - 修改或扩展现有项目的功能
 
 ### 新功能/新页面需求 —— 必须澄清
@@ -153,8 +156,8 @@ metadata:
 | 3    | 设计风格   | 有设计稿？参考风格？          |
 
 4. 进行多轮提问，直到所有需求和功能均已明确。
-5. **即使你认为已经理解需求，也至少调用一次 AskUserQuestion 确认平台和范围。**（Admin 模板项目创建除外——该场景使用上述简化的一次性品牌参数确认即可）
-6. **框架选型不在澄清范围内**：平台确认后，框架即由「平台技术栈分工总则」锁定（微信小程序/C 端移动 → uniapp + Vant）。第 1 轮澄清平台后，直接向用户**声明**将采用的固定框架，不要把"原生小程序 / Taro / 其他框架"作为选项提供；仅当用户明确反对该总则时才升级讨论。
+5. **即使你认为已经理解需求，也至少调用一次 AskUserQuestion 确认平台和范围。**（Admin 与小程序模板项目创建除外——这两类场景使用上述简化的一次性参数确认即可）
+6. **框架选型不在澄清范围内**：平台确认后，框架即由「平台技术栈分工总则」锁定（微信小程序/C 端移动 → ThirdNet 小程序模板 uni-app）。第 1 轮澄清平台后，直接向用户**声明**将采用的固定框架，不要把"原生小程序 / Taro / 其他框架"作为选项提供；仅当用户明确反对该总则时才升级讨论。
 
 ## 项目结构检查
 
@@ -191,7 +194,7 @@ metadata:
 
 ### 新建项目初始化流程
 
-**前置判断**：管理后台 Web（Admin）→ 调用 `thirdnet-fullstack:admin-template-setup` 技能用 `create-thirdnet-admin` 创建（在 `frontend/` 目录内执行、项目名传 `web`），**禁止手动搭建**；用户端 / 小程序 → **强制 uniapp + Vant**（见「平台技术栈分工总则」），按手动初始化步骤创建（官方 `uni-preset-vue#vite-ts` 模板，**禁止 `npm create vite` 改造**）。
+**前置判断**：管理后台 Web（Admin）→ 调用 `thirdnet-fullstack:admin-template-setup` 技能用 `create-thirdnet-admin` 创建（在 `frontend/` 目录内执行、项目名传 `web`），**禁止手动搭建**；用户端 / 小程序 → 调用 `thirdnet-fullstack:uniapp-template-setup` 技能用 `create-thirdnet-uniapp` 创建（在 `frontend/` 目录内执行、项目名传 `minigram`），**禁止手动搭建**（不得用官方脚手架或 `npm create vite` 改造）。
 
 完整分步命令、强制文件三件套（changelog.md / viewer.html / marked.min.js，Web 在 `public/`、小程序在 `src/static/`）与页面 specs 生成顺序，见 [project-init](references/project-init.md)（用 Read 打开）。
 
@@ -209,12 +212,12 @@ metadata:
 
 - **版本原则**：使用稳定生产版本（非 RC/beta/alpha），优先 LTS；**TypeScript 强制**——所有代码 `.ts` 扩展名 + `<script setup lang="ts">`，禁止 `.js`
 - **Pinia 版本**：Vue 3.5+ / Vite 8+ 项目用 Pinia 3.x；Vue 3.4 / uniapp 项目用 Pinia 2.x
-- **移动端锁定**：微信小程序一律 uniapp（禁止原生小程序 / Taro / mpvue），开发用 H5 模式、发布 `mp-weixin`，代码须双端兼容
-- 完整版本矩阵、组件双端策略（Vant 4 仅 H5、`@vant/weapp` 仅 mp-weixin + easycom 规则）、文档模板索引（project-spec / page-spec / changelog / markdown-viewer / marked-js / SFC 重构六模板）见 [tech-stack-and-templates](references/tech-stack-and-templates.md)（用 Read 打开）
+- **移动端锁定**：微信小程序一律 ThirdNet 小程序模板（uni-app，由 `create-thirdnet-uniapp` 创建；禁止原生小程序 / Taro / mpvue），开发用 H5 模式、发布 `mp-weixin`，代码须双端兼容；不另引第三方组件库
+- 完整版本矩阵、文档模板索引（project-spec / page-spec / changelog / markdown-viewer / marked-js / SFC 重构六模板）见 [tech-stack-and-templates](references/tech-stack-and-templates.md)（用 Read 打开）
 
 ## 演示模式与生产剥离
 
-`VITE_MOCK_ENABLED` 控制开发/演示模式（`true`=演示走 Mock、`false`=生产走真实 API）；生产构建经 `mockDataStripPlugin` + tree-shaking 自动剥离 Mock。每个页面右上角必须有 HelpBubble（Web 用 `ElPopover`/`QuestionFilled`，移动端用 `uni.showModal` 跨端实现），用 `v-if="MOCK_ENABLED"` 而非 `v-show`；辅助文案须用 `MOCK_ENABLED` 条件守卫让生产构建彻底移除（不能仅靠 `v-if`）。Admin 模板项目例外：使用单一 `.env` 文件，详见 `admin-template-setup`。
+`VITE_MOCK_ENABLED` 控制开发/演示模式（`true`=演示走 Mock、`false`=生产走真实 API）；生产构建经 `mockDataStripPlugin` + tree-shaking 自动剥离 Mock。每个页面右上角必须有 HelpBubble（Web 用 `ElPopover`/`QuestionFilled`，移动端用 `uni.showModal` 跨端实现），用 `v-if="MOCK_ENABLED"` 而非 `v-show`；辅助文案须用 `MOCK_ENABLED` 条件守卫让生产构建彻底移除（不能仅靠 `v-if`）。Admin 模板项目例外：使用单一 `.env` 文件，详见 `admin-template-setup`；小程序模板的帮助入口文案集中在 `src/config/helpTexts.ts`，三模式 env（development / prototype 开、production 关）见 `uniapp-template-setup`。
 
 > 完整 `mockDataStripPlugin` 源码、tree-shaking 原理与文案剥离代码示例见 `api-typescript-spec` 的 [mock-stripping.md](../api-typescript-spec/references/mock-stripping.md)。
 
@@ -226,7 +229,7 @@ metadata:
 
 所有可交互按钮必须具备防重复点击机制：
 
-- **API 调用按钮（表单提交/删除确认等）** → Loading + disabled（点击即 disable，`try/finally` 恢复，`loading`/`disabled` 绑同一变量）—— Web 用 `:loading`/`:disabled`，移动端 Vant 同理可加 `loading-text`
+- **API 调用按钮（表单提交/删除确认等）** → Loading + disabled（点击即 disable，`try/finally` 恢复，`loading`/`disabled` 绑同一变量）—— Web 与小程序都用 `:loading`/`:disabled`（绑同一变量）
 - **搜索输入/筛选切换** → 防抖 Debounce（300-500ms）
 - **导出/下载、纯前端 Tab 切换** → 节流 Throttle（300-1000ms）
 
@@ -248,7 +251,7 @@ metadata:
 
 ## 项目结构
 
-前端项目统一在工作区根 `frontend/` 下，**按工程分端**：`frontend/web/`（Web，Element Plus）与 `frontend/minigram/`（小程序，uniapp 强制）。工程内 `src/` 扁平组织：`api/`（types/ + interfaces/ + modules/ + adapter + request）、`mock/`（api/ + data/，与 API 模块一一对应）、`stores/`、`router/`（**仅 Web 工程**——uniapp 无 vue-router，路由在 `src/pages.json`）、`views/`（Web）或 `pages/`（移动端）、`components/`、`composables/`、`styles/`；changelog 三件套 Web 放 `public/`、小程序放 `src/static/`。
+前端项目统一在工作区根 `frontend/` 下，**按工程分端**：`frontend/web/`（Web，Element Plus）与 `frontend/minigram/`（小程序，ThirdNet 小程序模板）。工程内 `src/` 组织：`api/`（types/ + interfaces/ + modules/ + adapter + request；web 的 Real + 工厂在 `modules/manager/`，小程序用 `{entity}Api.ts` 扁平命名）、`mock/`（api/ + data/，与 API 模块一一对应）、`stores/`、`router/`（**仅 Web 工程**——uniapp 无 vue-router，路由在 `src/pages.json`）、`views/`（Web）或 `pages/`（移动端）、`components/`、`composables/`、`styles/`；changelog 三件套 Web 放 `public/`、小程序放 `src/static/`。
 
 完整目录树与结构适配规则（保留内部目录模式、任何结构偏差记录进 spec.md）见 [project-structure](references/project-structure.md)（用 Read 打开）。
 
@@ -262,14 +265,14 @@ metadata:
 - [ ] changelog.md 已记录本次变更
 - [ ] 涉及的页面均有对应的 `specs/{页面名}.md`
 - [ ] 编码前已调用所有相关技能
-- [ ] 未修改模板内置模块的业务逻辑代码（admin 模板项目：system/、api/ 视图的 script 逻辑及对应 API/Mock 文件保持原样）
+- [ ] 未修改模板内置模块的业务逻辑代码（admin 模板项目：system/、api/ 视图的 script 逻辑及对应 API/Mock 文件保持原样；小程序模板项目：内置页面与 `tracker/`、`bootstrap/`、`adapter.uni.ts`、`utils/` 等受保护模块保持原样，清单见 `uniapp-template-setup`）
 
 ### 代码规范
 
 - [ ] 所有文件使用 TypeScript（`.ts` / `<script setup lang="ts">`），无 `.js` 文件
 - [ ] 枚举使用 `enum` 关键字 + JSDoc，无 union type 或 const object
 - [ ] API 模块遵循策略工厂模式（`IXxxApi` + `RealXxxApi` + `MockXxxApi` + `createXxxApi()`）
-- [ ] 每个页面右上角有 HelpBubble，使用 `v-if` 而非 `v-show`
+- [ ] 每个页面右上角有 HelpBubble，使用 `v-if` 而非 `v-show`（小程序模板的帮助入口文案在 `src/config/helpTexts.ts`）
 - [ ] 开发辅助文案（HelpBubble content、操作提示等）使用 `MOCK_ENABLED` 守卫，生产构建不含这些字符串
 - [ ] 所有可交互按钮具备防重复点击机制（API 按钮：Loading + disabled；其他：防抖/节流）
 - [ ] API 调用按钮使用 `try/finally` 确保 loading 状态恢复
@@ -283,15 +286,18 @@ metadata:
 
 ### 移动端额外检查（仅 minigram / uniapp 项目）
 
-- [ ] **工程骨架校验（硬门槛）**：`src/manifest.json` 与 `src/pages.json` 存在（uni-preset-vue Vite 模板默认在 `src/` 下；若为团队私有模板放项目根亦可，二者其一），且 `package.json` 含 `@dcloudio/uni-app` 依赖——缺任一项说明初始化未走 uniapp 模板，**停止交付，按 [project-init](references/project-init.md) 用 uni-preset-vue 模板重建**
+- [ ] **工程骨架校验（硬门槛）**：模板标志齐全——`.template-version.json`（`templateIdentity` 为 `ThirdNet.Uniapp.Minigram`）、`src/api/adapter.uni.ts`、`src/bootstrap/authBootstrap.ts`、`src/tracker/tracker.ts`、`src/manifest.json`、`src/pages.json`——缺任一项说明不是由 `create-thirdnet-uniapp` 创建的工程，**停止交付，按 [project-init](references/project-init.md) 用模板重新创建**
 - [ ] 未使用 vue-router（uniapp 路由走 `pages.json` + `uni.navigateTo` / `uni.reLaunch`）
 - [ ] 使用 `uni.xxx` 替代 `window`/`document`，无直接 DOM 操作
 - [ ] H5 专有功能使用 `#ifdef H5` 条件编译
+- [ ] 新页面已在 `src/pages.json` 注册，且 `src/tracker/pageTitles.ts` 的路由→名称映射已同步
+- [ ] 颜色只用 `--tn-*` token（`styles/tokens.ts`），无硬编码色值
+- [ ] 发布构建命令不带 `:proto`（用 `build:h5` / `build:mp-weixin`）
 
 ### 文件结构
 
 - [ ] 页面组件在 `src/views/`（Web）或 `src/pages/`（移动端）
-- [ ] API 模块在 `src/api/modules/` 下扁平组织（前端按工程分端，工程内不按端分组）
+- [ ] API 模块落点照所在工程的既有布局（web：`src/api/modules/manager/`；小程序：`src/api/modules/{entity}Api.ts`），不按端再分组
 - [ ] Mock 数据在 `src/mock/data/` 下与 API 模块一一对应
 - [ ] Store 在 `src/stores/`；路由在 `src/router/`（仅 Web 工程——uniapp 工程路由在根 `pages.json`）
 
