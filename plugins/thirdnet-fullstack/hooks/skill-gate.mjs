@@ -9,6 +9,7 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import crypto from 'crypto';
+import { fileURLToPath } from 'node:url';
 
 const mode = process.argv[2] || '';
 const BS = String.fromCharCode(92);
@@ -18,15 +19,24 @@ function readStdinSync() {
   try { return fs.readFileSync(0, 'utf8'); } catch { return ''; }
 }
 
-// 从会话 transcript 收集 Skill 工具调用记录（含 sidechain 子代理），返回 Set<skill 名>；不可读返回 null（调用方 fail-open）
+// 从会话 transcript 收集 Skill 工具调用记录（含 sidechain 子代理），返回 Set<skill 名>；
+// 不可读或无法核验返回 null（调用方 fail-open）。
 // 长会话优化：按文件偏移增量解析——已解析偏移与结果缓存于 tmpdir（按 transcript 路径哈希）；
 // transcript 变小（轮转/新会话复用路径）或缓存不可用时回退全量解析；末行无换行结尾且无法整体解析时
 // 视为并发追加中的撕裂行，不纳入解析、不推进偏移（下次重读）。任何异常 fail-open。
+// 「无法核验」的两种形态同样 fail-open，且不写缓存（避免为「每次调用路径都不同」的 harness 在
+// tmpdir 留下空缓存文件）：① 文件存在但内容为空；② 内容非空但没有任何一行可识别（格式未知）。
+// 典型场景：ZCode 每次调用钩子都新建一个 0 字节的临时 transcript.jsonl（用完即删）——既无从核验
+// 技能调用，也不应一律拦截。Claude Code 的会话 transcript 在任何工具调用前至少含首条用户消息，
+// 不会出现这两种形态，拦截语义不变。已有缓存结果（start > 0）时，新增内容无法识别则沿用缓存
+// 集合，不 fail-open。
 function parseSkillCallsFromText(text, called) {
+  let recognized = 0;
   for (const line of text.split('\n')) {
     let parsed = null;
     try { parsed = JSON.parse(line); } catch { parsed = null; }
     if (parsed) {
+      recognized++;
       (function walk(o, depth) {
         if (!o || depth > 8) return;
         if (Array.isArray(o)) { for (const it of o) walk(it, depth + 1); return; }
@@ -40,9 +50,13 @@ function parseSkillCallsFromText(text, called) {
       })(parsed, 0);
     } else if (line.includes('"Skill"')) {
       const m = line.match(/"name": *"Skill" *[,}].{0,120}?"skill": *"([^"]+)"/s);
-      if (m) called.add(m[1]);
+      if (m) {
+        called.add(m[1]);
+        recognized++;
+      }
     }
   }
+  return recognized;
 }
 
 function collectSkillCalls(transcriptPath) {
@@ -79,18 +93,21 @@ function collectSkillCalls(transcriptPath) {
   } catch { return null; }
 
   let end = size;
+  let recognized = 0;
   if (!text.endsWith('\n')) {
     const cut = text.lastIndexOf('\n');
     const body = cut >= 0 ? text.slice(0, cut + 1) : '';
     const tail = cut >= 0 ? text.slice(cut + 1) : text;
     let tailOk = false;
     try { JSON.parse(tail); tailOk = true; } catch { tailOk = false; }
-    parseSkillCallsFromText(body, called);
-    if (tailOk) parseSkillCallsFromText(tail, called);
+    recognized += parseSkillCallsFromText(body, called);
+    if (tailOk) recognized += parseSkillCallsFromText(tail, called);
     else end = start + Buffer.byteLength(body, 'utf8'); // 撕裂行不推进偏移
   } else {
-    parseSkillCallsFromText(text, called);
+    recognized = parseSkillCallsFromText(text, called);
   }
+  // 无法核验（内容为空 / 无任何可识别行）且没有可沿用的缓存结果：fail-open，不写缓存
+  if (recognized === 0 && start === 0) return null;
   try { fs.writeFileSync(cacheFile, JSON.stringify({ size: end, set: [...called] })); } catch { /* 缓存写失败不影响本次结果 */ }
   return called;
 }
@@ -100,7 +117,7 @@ const has = (called, name) => called.has(name) || called.has('thirdnet-fullstack
 // ---- 路径 → 必需技能（与 backend-workflow / frontend-workflow 技能路由表对齐）----
 // 后端：Controller/Service/DTO/DI 注册（Startup.cs 第 9 步）→ net-api-developer；cache/job 匹配收紧为目录段或文件名后缀，避免子串误命中（如 *.Cache.csproj）
 function requiredBackendSkills(p) {
-  const s = p.toLowerCase();
+  const s = norm(p).toLowerCase();
   const out = new Set();
   if (/program\.cs$/.test(s)) out.add('net-microservice-generator');
   if (s.includes('controller') || ['services/', 'dtos/'].some(k => s.includes(k)) || /startup\.cs$/.test(s)) out.add('net-api-developer');
@@ -114,7 +131,7 @@ function requiredBackendSkills(p) {
 
 // 返回元素为字符串（必需技能）或 { anyOf: [...], hint }（组内任一已加载即满足）
 function requiredFrontendSkills(p, isWrite) {
-  const s = p.toLowerCase();
+  const s = norm(p).toLowerCase();
   const out = [];
   if (/\.(vue|ts|tsx)$/.test(s)) out.push('vue-best-practices');
   if (s.includes('api/') || s.includes('mock/')) out.push('api-typescript-spec');
@@ -239,4 +256,20 @@ function main() {
   }
 }
 
-try { main(); } catch { /* fail-open */ }
+
+// 入口守卫：仅在被 node 直接执行时运行 main()（hooks.json 以 `node <本文件> --pre|--post` 调用，行为不变）；
+// 被 node:test import 时不执行，纯函数可被测试。
+function isDirectRun() {
+  try {
+    const entry = process.argv[1];
+    if (!entry) return false;
+    const same = a => (process.platform === 'win32' ? a.toLowerCase() : a);
+    return same(path.resolve(entry)) === same(path.resolve(fileURLToPath(import.meta.url)));
+  } catch { return false; }
+}
+
+if (isDirectRun()) {
+  try { main(); } catch { /* fail-open */ }
+}
+
+export { requiredBackendSkills, requiredFrontendSkills, collectSkillCalls, parseSkillCallsFromText };
