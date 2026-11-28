@@ -19,7 +19,7 @@ thirdnet-dev/
 
 marketplace 还声明了若干外部插件（superpowers / supabase-postgres-best-practices / ui-ux-pro-max / webapp-testing），不在本仓库内。其中 superpowers / ui-ux-pro-max 按仓库根 URL source 引用（跟随上游插件名）；supabase-postgres-best-practices / webapp-testing 使用 git-subdir source 直指上游仓库的技能子目录（上游已将它们并入插件集合、不再单独暴露插件名，git-subdir + strict:false + 内联 skills 可绕过上游清单按名解析）。
 
-thirdnet-fullstack 另引用 6 个外部技能（不在本仓库内，使用前须安装）：`vue-best-practices` / `vue-pinia-best-practices` / `vue-router-best-practices` / `vue-jsx-best-practices` / `create-adaptable-composable`（vuejs-ai/skills，按仓库根 URL source 引用并带 `strict: false`——上游仓库没有 `plugin.json`，若按名解析装不上则回退为 git-subdir）与 `frontend-design`（anthropics/skills 的 `skills/frontend-design`，git-subdir）。外部技能的调用名是 `插件名:技能名`（如 `vue-best-practices:vue-best-practices`）。ThirdNet 对外部技能的适用范围约定不写进上游内容，统一放在 `frontend-workflow` 的「ThirdNet 覆盖约定」表与各域自有技能里，冲突以自有技能为准。
+thirdnet-fullstack 另引用 6 个外部技能（不在本仓库内，使用前须安装）：`vue-best-practices` / `vue-pinia-best-practices` / `vue-router-best-practices` / `vue-jsx-best-practices` / `create-adaptable-composable`（vuejs-ai/skills）与 `frontend-design`（anthropics/skills）。6 条都是 git-subdir source 直指 `skills/<技能名>` 并带 `strict: false` + 内联 skills——上游仓库没有 `plugin.json`；vuejs-ai 的仓库根对应的是含 8 个技能的合集 `vue-skills-bundle`，按仓库根 URL 引用会把整个合集带进来，所以不能写成仓库根。外部技能的调用名是 `插件名:技能名`（如 `vue-best-practices:vue-best-practices`）。ThirdNet 对外部技能的适用范围约定不写进上游内容，统一放在 `frontend-workflow` 的「ThirdNet 覆盖约定」表与各域自有技能里，冲突以自有技能为准。
 
 ## 核心架构（需读多文件才能理解的大图）
 
@@ -61,7 +61,7 @@ thirdnet-fullstack 另引用 6 个外部技能（不在本仓库内，使用前�
 3. `.claude-plugin/marketplace.json` 中 `thirdnet-fullstack` 条目的 `version`（重大变更还需同步顶层 `metadata.version`）
 4. `plugins/thirdnet-fullstack/README.md` 版本行与仓库根 `CLAUDE.md` 的版本引用（发版断言会检查）
 
-每次同步在 `plugins/thirdnet-fullstack/.claude-plugin/CHANGELOG.md` 记录条目。发版前运行 `node scripts/check-layout.mjs`：断言各本地插件的钩子位于插件根 `hooks/hooks.json`——Claude Code 不读取 `.claude-plugin/hooks/`（thirdnet-fullstack ≤2.55.1 曾因此整组钩子静默失效）；并断言 thirdnet-fullstack 版本号在 plugin.json / marketplace 条目 / 协调技能 frontmatter / README / 仓库根 CLAUDE.md 五处一致。另断言合规门的外部技能名单（`skill-gate.mjs` 的 `EXTERNAL_SKILLS`）在 marketplace.json 里都有外部条目，且 `skills/` 下无残留副本。
+每次同步在 `plugins/thirdnet-fullstack/.claude-plugin/CHANGELOG.md` 记录条目。发版前运行 `node scripts/check-layout.mjs`：断言各本地插件的钩子位于插件根 `hooks/hooks.json`——Claude Code 不读取 `.claude-plugin/hooks/`（thirdnet-fullstack ≤2.55.1 曾因此整组钩子静默失效）；并断言 thirdnet-fullstack 版本号在 plugin.json / marketplace 条目 / 协调技能 frontmatter / README / 仓库根 CLAUDE.md 五处一致。另断言合规门的外部技能名单（`skill-gate.mjs` 的 `EXTERNAL_SKILLS`）在 marketplace.json 里都有外部条目，且 `skills/` 下无残留副本；清单里所有对象形 `source` 的条目须为 `git-subdir`（含 url/path/ref）或 `url`（含 url/ref）形态，条目级 `strict` 若出现须为布尔（纯规则在 `scripts/check-layout-rules.mjs`，测试 `scripts/check-layout.test.mjs` 在仓库副本上做变异验证）。
 
 ## 技能体系（24 个自有技能，统一 thirdnet-fullstack: 命名空间；另有 6 个外部技能经插件市场引用）
 
@@ -83,7 +83,8 @@ thirdnet-fullstack 另引用 6 个外部技能（不在本仓库内，使用前�
 
 ```bash
 node --test plugins/thirdnet-fullstack/hooks/skill-gate.test.mjs   # 钩子路由 / 五件套配套检查 / 入口守卫用例
-node scripts/check-layout.mjs                                      # 发版前：钩子位置 + 版本号五处同步 + 外部技能名单一致性
+node --test scripts/check-layout.test.mjs                          # 发版断言：外部条目 source 结构纯规则 + 仓库副本变异后运行脚本
+node scripts/check-layout.mjs                                      # 发版前：钩子位置 + 版本号五处同步 + 外部技能名单一致性 + 外部条目结构
 ```
 
 本仓库无构建系统。可执行脚本有两处：数字孪生技能下的 Python 工具（位于 `plugins/thirdnet-fullstack/skills/thirdnet-digital-twin/scripts/`）与 Token 统计脚本（`plugins/thirdnet-fullstack/skills/token-usage-analysis/scripts/analyze_token_usage.py`，仅标准库）。数字孪生工具：

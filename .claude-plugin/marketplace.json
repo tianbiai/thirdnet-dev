@@ -103,8 +103,9 @@
       "author": { "name": "vuejs-ai", "url": "https://github.com/vuejs-ai" },
       "category": "development",
       "strict": false,
-      "source": { "source": "url", "url": "https://github.com/vuejs-ai/skills.git", "ref": "main" },
-      "homepage": "https://github.com/vuejs-ai/skills"
+      "source": { "source": "git-subdir", "url": "https://github.com/vuejs-ai/skills.git", "path": "skills/vue-best-practices", "ref": "main" },
+      "skills": ["./"],
+      "homepage": "https://github.com/vuejs-ai/skills/tree/main/skills/vue-best-practices"
     },
     {
       "name": "vue-pinia-best-practices",
@@ -112,8 +113,9 @@
       "author": { "name": "vuejs-ai", "url": "https://github.com/vuejs-ai" },
       "category": "development",
       "strict": false,
-      "source": { "source": "url", "url": "https://github.com/vuejs-ai/skills.git", "ref": "main" },
-      "homepage": "https://github.com/vuejs-ai/skills"
+      "source": { "source": "git-subdir", "url": "https://github.com/vuejs-ai/skills.git", "path": "skills/vue-pinia-best-practices", "ref": "main" },
+      "skills": ["./"],
+      "homepage": "https://github.com/vuejs-ai/skills/tree/main/skills/vue-pinia-best-practices"
     },
     {
       "name": "vue-router-best-practices",
@@ -121,8 +123,9 @@
       "author": { "name": "vuejs-ai", "url": "https://github.com/vuejs-ai" },
       "category": "development",
       "strict": false,
-      "source": { "source": "url", "url": "https://github.com/vuejs-ai/skills.git", "ref": "main" },
-      "homepage": "https://github.com/vuejs-ai/skills"
+      "source": { "source": "git-subdir", "url": "https://github.com/vuejs-ai/skills.git", "path": "skills/vue-router-best-practices", "ref": "main" },
+      "skills": ["./"],
+      "homepage": "https://github.com/vuejs-ai/skills/tree/main/skills/vue-router-best-practices"
     },
     {
       "name": "vue-jsx-best-practices",
@@ -130,8 +133,9 @@
       "author": { "name": "vuejs-ai", "url": "https://github.com/vuejs-ai" },
       "category": "development",
       "strict": false,
-      "source": { "source": "url", "url": "https://github.com/vuejs-ai/skills.git", "ref": "main" },
-      "homepage": "https://github.com/vuejs-ai/skills"
+      "source": { "source": "git-subdir", "url": "https://github.com/vuejs-ai/skills.git", "path": "skills/vue-jsx-best-practices", "ref": "main" },
+      "skills": ["./"],
+      "homepage": "https://github.com/vuejs-ai/skills/tree/main/skills/vue-jsx-best-practices"
     },
     {
       "name": "create-adaptable-composable",
@@ -139,8 +143,9 @@
       "author": { "name": "vuejs-ai", "url": "https://github.com/vuejs-ai" },
       "category": "development",
       "strict": false,
-      "source": { "source": "url", "url": "https://github.com/vuejs-ai/skills.git", "ref": "main" },
-      "homepage": "https://github.com/vuejs-ai/skills"
+      "source": { "source": "git-subdir", "url": "https://github.com/vuejs-ai/skills.git", "path": "skills/create-adaptable-composable", "ref": "main" },
+      "skills": ["./"],
+      "homepage": "https://github.com/vuejs-ai/skills/tree/main/skills/create-adaptable-composable"
     },
     {
       "name": "frontend-design",
