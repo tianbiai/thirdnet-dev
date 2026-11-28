@@ -10,6 +10,7 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import {
   collectSkillCalls,
+  has,
   requiredFrontendSkills,
   companionPaths,
   isFunctionalFrontendPath,
@@ -38,6 +39,21 @@ function runPost(input) {
   assert.equal(r.status, 0, r.stderr)
   return r.stdout.trim() ? JSON.parse(r.stdout) : null
 }
+
+// 以钩子的真实调用方式跑一次 --pre，返回 { status, out, reason }（Edit 不触发新建页面的任一技能组）
+function runPre(cwd, file_path, transcript, tool_name = 'Write') {
+  const r = spawnSync(process.execPath, [HOOK, '--pre'], {
+    input: JSON.stringify({ tool_name, cwd, tool_input: { file_path }, transcript_path: transcript }),
+    encoding: 'utf8',
+  })
+  const out = r.stdout.trim()
+  return { status: r.status, out, reason: out ? JSON.parse(out).reason : '' }
+}
+
+// 一行可被钩子识别的 Skill 调用记录
+const skillCall = name => JSON.stringify({ type: 'assistant', message: { content: [
+  { type: 'tool_use', name: 'Skill', input: { skill: name } },
+] } }) + '\n'
 
 // 与脚本内缓存文件名同一算法
 const cacheFile = (t) => path.join(os.tmpdir(),
@@ -71,9 +87,12 @@ test('内容非空但无任何可识别行：同样 fail-open 且不写缓存', 
 
 test('能识别 Skill 调用（裸名与前缀名）', (t) => {
   const file = tempTranscript(t, JSON.stringify({ type: 'assistant', message: { content: [
-    { type: 'tool_use', name: 'Skill', input: { skill: 'thirdnet-fullstack:vue-best-practices' } },
+    { type: 'tool_use', name: 'Skill', input: { skill: 'vue-best-practices:vue-best-practices' } },
+    { type: 'tool_use', name: 'Skill', input: { skill: 'api-typescript-spec' } },
   ] } }) + '\n')
-  assert.ok(collectSkillCalls(file).has('thirdnet-fullstack:vue-best-practices'))
+  const called = collectSkillCalls(file)
+  assert.ok(called.has('vue-best-practices:vue-best-practices'))
+  assert.ok(called.has('api-typescript-spec'))
 })
 
 test('反斜杠与正斜杠路径得到相同的路由', () => {
@@ -122,9 +141,6 @@ test('--pre 端到端：小程序新建页面未加载技能时阻断并点名 u
     })
     return { status: r.status, out: r.stdout.trim() }
   }
-  const skillCall = name => JSON.stringify({ type: 'assistant', message: { content: [
-    { type: 'tool_use', name: 'Skill', input: { skill: name } },
-  ] } }) + '\n'
 
   // transcript 可核验且没有任何 Skill 调用 → 阻断，原因点名首选技能
   fs.writeFileSync(transcript, JSON.stringify({ type: 'user', message: { role: 'user', content: '新增订单页' } }) + '\n')
@@ -135,7 +151,7 @@ test('--pre 端到端：小程序新建页面未加载技能时阻断并点名 u
   assert.ok(reason.includes('vue-best-practices'))
 
   // 加载 vue-best-practices 与 uniapp-template-setup 后放行
-  fs.appendFileSync(transcript, skillCall('thirdnet-fullstack:vue-best-practices') + skillCall('uniapp-template-setup'))
+  fs.appendFileSync(transcript, skillCall('vue-best-practices:vue-best-practices') + skillCall('uniapp-template-setup'))
   const passed = run()
   assert.equal(passed.status, 0)
   assert.equal(passed.out, '')
@@ -272,4 +288,80 @@ test('App 控制器不再被提示缺权限标注', () => {
   assert.equal(needsPermissionWarn('[Authorize(Policy = AppAuthSchemes.AppUserPolicy)]\n[AppAuthGate]\n[HttpPost("list")]'), false)
   assert.equal(needsPermissionWarn('[Authorize]\n[AppUserActive]\n[HttpPost("list")]'), false)
   assert.equal(needsPermissionWarn('[HttpPost("list")]'), true)
+})
+
+// ---- 外部技能调用名（技能由外部插件提供后，调用名为 `插件名:技能名`）----
+
+test('has()：自有技能只认裸名与 thirdnet-fullstack: 前缀，外部技能认裸名与任意其他插件前缀', () => {
+  assert.equal(has(new Set(['net-api-developer']), 'net-api-developer'), true)
+  assert.equal(has(new Set(['thirdnet-fullstack:admin-template-setup']), 'admin-template-setup'), true)
+  assert.equal(has(new Set(['foo:admin-template-setup']), 'admin-template-setup'), false)
+
+  const ext = new Set([
+    'vue-best-practices', 'vue-best-practices:vue-best-practices', 'vue-skills-bundle:vue-pinia-best-practices',
+    'frontend-design:frontend-design',
+  ])
+  assert.equal(has(ext, 'vue-best-practices'), true)
+  assert.equal(has(ext, 'vue-pinia-best-practices'), true)
+  assert.equal(has(ext, 'frontend-design'), true)
+  assert.equal(has(ext, 'vue-router-best-practices'), false)
+
+  // 已失效的旧名：按它调用会失败，失败记录不算已加载
+  assert.equal(has(new Set(['thirdnet-fullstack:vue-best-practices']), 'vue-best-practices'), false)
+  assert.equal(has(new Set(['thirdnet-fullstack:frontend-design']), 'frontend-design'), false)
+  // 先按旧名失败、再按正确名成功 → 放行
+  assert.equal(has(new Set(['thirdnet-fullstack:vue-best-practices', 'vue-best-practices:vue-best-practices']), 'vue-best-practices'), true)
+})
+
+test('--pre 端到端：外部技能带插件前缀的调用名放行（单独安装与合集安装）', (t) => {
+  for (const name of ['vue-best-practices:vue-best-practices', 'vue-skills-bundle:vue-best-practices']) {
+    const dir = slash(tempDir(t, 'gate-ext-'))
+    const transcript = path.join(dir, 'transcript.jsonl')
+    t.after(() => fs.rmSync(cacheFile(transcript), { force: true }))
+    fs.writeFileSync(transcript, skillCall(name))
+    const r = runPre(dir, 'x/frontend/web/src/a.vue', transcript, 'Edit')
+    assert.equal(r.status, 0, name + ' 应放行：' + r.out)
+  }
+})
+
+test('--pre 端到端：frontend-design 的外部调用名满足新建页面的任一技能组', (t) => {
+  const dir = slash(tempDir(t, 'gate-ext-fd-'))
+  const transcript = path.join(dir, 'transcript.jsonl')
+  t.after(() => fs.rmSync(cacheFile(transcript), { force: true }))
+  fs.writeFileSync(transcript, skillCall('vue-best-practices:vue-best-practices') + skillCall('frontend-design:frontend-design'))
+  const r = runPre(dir, 'x/frontend/web/src/views/notice/index.vue', transcript)
+  assert.equal(r.status, 0, r.out)
+})
+
+test('--pre 端到端：自有技能不因陌生插件前缀放行，且任一技能组未满足时阻断原因带安装命令', (t) => {
+  const dir = slash(tempDir(t, 'gate-own-'))
+  const transcript = path.join(dir, 'transcript.jsonl')
+  t.after(() => fs.rmSync(cacheFile(transcript), { force: true }))
+  fs.writeFileSync(transcript, skillCall('vue-best-practices:vue-best-practices') + skillCall('foo:admin-template-setup'))
+  const r = runPre(dir, 'x/frontend/web/src/views/notice/index.vue', transcript)
+  assert.equal(r.status, 2)
+  assert.ok(r.reason.includes('admin-template-setup'))
+  assert.ok(r.reason.includes('/plugin install'))
+  assert.ok(r.reason.includes('@thirdnet-plugins'))
+})
+
+test('--pre 端到端：外部技能未加载时阻断并给出安装命令', (t) => {
+  const dir = slash(tempDir(t, 'gate-hint-'))
+  const transcript = path.join(dir, 'transcript.jsonl')
+  t.after(() => fs.rmSync(cacheFile(transcript), { force: true }))
+  fs.writeFileSync(transcript, JSON.stringify({ type: 'user', message: { role: 'user', content: '改个页面' } }) + '\n')
+  const r = runPre(dir, 'x/frontend/web/src/a.vue', transcript, 'Edit')
+  assert.equal(r.status, 2)
+  assert.ok(r.reason.includes('/plugin install'))
+  assert.ok(r.reason.includes('@thirdnet-plugins'))
+})
+
+test('--pre 端到端：旧名 thirdnet-fullstack: 前缀的外部技能视为未加载，仍阻断', (t) => {
+  const dir = slash(tempDir(t, 'gate-old-'))
+  const transcript = path.join(dir, 'transcript.jsonl')
+  t.after(() => fs.rmSync(cacheFile(transcript), { force: true }))
+  fs.writeFileSync(transcript, skillCall('thirdnet-fullstack:vue-best-practices'))
+  const r = runPre(dir, 'x/frontend/web/src/a.vue', transcript, 'Edit')
+  assert.equal(r.status, 2)
+  assert.ok(r.reason.includes('/plugin install'))
 })

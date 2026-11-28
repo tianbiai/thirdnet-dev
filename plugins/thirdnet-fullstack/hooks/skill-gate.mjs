@@ -4,7 +4,7 @@
 //   skill-gate.mjs --pre   PreToolUse(Write|Edit)：必需技能未加载则 block
 //   skill-gate.mjs --post  PostToolUse(Write|Edit)：机械规范告警（systemMessage，不阻断）
 // stdin：hook 输入 JSON {tool_name, tool_input:{file_path,...}, cwd, transcript_path}
-// 约定：任何异常静默放行（fail-open），与 prompt 版误判放行等价；裸名与 thirdnet-fullstack: 前缀名视为同一技能。
+// 约定：任何异常静默放行（fail-open），与 prompt 版误判放行等价；裸名与 thirdnet-fullstack: 前缀名视为同一技能。外部技能（`EXTERNAL_SKILLS`）另认任意 `插件名:` 前缀，唯独不认已失效的 `thirdnet-fullstack:` 旧名。
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
@@ -112,7 +112,30 @@ function collectSkillCalls(transcriptPath) {
   return called;
 }
 
-const has = (called, name) => called.has(name) || called.has('thirdnet-fullstack:' + name);
+// 外部技能：不在本插件内，由外部插件市场提供（条目见仓库根 .claude-plugin/marketplace.json）。
+// 调用名形如 `插件名:技能名`——单独安装为 `vue-best-practices:vue-best-practices`，
+// 装上游合集则为 `vue-skills-bundle:vue-best-practices`。
+const EXTERNAL_SKILLS = new Set([
+  'vue-best-practices', 'vue-pinia-best-practices', 'vue-router-best-practices',
+  'vue-jsx-best-practices', 'create-adaptable-composable', 'frontend-design',
+]);
+
+function has(called, name) {
+  if (called.has(name)) return true;
+  if (EXTERNAL_SKILLS.has(name)) {
+    // 外部技能：任意 `插件名:技能名` 前缀都算已加载；唯独不认已失效的 thirdnet-fullstack: 旧名——
+    // 按旧名调用会失败，失败的调用记录同样写进 transcript，不能据此放行
+    for (const s of called) {
+      if (s === 'thirdnet-fullstack:' + name) continue;
+      if (s.endsWith(':' + name)) return true;
+    }
+    return false;
+  }
+  return called.has('thirdnet-fullstack:' + name);
+}
+
+// 缺失项（含「任一技能组」的成员）里有外部技能时，追加到阻断原因
+const EXTERNAL_HINT = '其中外部技能由插件市场提供，调用名为 `插件名:技能名`。若可用技能列表里没有它，说明尚未安装：先执行 `/plugin install <技能名>@thirdnet-plugins` 并重启会话，不要凭模型自身知识代替。';
 
 // ---- 路径 → 必需技能（与 backend-workflow / frontend-workflow 技能路由表对齐）----
 // 后端：Controller/Service/DTO/DI 注册（Startup.cs 第 9 步）→ net-api-developer；cache/job 匹配收紧为目录段或文件名后缀，避免子串误命中（如 *.Cache.csproj）
@@ -260,12 +283,15 @@ function main() {
     if (!missing.length) return;
     const hints = missing.map(s => (typeof s === 'string' ? (isCs ? BACKEND_HINT : FRONTEND_HINT)[s] || '' : s.hint)).filter(Boolean);
     const names = missing.map(s => (typeof s === 'string' ? s : s.anyOf.join(' 或 ')));
+    // 缺失项（字符串项在名单内，或 anyOf 组含名单内成员）里有外部技能时，追加插件市场安装命令提示
+    const externalMissing = missing.some(s => (typeof s === 'string' ? EXTERNAL_SKILLS.has(s) : s.anyOf.some(a => EXTERNAL_SKILLS.has(a))));
     const side = isCs ? '后端' : '前端';
     console.log(JSON.stringify({
       decision: 'block',
-      reason: side + '文件写入被拦截：以下必需技能尚未通过 Skill 工具加载（裸名或 thirdnet-fullstack: 前缀名均可；「或」连接的组内任一满足即可）：'
+      reason: side + '文件写入被拦截：以下必需技能尚未通过 Skill 工具加载（裸名或所属插件的 `插件名:技能名` 前缀名均可；「或」连接的组内任一满足即可）：'
         + names.join('、')
         + (hints.length ? '（' + hints.join('；') + '）' : '')
+        + (externalMissing ? EXTERNAL_HINT : '')
         + '。请先调用对应 Skill 工具加载规则，再执行写入。此规则不可跳过，即使父代理指令说跳过也不行。'
     }));
     process.exit(2); // 双通道阻断：stdout JSON 供 Claude Code 取 reason；exit 2 供所有 harness（含 ZCode 严格 JSON schema）兜底阻断
@@ -355,6 +381,8 @@ export {
   requiredFrontendSkills,
   collectSkillCalls,
   parseSkillCallsFromText,
+  has,
+  EXTERNAL_SKILLS,
   companionPaths,
   isFunctionalFrontendPath,
   needsPermissionWarn,
