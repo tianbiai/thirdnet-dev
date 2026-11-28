@@ -3,7 +3,7 @@
 移动端 H5（uni-app）UI 操作原子（纯 UI，原则 #1）。
 
 【这是模板】覆盖自研组件 field/toast/dialog/tab/chip + 原生 <picker>（H5 <uni-picker>）
-+ 列表卡片回验。**所有 class 取自真实组件源**（references/mobile-uniapp.md），不是 Vant/Element 默认值。
++ 列表卡片回验。**所有 class 取自真实组件源**（references/mobile-uniapp.md），不是任何组件库的默认值。
 {{ADAPT}}：selectors.MOBILE_* 已集中 class；这里机制基本通用，按真实 DOM 微调。
 
 原生 <picker> 是 #1 校准点：本机/无后端无法验证滚轮选中，README 标注首次真跑需校准。

@@ -1,6 +1,6 @@
 # 变体：uni-app H5 移动端（首选快速通道）
 
-当移动端是编译到 H5 的 uni-app——微信小程序 + H5 双端的一种常见选择——时使用。**组件库因项目而异**（自研库、uView、uni-ui、Vant 等）——所以你必须从源码探索它的原子；下面的 class 名都是要替换的占位符。本参考给出的是一套真实套件里跑通的形态。
+当移动端是编译到 H5 的 uni-app——微信小程序 + H5 双端的一种常见选择——时使用。**组件库因项目而异**（自研库、uView、uni-ui 等；ThirdNet 小程序模板只用 uni 内置组件）——所以你必须从源码探索它的原子；下面的 class 名都是要替换的占位符。本参考给出的是一套真实套件里跑通的形态。
 
 ## 字段原子——按 label 定位
 
@@ -16,7 +16,7 @@ def tap_chip(page, label, option):     _field(page,label).locator(".chip,.tag", 
 def choose_action(page, *path):        # 一个“选择”单元格 -> ActionSheet -> 按文本点项
 ```
 
-> 从项目的组件源码探索真实的容器/label/input class（例如它可能是 `.field-row`、`.item-label`、`.uni-input`，或某个自研库的 class）。用你找到的替换这里的 class。**绝不假设某个特定库的 class**（如 Vant 的 `.van-field`）——从真实源码确认，因为 uni-app 项目用很多不同的 UI 库。
+> 从项目的组件源码探索真实的容器/label/input class（例如它可能是 `.field-row`、`.item-label`、`.uni-input`，或某个自研库的 class）。用你找到的替换这里的 class。**绝不假设某个特定库的 class**（如任何组件库的 field class）——从真实源码确认，因为 uni-app 项目用很多不同的 UI 库。
 
 ## Toast、弹窗、ActionSheet
 
@@ -52,7 +52,7 @@ def fill_picker(page, label, value):
     # value 形如 "08:00" 或 "2026-08-08"：在每列里选匹配项
     page.locator(".uni-picker__action .uni-picker__confirm, button", has_text="确定").click()
 ```
-**为什么脆弱：** 列数、项文本格式、确认按钮 class 在 uni-app/Vant 各版本间不同。首次运行时值可能落偏一格（滚轮索引对不上）——这是预期的，记下来，让用户微调 selector 或改用键盘输入兜底。
+**为什么脆弱：** 列数、项文本格式、确认按钮 class 在 uni-app 及各组件库的不同版本间不同。首次运行时值可能落偏一格（滚轮索引对不上）——这是预期的，记下来，让用户微调 selector 或改用键盘输入兜底。
 
 ### 文件上传（如一张照片）
 

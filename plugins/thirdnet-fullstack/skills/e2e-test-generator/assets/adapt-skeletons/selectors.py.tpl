@@ -82,7 +82,7 @@ WEB_ROUTE = {
 }
 
 # ============ 移动端（H5，hash 路由；无移动端则整段删）============
-# {{ADAPT}} 路由取自 pages.json；class 取自项目移动端组件源（自研库 / uView / Vant / uni-ui 等，差异大，务必逐个核对真实 DOM）。
+# {{ADAPT}} 路由取自 pages.json；class 取自项目移动端组件源（自研库 / uView / uni-ui 等，差异大，务必逐个核对真实 DOM）。
 MOBILE_ROUTES = {
     # "login": "/pages/login/index",
     # "home": "/pages/index/index",

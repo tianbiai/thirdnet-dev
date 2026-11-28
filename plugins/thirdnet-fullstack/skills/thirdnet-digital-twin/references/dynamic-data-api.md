@@ -66,13 +66,13 @@ src/
     └── data/digital-twin.ts                 # ⑤ 纯 Mock 数据（generate_data.py 派生）
 ```
 
-> **Admin 模板宿主**（`create-thirdnet-admin`）下契约层 ①–⑤ 全部放扁平路径（`src/api/types/digital-twin.ts`、`src/api/interfaces/digital-twin.ts`、`src/api/modules/digital-twin.ts`、`src/mock/api/digital-twin.ts`、`src/mock/data/digital-twin.ts`——工程内扁平、不按端建子目录，与 `api-typescript-spec` 一致），仅复用宿主已有的 `request.ts` 与环境配置。详见 §10。
+> **落点随宿主**（上图是独立最小项目的形态）。**Admin 模板宿主**（`create-thirdnet-admin`）照模板既有布局落点——Real + 工厂、Mock 实现、Mock 数据收在 `manager/` 子目录：`src/api/types/digital-twin.ts`、`src/api/interfaces/digital-twin.ts`、`src/api/modules/manager/digital-twin.ts`、`src/mock/api/manager/digital-twin.ts`、`src/mock/data/manager/digital-twin.ts`（管理后台工程的模块都在 `manager/` 下，与 `api-typescript-spec`「前端按工程分端」一致），仅复用宿主已有的 `request.ts` 与环境配置。详见 §10。
 
 **①–④ 从 `assets/api/` 模板逐字拷贝**（仅对齐 import 路径）；⑤ 由 `generate_data.py` 生成。下文给出各文件的**字段形状**（与模板逐字一致，供理解 + 后端对齐字段，不需手写）。
 
 ## 4. 类型定义（`api/types/digital-twin.ts`）
 
-字段全 snake_case，与后端 `*Map` DTO 一致。**逐字拷贝 `assets/api/types/digital-twin.ts`** 到 `src/api/types/digital-twin.ts`（工程内扁平，对齐 import 路径）。
+字段全 snake_case，与后端 `*Map` DTO 一致。**逐字拷贝 `assets/api/types/digital-twin.ts`** 到 `src/api/types/digital-twin.ts`（两个宿主同路径；对齐 import 路径）。
 
 关键类型形状（字段名即契约，勿改）：
 - `BuildingRuntimeItem { building_id, name, floors, floor_ids[], header? }` —— `building_id` 与静态脚手架 `buildings[].id` 对应（join key）。
@@ -144,7 +144,7 @@ export const digitalTwinApi = createDigitalTwinApi()   // 模块级单例
 - 点击 POI → `watch(openPoiId, …, onCleanup)` + `AbortController` 取 `getPoiDetail({poi_id})`（v2.15，同款防 race）；详情按 `poi_id === openPoiId` 防串显；失败时 `PoiOverlay` 降级读列表 inline tooltip，不阻断。
 - 统一用 `ApiError`（§10），Mock 与 Real 抛同型错误，组件 `instanceof ApiError` 可区分 401/404/5xx/0。
 
-**调用约定**（对齐 `api-typescript-spec`）：从 `@/api/modules/digital-twin` 导入 `digitalTwinApi` 单例；类型/枚举从 `@/api/types/digital-twin` 导入；不在页面里引用 `IDigitalTwinApi`（实现细节）。`BuildingSwitcher` 标签与 `UnitDetail` 数据源来自 `getBuildings()` / `getFloorDetail()`（详见 `references/shell.md`）。
+**调用约定**（对齐 `api-typescript-spec`）：从 `@/api/modules/manager/digital-twin`（Admin 模板宿主）或 `@/api/modules/digital-twin`（独立最小项目）导入 `digitalTwinApi` 单例；类型/枚举从 `@/api/types/digital-twin` 导入；不在页面里引用 `IDigitalTwinApi`（实现细节）。`BuildingSwitcher` 标签与 `UnitDetail` 数据源来自 `getBuildings()` / `getFloorDetail()`（详见 `references/shell.md`）。
 
 ## 10. 自适应宿主（请求基础设施）
 
@@ -152,11 +152,11 @@ export const digitalTwinApi = createDigitalTwinApi()   // 模块级单例
 
 ### 10a. 宿主是 create-thirdnet-admin 项目（`src/api/request.ts` + `src/config/index.ts` 已存在）
 
-**全部复用**：`request<T>()` 复用 `@/api/request`（Axios 封装，含 token 刷新、401 处理）；`MOCK_ENABLED` 复用 `@/config`；Mock 剥离复用 `mockDataStripPlugin`；`.env` 设 `VITE_MOCK_ENABLED=true`（开发/演示）、生产前改 `false`。接口契约文件 ①–⑤ 全部放**扁平**路径（工程内扁平、不按端建子目录，与 `api-typescript-spec` 一致）：`src/api/types/digital-twin.ts`、`src/api/interfaces/digital-twin.ts`、`src/api/modules/digital-twin.ts`、`src/mock/api/digital-twin.ts`、`src/mock/data/digital-twin.ts`——只新增这 5 个数字孪生模块文件。
+**全部复用**：`request<T>()` 复用 `@/api/request`（Axios 封装，含 token 刷新、401 处理）；`MOCK_ENABLED` 复用 `@/config`；Mock 剥离复用 `mockDataStripPlugin`；`.env` 设 `VITE_MOCK_ENABLED=true`（开发/演示）、生产前改 `false`。接口契约文件 ①–⑤ 照宿主既有布局落点：类型与契约 `src/api/types/digital-twin.ts`、`src/api/interfaces/digital-twin.ts`；Real + 工厂、Mock 实现、Mock 数据收在 `manager/` 子目录——`src/api/modules/manager/digital-twin.ts`、`src/mock/api/manager/digital-twin.ts`、`src/mock/data/manager/digital-twin.ts`（管理后台工程的模块都在 `manager/` 下，见 `api-typescript-spec`「前端按工程分端」）。只新增这 5 个数字孪生模块文件。**拷贝时对齐 3 处 import**：① `assets/api/modules/digital-twin.ts` 里的 `@/mock/api/digital-twin` → `@/mock/api/manager/digital-twin`；② `assets/api/mock/api/digital-twin.ts` 里的 `@/mock/data/digital-twin` → `@/mock/data/manager/digital-twin`；③ 组件范式（如 `assets/components/GlobalTwin.vue`）里的 `@/api/modules/digital-twin` → `@/api/modules/manager/digital-twin`。Mock 数据用 `generate_data.py … --mock-subdir manager` 直接生成到 `manager/` 下。
 
 ### 10b. 宿主是独立最小项目
 
-生成最小内联基础设施（**逐字拷贝 `assets/api/request.ts` + `assets/api/config/index.ts`**，基于 `fetch`、无 axios、GET/POST-only、JSON、HTTP 错误码透传）。`request<T>()` 支持 `signal`（取消）与 `timeoutMs`（超时 15s），网络/超时错误包装为 `ApiError(0, ...)`——组件用 `e instanceof ApiError` + `e.status` 区分 401/404/5xx/0。`ApiError` 从 `@/api/request` 导出。
+契约层 5 个文件放扁平路径（`src/api/modules/digital-twin.ts`、`src/mock/api/digital-twin.ts`、`src/mock/data/digital-twin.ts` 等），资源模板里的 import 路径原样可用。生成最小内联基础设施（**逐字拷贝 `assets/api/request.ts` + `assets/api/config/index.ts`**，基于 `fetch`、无 axios、GET/POST-only、JSON、HTTP 错误码透传）。`request<T>()` 支持 `signal`（取消）与 `timeoutMs`（超时 15s），网络/超时错误包装为 `ApiError(0, ...)`——组件用 `e instanceof ApiError` + `e.status` 区分 401/404/5xx/0。`ApiError` 从 `@/api/request` 导出。
 
 ```bash
 # .env（开发/演示）          # .env.production（正式）

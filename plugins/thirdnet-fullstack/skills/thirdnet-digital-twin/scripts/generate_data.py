@@ -20,6 +20,7 @@ Usage:
   python generate_data.py spec.json --park-name mypark       # 脚手架文件名 src/data/mypark.ts
   python generate_data.py spec.json --scaffold-only          # 只生成静态脚手架
   python generate_data.py spec.json --mock-only              # 只生成 Mock 数据
+  python generate_data.py spec.json --out-dir <项目根> --mock-subdir manager   # Admin 模板宿主：Mock 数据写到 src/mock/data/manager/
 
 Exit codes: 0 = 成功, 1 = spec 校验失败, 2 = 文件错误。
 """
@@ -443,7 +444,7 @@ def render_scaffold(spec: dict) -> str:
 
 
 # ---------------------------------------------------------------------------
-# 生成 Mock 数据 src/mock/data/digital-twin.ts
+# 生成 Mock 数据 src/mock/data/digital-twin.ts（Admin 模板宿主在 manager/ 子目录，见 --mock-subdir）
 # ---------------------------------------------------------------------------
 
 def render_mock(spec: dict, rnd) -> str:
@@ -696,6 +697,8 @@ def main(argv=None) -> int:
     p.add_argument("spec", help="已确认并通过 validate_spec.py 的 spec.json")
     p.add_argument("--out-dir", default=".", help="项目根目录（输出 <out-dir>/src/...；默认当前目录）")
     p.add_argument("--park-name", default="park", help="脚手架文件名（默认 park → src/data/park.ts）")
+    p.add_argument("--mock-subdir", default="",
+                   help="Mock 数据文件在 src/mock/data/ 下的子目录（Admin 模板宿主传 manager；默认扁平）")
     g = p.add_mutually_exclusive_group()
     g.add_argument("--scaffold-only", action="store_true", help="只生成静态脚手架")
     g.add_argument("--mock-only", action="store_true", help="只生成 Mock 数据")
@@ -728,7 +731,9 @@ def main(argv=None) -> int:
 
     if not args.scaffold_only:
         mock_ts = render_mock(spec, rnd)
-        mock_path = out_root / "src" / "mock" / "data" / "digital-twin.ts"
+        # Admin 模板宿主的 Mock 数据收在 manager/ 子目录（--mock-subdir manager）；默认扁平，产物内容不变
+        mock_subdir = args.mock_subdir.strip().strip("/")
+        mock_path = out_root.joinpath("src", "mock", "data", *([mock_subdir] if mock_subdir else []), "digital-twin.ts")
         mock_path.parent.mkdir(parents=True, exist_ok=True)
         mock_path.write_text(mock_ts, encoding="utf-8")
         wrote.append(mock_path)

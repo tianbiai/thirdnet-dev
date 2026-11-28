@@ -4,6 +4,14 @@
 
 ---
 
+## v2.33.0（2026-11-28）
+
+**契约层落点随宿主：Admin 模板宿主收进 `manager/` 子目录**。此前文档称在 `create-thirdnet-admin` 宿主里 5 个契约文件「全部放扁平路径（`src/api/modules/digital-twin.ts` 等，工程内扁平）」——与管理后台模板的真实布局相悖（模板的业务模块、Mock 实现、Mock 数据都在 `manager/` 下，见 `api-typescript-spec`「前端按工程分端」）。修订：
+
+- `dynamic-data-api.md` §1 / §4 / §9 / §10：Admin 模板宿主下 Real + 工厂放 `src/api/modules/manager/digital-twin.ts`、Mock 实现放 `src/mock/api/manager/digital-twin.ts`、Mock 数据放 `src/mock/data/manager/digital-twin.ts`（类型与契约路径不变），并列出拷贝时须对齐的 3 处 import；独立最小项目（§10b）保持扁平，资源模板的 import 路径原样可用。
+- `generate_data.py` 新增 `--mock-subdir <子目录>`：Admin 模板宿主传 `manager`，Mock 数据直接写到 `src/mock/data/manager/digital-twin.ts`；缺省行为与产物内容不变。
+- `SKILL.md` 与 `park-spec.md` 的「工程内扁平」表述同步。
+
 ## v2.30.0（2026-07-26）
 
 **楼栋类型化外观：写字楼 / 居民楼 / 商业不再「千楼一面」**。此前所有楼栋共用同一条渲染流水线（同一 `buildBuilding` 几何 + 同一立面/发光窗贴图 + 全局窗参），`category` 只能改颜色——写字楼和居民楼长得完全一样。新增 `spec.buildings[].type` 可选字段（`office`/`residential`/`commercial`，缺省=通用楼），**类型只区分构造外观、不改变颜色**（全类型统一走 category 配色链：风格默认色或用户 `spec.tokens.category.*`/`--brand` 指定色），**3 种风格全覆盖**：
