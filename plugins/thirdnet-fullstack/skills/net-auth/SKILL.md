@@ -3,12 +3,13 @@ name: net-auth
 description: >
   ThirdNet 认证与授权（AuthN/AuthZ）规范，一个安全域一份技能。认证：三层（Basic 国密 / Bearer-JWT /
   API Key）、AddCrypto 加密套件（SM2/SM3/SM4、PasswordHasher 密码哈希、IAccountValidator/
-  ICheckClient 客户端验证）、Token 登录/刷新/失效。授权：RBAC（角色权限/菜单权限/权限）、
+  ICheckClient 客户端验证）、Token 登录/刷新/失效；App 用户认证体系（小程序 /api/app/*：AppBasic 应用签名 +
+  AppUserPolicy 用户令牌）。授权：RBAC（角色权限/菜单权限/权限）、
   PermissionAuthorize/PermissionCatalog/OperatorContext/Policy。当用户提到"认证"、"登录"、
-  "Token"、"JWT"、"ApiKey"、"X-API-Key"、"permission"等时，必须使用此技能。
+  "Token"、"JWT"、"ApiKey"、"X-API-Key"、"permission"、"public-login"、"小程序认证"、"App 登录"、"AppUserPolicy"等时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.0.3"
+  version: "1.1.0"
   author: thirdnet
 ---
 
@@ -50,9 +51,9 @@ Authorization: Basic base64(application:base64(HMacSM3(url,key)))
 
 基于 JWT Token 的用户认证。Admin 项目使用 SM2 算法签名 JWT，也支持 RSA。
 
-使用流程：
-1. 获取 Token：`POST /api/manager/auth/login`
-2. 刷新 Token：`POST /api/manager/auth/refresh`
+使用流程（Web 前端走 `public-login` / `public-refresh`；能保密应用密钥的机对机客户端走 Basic 签名的 `login` / `refresh`，端点全表见下文「Token 端点」）：
+1. 获取 Token：`POST /api/manager/auth/public-login`（浏览器）或 `POST /api/manager/auth/login`（机对机）
+2. 刷新 Token：`POST /api/manager/auth/public-refresh`（浏览器）或 `POST /api/manager/auth/refresh`（机对机）
 3. 使用 Token：`Authorization: bearer {access_token}`
 
 #### API Key 认证
@@ -115,6 +116,11 @@ namespace ThirdNet.Vibe.WebAPI
     public interface IAccountValidator
     {
         Task<List<Claim>> Validate(string account, string password);
+
+        /// <summary>
+        /// 按 userId 构建 JWT Claims（不校验密码），用于无密码重签 token（自改角色后刷新 claims）
+        /// </summary>
+        Task<List<Claim>> BuildClaimsAsync(long userId);
     }
 }
 ```
@@ -127,6 +133,7 @@ Admin 项目中的 `AdminAccountValidator` 查询 `AdminDbContext`，用 PBKDF2 
 - 用 `IPasswordHasher.Verify` 校验密码；失败时**原子递增**失败次数（防并发竞态），达上限抛锁定错误；成功时**原子重置**
 - 从 `UserCache`/`RoleCache` 查用户关联的启用角色 key 集合
 - 构造 Claims：`user_id`、`dept_id`、`admin_roles`（逗号分隔）、`name`
+- `BuildClaimsAsync(long userId)`：不校验密码，按 userId 重建同一套 Claims——供 `POST /api/manager/auth/reissue` 无密码重签自己的令牌（用户自改角色后令牌立即反映新角色）；Admin 的 `AdminAccountValidator` 已覆写，框架默认实现抛 `NotSupportedException`
 
 > 完整源码（含 `AtomicIncrementFailedAttempts`/`AtomicResetFailedAttempts` 等原子 SQL）见生成项目 `Admin/{ProjectName}.Admin.APIService/Auth/AdminAccountValidator.cs`。上例用到的 `SystemConfigKeys`（`{ProjectName}.Common.Constants`）对应 `t_sys_config.config_key`，避免硬编码字符串；本处相关键：`MaxLoginAttempts`（默认 5）、`LockoutDurationHours`（默认 12）、`ShowLoginErrorDetail`，经 `ConfigCache.GetConfigInt/GetConfigBool` 读取，完整键清单见 [能力目录](../backend-workflow/references/framework-and-template-catalog.md)。
 
@@ -147,18 +154,25 @@ public interface ICheckClient
 
 自定义场景（特殊客户端验证逻辑）可实现此接口。
 
-### Token 端点
+### Token 端点（管理端 `/api/manager/auth`）
 
-**获取 Token**：`POST /api/manager/auth/login`，请求使用 Basic Auth + HMAC-SM3 签名（完整登录→授权流程见 [rbac-flow.md](references/rbac-flow.md)）。响应：
+Web 前端**只走** `public-login` / `public-refresh`（浏览器无法保密应用密钥，不做 Basic 签名）；`login` / `refresh` 保留给能保密密钥的机对机客户端。两条路径共用同一认证服务，签发的令牌结构一致。完整登录→授权流程见 [rbac-flow.md](references/rbac-flow.md)。
 
-```json
-{
-    "access_token": "eyJhbGciOi...",
-    "refresh_token": "eyJhbGciOi..."
-}
-```
+| 端点 | 方法 | 权限 | 说明 |
+|------|------|------|------|
+| `/api/manager/auth/captcha-status` | GET | AllowAnonymous | 验证码启用状态 |
+| `/api/manager/auth/captcha` | GET | AllowAnonymous | 验证码图片 |
+| `/api/manager/auth/public-login` | POST | AllowAnonymous | **浏览器直登**（Web 前端唯一登录路径）：`client_id` 取请求体，缺省用 `PublicAuth:DefaultClientId`，须为框架已知应用，否则 400 `invalid_client` |
+| `/api/manager/auth/public-refresh` | POST | AllowAnonymous | 公开刷新令牌（令牌安全由 refresh_token 自身保证：签名校验 + jti 一次性消费 + 用户状态 / 失效时间检查） |
+| `/api/manager/auth/login` | POST | Basic（HMAC-SM3） | 机对机登录：请求头带 Basic Auth + HMAC-SM3 签名 |
+| `/api/manager/auth/refresh` | POST | Basic（HMAC-SM3） | 机对机刷新，行为与 `public-refresh` 一致 |
+| `/api/manager/auth/info` | GET | JWT | 当前用户 + 权限 + 菜单树 |
+| `/api/manager/auth/logout` | POST | JWT | 登出（写令牌失效时间） |
+| `/api/manager/auth/reissue` | POST | JWT | 无密码重签自己的令牌（自改角色后立即生效，前端随即重建动态路由） |
 
-**刷新 Token**：`POST /api/manager/auth/refresh`，携带 `refresh_token`，使用与登录一致的 Basic Auth + HMAC-SM3 签名。refresh_token 只能使用一次，使用后失效，返回新的 access_token 和 refresh_token。
+登录 / 刷新响应：`{ "access_token": "...", "refresh_token": "...", "expires_in": ... }`；refresh_token 一次性，使用后失效。
+
+> 操作日志口径：登录端点标 `[OperLog(RecordResponse = false, RecordFailure = true)]`——令牌不落日志载荷（持日志查看权限的账号不得取到他人有效令牌），登录失败也落审计（`status=Fail` + 失败原因）。签发令牌、密钥或返回敏感信息的端点一律 `RecordResponse = false`（详见 net-api-developer「权限 + 操作日志组合」）。
 
 ### HttpContext 用户信息
 
@@ -182,6 +196,38 @@ public interface ICheckClient
 | `IAccountTokenTimeCache` | 存取失效时间戳（`DefaultAccountTokenTimeCache` 为内存实现）。 |
 
 **触发失效**：业务侧**不要直接调用** `_tokenCache.SetTokenInvalidationTime(userId)`——改用统一助手 `UserCacheInvalidation.InvalidateUserAuthAsync(_userCache, _tokenCache, userId)`（`{ProjectName}.Admin.APIService.Services`）：一次清掉用户权限缓存 + 角色缓存，并写入 Token 失效时间，用户下次请求即被中间件拦截重签。详见 net-cache-use（`UserCacheInvalidation` 的权威定义在此处）。
+
+### App 用户认证体系（`/api/app/*`）
+
+面向小程序 / App 终端用户的独立认证模块（模板 `Services/AppAuth/`），与管理员认证体系**双向隔离**。事实源：`backend/src/Admin/spec.md` §4.16、`Controllers/App/*`、`Services/AppAuth/`、`Filters/App*Attribute.cs`（端点与键值以模板实际为准）。
+
+**两层认证**（常量在 `AppAuthSchemes`，控制器与 Startup 一律引用常量、不写字面量）：
+
+| 层 | 名称 | 形态 | 用在 |
+|------|------|------|------|
+| 应用认证 | `AppAuthSchemes.AppBasic`（scheme，处理器 `AppBasicAuthHandler`） | `Authorization: Basic base64(appkey:Base64(HMAC-SM3(path+query)))`——`path+query` 为完整编码路径与查询串，含秒级 `timestamp` 参数；±容差窗口校验（窗口是防重放唯一屏障），签名恒时比较 | 登录前可调的端点：`auth/login`、`auth/refresh`、`auth/methods`、`config/info` |
+| 用户认证 | `AppAuthSchemes.AppUserPolicy`（policy） | Bearer JWT，claims `user_id` / `user_type=miniapp` / `app_id`（渠道登录含 `openid`） | 已登录端点：`auth/bind_phone`、`/api/app/user/*`、`/api/app/home` 等 |
+
+- **应用凭证复用框架表**：appkey 即关联的框架应用标识（= `t_applicationinfo.application`），签名密钥为框架表的 `Key`；密钥维护（含重置）走框架「API 应用管理」页，`t_app` 不存密钥。appkey 不存在 / 应用禁用 / 框架 Key 缺失 → 401。与管理员 Basic scheme（框架 `BasicAuthenticationHandler`）相互独立。
+- **模块总开关**：appsettings `AppAuth:Enabled=false` → 所有 `/api/app/*` 返回 503 `app_auth_disabled`（`AppAuthGateAttribute`，类级标注在 App 端控制器）。
+- **令牌时长**：`AppAuth:access_ttl_minutes` 默认 120、`AppAuth:refresh_ttl_days` 默认 7（`AppAuthOptions`）；refresh_token 一次性轮换（使用即作废换新，跨应用拒收，`t_app.status` 现值复查——中途禁用在 refresh 时生效）。
+- **与管理员体系双向隔离**：miniapp 令牌打任意 `/api/manager/*` 由 `ManagerUserTypeGuardAttribute` 拒绝（403 `invalid_user_type`）；manager 令牌打 `/api/app/*` 拒收（refresh 链路校验 `user_type=miniapp` + `app_id` 归属）。
+- **密码失败分层防护**（`AppPasswordThrottle`，按 login_name 计连续失败）：≥3 次下次登录必带有效验证码（缺失 400 `captcha_required`、错码 400 `captcha_invalid`）；≥5 次叠加退避 `1s × 2^(failures−5)`（上限 30s，只延迟不拒绝）；成功登录清零。
+- **登录方法扩展点**：`IAppAuthMethodHandler` 按 `method` 字典分发（`password` / `wechat_openid`，`sms` 预留；渠道未配置报 `channel_not_configured`）；处理器只负责「验证凭据、产出渠道用户标识」，匹配级联与令牌签发由 `AppAuthService` 统一处理。
+
+App 端认证与用户端点（`/api/app/auth`、`/api/app/user`）：
+
+| 端点 | 方法 | 凭证 | 说明 |
+|------|------|------|------|
+| `/api/app/auth/methods` | GET | AppBasic + AppAuthGate | 当前应用启用的登录方式（登录前渲染入口形态用） |
+| `/api/app/auth/captcha` | GET | 匿名 + AppAuthGate | 防暴破验证码（4 位、一次性 id，5 分钟 TTL） |
+| `/api/app/auth/login` | POST | AppBasic + AppAuthGate | 通用登录（`method` + `credential` 按处理器分发；返回令牌对 + `login_methods` + `phone_bound`；password 方式连续失败 ≥3 次后须带 `captcha_id` / `captcha_code`） |
+| `/api/app/auth/refresh` | POST | AppBasic + AppAuthGate | 刷新令牌（一次性轮换，响应与登录同构） |
+| `/api/app/auth/bind_phone` | POST | AppUserPolicy + AppAuthGate | 绑定手机号（`source=wechat_phone_code` + `credential=phone_code`；查重合并，统一重签） |
+| `/api/app/user/profile` | POST | AppUserPolicy + AppAuthGate | 用户信息（手机号密文 / 哈希 / unionid 不下发） |
+| `/api/app/user/logout` | POST | AppUserPolicy + AppAuthGate | 登出（当前用户全部 access + refresh 作废） |
+
+App 端控制器的完整写法（直接继承 `ControllerBase`、业务端点仅 POST、类级 `[AppAuthGate]` + `[AppUserActive]`）见 **net-api-developer** 的「App 端（用户端）端点模板」。
 
 ---
 

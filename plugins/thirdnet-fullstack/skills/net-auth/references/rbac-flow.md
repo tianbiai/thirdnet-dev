@@ -7,9 +7,11 @@
 ### 1. 用户登录
 
 ```
-客户端 → POST /api/manager/auth/login (Basic Auth, HMAC-SM3 签名)
+客户端 → POST /api/manager/auth/public-login（Web 前端唯一登录路径，请求体带 client_id）
+         │  （能保密应用密钥的机对机客户端改走 /login：Basic Auth + HMAC-SM3 签名；
+         │    两条路径共用同一认证服务，签发的令牌结构一致）
          │
-         ├── AdminAccountValidator.ValidateAsync()
+         ├── AdminAccountValidator.Validate()
          │     ├── 从 AdminDbContext 查询用户
          │     ├── PBKDF2 验证密码
          │     ├── 检查账户锁定状态
