@@ -1,5 +1,38 @@
 # Changelog
 
+## 3.0.1 - 2026-11-28
+
+对 3.0.0（尚未推送）做的复核修正：按模板源码逐条裁决技能文档里互相矛盾的说法，修掉合规门在子代理里失效的问题，并把 vuejs-ai 外部条目改为更稳妥的清单写法。**安装验证（升级本插件、安装 6 个外部技能并核对调用名）仍未做**，需 GitHub 可达。
+
+### Fixed
+
+- **合规门在子代理里失效**（`hooks/skill-gate.mjs`）：当前版本的 Claude Code 把每个子代理的对话写成独立文件（`<会话>/subagents/agent-*.jsonl`），而钩子在子代理里拿到的 `transcript_path` 仍是主文件——子代理自己加载了技能也必被拦，协调技能推荐的「派发 frontend-developer / backend-developer」路径因此走不通。核验范围改为「会话内合并」：主 transcript ∪ 同会话子代理记录（任一代理加载过即算已加载，不区分本次写入出自哪个代理）；主 transcript 不可核验时整体 fail-open 且不扫子代理目录（ZCode 的空 transcript 依赖这一点）。
+- **失败的调用不再算已加载**：`tool_result` 带 `is_error:true` 的 Skill 调用不计入（此前只排除了 `thirdnet-fullstack:` 旧名）；结果尚未返回的暂按已加载。增量缓存格式加版本号（`v: 2`，按 `tool_use_id` 登记），旧格式缓存忽略后重算。
+- **清单写法**：vuejs-ai 的 5 个外部条目由「仓库根 URL」改为 `git-subdir` 直指 `skills/<技能名>`（与 `frontend-design` 条目同构）。上游 `vue-skills` 清单里仓库根对应的是含 8 个技能的合集 `vue-skills-bundle`，按仓库根引用会把整个合集带进来；设计文档 §6.2 的回退写法提前启用。
+- **技能文档互相矛盾的事实表述**（裁决依据为模板源码仓库，详见各技能条目）：
+  - `backend-workflow`（1.5.0 → 1.5.1）：Service 由「按端分目录」改为「按业务域归档、不建 `Services/Manager`」（流程第 5 步、完成校验清单、速查表 3 处），与 `net-api-developer` 一致；DI 示例改为模板实际的 `SysUserService` / `SysRoleService`。
+  - `net-cache-use`（1.1.0 → 1.1.1）：内置缓存域 9 → 11（补 `AppItemCache`、`AppUserTagCache`）。
+  - `net-auth`（1.1.0 → 1.1.1）：登录 / 刷新响应字段改为 `TokenMap` 的三个字段（`must_change_password`，无 `expires_in`）。
+  - `vue-enum-dict`（1.1.1 → 1.1.2）：`dictApi` 的 import 路径补 `manager/`。
+  - `frontend-workflow`（2.9.0 → 2.9.1）：样式检查清单区分 Web / 小程序；API 模块数 19 → 27；`pages.json` 位置改为 `src/`；page-spec / project-spec 两个模板对「遵循 frontend-design」「严禁系统字体」「组件拆分检查」加限定——Admin 模板以 `design-apple` 为准、CRUD 页单文件模式（这些句子会写进每个生成项目的 spec.md）。
+  - `fullstack-review`（1.5.0 → 1.5.1）：审查执行流程第 2 步补外部技能安装检验（此前只写在大范围审查的子代理 prompt 里，单模块内联审查没有约束）。
+  - `uniapp-template-setup`（1.0.0 → 1.0.1）：目录概览把 `pages.json` / `manifest.json` / `theme.json` 移到 `src/` 下并补 `static/`、`composables/`；说明测试基建随包分发而测试文件不分发。
+  - `proto-workflow`（1.3.1 → 1.3.2）：去掉「api/、mock/ 默认扁平」的旧说法。
+  - `api-typescript-spec`（2.7.0 → 2.7.1）：「非 Admin 模板项目」小节标题与 import 说明改准。
+  - 协调技能 `thirdnet-fullstack`：前端阶段表的 Mock 落点补 `manager/`，富文本参考页改为 `views/app/application`；`agents/frontend-developer.md` 不再把 `frontend-design` 表述为「钩子强制要求」。
+- **钩子小修**：阻断文案里的「。。」；`*.test.ts` / `*.spec.ts` 不再被当成契约模块报缺配套；`hooks.json` 的 Skill 重复调用守卫同步外部技能的等价调用名。
+
+### Changed
+
+- **审查规则增 3 行**（`fullstack-review/references/review-rules.md`）：SFC 行数硬上限（来源 `frontend-workflow`）、Admin CRUD 单文件模式、CRUD 筛选不入 URL——此前收尾审查不查这几条，ThirdNet 约定迁回自有技能后只剩流程技能能看到；小程序锚定测试的检查方法注明测试文件不随包分发。
+- **发版断言增强**（`scripts/check-layout.mjs`）：清单里对象形 `source` 的条目须为 `git-subdir`（url/path/ref）或 `url`（url/ref）形态、条目级 `strict` 若出现须为布尔；失败时不再同屏打印 OK 行；`hooks.json` 非法 JSON 时打印 FAIL 行而非抛未捕获异常。纯规则抽到 `scripts/check-layout-rules.mjs`，新增 `scripts/check-layout.test.mjs`（6 个用例，在仓库副本上做变异验证）。
+- **钩子测试 23 → 48**：先用 4 个用例钉住此前零覆盖的增量缓存规则（末行撕裂、记录变小、缓存沿用、单行无结尾换行），再覆盖会话内合并、失败调用、缓存格式与小修。
+- **文档同步**：仓库根 README 清掉滞后的标题版本、目录树（钩子位置与条数、技能拆分）与 Vant 表述；插件 README 补外部技能的安装说明（重启、调用名、GitHub 可达、`--plugin-dir` 时先登记市场），「版本号同步于三处」改为五处；`全栈开发手册` V2.3 补外部技能单独更新与调用名写法；设计文档状态改为「已实施（Task 8 待做）」。
+
+### 版本同步
+
+`plugin.json` 与 `marketplace.json` 条目 3.0.0 → 3.0.1；marketplace `metadata.version` 0.89.0 → 0.90.0；协调技能 frontmatter → 3.0.1；`README.md` 版本行、仓库根 `README.md` 与根 `CLAUDE.md` 的版本引用同步。
+
 ## 3.0.0 - 2026-11-28
 
 **主版本变更**：插件不再自包含——`vue-best-practices`、`vue-pinia-best-practices`、`vue-router-best-practices`、`vue-jsx-best-practices`、`create-adaptable-composable`、`frontend-design` 6 个第三方技能删除内置副本，改为经插件市场引用（条目登记在本仓库 `thirdnet-plugins` 清单）。技能数 30 → 24（另 6 个外部引用）。2.0.0 曾把主版本定义为「插件成为完全自包含的全栈开发技能全集（不再依赖任何外部/独立技能目录）」，本次反转该定义。
