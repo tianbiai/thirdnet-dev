@@ -8,7 +8,7 @@ description: >
   模板安装、品牌定制、初始化 admin 项目。
 license: MIT
 metadata:
-  version: "1.4.0"
+  version: "1.5.0"
   author: thirdnet
 ---
 # Admin 管理后台前端模板安装指南
@@ -24,6 +24,8 @@ metadata:
   - 认证授权：登录/登出（登录走 `public-login`，`client_id` 是公开标识不是密钥）、Token 自动刷新、RBAC 三层权限（角色/范围/权限码）、动态菜单路由
 - 前端采用**真实 API + Mock 数据并行**开发模式——通过单一 `.env` 中 `VITE_MOCK_ENABLED` 切换（见下方「生成项目结构概览」中的 `.env` 权威约定），开发阶段无需后端即可完整运行。API 策略工厂的完整规范（5 文件模块结构、Real/Mock 实现）详见 `api-typescript-spec` 技能；生产构建 Mock 剥离机制详见 [mock-stripping.md](../api-typescript-spec/references/mock-stripping.md)
 - **模板内置模块的业务逻辑受保护，安装后不可修改**——模板已实现的系统管理（用户、角色、菜单、部门、权限、操作日志、配置、字典、缓存）、API 管理（应用、API Key、角色权限、IP 黑白名单、访问日志、动作列表、服务管理）和应用接入（客户端应用、App 用户、标签、门户应用、公告、数据分析、埋点明细）功能模块的**业务逻辑代码**（script 部分、API 调用、组件嵌套关系、事件处理）属于模板资产，安装后禁止修改。页面样式（CSS/SCSS、布局、配色）可以自由调整。如需调整功能逻辑或扩展功能，应通过后端菜单配置新增页面，或新建独立的业务模块来实现。这条规则的目的是保证模板升级时不会与用户定制代码冲突。
+- **CRUD 页面采用单文件模式**——`src/views/{module}/index.vue` 配 `useCrudTable` / `PaginationBar` / `validators` 即为一个完整模块，不强制按组件拆分。外部技能 `vue-best-practices` 的组件拆分建议不适用于模板 CRUD 页，只适用于非模板项目、复杂自研页面与大型组件重构（ThirdNet 的 SFC 行数上限见 `frontend-workflow` 的 `sfc-large-component-refactoring.md`）
+- **CRUD 页筛选状态不入 URL**——由 `useCrudTable` 的 `defaultQuery` 内存管理；外部技能 `vue-pinia-best-practices` 的 URL 筛选建议不适用于 CRUD 页
 - 后端 API 服务需单独安装（参见 `thirdnet-fullstack:backend-workflow` 技能），本技能仅负责前端
 
 ## 前置条件
