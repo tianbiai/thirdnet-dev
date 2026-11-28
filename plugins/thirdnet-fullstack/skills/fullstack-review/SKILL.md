@@ -3,7 +3,7 @@ name: fullstack-review
 description: >
   ThirdNet 全栈代码审查与验证技能：功能开发完成后，对已实现的前端（Vue 3）与后端（.NET）模块
   进行全方位合规校验——前后端规范遵守、API 规范、数据库规范、跨端契约一致性、业务功能正确性、
-  性能、安全性、文档一致性；严格依据本插件既有规范技能（net-* / vue-* / api-typescript-spec 等）
+  性能、安全性、文档一致性；严格依据本插件自有规范技能（net-* / api-typescript-spec / vue-enum-dict 等）、经插件市场引用的外部技能（`vue-best-practices` 等，须先安装）
   与通用工程准则；输出结构化审查报告（问题清单 + 严重级别 + 整体优缺点 + 歧义 + 修改方案）。
   当用户提到“审查 / 验证 / review / 代码评审 / 上线前检查 / 功能做完了检查一下 / 全栈审查”，
   或功能开发收尾时，必须使用此技能。支持 SVN（未提交 / 最近提交）与 git 变更范围自动识别。
@@ -13,7 +13,7 @@ metadata:
   author: thirdnet
 ---
 
-> **定位**：本技能是开发完成后的**全栈验证入口**，编排既有规范技能（`net-*` / `vue-*` / `api-typescript-spec` / `thirdnet-fullstack`），**不重述**它们的规则正文——规则原文以那些技能为权威源，本技能负责把它们组织成可执行的审查清单、按维度跑、产出结构化报告。完整的可检查规则目录见 [references/review-rules](references/review-rules.md)。
+> **定位**：本技能是开发完成后的**全栈验证入口**，编排既有规范技能（本插件自有的 `net-*` / `api-typescript-spec` / `vue-enum-dict` / `thirdnet-fullstack`，以及经插件市场引用的外部技能 `vue-best-practices` 等——须先安装），**不重述**它们的规则正文——规则原文以那些技能为权威源，本技能负责把它们组织成可执行的审查清单、按维度跑、产出结构化报告。完整的可检查规则目录见 [references/review-rules](references/review-rules.md)。
 
 ---
 

@@ -17,13 +17,13 @@ metadata:
 
 # 全栈 Admin 功能开发协调指南
 
-本技能是前后端协同开发的桥梁，定义全栈功能开发顺序、类型映射规则、权限桥接和约定同步机制。本插件收录前后端全部开发技能（后端 .NET + 前端 Vue），统一 `thirdnet-fullstack:` 命名空间，开箱即用。
+本技能是前后端协同开发的桥梁，定义全栈功能开发顺序、类型映射规则、权限桥接和约定同步机制。本插件收录 ThirdNet 自有的前后端开发技能（后端 .NET + 前端工程规范），统一 `thirdnet-fullstack:` 命名空间；通用 Vue 规范与设计方向技能不内置，经插件市场引用（见下「技能构成」），使用前须先安装。
 
 > 后端可复用的框架/模板能力（命名空间 + 用途）见 `backend-workflow` 的 [framework-and-template-catalog](../backend-workflow/references/framework-and-template-catalog.md)；各能力的"参考文件"列已标注生成项目内相对路径。
 
-## 自包含说明
+## 技能构成（自有 + 外部引用）
 
-本插件（`thirdnet-fullstack`）是 ThirdNet 前后端开发技能的唯一来源：后端 .NET 微服务与前端 Vue 3 的全部技能均收录于此，统一 `thirdnet-fullstack:` 命名空间，开箱即用，无需另装任何插件。本插件自带 PreToolUse 钩子，编辑前后端代码前强制调用对应技能。
+本插件（`thirdnet-fullstack`）是 ThirdNet 自有前后端开发技能的唯一来源：后端 .NET 微服务与前端工程规范的技能收录于此，统一 `thirdnet-fullstack:` 命名空间。通用的 Vue / Pinia / Router / JSX 规范、Composable 设计与 `frontend-design` 这 6 个技能**不在本插件内**，由外部插件市场提供，使用前须先安装（来源、安装命令与缺失时的处理见 `frontend-workflow`「外部技能依赖检查」）；未安装时编辑前端代码会被合规门拦截。本插件自带 PreToolUse 钩子，编辑前后端代码前强制调用对应技能。
 
 - **后端技能**：`backend-workflow`、`net-api-developer`、`net-efcore-developer`（含批量操作）、`net-auth`、`net-cache-use`、`net-background-job`、`net-enum-dict`、`net-microservice-generator`
 - **前端技能（本插件自有）**：`frontend-workflow`、`api-typescript-spec`、`admin-template-setup`、`uniapp-template-setup`、`vue-enum-dict`、`design-apple`
@@ -36,7 +36,7 @@ metadata:
 
 ## 技能加载纪律（强制）
 
-- 需要某技能的规则、命令、目录约定时，**唯一正确动作是调用 Skill 工具**（其返回正文即该技能 SKILL.md 全文，并会激活写代码前的合规检查状态）。裸名与 `thirdnet-fullstack:` 前缀名等价，任一形式均可。
+- 需要某技能的规则、命令、目录约定时，**唯一正确动作是调用 Skill 工具**（其返回正文即该技能 SKILL.md 全文，并会激活写代码前的合规检查状态）。裸名与 `thirdnet-fullstack:` 前缀名等价，任一形式均可。**外部技能不同**：用裸名或其所属插件的 `插件名:` 前缀名（如 `vue-best-practices:vue-best-practices`）；`thirdnet-fullstack:vue-best-practices` 这类旧前缀名已失效，按它调用会失败，也不会让合规门放行。
 - **禁止用 Read 读取任何技能入口正文（`skills/*/SKILL.md`）**——会以完全相同的内容重复占用上下文，且不会激活合规检查状态；工作区外（插件缓存/用户级技能目录）的技能正文还会被 Read 拦截钩子直接阻断。
 - 只有 `skills/*/references/*.md` 这类附属参考文档才用 Read / Grep 打开。
 - 本文件及其他技能中出现的「详见 X 技能」「完整命令见 X」「以 X 为权威源」等表述，一律理解为「调用 Skill 工具加载 X 技能」。
@@ -114,7 +114,7 @@ Task(
     分页/查询：page_index,page_size；title(模糊)、notice_type、status、date_range
     权限按钮：sys:notice:list/add/edit/remove/query
     要求：1) 按 thirdnet-fullstack:api-typescript-spec 产出 api/types/notice.ts、api/interfaces/notice.ts(INoticeApi)、mock、api/modules/manager/notice.ts(Real+工厂)
-          2) 按 thirdnet-fullstack:admin-template-setup+ vue-best-practices（外部技能，调用名带插件前缀，如 `vue-best-practices:vue-best-practices`）产出 src/views/notice/index.vue(复用 useCrudTable/PaginationBar/validators)
+          2) 按 thirdnet-fullstack:admin-template-setup + vue-best-practices（外部技能，调用名带插件前缀，如 `vue-best-practices:vue-best-practices`）产出 src/views/notice/index.vue(复用 useCrudTable/PaginationBar/validators)
           3) 用 Mock 验证页面可独立运行  4) 返回文件清单 + INoticeApi 方法签名/URL + 类型清单(供后端实现)
   """
 )
