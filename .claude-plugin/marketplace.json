@@ -12,7 +12,7 @@
     {
       "name": "thirdnet-fullstack",
       "source": "./plugins/thirdnet-fullstack",
-      "description": "ThirdNet 全栈开发插件（自包含）：.NET 10 后端 + Vue 3 前端 + 协调/全栈审查/E2E 测试/文档交付/模板升级/原型同步/MCP 装配/文档转换/Token 统计分析等 30 个技能，统一 thirdnet-fullstack: 命名空间；含前后端开发子代理（backend-developer / frontend-developer）与技能合规（含技能正文 Read 拦截、Skill 重复调用守卫）、文档门、全栈审查收尾等钩子，开箱即用。",
+      "description": "ThirdNet 全栈开发插件：.NET 10 后端 + Vue 3 前端 + 协调/全栈审查/E2E 测试/文档交付/模板升级/原型同步/MCP 装配/文档转换/Token 统计分析等 24 个自有技能，统一 thirdnet-fullstack: 命名空间；另经插件市场引用 6 个外部技能（Vue/Pinia/Router/JSX 最佳实践、Composable 设计、frontend-design），须先安装；含前后端开发子代理（backend-developer / frontend-developer）与技能合规（含技能正文 Read 拦截、Skill 重复调用守卫）、文档门、全栈审查收尾等钩子。",
       "version": "2.56.0",
       "author": {
         "name": "thirdnet"
@@ -96,6 +96,61 @@
       },
       "skills": ["./"],
       "homepage": "https://github.com/anthropics/skills/tree/main/skills/webapp-testing"
+    },
+    {
+      "name": "vue-best-practices",
+      "description": "A collection of best practices and tips for developing applications using Vue.js. MUST be used when developing, refactoring, or reviewing Vue.js and Nuxt tasks.",
+      "author": { "name": "vuejs-ai", "url": "https://github.com/vuejs-ai" },
+      "category": "development",
+      "strict": false,
+      "source": { "source": "url", "url": "https://github.com/vuejs-ai/skills.git", "ref": "main" },
+      "homepage": "https://github.com/vuejs-ai/skills"
+    },
+    {
+      "name": "vue-pinia-best-practices",
+      "description": "Pinia stores, state management patterns, store setup, and reactivity with stores.",
+      "author": { "name": "vuejs-ai", "url": "https://github.com/vuejs-ai" },
+      "category": "development",
+      "strict": false,
+      "source": { "source": "url", "url": "https://github.com/vuejs-ai/skills.git", "ref": "main" },
+      "homepage": "https://github.com/vuejs-ai/skills"
+    },
+    {
+      "name": "vue-router-best-practices",
+      "description": "Vue Router 4 patterns, navigation guards, route params, and route-component lifecycle interactions.",
+      "author": { "name": "vuejs-ai", "url": "https://github.com/vuejs-ai" },
+      "category": "development",
+      "strict": false,
+      "source": { "source": "url", "url": "https://github.com/vuejs-ai/skills.git", "ref": "main" },
+      "homepage": "https://github.com/vuejs-ai/skills"
+    },
+    {
+      "name": "vue-jsx-best-practices",
+      "description": "JSX syntax in Vue (e.g., class vs className, JSX plugin config).",
+      "author": { "name": "vuejs-ai", "url": "https://github.com/vuejs-ai" },
+      "category": "development",
+      "strict": false,
+      "source": { "source": "url", "url": "https://github.com/vuejs-ai/skills.git", "ref": "main" },
+      "homepage": "https://github.com/vuejs-ai/skills"
+    },
+    {
+      "name": "create-adaptable-composable",
+      "description": "Create a library-grade Vue composable that accepts maybe-reactive inputs (MaybeRef / MaybeRefOrGetter) so callers can pass a plain value, ref, or getter. Normalize inputs with toValue()/toRef() inside reactive effects (watch/watchEffect) to keep behavior predictable and reactive. Use this skill when user asks for creating adaptable or reusable composables.",
+      "author": { "name": "vuejs-ai", "url": "https://github.com/vuejs-ai" },
+      "category": "development",
+      "strict": false,
+      "source": { "source": "url", "url": "https://github.com/vuejs-ai/skills.git", "ref": "main" },
+      "homepage": "https://github.com/vuejs-ai/skills"
+    },
+    {
+      "name": "frontend-design",
+      "description": "Guidance for distinctive, intentional visual design when building new UI or reshaping an existing one. Helps with aesthetic direction, typography, and making choices that don't read as templated defaults.",
+      "author": { "name": "Anthropic", "url": "https://github.com/anthropics" },
+      "category": "development",
+      "strict": false,
+      "source": { "source": "git-subdir", "url": "https://github.com/anthropics/skills.git", "path": "skills/frontend-design", "ref": "main" },
+      "skills": ["./"],
+      "homepage": "https://github.com/anthropics/skills/tree/main/skills/frontend-design"
     }
   ]
 }

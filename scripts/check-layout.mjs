@@ -8,6 +8,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { EXTERNAL_SKILLS } from '../plugins/thirdnet-fullstack/hooks/skill-gate.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const marketplace = JSON.parse(fs.readFileSync(path.join(repoRoot, '.claude-plugin/marketplace.json'), 'utf8'));
@@ -65,5 +66,12 @@ if (tf) {
     fail++;
   }
 }
+// ---- 外部技能一致性断言：合规门放行的外部技能名单 ↔ marketplace 外部条目 ↔ 插件内无残留副本 ----
+for (const name of EXTERNAL_SKILLS) {
+  const entry = (marketplace.plugins || []).find(p => p.name === name && p.source && typeof p.source === 'object');
+  if (!entry) { console.error(`FAIL 外部技能 ${name}: marketplace.json 没有对应的外部条目（source 须为对象形式），/plugin install ${name}@thirdnet-plugins 会失败`); fail++; }
+  if (fs.existsSync(path.join(repoRoot, 'plugins/thirdnet-fullstack/skills', name))) { console.error(`FAIL 外部技能 ${name}: plugins/thirdnet-fullstack/skills/ 下仍有内置副本，应已删除`); fail++; }
+}
+console.log(`OK   外部技能名单: ${[...EXTERNAL_SKILLS].join(' / ')}`);
 if (fail) { console.error(`\n${fail} 项布局检查未通过`); process.exit(1); }
 console.log('插件布局检查全部通过');
