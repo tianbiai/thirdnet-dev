@@ -7,7 +7,7 @@ description: >
   "backend"、"开发流程"时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.4.0"
+  version: "1.5.0"
   author: thirdnet
 ---
 

@@ -89,7 +89,7 @@
 
 #### JSON 序列化（json/）
 
-`DateTimeConverter`、`DateTimeNullableConverter`、`DateTimeOffsetConverter`、`DateTimeOffsetNullableConverter`（统一 `yyyy-MM-dd HH:mm:ss` 格式）、`JsonLowercasePolicy`（属性名全小写）。文件均在 `.../json/`。
+`DateTimeConverter`、`DateTimeNullableConverter`、`DateTimeOffsetConverter`、`DateTimeOffsetNullableConverter`（统一 `yyyy-MM-dd HH:mm:ss` 格式）、`JsonLowercasePolicy`（属性名全小写）。文件均在 `.../json/`。输出为**进程本地时间**（`Write` 里 `value.ToLocalTime()`），不是 ISO 8601；`DateTimeConverter` 的读取按 `DateTimeStyles.AssumeLocal` 解析。转换器只作用于 JSON body——查询串与路由参数绑定的日期不经它，调用方必须带时区（或与后端约定统一的时区口径）。
 
 #### 其它工具（根目录）
 
@@ -118,7 +118,7 @@
 
 | 类/接口 | 文件（Authentication/） | 用途 |
 |---------|------|------|
-| `IAccountValidator` | Bearer/Validation/IAccountValidator.cs | `Task<List<Claim>> Validate(account, password)`，校验账密并产出 JWT claims（无 scope）。 |
+| `IAccountValidator` | Bearer/Validation/IAccountValidator.cs | `Task<List<Claim>> Validate(account, password)`，校验账密并产出 JWT claims（无 scope）；`Task<List<Claim>> BuildClaimsAsync(long userId)`，不校验密码、按 userId 重建 claims（无密码重签 token 用；默认实现抛 `NotSupportedException`，Admin 的 `AdminAccountValidator` 已覆写）。 |
 | `ICheckClient` / `DefaultCheckClient` | Basic/ | 应用（HMAC）认证：`Check(name, password, request)`；默认实现查应用缓存、校验 IP 白名单或 HMAC 签名。 |
 | `IRolesProvider` / `DefaultRolesProvider` | Basic/ | `GetRolesAsync(name)`，默认读 `ApplicationAuthorityCache`。 |
 | `IApiKeyValidator` / `ApiKeyValidationResult` | ApiKey/ | `ValidateAsync(apiKeyPlain)`；默认 no-op，Admin 项目用 `CachedApiKeyValidator` 覆盖。 |
@@ -158,7 +158,7 @@
 
 #### 访问日志（Logging/）
 
-`IVisitLogger` / `DefaultVisitLogger` / `DatabaseVisitLogger`、`NpgsqlVisitLogRunner`（`BackgroundRunner` 批量写访问日志）、`VisitLogCleanupRunner`（清理历史访问日志）。
+`IVisitLogger` / `DefaultVisitLogger` / `DatabaseVisitLogger`、`NpgsqlVisitLogRunner`（`BackgroundRunner` 批量写访问日志）、`VisitLogCleanupRunner`（清理历史访问日志）、`VisitLogAuthMasker`（访问日志落库前对 `Authorization` 头掩码——Bearer 访问令牌 / Basic 凭据不得明文落 `t_visitlog.auth`；口径见模板 `docs/oper-log-security.md`）。
 
 #### 内置管理控制器（controller/）
 
@@ -208,16 +208,19 @@
 | `ShowLoginErrorDetail` | `show_login_error_detail` | false |
 | `CaptchaEnabled` | `captcha_enabled` | true |
 | `UploadAllowedExtensions` | `upload_allowed_extensions` | 15 种 |
+| `UploadMaxFileSize` | `upload_max_file_size` | 10（MB） |
 | `HeartbeatIntervalSeconds` | `heartbeat_interval_seconds` | 180（在线阈值 3×） |
+| `MenuCollapseThreshold` | `menu_collapse_threshold` | 20（前端菜单总数超过时侧边栏目录默认收起） |
 
 ### 操作日志（OperLog/）
 
 | 类 | 命名空间 | 用途 |
 |----|---------|------|
-| `[OperLog]`（`OperLogAttribute`） | `{ProjectName}.Common.OperLog` | 标记 Action 记录操作日志：`Title`/`BusinessType`。 |
+| `[OperLog]`（`OperLogAttribute`） | `{ProjectName}.Common.OperLog` | 标记 Action 记录操作日志：`Title`/`BusinessType`/`RecordResponse`（默认 `true`）/`RecordFailure`（默认 `false`）。 |
 | `OperLogFilter` | 同上 | `IAsyncActionFilter`，拦截 `[OperLog]` 采集请求/响应。 |
 | `IOperLogLogger` / `OperLogEntry` | 同上 | 日志接口 / 日志 POCO。 |
 | `DatabaseOperLogLogger` | 同上 | `BackgroundRunner` + `IOperLogLogger`，每 30s 经 `IDbAsyncBulk` 批量写 `admin.t_sys_oper_log`。 |
+| `OperLogRedactor` | 同上 | 请求 / 响应载荷脱敏：`Redact(json)`、`IsSensitiveKey`、`AddSensitiveKeys`（项目追加业务密钥键）、`Truncate`。口径：签发令牌 / 密钥或返回敏感信息的端点 `RecordResponse = false`，需失败审计的登录类端点 `RecordFailure = true`——见模板 `docs/oper-log-security.md` 与 net-api-developer「权限 + 操作日志组合」。 |
 
 ### 枚举字典（Enums/）
 
@@ -232,7 +235,7 @@
 
 ### 缓存域（{ProjectName}.Cache.Domain）
 
-均继承框架 `RedisCacheManager`，作为 Singleton 经 `AddAdminCacheServices()` 注册（**例外：`OnlineCache` 不继承 `RedisCacheManager`、无 Read-Through 语义，构造时直接注入 `IDatabase`**）。参考实现中的缓存域：
+均继承框架 `RedisCacheManager`，作为 Singleton 经 `AddAdminCacheServices()` 注册（**例外：`OnlineCache` 不继承 `RedisCacheManager`、无 Read-Through 语义，构造时直接注入 `IDatabase`**）。参考实现中的缓存域（以模板实际为准，来源目录 `Tools/{ProjectName}.Cache/Domain/`）：
 
 | 缓存域 | 参考文件（Tools/{ProjectName}.Cache/Domain/） | 主要职责 |
 |--------|------|---------|
@@ -245,6 +248,8 @@
 | `DeptCache` | DeptCache.cs | 部门树/可见部门。 |
 | `OnlineCache` | OnlineCache.cs | 在线状态（`BatchCheckOnlineStatus`）。**例外**：不继承 `RedisCacheManager`、无 Read-Through，直接注入 `IDatabase`；在线阈值 = 3× 心跳（默认 180s → 540s）。 |
 | `ApiKeyCache` | ApiKeyCache.cs | API Key SHA256 哈希验证；key `admin.apikey.hash.{hash[:16]}`，TTL 8h。 |
+| `AppItemCache` | AppItemCache.cs | 启用门户应用全集（`GetEnabledItems`）；key `admin.app.item.enabled`，TTL 30min；管理端写操作（门户应用 / 标签增改删启停）主动 `RemoveEnabledItems`。 |
+| `AppUserTagCache` | AppUserTagCache.cs | 用户启用标签 code 集（`GetUserTagCodes`）；key `admin.app.user.tags.{userId}`，TTL 2min；`set-tags` 写后 `RemoveUserTags`。 |
 
 ### 业务层失效助手
 
@@ -254,6 +259,21 @@
 | `AdminAccountValidator` | `{ProjectName}.Admin.APIService.Auth` | `.../Auth/AdminAccountValidator.cs` | `IAccountValidator` 实现：校验账密、查锁定（用 `SystemConfigKeys`）、产出 JWT claims。 |
 | `CachePermissionProvider` | `{ProjectName}.Cache.Auth` | `Tools/{ProjectName}.Cache/Auth/CachePermissionProvider.cs` | `IPermissionProvider` 实现：经 `RoleCache` 解析角色权限。 |
 | `CachedApiKeyValidator` | `{ProjectName}.Cache.Auth` | `Tools/{ProjectName}.Cache/Auth/CachedApiKeyValidator.cs` | `IApiKeyValidator` 实现：SHA256 哈希 → `ApiKeyCache` 查找 → 状态/过期检查。 |
+
+### App 认证（Admin 模板自带，`/api/app/*` 小程序 / App 用户体系）
+
+| 类 | 命名空间 | 参考文件 | 用途 |
+|----|---------|---------|------|
+| `AppAuthSchemes` | `{ProjectName}.Admin.APIService.Services.AppAuth` | `Admin/{ProjectName}.Admin.APIService/Services/AppAuth/AppAuthSchemes.cs` | 常量 `AppBasic`（应用认证 scheme）/ `AppUserPolicy`（App 用户授权策略名）；控制器与 Startup 一律引用常量，不写字面量。 |
+| `AppBasicAuthHandler` | 同上 | `.../Services/AppAuth/AppBasicAuthHandler.cs` | App 应用认证：`Basic base64(appkey:Base64(HMAC-SM3(path+query)))` + 秒级 `timestamp` 容差窗口；密钥取框架应用表。 |
+| `AppAuthOptions` | 同上 | `.../Services/AppAuth/AppAuthOptions.cs` | appsettings `AppAuth` 节：`Enabled`（模块总开关）、`access_ttl_minutes`（默认 120）、`refresh_ttl_days`（默认 7）。 |
+| `IAppAuthMethodHandler` | 同上 | `.../Services/AppAuth/IAppAuthMethodHandler.cs` | 登录方法扩展点：一个 `Method` 一个实现（`WeChatOpenidHandler`、`PasswordHandler`）。 |
+| `AppAuthGateAttribute` | `{ProjectName}.Admin.APIService.Filters` | `.../Filters/AppAuthGateAttribute.cs` | 模块关闭时所有 `/api/app/*` 返回 503 `app_auth_disabled`。 |
+| `AppUserActiveAttribute` | 同上 | `.../Filters/AppUserActiveAttribute.cs` | App 业务端点进 Action 前记录用户活跃（`t_app_user.last_active_time`）。 |
+| `ManagerUserTypeGuardAttribute` | 同上 | `.../Filters/ManagerUserTypeGuardAttribute.cs` | Manager 端拒收 miniapp 令牌（403 `invalid_user_type`）。 |
+| `UploadThrottle` | `{ProjectName}.Admin.APIService.Services` | `.../Services/UploadThrottle.cs` | 文件上传限流：按用户限制每分钟上传次数与每日上传流量（Scoped，Redis 计数）。 |
+
+- 详见 `net-auth` 技能的「App 用户认证体系」与 `net-api-developer` 的「App 端（用户端）端点模板」。
 
 ### DI 扩展（{ProjectName}.Common 与 .Cache）
 
@@ -285,14 +305,16 @@
 模板升级工具 `ThirdNet.Migrate`，CLI：
 
 ```
-thirdnet-migrate check   # 检查模板是否有新版本
-thirdnet-migrate diff    # 预览用户项目与最新模板的差异
-thirdnet-migrate apply   # 把模板更新应用到用户项目（支持 --dry-run --force --non-interactive）
+thirdnet-migrate check          # 检查模板是否有更新版本，报告清单状态
+thirdnet-migrate diff           # 预览用户项目与最新模板的差异（按状态分组 + 推荐，不修改文件）
+thirdnet-migrate export-merge   # 把冲突文件导出为 AI 合并工作目录（3-way：base/mine/theirs + meta）
+thirdnet-migrate init-manifest  # 为项目生成/重建 .template-manifest.json（不改业务文件）
+thirdnet-migrate init-config    # 按自动识别结果写出 .thirdnet-migrate.json 配置模板
 ```
 
-内部经 `ProjectScanner`/`TemplateExtractor`/`SourceNameReplacer`/`FileDiffer`/`MigrationPreparer` 完成「扫描→下载→替换 sourceName→三方 diff→应用」。用于让已生成的项目跟进模板更新。
+升级由 **AI 主导**：工具只出对比素材，不回写项目文件（没有落盘套用类命令）。内部组件（`ThirdNet.Migrate` 的 `Program.cs`）：`ProjectScanner`、`TemplateExtractor`、`SourceNameReplacer`、`FileDiffer`、`ManifestWriter`、`MigrationPreparer`、`InstanceDiscoverer`、`MigrateConfigLoader`、`MultiInstanceRunner`，命令类 `CheckCommand` / `DiffCommand` / `InitManifestCommand` / `ExportMergeCommand` / `InitConfigCommand`，完成「扫描→下载→替换 sourceName→三方 diff→导出素材 / 写清单」。用于让已生成的项目跟进模板更新。
 
-> 这里只给出命令速查。**完整的升级流程**——manifest 模式、6 态文件分类（框架文件 vs 业务文件）、冲突决策矩阵、`--force` 仅限纯框架文件的边界——见独立的 `thirdnet-template-upgrade` 技能（模板升级的单一事实来源）。`net-microservice-generator` 技能则覆盖「新建项目」场景。
+> 这里只给出命令速查。**完整的升级流程**——manifest 模式、6 态文件分类（框架文件 vs 业务文件）、冲突决策矩阵——见独立的 `thirdnet-template-upgrade` 技能（模板升级的单一事实来源）。`net-microservice-generator` 技能则覆盖「新建项目」场景。
 
 ---
 
@@ -304,6 +326,8 @@ thirdnet-migrate apply   # 把模板更新应用到用户项目（支持 --dry-r
 | 实体/DbContext/迁移/分组查询/批量增改同步 | `net-efcore-developer` | 1.1 query、1.1 database、1.2 model |
 | 缓存域/RedisCacheManager/锁 | `net-cache-use` | 1.1 redis、2 缓存域 |
 | 认证/授权/加密/Token/角色/菜单/scope | `net-auth` | 1.1 algorithm、1.2 认证、1.2 授权、2 OperatorContext |
+| App 认证（小程序 / App 用户体系：AppBasic、AppUserPolicy） | `net-auth` | 2 App 认证 |
+| 日志脱敏（操作日志 / 访问日志 Authorization 掩码） | `net-api-developer` | 2 操作日志、1.2 访问日志 |
 | 后台任务 | `net-background-job` | 1.1 async |
 | 枚举字典 | `net-enum-dict` | 2 Enums |
 | 创建项目/架构/限流/上传/IP/模板升级 | `backend-workflow` | 1.2 限流/multipart/Middleware、3 |

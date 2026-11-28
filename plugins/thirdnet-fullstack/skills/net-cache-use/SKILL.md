@@ -8,7 +8,7 @@ description: >
   "分布式锁"、"加缓存"、"CacheDbContext"时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.0.3"
+  version: "1.1.0"
   author: thirdnet
 ---
 

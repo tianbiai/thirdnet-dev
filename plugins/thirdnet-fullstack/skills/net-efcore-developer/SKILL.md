@@ -8,7 +8,7 @@ description: >
   timestamp with time zone/DateTime.UtcNow/UtcNow"等时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.2.3"
+  version: "1.2.4"
   author: thirdnet
 ---
 
@@ -258,7 +258,7 @@ public class XxxConfiguration : IEntityTypeConfiguration<XxxModel>
 | 审计字段 | `ConfigureAuditFields()` 一行配置 |
 | 默认时间 | `HasDefaultValueSql("now()")` 在 ConfigureAuditFields 中已包含 |
 | 时间列类型 | 全局映射为 `timestamptz`（详见「核心规则 · 时间字段类型」） |
-| 索引命名 | `HasDatabaseName("idx_xxx_field")` |
+| 索引命名 | 新索引一律显式 `HasDatabaseName("idx_{短表名}_{列}")`（如 `idx_app_user_login_name`）；唯一与普通索引同用 `idx_` 前缀，唯一性靠 `IsUnique()` 表达。存量 `IX_*` 默认名保留不动（以模板实际为准） |
 | 唯一索引 | `HasIndex(x => x.field).IsUnique()` |
 | 复合唯一索引 | `HasIndex(x => new { x.a, x.b }).IsUnique()` |
 
