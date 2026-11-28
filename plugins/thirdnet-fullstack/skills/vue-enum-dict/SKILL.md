@@ -5,7 +5,7 @@ description: >
   当用户涉及"下拉选项"、"枚举字典"、"自定义字典"、"useDict"、"getDictDataByType"、"el-select"、"*_label"、"dict_type"、"int 还是 string"、"加个下拉"、"魔法数字"、"枚举判断"时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.1.1"
+  version: "1.1.2"
   author: thirdnet
 ---
 
@@ -85,7 +85,7 @@ const PRIORITY_OPTIONS = [
 ```vue
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-import { dictApi } from '@/api/modules/dict'
+import { dictApi } from '@/api/modules/manager/dict'
 import type { DictDataItem } from '@/api/types/dict'
 
 const sourceOptions = ref<DictDataItem[]>([])
@@ -169,7 +169,7 @@ const queryParams = reactive({ business_type: undefined as number | undefined })
 ```vue
 <script setup lang="ts">
 import { ref, reactive, onMounted } from 'vue'
-import { dictApi } from '@/api/modules/dict'
+import { dictApi } from '@/api/modules/manager/dict'
 import type { DictDataItem } from '@/api/types/dict'
 
 const sourceOptions = ref<DictDataItem[]>([])

@@ -66,9 +66,9 @@ public void ConfigureServices(IServiceCollection services)
     services.AddSingleton<IOnlineUserHeartbeatLogger>(sp => sp.GetRequiredService<OnlineUserHeartbeatLogger>());
     services.AddHostedService(sp => sp.GetRequiredService<OnlineUserHeartbeatLogger>());
 
-    // 第 9 步：业务服务（Scoped）（新模块 Service 一律带端段 {Module}{Endpoint}Service，见 net-api-developer）
-    services.AddScoped<SysUserManagerService>();
-    services.AddScoped<SysRoleManagerService>();
+    // 第 9 步：业务服务（Scoped）（新模块 Service 类名带端段、按业务域归档到 Services/{Domain}/，见 net-api-developer）
+    services.AddScoped<SysUserService>();
+    services.AddScoped<SysRoleService>();
 
     // 第 10 步：帮助页 + 控制器
     services.AddAdminCommonHelpPage(Configuration);

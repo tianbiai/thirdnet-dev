@@ -128,7 +128,7 @@ svn status        # 合并后在目标工作副本执行（技能执行）
 ```
 
 - 关注冲突标记 `C`（`svn status` 第 1 列为 `C` 表示该文件冲突）。
-- **预警热点**：`src/api/modules/**/*.ts` 工厂文件——同时 `import` Mock 与 Real，双向合并都高发冲突。（前端工程内 `api/`、`mock/` 默认扁平；仅多端工程如 protohub 例外按端建子目录，热点同上。）
+- **预警热点**：`src/api/modules/**/*.ts` 工厂文件——同时 `import` Mock 与 Real，双向合并都高发冲突。（契约层落点照各工程的既有布局：web 模板模块在 `api/modules/manager/`，小程序扁平 + `{entity}Api.ts`，见 `api-typescript-spec`「前端按工程分端」；多端工程如 protohub 另按端建子目录，热点同上。）
 - **页面层** `src/views/` 对 Mock 零依赖，预期不冲突。
 - 有冲突 → **暂停**，列出所有 `C` 文件，提示人工解决（不自动改业务代码）。解决后用户手动提交（见对应门 B/C 的 commit 命令）。
 - 无冲突 → 提示用户手动提交。

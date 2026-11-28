@@ -9,7 +9,7 @@ description: >
   uni-app、create-thirdnet-uniapp、minigram、frontend/minigram、C 端、移动端、应用门户、mp-weixin、H5。
 license: MIT
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
   author: thirdnet
 ---
 
@@ -67,6 +67,7 @@ cd minigram && npm install && npm run dev:h5
 frontend/minigram/
 ├── .template-version.json     # 模板标识 ThirdNet.Uniapp.Minigram + 版本 + 创建参数（升级依据）
 ├── src/
+│   ├── pages.json  manifest.json  theme.json   # 页面路由注册 / 应用配置 / 主题变量
 │   ├── pages/                 # 8 个内置页面 + 你的业务页面
 │   ├── api/                   # types / interfaces / modules（{entity}Api.ts）
 │   ├── mock/                  # api / data
@@ -74,8 +75,9 @@ frontend/minigram/
 │   ├── tracker/  bootstrap/   # 埋点 SDK、启动认证时序
 │   ├── config/                # brand、helpTexts、webviewAllowlist、version
 │   ├── styles/                # tokens.ts、themes.scss
+│   ├── composables/           # useTheme.ts
+│   ├── static/                # changelog.md + viewer.html + marked.min.js（文档三件套）+ logo.png
 │   └── utils/
-├── pages.json  manifest.json  theme.json
 └── spec.md  specs/            # 模板规格文档（新页面先写 specs/{页面名}.md）
 ```
 

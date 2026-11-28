@@ -7,7 +7,7 @@ description: >
   当执行前端开发任务时必须使用，尤其是新建前端项目、创建页面规格、生成 changelog/viewer、校验交付物。
 license: MIT
 metadata:
-  version: "2.9.0"
+  version: "2.9.1"
   author: thirdnet
 ---
 # 前端开发工作流
@@ -154,7 +154,7 @@ metadata:
 - [ ] 涉及下拉选项 / 字典字段（`*_label`、`useDict`、`getDictDataByType`）→ 已调用 `vue-enum-dict`
 - [ ] 涉及 `stores/` 文件 → 已调用 `vue-pinia-best-practices`
 - [ ] 涉及 `router/` 文件 → 已调用 `vue-router-best-practices`（仅 Web 工程；uniapp 工程无 `router/`，路由走 `pages.json`）
-- [ ] 涉及样式/CSS → 已调用 `design-apple`
+- [ ] 涉及样式/CSS → 已调用 `design-apple`（Web 工程）/ `uniapp-template-setup`（小程序工程）
 - [ ] 新建页面/组件（涉及设计方向决策）→ 已调用 `frontend-design`
 - [ ] 以上所有适用项勾选后，方可开始编码
 
@@ -162,7 +162,7 @@ metadata:
 
 ### Admin 模板项目创建 —— 直接跳过
 
-如果当前任务为**创建 Admin 管理后台前端项目**（用户明确提出"创建 admin 前端"、"新建管理后台"、"create-thirdnet-admin"等），**直接跳过本节后续的多轮澄清流程**。原因：Admin 前端模板已内置完整的系统管理、API 管理和认证授权功能（19 个 API 模块，页面清单见 `admin-template-setup`），功能范围固定不变，无需确认。
+如果当前任务为**创建 Admin 管理后台前端项目**（用户明确提出"创建 admin 前端"、"新建管理后台"、"create-thirdnet-admin"等），**直接跳过本节后续的多轮澄清流程**。原因：Admin 前端模板已内置完整的系统管理、API 管理和认证授权功能（27 个 API 模块，页面清单见 `admin-template-setup`），功能范围固定不变，无需确认。
 
 **替代操作**：使用一次 `AskUserQuestion` 仅确认品牌参数（项目名称、`--brand` 品牌名称、`--initial` 首字母、`--abbr` 缩写，均可使用默认值）。后端 API 地址使用默认 `http://localhost:5000`，无需确认。
 
@@ -336,7 +336,7 @@ metadata:
 - [ ] 页面组件在 `src/views/`（Web）或 `src/pages/`（移动端）
 - [ ] API 模块落点照所在工程的既有布局（web：`src/api/modules/manager/`；小程序：`src/api/modules/{entity}Api.ts`），不按端再分组
 - [ ] Mock 数据在 `src/mock/data/` 下与 API 模块一一对应
-- [ ] Store 在 `src/stores/`；路由在 `src/router/`（仅 Web 工程——uniapp 工程路由在根 `pages.json`）
+- [ ] Store 在 `src/stores/`；路由在 `src/router/`（仅 Web 工程——uniapp 工程路由在 `src/pages.json`）
 
 **发现不合规项时，先修正再交付，不要遗留问题。**
 

@@ -152,6 +152,8 @@
 | 表单校验**必须**用 `@/utils/validators` 工厂（`requiredRule`/`requiredSelectRule` 等） | `frontend-workflow` | 用 validators 工厂 |
 | 弹窗/表单宽度用 CSS 变量（`var(--dialog-md)` 等），非硬编码 | `admin-template-setup` | 无硬编码 px 宽度 |
 | 删除用 `confirmAction`（`useCrudTable.remove` 内置，勿重复调） | `admin-template-setup` | 无重复 confirmAction |
+| Admin 模板 CRUD 页采用单文件模式（`index.vue` + `useCrudTable`），**不因未拆分组件报问题**（外部技能 `vue-best-practices` 的拆分建议不适用于模板 CRUD 页）；SFC 行数硬上限仍然适用 | `admin-template-setup` | 未把「CRUD 页未拆组件」列为缺陷 |
+| CRUD 页筛选状态不入 URL（由 `useCrudTable` 的 `defaultQuery` 内存管理） | `admin-template-setup` | 筛选条件未写进路由 query |
 
 ### B3. 权限 / 按钮 / 字典 / 防抖
 
@@ -171,6 +173,7 @@
 |------|------|----------|
 | 全 `.ts` + `<script setup lang="ts">`，**禁** `.js` | `frontend-workflow` | 无 `.js` 业务文件 |
 | SFC 顺序 `<script>`→`<template>`→`<style>` | `vue-best-practices` | 节顺序正确 |
+| SFC 行数硬上限：`.vue` ≤ 300 行、`<script setup>` ≤ 200 行、`<template>` ≤ 150 行、`<style scoped>` ≤ 100 行，任一超限即须先重构 | `frontend-workflow`（sfc-large-component-refactoring） | 逐文件数行；超限即 Major |
 | Pinia state/getter **禁**直接解构，用 `storeToRefs()`；setup store **必须**返回全部 state | `vue-pinia-best-practices` | 用 storeToRefs；无隐藏私有 state |
 | Vue Router 4 守卫**返回式**，**禁** `next()`；异步守卫**必须** await | `vue-router-best-practices` | 无 `next(`；async 守卫有 await |
 | 登录/刷新调用为 `public-login` / `public-refresh`（不做 Basic 签名，`client_id` 是公开标识）+ `skipAuthRefresh:true`，body 为 JSON（非 form/`grant_type`） | `api-typescript-spec`(auth-module) | 调用路径为 public-*；含 skipAuthRefresh；模块内无手写 Basic 头 |
@@ -186,8 +189,8 @@
 | 新页面已注册到 `src/pages.json`，且 `src/tracker/pageTitles.ts` 的路由→名称映射同步 | `uniapp-template-setup` | `pages.json` 的每个 `path` 在 `pageTitles` 映射里都有 |
 | 埋点：PV 由全局 mixin 自动采集（`page_view` 经 `tracker/pageTitles.ts` 带 `page_title`）；业务点击用 `trackEvent('app_click', {...})`；业务代码**不**直接请求 `track/batch` | `uniapp-template-setup` | grep 业务代码无 `track/batch` 请求；新页面有对应 `trackEvent` |
 | 颜色只用 `--tn-*` 设计 token（`styles/tokens.ts` / `themes.scss`），**禁**硬编码色值——双主题与适老化靠 token 生效 | `uniapp-template-setup` | `<style>` 与行内样式无 `#hex` / `rgb(` 色值字面量 |
-| `phone_bound=true` 绝不渲染 `getPhoneNumber`（收费组件至多一次）；绑定入口仅在应用启用 `wechat_phone` 且仅微信小程序端渲染 | `uniapp-template-setup` | 登录页 / 我的页模板分支；锚定测试 loginPage LP-001/002、minePage MINE-004~008 |
-| web-view 只放行 https 且命中 `config/webviewAllowlist.ts`（`isAllowedWebUrl`）；host 提取排除反斜杠 | `uniapp-template-setup` | webview 包装页渲染前校验；锚定测试 webviewAllowlist WV-004/005 |
+| `phone_bound=true` 绝不渲染 `getPhoneNumber`（收费组件至多一次）；绑定入口仅在应用启用 `wechat_phone` 且仅微信小程序端渲染 | `uniapp-template-setup` | 登录页 / 我的页模板分支（模板源码仓库内有锚定测试 loginPage LP-001/002、minePage MINE-004~008；生成项目不分发这些测试，按行为描述核对） |
+| web-view 只放行 https 且命中 `config/webviewAllowlist.ts`（`isAllowedWebUrl`）；host 提取排除反斜杠 | `uniapp-template-setup` | webview 包装页渲染前校验（模板源码仓库内有锚定测试 webviewAllowlist WV-004/005；生成项目按行为描述核对） |
 | Mock 专属文案（帮助入口、演示面板）有 `MOCK_ENABLED` 守卫，生产构建剥离 | `uniapp-template-setup` / mock-stripping | 帮助入口 / demo-panel 带 `v-if="MOCK_ENABLED"` |
 | `.env` 与 `.env.production` 不含演示凭据（演示凭据只在 `.env.development` / `.env.prototype`）；真实凭据写 `.env.local` | `uniapp-template-setup` | 两个文件的 `VITE_APP_KEY=` / `VITE_APP_SECRET=` 为空 |
 | 发布构建命令不带 `:proto`（`--mode prototype` 产出全 Mock 演示包） | `uniapp-template-setup` | 发布流水线用 `build:h5` / `build:mp-weixin` |

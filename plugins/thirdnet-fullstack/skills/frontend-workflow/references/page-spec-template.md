@@ -111,6 +111,8 @@
     └── use[B].ts    # 职责：[描述]
 ```
 
+> Admin 模板 CRUD 页采用单文件模式（`index.vue` + `useCrudTable`），不强制按组件拆分；下列检查适用于复杂自研页面与大型组件重构，其中 SFC 行数上限对两者都适用（见 `admin-template-setup`「核心原则」）。
+
 **组件拆分检查**：
 - [ ] 已拆分为小型、专注的组件
 - [ ] 复杂逻辑已提取到 composables
@@ -130,7 +132,7 @@
 
 ## 视觉规范
 
-> 必须遵循 `frontend-design` 技能规范，避免通用 AI 美学。
+> Web 工程的落地视觉以 `design-apple` 为强制规范；非模板的 C 端创意页面遵循 `frontend-design` 技能规范、避免通用 AI 美学；小程序只用模板的 `--tn-*` token。偏离须记录在本 spec 并经用户确认。
 
 ### 设计风格
 

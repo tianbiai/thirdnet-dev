@@ -113,7 +113,7 @@ Task(
           status:enum(0=正常,1=停用)、created_by:string?、created_time:string(ISO 8601)
     分页/查询：page_index,page_size；title(模糊)、notice_type、status、date_range
     权限按钮：sys:notice:list/add/edit/remove/query
-    要求：1) 按 thirdnet-fullstack:api-typescript-spec 产出 api/types/notice.ts、api/interfaces/notice.ts(INoticeApi)、mock、api/modules/manager/notice.ts(Real+工厂)
+    要求：1) 按 thirdnet-fullstack:api-typescript-spec 产出 api/types/notice.ts、api/interfaces/notice.ts(INoticeApi)、mock/api/manager/notice.ts + mock/data/manager/notice.ts、api/modules/manager/notice.ts(Real+工厂)
           2) 按 thirdnet-fullstack:admin-template-setup + vue-best-practices（外部技能，调用名带插件前缀，如 `vue-best-practices:vue-best-practices`）产出 src/views/notice/index.vue(复用 useCrudTable/PaginationBar/validators)
           3) 用 Mock 验证页面可独立运行  4) 返回文件清单 + INoticeApi 方法签名/URL + 类型清单(供后端实现)
   """
@@ -203,8 +203,8 @@ Task(
 |------|------|---------|---------|
 | 1 | TypeScript 类型定义 | `thirdnet-fullstack:api-typescript-spec` | `src/api/types/{module}.ts`（枚举 + 出入参接口） |
 | 2 | 接口契约 | `thirdnet-fullstack:api-typescript-spec` | `src/api/interfaces/{module}.ts`（`I{Entity}Api`） |
-| 3 | Mock 数据 | `thirdnet-fullstack:api-typescript-spec` | `src/mock/data/{module}.ts` |
-| 4 | Mock 实现 | `thirdnet-fullstack:api-typescript-spec` | `src/mock/api/{module}.ts` |
+| 3 | Mock 数据 | `thirdnet-fullstack:api-typescript-spec` | `src/mock/data/manager/{module}.ts` |
+| 4 | Mock 实现 | `thirdnet-fullstack:api-typescript-spec` | `src/mock/api/manager/{module}.ts` |
 | 5 | Real 实现 + 工厂函数 | `thirdnet-fullstack:api-typescript-spec` | `src/api/modules/manager/{module}.ts` |
 | 6 | CRUD 页面开发 | `thirdnet-fullstack:admin-template-setup`（CRUD 指南） + `vue-best-practices`（外部） | `src/views/{module}/index.vue` 等 |
 
@@ -216,7 +216,7 @@ Task(
 
 具体清单与使用方式以 `thirdnet-fullstack:admin-template-setup` 为权威源（用 Skill 工具加载），其附属参考 [crud-page-development-guide](../admin-template-setup/references/crud-page-development-guide.md) 可用 Read 打开。
 
-**标准参考实现**：`src/views/api/blacklist/index.vue`；应用接入类页面（含富文本运营文案）参考 `src/views/app/announcement/index.vue`
+**标准参考实现**：`src/views/api/blacklist/index.vue`；应用接入类页面（含富文本用法）参考 `src/views/app/application/index.vue`
 
 ### 后端阶段（跟随前端契约）
 

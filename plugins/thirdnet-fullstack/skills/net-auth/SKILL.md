@@ -9,7 +9,7 @@ description: >
   "Token"、"JWT"、"ApiKey"、"X-API-Key"、"permission"、"public-login"、"小程序认证"、"App 登录"、"AppUserPolicy"等时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.1.0"
+  version: "1.1.1"
   author: thirdnet
 ---
 
@@ -170,7 +170,7 @@ Web 前端**只走** `public-login` / `public-refresh`（浏览器无法保密�
 | `/api/manager/auth/logout` | POST | JWT | 登出（写令牌失效时间） |
 | `/api/manager/auth/reissue` | POST | JWT | 无密码重签自己的令牌（自改角色后立即生效，前端随即重建动态路由） |
 
-登录 / 刷新响应：`{ "access_token": "...", "refresh_token": "...", "expires_in": ... }`；refresh_token 一次性，使用后失效。
+登录 / 刷新响应（`TokenMap`）：`{ "access_token": "...", "refresh_token": "...", "must_change_password": false }`——首次登录或密码过期时登录响应的 `must_change_password` 为 `true`（刷新时恒为 `false`），没有 `expires_in` 字段；refresh_token 一次性，使用后失效。
 
 > 操作日志口径：登录端点标 `[OperLog(RecordResponse = false, RecordFailure = true)]`——令牌不落日志载荷（持日志查看权限的账号不得取到他人有效令牌），登录失败也落审计（`status=Fail` + 失败原因）。签发令牌、密钥或返回敏感信息的端点一律 `RecordResponse = false`（详见 net-api-developer「权限 + 操作日志组合」）。
 

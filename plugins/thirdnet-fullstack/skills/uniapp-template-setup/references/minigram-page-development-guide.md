@@ -39,7 +39,7 @@
 
 7. **按钮**：API 调用按钮 Loading + disabled 绑**同一个**变量，`try/finally` 恢复（参考页的 `loading`：加载中早退，空态与加载态分离）。
 
-8. **测试**：`src/__tests__/{页面名}.test.ts`（Vitest + happy-dom）；`uni` 全局在测试内按需 mock，不引全局 polyfill。
+8. **测试**：测试基建（`vitest.config.ts`、Vitest + happy-dom + `@vue/test-utils`、`npm test`）随模板分发，但模板自身的 `src/__tests__/` 不随包分发——新页面的测试新建 `src/__tests__/{页面名}.test.ts`；`uni` 全局在测试内按需 mock，不引全局 polyfill。
 
 9. **发布检查**：构建命令不带 `:proto`；生产凭据由构建环境注入；`.env` 与 `.env.production` 保持凭据留空。
 
@@ -70,7 +70,7 @@ types 与 mock-data 层用 `{e}.ts`、契约与实现层用 `{e}Api.ts` 是既�
 
 ## 防回归锚点（spec §10 Review Focus）
 
-改动下列区域时，先跑对应锚定测试再改：
+> 锚定测试只存在于模板源码仓库（`src/__tests__/` 不随脚手架包分发，生成的项目里没有）。在模板源码仓库里改动下列区域时，先跑对应锚定测试再改；在生成的项目里改动时，按「一句话」列的行为描述做回归（可自行在 `src/__tests__/` 下补测试）。
 
 | 焦点 | 一句话 | 锚定测试（`src/__tests__/`） |
 |---|---|---|

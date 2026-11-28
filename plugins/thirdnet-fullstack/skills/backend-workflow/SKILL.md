@@ -7,7 +7,7 @@ description: >
   "backend"、"开发流程"时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.5.0"
+  version: "1.5.1"
   author: thirdnet
 ---
 
@@ -120,7 +120,7 @@ Admin 项目的 Program.cs 和 Startup.cs 遵循固定的启动模式和 10 步 
    └── 按端类型放在 DTOs/{Manager,App,Cockpit,Third}/<模块>/：QueryManagerMap、CreateManagerMap、UpdateManagerMap、ItemManagerMap、DetailManagerMap（跨端共用放 DTOs/Shared/，类名无端段；Cockpit 按需）
 
 5. Service 层 — thirdnet-fullstack:net-api-developer
-   └── 按端类型放在 Services/{Manager,App,Cockpit,Third}/：NoticeManagerService（Scoped，注入 IDbContextFactory + Cache + OperatorContext）；跨端共用逻辑抽到 Services/Shared/ 由各端注入
+   └── 按业务域放在 Services/{Domain}/（如 Services/Notice/NoticeManagerService.cs，Scoped，注入 IDbContextFactory + Cache + OperatorContext）；系统模块存量扁平在 Services/（如 SysUserService.cs）；跨端共用逻辑抽成同域的 NoticeSharedService，由各端 Service 注入
 
 6. Controller 层 — thirdnet-fullstack:net-api-developer
    └── 按端类型放在 Controllers/{Manager,App,Cockpit,Third}/：NoticeManagerController : AdminControllerBase（路由 api/manager/notice）
@@ -246,7 +246,7 @@ Admin 项目的 Program.cs 和 Startup.cs 遵循固定的启动模式和 10 步 
 ### 代码规范
 
 - [ ] API 仅使用 GET/POST 方法（禁止 PUT/DELETE/PATCH）
-- [ ] 端特定类（Controller/Service/DTO）按端类型分目录（Manager/App/Cockpit/Third，Cockpit 按需）+ 类名带端后缀，跨端共用类放 Shared/（详见 net-api-developer「端类型分层组织」）
+- [ ] 端特定类（Controller/DTO）按端类型分目录（Manager/App/Cockpit/Third，Cockpit 按需）+ 类名带端后缀，跨端共用类放 Shared/；Service 按业务域归档到 `Services/{Domain}/`、类名带端段，不建 `Services/Manager` 这类端目录（详见 net-api-developer「端类型分层组织」）
 - [ ] EF Core 实体配置使用 Fluent API，禁止数据注解
 - [ ] 数据库字段命名遵循 snake_case，与 PostgreSQL 列名一致
 - [ ] 无占位代码或 TODO 注释残留
@@ -285,7 +285,7 @@ Admin 项目的 Program.cs 和 Startup.cs 遵循固定的启动模式和 10 步 
 | 主键 | `long id`（bigint 自增） → 见 net-efcore-developer |
 | 错误处理 | `throw new WebApiException(HttpStatusCode.xxx, "msg")` → 见 net-api-developer |
 | DTO 命名 | `{Entity}{Action}{Endpoint}Map`（端特定，带 Manager/App/Cockpit/Third 段，Cockpit 按需）；跨端共用 `{Entity}{Action}Map` 放 Shared/ → 见 net-api-developer |
-| 端类型分层 | Controller/Service/DTO 统一按 Manager/App/Cockpit/Third 分目录 + 类名带端后缀，共用放 Shared/（**官方命名端，Cockpit 按需；其他端如 OpenAPI/Iot 可扩展**）；前端 `api-typescript-spec` 已对齐同一套端词汇表 → 见 net-api-developer「端类型分层组织」「前后端对照」 |
+| 端类型分层 | Controller/DTO 按 Manager/App/Cockpit/Third 分目录 + 类名带端后缀，共用放 Shared/（**官方命名端，Cockpit 按需；其他端如 OpenAPI/Iot 可扩展**）；Service 是例外——按业务域归档到 `Services/{Domain}/`、类名带端段，不建 `Services/Manager` 这类端目录；前端 `api-typescript-spec` 已对齐同一套端词汇表 → 见 net-api-developer「端类型分层组织」「前后端对照」 |
 | Controller 基类 | `AdminControllerBase`（非 ControllerBase） → 见 net-api-developer |
 | Service 生命周期 | Scoped → 见 net-api-developer |
 | Cache 生命周期 | Singleton → 见 net-cache-use |

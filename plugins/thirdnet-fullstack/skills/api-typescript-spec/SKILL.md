@@ -5,7 +5,7 @@ description: >
   触发词：API、接口、Mock、请求、adapter、类型定义、DTO、策略模式、工厂模式、接口契约、IXxxApi、管理端、用户端、驾驶舱、第三方对接、管理后台、小程序、frontend/web、frontend/minigram、frontend/cockpit、按工程分端、URL 前缀、public-login、App 端接口。
 license: MIT
 metadata:
-  version: "2.7.0"
+  version: "2.7.1"
   author: thirdnet
 ---
 
@@ -449,7 +449,9 @@ export const MOCK_ENABLED: boolean = import.meta.env.VITE_MOCK_ENABLED === 'true
 
 > → Admin 模板 CRUD 页面统一用 `useCrudTable`，见 `admin-template-setup`（含 `useCrudTable`/`useActionLoading`/`withLoading` 强制规则与 [crud-page-development-guide](../admin-template-setup/references/crud-page-development-guide.md)）。
 
-### 非 Admin 模板项目：手动调用
+### 手动调用（非 `useCrudTable` 场景）
+
+> 以 web 工程为例；小程序工程的模块在 `@/api/modules/orderApi`。
 
 ```typescript
 import { orderApi } from '@/api/modules/manager/order'
@@ -471,6 +473,6 @@ async function loadOrders() {
 ```
 
 **要点**：
-- `orderApi` 从 `@/api/modules/` 导入（模块单例）
+- `orderApi` 从 `@/api/modules/manager/`（小程序为 `@/api/modules/`）导入（模块单例）
 - 类型和枚举从 `@/api/types/` 导入
 - 接口类型（`IOrderApi`）一般不在页面中使用，仅在实现层引用

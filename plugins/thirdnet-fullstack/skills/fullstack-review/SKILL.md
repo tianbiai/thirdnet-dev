@@ -9,7 +9,7 @@ description: >
   或功能开发收尾时，必须使用此技能。支持 SVN（未提交 / 最近提交）与 git 变更范围自动识别。
 license: MIT
 metadata:
-  version: "1.5.0"
+  version: "1.5.1"
   author: thirdnet
 ---
 
@@ -74,7 +74,7 @@ metadata:
 按以下步骤推进，每步都要落到实地：
 
 1. **确定范围**——VCS 检测 + 模块推断，列出受影响模块清单与其完整产物路径（见 [scope-and-vcs](references/scope-and-vcs.md)）。
-2. **加载规范**——通过 Skill 工具调起涉及领域的权威清单：`net-api-developer` 的 `代码审查清单`、`net-cache-use` 的 `代码审查清单`、`thirdnet-fullstack` 的 `约定同步检查清单`、两侧的 `开发完成校验`。**先调后审**，避免凭记忆漏规则。
+2. **加载规范**——通过 Skill 工具调起涉及领域的权威清单：`net-api-developer` 的 `代码审查清单`、`net-cache-use` 的 `代码审查清单`、`thirdnet-fullstack` 的 `约定同步检查清单`、两侧的 `开发完成校验`。**先调后审**，避免凭记忆漏规则。审查前先在可用技能列表里确认 6 个外部前端技能（`vue-best-practices`、`vue-pinia-best-practices`、`vue-router-best-practices`、`vue-jsx-best-practices`、`create-adaptable-composable`、`frontend-design`）都在（任意 `插件名:` 前缀均可）；**任一缺失不得给出「通过」结论**，在报告开头写明哪些规则源无法核对并附安装命令（见 `frontend-workflow`「外部技能依赖检查」）。
 3. **逐维度检查**——
    - 小范围（单模块）：内联逐维度跑，参照 [review-rules](references/review-rules.md) 的检查方法。
    - 大范围（多模块 / 全项目）：用 Task 工具并行派发审查子代理（后端审查者 / 前端审查者 / 跨端审查者），prompt 与返回 schema 见 [references/report-format](references/report-format.md) 的「子代理派发」。子代理隔离上下文，主上下文只汇总。
