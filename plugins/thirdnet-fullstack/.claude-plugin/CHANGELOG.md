@@ -8,7 +8,7 @@
 **新增 `uniapp-template-setup` 技能（1.0.0）**——小程序（uni-app，微信小程序 + H5）模板安装与使用指南：`npm exec --registry <NPM_REGISTRY> -- create-thirdnet-uniapp minigram --brand <应用名> [--api-target <URL>]`、凭据分层（演示凭据只在 `.env.development` / `.env.prototype`，真实凭据写 `.env.local`）、受保护内置模块清单、安装后验证清单、常见问题；参考文档 `minigram-template-structure.md`（技术栈、目录树、模块职责、导出清单、构建模式与 env 矩阵、微信端配置）与 `minigram-page-development-guide.md`（新增页面九步、契约层落点、附录 D 约束、防回归锚点）。
 
 - **`thirdnet-template-upgrade`（0.11.0 → 0.12.0）增加小程序一端**：按 `.template-version.json` 的 `templateIdentity` 区分 `ThirdNet.Admin.Frontend` / `ThirdNet.Uniapp.Minigram`；Phase 0 / 1 / 3 与验证补小程序命令块；`npx` 命令统一带 `--registry`（生成的项目不带 `.npmrc`——原「该目录 `.npmrc` 指向私有 registry」的说法对 admin 生成项目同样不符合实际，一并改正）；小程序的 override 文件（`package.json`、`src/pages.json`、`src/manifest.json`、`src/config/brand.ts`）须 `export-merge --include-override`。
-- **钩子脚本测试**（`hooks/skill-gate.test.mjs`，node:test 零依赖，16 用例）：transcript 空 / 无可识别行 fail-open、Skill 调用识别、反斜杠路径等价、五件套配套检查（web `manager/` 与小程序 `{entity}Api.ts` 两套布局）、`--post` / `--pre` 端到端、App 控制器权限提醒豁免、小程序工程路由。
+- **钩子脚本测试**（`hooks/skill-gate.test.mjs`，node:test 零依赖，17 用例）：transcript 空 / 无可识别行 fail-open、Skill 调用识别、反斜杠路径等价、五件套配套检查（web `manager/` 与小程序 `{entity}Api.ts` 两套布局）、`--post` / `--pre` 端到端、App 控制器权限提醒豁免、小程序工程路由。
 
 ### Changed
 **存量技能对齐模板真实实现**：
@@ -35,6 +35,7 @@
 - **ZCode 空 transcript 放行修复入库**：已安装插件缓存里的 `hooks/skill-gate.mjs` 有一处 11-24 的 ZCode 兼容修复（transcript 为空 / 无可识别行时 fail-open 且不写缓存），仓库版本没有——插件升级重装后该修复会丢失，ZCode 下合规门将拦截所有代码写入。本次回灌并补测试。
 - **App 控制器误提示**：`--post` 对带类级 `[Authorize(Policy = …)]` / `[AppAuthGate]` / `[AppUserActive]` 的 App 控制器不再提示「缺 `[PermissionAuthorize]`」。
 - **前端功能性目录漏报**：`src/tracker/`、`src/bootstrap/`、`src/utils/`、`src/constants/`、`src/layouts/`、`src/directives/` 纳入「须同步 spec / changelog」提醒。
+- **钩子入口守卫经目录链接调用时误判**（本次改动自身的缺陷，自审发现）：为让钩子可被 node:test 导入而加的入口守卫靠「入口路径 == 本文件路径」判断——插件目录经符号链接 / junction 访问时 `argv[1]` 是链接路径、`import.meta.url` 是真实路径，守卫判为「被 import」，钩子不运行、合规门静默失效。修复：两侧取真实路径比较，并以「入口与本文件同名且带 `--pre` / `--post`」兜底；补 junction / symlink 调用用例（钩子用例 16 → 17）。
 
 ### 版本同步
 `plugin.json` 与 `marketplace.json` 条目 2.55.9 → 2.56.0；marketplace `metadata.version` 0.87.0 → 0.88.0；协调技能 frontmatter → 2.56.0；`README.md` 版本行与根 `CLAUDE.md` 版本引用同步；技能数 29 → 30。

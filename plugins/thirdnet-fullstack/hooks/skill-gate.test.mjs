@@ -141,6 +141,28 @@ test('--pre 端到端：小程序新建页面未加载技能时阻断并点名 u
   assert.equal(passed.out, '')
 })
 
+test('入口守卫：经目录链接（junction / symlink）调用时同样执行——合规门不得静默失效', (t) => {
+  const dir = slash(tempDir(t, 'gate-link-'))
+  // 钩子自包含（只依赖 node 内置模块），可整体拷到临时目录经链接目录调用
+  const realHooks = path.join(dir, 'real', 'hooks')
+  fs.mkdirSync(realHooks, { recursive: true })
+  fs.copyFileSync(HOOK, path.join(realHooks, path.basename(HOOK)))
+  // 经链接目录调用时：process.argv[1] 是链接路径，import.meta.url 是真实路径——不能靠字面比较判定是否直接执行
+  fs.symlinkSync(path.join(dir, 'real'), path.join(dir, 'link'), process.platform === 'win32' ? 'junction' : 'dir')
+  const transcript = path.join(dir, 'transcript.jsonl')
+  t.after(() => fs.rmSync(cacheFile(transcript), { force: true }))
+  fs.writeFileSync(transcript, JSON.stringify({ type: 'user', message: { role: 'user', content: '写个页面' } }) + '\n')
+
+  const r = spawnSync(process.execPath, [path.join(dir, 'link', 'hooks', 'skill-gate.mjs'), '--pre'], {
+    input: JSON.stringify({ tool_name: 'Edit', cwd: dir, tool_input: { file_path: 'x/frontend/web/src/stores/a.ts' }, transcript_path: transcript }),
+    encoding: 'utf8',
+  })
+
+  // 未加载必需技能 → 必须阻断（exit 2）；若入口守卫误判，钩子不运行并以 0 放行
+  assert.equal(r.status, 2, r.stdout + r.stderr)
+  assert.ok(JSON.parse(r.stdout.trim()).reason.includes('vue-pinia-best-practices'))
+})
+
 // ---- 五件套配套检查（按模板真实布局：web 在 manager/ 子目录，小程序用 {entity}Api.ts）----
 
 const slash = p => p.split(path.sep).join('/')

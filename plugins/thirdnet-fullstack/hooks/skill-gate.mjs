@@ -328,14 +328,21 @@ function main() {
 }
 
 
-// 入口守卫：仅在被 node 直接执行时运行 main()（hooks.json 以 `node <本文件> --pre|--post` 调用，行为不变）；
+// 入口守卫：仅在被 node 直接执行时运行 main()（hooks.json 以 `node <本文件> --pre|--post` 调用）；
 // 被 node:test import 时不执行，纯函数可被测试。
+// 误判方向只有一种代价——把「直接执行」判成「被 import」会让合规门静默失效。插件目录可能经符号链接 /
+// junction 访问（argv[1] 是链接路径，import.meta.url 是真实路径），所以两侧都取真实路径比较，
+// 并以「入口与本文件同名且带钩子模式参数」兜底。
+const HOOK_MODES = ['--pre', '--post'];
 function isDirectRun() {
   try {
     const entry = process.argv[1];
     if (!entry) return false;
     const same = a => (process.platform === 'win32' ? a.toLowerCase() : a);
-    return same(path.resolve(entry)) === same(path.resolve(fileURLToPath(import.meta.url)));
+    const self = fileURLToPath(import.meta.url);
+    const canonical = p => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };
+    if (same(canonical(entry)) === same(canonical(self))) return true;
+    return path.basename(entry) === path.basename(self) && HOOK_MODES.includes(process.argv[2]);
   } catch { return false; }
 }
 
