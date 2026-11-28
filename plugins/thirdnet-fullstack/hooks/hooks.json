@@ -1,5 +1,5 @@
 {
-  "description": "thirdnet-fullstack 钩子 — 自有技能的命名空间统一为 thirdnet-fullstack:。Write|Edit 合规门与软规范告警为 command 型（hooks/skill-gate.mjs：按会话 transcript 核验 Skill 调用记录后放行/阻断 + 正则规范告警，零模型 token，transcript 不可读时 fail-open）；Read 拦截（工作区外 skills/*/SKILL.md 禁止 Read，改走 Skill 工具）；Skill 重复调用守卫（正文仍完整可见时阻断重复注入）；Stop 收尾门（prompt 型，文档门+注释门+审查门合一）；外部技能（vue-best-practices 等 6 个，见 marketplace.json 外部条目）接受任意 `插件名:` 前缀，不认已失效的 `thirdnet-fullstack:` 旧名。",
+  "description": "thirdnet-fullstack 钩子 — 自有技能的命名空间统一为 thirdnet-fullstack:。Write|Edit 合规门与软规范告警为 command 型（hooks/skill-gate.mjs：按会话 transcript（主记录 ∪ 同会话 subagents/ 子代理记录，带 is_error 结果的失败调用不计）核验 Skill 调用记录后放行/阻断 + 正则规范告警，零模型 token，transcript 不可读时 fail-open）；Read 拦截（工作区外 skills/*/SKILL.md 禁止 Read，改走 Skill 工具）；Skill 重复调用守卫（正文仍完整可见时阻断重复注入）；Stop 收尾门（prompt 型，文档门+注释门+审查门合一）；外部技能（vue-best-practices 等 6 个，见 marketplace.json 外部条目）接受任意 `插件名:` 前缀，不认已失效的 `thirdnet-fullstack:` 旧名。",
   "hooks": {
     "Stop": [
       {
@@ -29,7 +29,7 @@
         "hooks": [
           {
             "type": "prompt",
-            "prompt": "你是技能重复调用检查器。\n\n工具输入：$TOOL_INPUT\n\n步骤 1：提取 skill 参数（裸名与 thirdnet-fullstack: 前缀名视为同一技能）。\n步骤 2：检查上文是否已能完整看到该技能正文（此前 Skill 调用返回的全文仍在上下文中、未被压缩或摘要化）。\n- 已完整可见 → {\"decision\": \"block\", \"reason\": \"该技能已加载且正文仍完整可见，无需重复调用——重复注入会等量重复占用上下文。请直接按已加载的规则继续。\"}\n- 尚未调用过，或正文已被上下文压缩/摘要化（此时重调是正确恢复动作）→ {\"decision\": \"approve\"}",
+            "prompt": "你是技能重复调用检查器。\n\n工具输入：$TOOL_INPUT\n\n步骤 1：提取 skill 参数（自有技能的裸名与其 thirdnet-fullstack: 前缀名视为同一技能；外部技能的裸名与其所属插件的 插件名:技能名 前缀名也视为同一技能）。\n步骤 2：检查上文是否已能完整看到该技能正文（此前 Skill 调用返回的全文仍在上下文中、未被压缩或摘要化）。\n- 已完整可见 → {\"decision\": \"block\", \"reason\": \"该技能已加载且正文仍完整可见，无需重复调用——重复注入会等量重复占用上下文。请直接按已加载的规则继续。\"}\n- 尚未调用过，或正文已被上下文压缩/摘要化（此时重调是正确恢复动作）→ {\"decision\": \"approve\"}",
             "timeout": 10
           }
         ]

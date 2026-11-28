@@ -69,7 +69,7 @@ metadata:
 - **`backend-developer`**：按前端契约实现后端模块，强制先调 `thirdnet-fullstack:backend-workflow` 等技能
 - **`frontend-developer`**：前端先行产出契约 + CRUD 页面，强制先调 `thirdnet-fullstack:frontend-workflow` 等技能
 
-> 子代理上下文与主上下文隔离：它看不到父级的完整对话历史，**只看到你在 Task 派发 prompt 里给它的内容**，因此派发 prompt 必须自包含（见下）。本插件自带的 PreToolUse 钩子（强制编辑前先调对应技能）在子代理上下文里同样生效，故子代理会自然合规。
+> 子代理上下文与主上下文隔离：它看不到父级的完整对话历史，**只看到你在 Task 派发 prompt 里给它的内容**，因此派发 prompt 必须自包含（见下）。本插件自带的 PreToolUse 钩子（强制编辑前先调对应技能）在子代理上下文里同样生效：合规门按「会话内合并」核验——主会话与同会话各子代理加载过的技能合并计算，带错误结果的失败调用不计——子代理自己加载技能后即可写入。
 
 ### 何时派发子代理 vs 直接 prose 委派
 

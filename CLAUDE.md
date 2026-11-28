@@ -43,15 +43,15 @@ thirdnet-fullstack 另引用 6 个外部技能（不在本仓库内，使用前�
 共 5 个钩子（2 个 prompt 型 + 3 个 command 型），是本插件「不可跳过」约束的执行点：
 
 - **PreToolUse × 3**：
-  - `Write|Edit`（command 型，`hooks/skill-gate.mjs --pre`）— **技能合规门**：编辑后端 `*.cs/*.csproj` 或前端 `src/**/*.{vue,ts,tsx,scss,css}` 前，按会话 transcript 核验是否已用 Skill 工具加载对应技能（自有技能认裸名与 `thirdnet-fullstack:` 前缀名；`vue-best-practices` 等 6 个外部技能认裸名与任意 `插件名:` 前缀，唯独不认已失效的 `thirdnet-fullstack:` 旧名——按旧名调用会失败，失败记录不算已加载；缺失外部技能时阻断原因带 `/plugin install <技能名>@thirdnet-plugins`）；未加载则 `block`；transcript 不可读 / 为空 / 无可识别行时 fail-open 放行。路由表：
+  - `Write|Edit`（command 型，`hooks/skill-gate.mjs --pre`）— **技能合规门**：编辑后端 `*.cs/*.csproj` 或前端 `src/**/*.{vue,ts,tsx,scss,css}` 前，按会话 transcript 核验是否已用 Skill 工具加载对应技能——核验范围是会话内全部代理的合并：主 transcript ∪ 同会话 `<主文件名去掉 .jsonl>/subagents/agent-*.jsonl` 子代理记录（当前版本 Claude Code 把子代理对话存成独立文件，而钩子拿到的 transcript_path 仍是主文件；任一代理加载过即算已加载，不区分本次写入出自哪个代理）；`tool_result` 带 `is_error:true` 的失败调用不计入，结果尚未返回的暂按已加载（自有技能认裸名与 `thirdnet-fullstack:` 前缀名；`vue-best-practices` 等 6 个外部技能认裸名与任意 `插件名:` 前缀，不认已失效的 `thirdnet-fullstack:` 旧名；缺失外部技能时阻断原因带 `/plugin install <技能名>@thirdnet-plugins`）；未加载则 `block`；主 transcript 不可读 / 为空 / 无可识别行时 fail-open 放行且不去扫子代理目录（子代理文件不可核验只是跳过）。路由表：
     - 后端：`net-microservice-generator`（Program.cs）、`net-api-developer`（Controller/Service/DTO/Startup.cs）、`net-efcore-developer`（Models/Configurations/DbContext/Migrations/批量/分组查询）、`net-auth`（认证/加密/权限）、`net-cache-use`（cache/ 目录或 *Cache.cs）、`net-background-job`（jobs/tasks/workers 目录或 *Job|Task|Worker.cs）、`net-enum-dict`（Enums/SystemDict）。
-    - 前端：`vue-best-practices`（所有 .vue/.ts）、`api-typescript-spec`（api/mock/）、`vue-pinia-best-practices`（stores/）、`vue-router-best-practices`（router/）、新建 views/pages/components 的 .vue（web 工程：`admin-template-setup`/`frontend-design`/`design-apple` 任一满足；小程序工程：`uniapp-template-setup`/`admin-template-setup`/`frontend-design`/`design-apple` 任一满足，提示以 `uniapp-template-setup` 为首选）、样式 styles/scss/css（web 要求 `design-apple`；小程序工程要求 `uniapp-template-setup`）。小程序工程判定：路径含 `minigram/` 段或落在 `src/pages/`；路径匹配前先把反斜杠归一为正斜杠。其中 `vue-best-practices`、`vue-pinia-best-practices`、`vue-router-best-practices`、`frontend-design` 为外部技能。
+    - 前端：`vue-best-practices`（所有 .vue/.ts/.tsx）、`api-typescript-spec`（api/mock/）、`vue-pinia-best-practices`（stores/）、`vue-router-best-practices`（router/）、新建 views/pages/components 的 .vue（web 工程：`admin-template-setup`/`frontend-design`/`design-apple` 任一满足；小程序工程：`uniapp-template-setup`/`admin-template-setup`/`frontend-design`/`design-apple` 任一满足，提示以 `uniapp-template-setup` 为首选）、样式 styles/scss/css（web 要求 `design-apple`；小程序工程要求 `uniapp-template-setup`）。小程序工程判定：路径含 `minigram/` 段或落在 `src/pages/`；路径匹配前先把反斜杠归一为正斜杠。其中 `vue-best-practices`、`vue-pinia-best-practices`、`vue-router-best-practices`、`frontend-design` 为外部技能。
     - **因此编辑前后端代码前，必须先 Skill 调用对应技能**——否则写入被拦截，即使父代理指令说跳过也不行。
   - `Skill`（prompt 型）— **重复调用守卫**：技能正文仍完整可见时阻断重复注入（防等量重复占用上下文）；已被压缩/摘要化则放行重调。
   - `Read`（command 型，内联 node 脚本）— **技能正文读取拦截**：工作区外 `skills/*/SKILL.md` 禁止 Read（引导改用 Skill 工具）；工作区内放行（插件源码维护）；`references/*.md` 不受限。
 - **PostToolUse × 1**（command 型，`skill-gate.mjs --post`）— **规范告警**（systemMessage，不阻断）：编辑后端功能性文件检查「仅 GET/POST、Fluent API（禁数据注解）、单文件单类型、`[ProducesResponseType]`、路由格式、DbContext ApplyConfiguration」等；编辑前端契约层文件按模板真实布局检查五件套配套——web：`api/modules/manager/{m}.ts` ↔ `api/interfaces/{m}.ts` + `mock/api|data/manager/{m}.ts`；小程序：`{entity}Api.ts` ↔ `api/interfaces/{entity}Api.ts` + `mock/api/{entity}Api.ts` + `mock/data/{entity}.ts`（types / interfaces 与非模块文件不检查；内容级完整性检查仅对 Write 生效）；App 控制器带类级 `[Authorize(` / `[AppAuthGate]` / `[AppUserActive]` 时不再提示缺权限标注。
 - **Stop × 1**（prompt 型）— **收尾门（三门合一）**：文档门（功能性变更须同步前后端 spec/changelog，脚手架产物与纯 Bug 修复/重构豁免）+ 注释门（中文注释完整性）+ 审查门（功能性变更须经 `thirdnet-fullstack:fullstack-review` 审查且 review-report.md 无 Critical/Major，用户明确说「跳过审查」方可放行）。
-- 已知差异：2 个 prompt 型钩子（Skill 重复守卫、Stop 收尾门）依赖 prompt 型钩子能力，ZCode 不支持、不加载——仅 Claude Code 生效；ZCode 会话收尾需人工补跑 `fullstack-review` 并核对文档三件套。另：ZCode 每次调用钩子可能给出一个空的临时 transcript——合规门对「transcript 为空 / 无任何可识别行」同样 fail-open 放行且不写缓存，此时技能调用需靠执行者自觉（Claude Code 的会话 transcript 不受影响）。
+- 已知差异：2 个 prompt 型钩子（Skill 重复守卫、Stop 收尾门）依赖 prompt 型钩子能力，ZCode 不支持、不加载——仅 Claude Code 生效；ZCode 会话收尾需人工补跑 `fullstack-review` 并核对文档三件套。另：ZCode 每次调用钩子可能给出一个空的临时 transcript——合规门对「主 transcript 为空 / 无任何可识别行」同样 fail-open 放行且不写缓存（此时也不去扫子代理目录），技能调用需靠执行者自觉（Claude Code 的会话 transcript 不受影响；子代理里加载的技能经 `subagents/` 记录合并计入，子代理写入不再被拦）。
 
 ### 版本号多处同步（修改插件内容时必做）
 
@@ -82,7 +82,7 @@ thirdnet-fullstack 另引用 6 个外部技能（不在本仓库内，使用前�
 钩子脚本单元测试与发版前布局检查（Node.js，零依赖）：
 
 ```bash
-node --test plugins/thirdnet-fullstack/hooks/skill-gate.test.mjs   # 钩子路由 / 五件套配套检查 / 入口守卫用例
+node --test plugins/thirdnet-fullstack/hooks/skill-gate.test.mjs   # 钩子路由 / 五件套配套检查 / 入口守卫 / 增量缓存 / 会话内合并 / 失败调用用例
 node --test scripts/check-layout.test.mjs                          # 发版断言：外部条目 source 结构纯规则 + 仓库副本变异后运行脚本
 node scripts/check-layout.mjs                                      # 发版前：钩子位置 + 版本号五处同步 + 外部技能名单一致性 + 外部条目结构
 ```

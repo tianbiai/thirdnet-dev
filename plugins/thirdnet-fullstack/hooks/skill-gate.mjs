@@ -19,18 +19,59 @@ function readStdinSync() {
   try { return fs.readFileSync(0, 'utf8'); } catch { return ''; }
 }
 
-// 从会话 transcript 收集 Skill 工具调用记录（含 sidechain 子代理），返回 Set<skill 名>；
-// 不可读或无法核验返回 null（调用方 fail-open）。
-// 长会话优化：按文件偏移增量解析——已解析偏移与结果缓存于 tmpdir（按 transcript 路径哈希）；
-// transcript 变小（轮转/新会话复用路径）或缓存不可用时回退全量解析；末行无换行结尾且无法整体解析时
-// 视为并发追加中的撕裂行，不纳入解析、不推进偏移（下次重读）。任何异常 fail-open。
-// 「无法核验」的两种形态同样 fail-open，且不写缓存（避免为「每次调用路径都不同」的 harness 在
-// tmpdir 留下空缓存文件）：① 文件存在但内容为空；② 内容非空但没有任何一行可识别（格式未知）。
-// 典型场景：ZCode 每次调用钩子都新建一个 0 字节的临时 transcript.jsonl（用完即删）——既无从核验
-// 技能调用，也不应一律拦截。Claude Code 的会话 transcript 在任何工具调用前至少含首条用户消息，
-// 不会出现这两种形态，拦截语义不变。已有缓存结果（start > 0）时，新增内容无法识别则沿用缓存
-// 集合，不 fail-open。
-function parseSkillCallsFromText(text, called) {
+// 从会话 transcript 收集 Skill 工具调用的「已加载」技能名，返回 Set<skill 名>；不可核验返回 null（调用方 fail-open）。
+// 核验范围 = 会话内全部代理的合并：主 transcript ∪ 同会话 <主文件所在目录>/<主文件名去掉 .jsonl>/subagents/agent-*.jsonl
+// （当前版本 Claude Code 把每个子代理的对话写在这里，而钩子在子代理里拿到的 transcript_path 仍是主文件）；
+// 旧版把子代理消息作为 sidechain 行直接写进主文件，同样被通用遍历纳入。不识别「本次写入出自哪个代理」——
+// 任一代理加载过即算已加载。
+// 失败的调用不计：某次 Skill 调用（tool_use）若已有 is_error:true 的 tool_result，则该次不计入；结果尚未返回的调用
+// 暂按已加载计；走正则兜底的行（拿不到 id，无法与结果关联）仍按已加载计。
+// 长会话优化：按文件偏移增量解析——每个文件（主文件与每个子代理文件）各自一份缓存（tmpdir，按文件路径哈希），
+// 格式带版本号 CACHE_VERSION；缓存缺失 / 损坏 / 版本不同 / 偏移大于当前文件大小（transcript 变小：轮转、新会话
+// 复用路径）一律忽略并全量解析；末行无换行结尾且无法整体解析时视为并发追加中的撕裂行，不纳入解析、不推进偏移
+// （下次重读）。并发：多个钩子进程可能同时读写同一缓存——缓存是「状态 + 偏移」成对写入的单个文件，读到半截按
+// 缺失处理（全量重算，幂等）；偏移被旧进程写回较小值只是多重解析一段。任何异常 fail-open。
+// 「无法核验」的两种形态同样 fail-open，且不写缓存（避免为「每次调用路径都不同」的 harness 在 tmpdir 留下空
+// 缓存文件）：① 文件存在但内容为空；② 内容非空但没有任何一行可识别（格式未知）。已有缓存（偏移 > 0）时新增
+// 内容无法识别则沿用缓存集合，不 fail-open。
+// 典型场景：ZCode 每次调用钩子都新建一个 0 字节的临时 transcript.jsonl（用完即删）——主文件不可核验即整体
+// fail-open，也不去扫子代理目录；既无从核验技能调用，也不应一律拦截。Claude Code 的会话 transcript 在任何工具
+// 调用前至少含首条用户消息，不会出现这两种形态，拦截语义不变。子代理文件只做加法：单个子代理文件缺失 / 为空 /
+// 无可识别行 / 不可读只是跳过该文件，不影响整体结果。
+const CACHE_VERSION = 2;
+// 缓存文件名算法（测试按同一算法定位缓存）：tmpdir/thirdnet-skillgate-<sha1(文件路径)前 16 位>.json
+const cacheFileFor = file => path.join(os.tmpdir(), 'thirdnet-skillgate-' + crypto.createHash('sha1').update(file).digest('hex').slice(0, 16) + '.json');
+
+// 单文件解析状态：size = 已解析字节偏移；byId = 按 tool_use id 登记的 Skill 调用；
+// noId = 正则兜底路径登记的调用名（拿不到 id，不会被撤回）；failed = 已收到 is_error:true 结果的 tool_use id
+function newFileState() { return { size: 0, byId: new Map(), noId: new Set(), failed: new Set() }; }
+
+// 「已加载」= 未失败的有 id 调用 ∪ 无 id 调用
+function liveSkills(st) {
+  const live = new Set(st.noId);
+  for (const [id, skill] of st.byId) if (!st.failed.has(id)) live.add(skill);
+  return live;
+}
+
+// 读缓存：缺失 / 损坏 / 版本不同 / 偏移越界 / 字段类型不对 → 返回空白状态（全量解析）
+function loadFileState(cf, size) {
+  const fresh = newFileState();
+  let c;
+  try { c = JSON.parse(fs.readFileSync(cf, 'utf8')); } catch { return fresh; }
+  if (!c || c.v !== CACHE_VERSION || !Number.isInteger(c.size) || c.size < 0 || c.size > size
+    || !Array.isArray(c.byId) || !Array.isArray(c.noId) || !Array.isArray(c.failed)) return fresh;
+  fresh.size = c.size;
+  for (const pair of c.byId) if (Array.isArray(pair) && pair.length === 2 && typeof pair[0] === 'string' && typeof pair[1] === 'string') fresh.byId.set(pair[0], pair[1]);
+  for (const s of c.noId) if (typeof s === 'string') fresh.noId.add(s);
+  for (const s of c.failed) if (typeof s === 'string') fresh.failed.add(s);
+  return fresh;
+}
+
+function saveFileState(cf, st) {
+  try { fs.writeFileSync(cf, JSON.stringify({ v: CACHE_VERSION, size: st.size, byId: [...st.byId], noId: [...st.noId], failed: [...st.failed] })); } catch { /* 缓存写失败不影响本次结果 */ }
+}
+
+function parseSkillCallsFromText(text, st) {
   let recognized = 0;
   for (const line of text.split('\n')) {
     let parsed = null;
@@ -43,7 +84,13 @@ function parseSkillCallsFromText(text, called) {
         if (typeof o === 'object') {
           if (o.type === 'tool_use' && o.name === 'Skill') {
             const s = o.input && (o.input.skill || o.input.command);
-            if (s) called.add(String(s));
+            if (s) {
+              // 有 id 的调用可被失败结果撤回；无 id 的只能一直按已加载计
+              if (typeof o.id === 'string' && o.id) st.byId.set(o.id, String(s));
+              else st.noId.add(String(s));
+            }
+          } else if (o.type === 'tool_result' && o.is_error === true && typeof o.tool_use_id === 'string' && st.byId.has(o.tool_use_id)) {
+            st.failed.add(o.tool_use_id); // 只登记对应 Skill 调用的 id（Write / Edit 被拦的错误结果不入缓存）
           }
           for (const v of Object.values(o)) walk(v, depth + 1);
         }
@@ -51,7 +98,7 @@ function parseSkillCallsFromText(text, called) {
     } else if (line.includes('"Skill"')) {
       const m = line.match(/"name": *"Skill" *[,}].{0,120}?"skill": *"([^"]+)"/s);
       if (m) {
-        called.add(m[1]);
+        st.noId.add(m[1]);
         recognized++;
       }
     }
@@ -59,37 +106,38 @@ function parseSkillCallsFromText(text, called) {
   return recognized;
 }
 
-function collectSkillCalls(transcriptPath) {
+// 同会话子代理记录：<主文件所在目录>/<主文件名去掉 .jsonl>/subagents/agent-*.jsonl，按文件名排序（顺序不影响并集）。
+// 只认这一种布局，不做任何模糊查找——不得读到别的会话。
+function subagentTranscriptPaths(transcriptPath) {
+  const base = path.basename(transcriptPath);
+  if (!/\.jsonl$/i.test(base)) return [];
+  const dir = path.join(path.dirname(transcriptPath), base.replace(/\.jsonl$/i, ''), 'subagents');
+  let names;
+  try { names = fs.readdirSync(dir); } catch { return []; } // 目录不存在 / 不可读 = 无子代理记录
+  return names.filter(n => /^agent-.*\.jsonl$/i.test(n)).sort().map(n => path.join(dir, n));
+}
+
+// 单文件增量解析 → { live: Set<skill 名> }；不可核验（缺失 / 非普通文件 / 为空 / 无可识别行且无缓存 / 读失败）→ null
+function readTranscriptFile(file) {
   let size = 0;
   try {
-    const st = fs.statSync(transcriptPath);
-    if (!st.isFile()) return null;
-    size = st.size;
+    const stat = fs.statSync(file);
+    if (!stat.isFile()) return null;
+    size = stat.size;
   } catch { return null; }
 
-  let start = 0;
-  const called = new Set();
-  const cacheFile = path.join(os.tmpdir(), 'thirdnet-skillgate-' + crypto.createHash('sha1').update(transcriptPath).digest('hex').slice(0, 16) + '.json');
-  try {
-    const c = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
-    if (c && Number.isInteger(c.size) && c.size >= 0 && c.size <= size && Array.isArray(c.set)) {
-      for (const s of c.set) called.add(s);
-      start = c.size;
-    }
-  } catch { /* 缓存缺失/损坏：全量解析 */ }
-
+  const cf = cacheFileFor(file);
+  const state = loadFileState(cf, size);
+  const start = state.size;
   let text = '';
   try {
-    if (start > 0) {
-      const fd = fs.openSync(transcriptPath, 'r');
-      try {
-        const buf = Buffer.alloc(size - start);
-        fs.readSync(fd, buf, 0, buf.length, start);
-        text = buf.toString('utf8');
-      } finally { fs.closeSync(fd); }
-    } else {
-      text = fs.readFileSync(transcriptPath, 'utf8');
-    }
+    const fd = fs.openSync(file, 'r');
+    try {
+      const buf = Buffer.alloc(size - start);
+      const n = fs.readSync(fd, buf, 0, buf.length, start);
+      text = buf.toString('utf8', 0, n);
+      size = start + n; // 以实际读到的字节数为准，不把没读到的区段标为已解析
+    } finally { fs.closeSync(fd); }
   } catch { return null; }
 
   let end = size;
@@ -100,15 +148,28 @@ function collectSkillCalls(transcriptPath) {
     const tail = cut >= 0 ? text.slice(cut + 1) : text;
     let tailOk = false;
     try { JSON.parse(tail); tailOk = true; } catch { tailOk = false; }
-    recognized += parseSkillCallsFromText(body, called);
-    if (tailOk) recognized += parseSkillCallsFromText(tail, called);
+    recognized += parseSkillCallsFromText(body, state);
+    if (tailOk) recognized += parseSkillCallsFromText(tail, state);
     else end = start + Buffer.byteLength(body, 'utf8'); // 撕裂行不推进偏移
   } else {
-    recognized = parseSkillCallsFromText(text, called);
+    recognized = parseSkillCallsFromText(text, state);
   }
   // 无法核验（内容为空 / 无任何可识别行）且没有可沿用的缓存结果：fail-open，不写缓存
   if (recognized === 0 && start === 0) return null;
-  try { fs.writeFileSync(cacheFile, JSON.stringify({ size: end, set: [...called] })); } catch { /* 缓存写失败不影响本次结果 */ }
+  state.size = end;
+  saveFileState(cf, state);
+  return { live: liveSkills(state) };
+}
+
+function collectSkillCalls(transcriptPath) {
+  if (typeof transcriptPath !== 'string' || !transcriptPath) return null;
+  const main = readTranscriptFile(transcriptPath);
+  if (!main) return null; // 主记录不可核验：整体 fail-open，且不去扫子代理目录
+  const called = new Set(main.live);
+  for (const f of subagentTranscriptPaths(transcriptPath)) {
+    const sub = readTranscriptFile(f);
+    if (sub) for (const s of sub.live) called.add(s); // 子代理文件只做加法
+  }
   return called;
 }
 
@@ -124,7 +185,7 @@ function has(called, name) {
   if (called.has(name)) return true;
   if (EXTERNAL_SKILLS.has(name)) {
     // 外部技能：任意 `插件名:技能名` 前缀都算已加载；唯独不认已失效的 thirdnet-fullstack: 旧名——
-    // 按旧名调用会失败，失败的调用记录同样写进 transcript，不能据此放行
+    // 按旧名调用会失败；带错误结果的调用解析层已剔除，走正则兜底（拿不到 id）的剔除不了，这里再排除一层
     for (const s of called) {
       if (s === 'thirdnet-fullstack:' + name) continue;
       if (s.endsWith(':' + name)) return true;
@@ -134,8 +195,8 @@ function has(called, name) {
   return called.has('thirdnet-fullstack:' + name);
 }
 
-// 缺失项（含「任一技能组」的成员）里有外部技能时，追加到阻断原因
-const EXTERNAL_HINT = '其中外部技能由插件市场提供，调用名为 `插件名:技能名`。若可用技能列表里没有它，说明尚未安装：先执行 `/plugin install <技能名>@thirdnet-plugins` 并重启会话，不要凭模型自身知识代替。';
+// 缺失项（含「任一技能组」的成员）里有外部技能时，追加到阻断原因（结尾不带句号，与后文「。请先调用…」拼接）
+const EXTERNAL_HINT = '其中外部技能由插件市场提供，调用名为 `插件名:技能名`。若可用技能列表里没有它，说明尚未安装：先执行 `/plugin install <技能名>@thirdnet-plugins` 并重启会话，不要凭模型自身知识代替';
 
 // ---- 路径 → 必需技能（与 backend-workflow / frontend-workflow 技能路由表对齐）----
 // 后端：Controller/Service/DTO/DI 注册（Startup.cs 第 9 步）→ net-api-developer；cache/job 匹配收紧为目录段或文件名后缀，避免子串误命中（如 *.Cache.csproj）
@@ -204,13 +265,16 @@ const FRONTEND_HINT = {
 // web（frontend/web/）：契约 api/interfaces/{m}.ts、Real+工厂 api/modules/manager/{m}.ts、Mock 实现 mock/api/manager/{m}.ts、Mock 数据 mock/data/manager/{m}.ts
 // 小程序（frontend/minigram/）：契约 api/interfaces/{e}Api.ts、Real+工厂 api/modules/{e}Api.ts、Mock 实现 mock/api/{e}Api.ts、Mock 数据 mock/data/{e}.ts
 // 与 api-typescript-spec 技能的落点表一致：新模块照同工程邻近模块的落点与命名。
-// types / interfaces 只定义类型、mock 侧的非模块文件（如 web 的 mock/api/helpers.ts）不参与检查，返回 null。
+// types / interfaces 只定义类型、mock 侧的非模块文件（如 web 的 mock/api/helpers.ts）与测试文件（*.test.ts / *.spec.ts）
+// 不参与检查，返回 null。
 function companionPaths(p) {
   const s = norm(p);
   const hit = s.match(/(?:^|\/)src\/((?:api|mock)\/[^/]+\/(?:[^/]+\/)?[^/]+\.ts)$/);
   if (!hit) return null;
   const root = s.slice(0, s.length - hit[0].length).replace(/\/$/, '');
   const rel = hit[1];
+  // 测试文件（*.test.ts / *.spec.ts）不是契约模块
+  if (/\.(test|spec)\.ts$/.test(rel)) return null;
   const fileExists = f => { try { return fs.existsSync(path.resolve(root, f)); } catch { return false; } };
 
   // api/modules/[目录/]名字.ts → 契约 + Mock 实现 + Mock 数据
@@ -380,7 +444,12 @@ export {
   requiredBackendSkills,
   requiredFrontendSkills,
   collectSkillCalls,
+  readTranscriptFile,
+  subagentTranscriptPaths,
   parseSkillCallsFromText,
+  newFileState,
+  liveSkills,
+  CACHE_VERSION,
   has,
   EXTERNAL_SKILLS,
   companionPaths,

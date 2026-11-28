@@ -10,6 +10,9 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import {
   collectSkillCalls,
+  parseSkillCallsFromText,
+  newFileState,
+  liveSkills,
   has,
   requiredFrontendSkills,
   companionPaths,
@@ -50,10 +53,18 @@ function runPre(cwd, file_path, transcript, tool_name = 'Write') {
   return { status: r.status, out, reason: out ? JSON.parse(out).reason : '' }
 }
 
-// 一行可被钩子识别的 Skill 调用记录
-const skillCall = name => JSON.stringify({ type: 'assistant', message: { content: [
-  { type: 'tool_use', name: 'Skill', input: { skill: name } },
+// 一行可被钩子识别的 Skill 调用记录；传入 id 时带 tool_use_id（不传时输出与不带 id 时逐字节相同）
+const skillCall = (name, id) => JSON.stringify({ type: 'assistant', message: { content: [
+  { type: 'tool_use', id, name: 'Skill', input: { skill: name } },
 ] } }) + '\n'
+
+// 一行工具结果记录；isError 为 true 时带 is_error:true（技能不存在、被钩子拦截等失败结果）
+const toolResult = (id, isError = false) => JSON.stringify({ type: 'user', message: { role: 'user', content: [
+  { type: 'tool_result', tool_use_id: id, content: isError ? 'No such skill available' : 'loaded', ...(isError ? { is_error: true } : {}) },
+] } }) + '\n'
+
+// 一行不含 Skill 调用的用户消息
+const userLine = (text = '写个页面') => JSON.stringify({ type: 'user', message: { role: 'user', content: text } }) + '\n'
 
 // 与脚本内缓存文件名同一算法
 const cacheFile = (t) => path.join(os.tmpdir(),
@@ -68,6 +79,26 @@ function tempTranscript(t, content) {
   t.after(() => {
     fs.rmSync(cacheFile(file), { force: true })
     fs.rmSync(dir, { recursive: true, force: true })
+  })
+  return file
+}
+
+const bytes = s => Buffer.byteLength(s, 'utf8')
+
+// 会话布局：主记录 <dir>/transcript.jsonl；子代理记录在 <dir>/transcript/subagents/ 下（当前版本 Claude Code 的落盘位置）
+const subFile = (file, name) => path.join(path.dirname(file), path.basename(file).replace(/\.jsonl$/i, ''), 'subagents', name)
+
+// 建一个会话夹具（主记录 + subagents/ 下的子代理记录），并在用例结束后清理主记录与全部子代理记录的缓存
+function tempSession(t, main, subs = {}) {
+  const dir = slash(tempDir(t, 'gate-session-'))
+  const file = path.join(dir, 'transcript.jsonl')
+  if (main !== undefined) put(dir, 'transcript.jsonl', main)
+  for (const [name, content] of Object.entries(subs)) put(dir, 'transcript/subagents/' + name, content)
+  t.after(() => {
+    fs.rmSync(cacheFile(file), { force: true })
+    let names = []
+    try { names = fs.readdirSync(path.dirname(subFile(file, 'x'))) } catch { /* 无子代理目录 */ }
+    for (const n of names) if (/^agent-.*\.jsonl$/i.test(n)) fs.rmSync(cacheFile(subFile(file, n)), { force: true })
   })
   return file
 }
@@ -93,6 +124,63 @@ test('能识别 Skill 调用（裸名与前缀名）', (t) => {
   const called = collectSkillCalls(file)
   assert.ok(called.has('vue-best-practices:vue-best-practices'))
   assert.ok(called.has('api-typescript-spec'))
+})
+
+// ---- 增量缓存规则（钉住 skill-gate.mjs 头注释里声明的行为）----
+
+test('增量缓存：末行撕裂时不纳入解析、不推进偏移，补全后下次读到', (t) => {
+  const head = userLine() + skillCall('vue-best-practices:vue-best-practices')
+  const full = skillCall('api-typescript-spec', 'toolu_torn')
+  const torn = full.slice(0, 20) // 半行：不含 "Skill" 子串，正则兜底也不会命中
+  assert.equal(torn.includes('Skill'), false)
+  const file = tempTranscript(t, head + torn)
+  let called = collectSkillCalls(file)
+  assert.ok(called.has('vue-best-practices:vue-best-practices'))
+  assert.equal(called.has('api-typescript-spec'), false)
+  assert.equal(JSON.parse(fs.readFileSync(cacheFile(file), 'utf8')).size, bytes(head))
+
+  fs.appendFileSync(file, full.slice(20))
+  called = collectSkillCalls(file)
+  assert.ok(called.has('api-typescript-spec'))
+  assert.equal(JSON.parse(fs.readFileSync(cacheFile(file), 'utf8')).size, fs.statSync(file).size)
+})
+
+test('增量缓存：transcript 变小时回退全量解析，不残留旧集合', (t) => {
+  const long = userLine('旧会话的第一条消息，占一些长度') + skillCall('net-api-developer') + userLine('再来一行让文件更长一些') + skillCall('net-efcore-developer')
+  const short = userLine('新') + skillCall('net-auth')
+  assert.ok(bytes(short) < bytes(long))
+  const file = tempTranscript(t, long)
+  assert.ok(collectSkillCalls(file).has('net-api-developer'))
+
+  fs.writeFileSync(file, short)
+  const called = collectSkillCalls(file)
+  assert.equal(called.has('net-api-developer'), false)
+  assert.equal(called.has('net-efcore-developer'), false)
+  assert.ok(called.has('net-auth'))
+  assert.equal(JSON.parse(fs.readFileSync(cacheFile(file), 'utf8')).size, bytes(short))
+})
+
+test('增量缓存：已有缓存时追加无法识别的内容，沿用缓存集合而不 fail-open', (t) => {
+  const body = userLine() + skillCall('net-cache-use')
+  const file = tempTranscript(t, body)
+  collectSkillCalls(file)
+  fs.appendFileSync(file, 'garbage that is not json\n{"type":"user","mess') // 一行垃圾 + 一段撕裂残片
+
+  const called = collectSkillCalls(file)
+  assert.ok(called instanceof Set)
+  assert.ok(called.has('net-cache-use'))
+  assert.equal(JSON.parse(fs.readFileSync(cacheFile(file), 'utf8')).size, bytes(body + 'garbage that is not json\n'))
+})
+
+test('增量缓存：单行完整 JSON 且无结尾换行时可识别', (t) => {
+  const file = tempTranscript(t, skillCall('net-enum-dict').trimEnd())
+  let called = collectSkillCalls(file)
+  assert.ok(called && called.has('net-enum-dict'))
+  assert.equal(JSON.parse(fs.readFileSync(cacheFile(file), 'utf8')).size, fs.statSync(file).size)
+
+  fs.appendFileSync(file, '\n' + skillCall('net-auth'))
+  called = collectSkillCalls(file)
+  assert.ok(called.has('net-enum-dict') && called.has('net-auth'))
 })
 
 test('反斜杠与正斜杠路径得到相同的路由', () => {
@@ -364,4 +452,219 @@ test('--pre 端到端：旧名 thirdnet-fullstack: 前缀的外部技能视为�
   const r = runPre(dir, 'x/frontend/web/src/a.vue', transcript, 'Edit')
   assert.equal(r.status, 2)
   assert.ok(r.reason.includes('/plugin install'))
+})
+
+// ---- 会话内合并：核验范围 = 主 transcript ∪ 同会话 subagents/agent-*.jsonl ----
+
+test('会话内合并：子代理加载、主代理未加载的技能计入', (t) => {
+  const file = tempSession(t, userLine(), {
+    'agent-a1.jsonl': userLine('子任务') + skillCall('vue-best-practices:vue-best-practices', 's1') + toolResult('s1'),
+  })
+  assert.ok(has(collectSkillCalls(file), 'vue-best-practices:vue-best-practices'))
+})
+
+test('会话内合并：主与子代理都没加载则不含；两份缓存各写各的偏移', (t) => {
+  const main = userLine()
+  const sub = userLine('子任务')
+  const file = tempSession(t, main, { 'agent-a1.jsonl': sub })
+  assert.equal(has(collectSkillCalls(file), 'vue-best-practices'), false)
+  const subPath = subFile(file, 'agent-a1.jsonl')
+  assert.ok(fs.existsSync(cacheFile(subPath)))
+  assert.equal(JSON.parse(fs.readFileSync(cacheFile(subPath), 'utf8')).size, bytes(sub))
+  assert.equal(JSON.parse(fs.readFileSync(cacheFile(file), 'utf8')).size, bytes(main))
+})
+
+test('会话内合并：会话中途才出现的子代理记录，下次收集即并入', (t) => {
+  const file = tempSession(t, userLine())
+  assert.equal(has(collectSkillCalls(file), 'net-auth'), false)
+  put(path.dirname(file), 'transcript/subagents/agent-late.jsonl', skillCall('net-auth'))
+  assert.ok(has(collectSkillCalls(file), 'net-auth'))
+})
+
+test('会话内合并：主记录与每个子代理记录各自推进偏移', (t) => {
+  const main = userLine() + skillCall('net-api-developer')
+  const sub = userLine('子任务') + skillCall('net-auth', 's1')
+  const file = tempSession(t, main, { 'agent-a1.jsonl': sub })
+  const subPath = subFile(file, 'agent-a1.jsonl')
+  const called = collectSkillCalls(file)
+  assert.ok(called.has('net-api-developer') && called.has('net-auth'))
+  assert.equal(JSON.parse(fs.readFileSync(cacheFile(file), 'utf8')).size, bytes(main))
+  assert.equal(JSON.parse(fs.readFileSync(cacheFile(subPath), 'utf8')).size, bytes(sub))
+
+  fs.appendFileSync(subPath, skillCall('net-cache-use', 's2'))
+  assert.ok(collectSkillCalls(file).has('net-cache-use'))
+  assert.equal(JSON.parse(fs.readFileSync(cacheFile(file), 'utf8')).size, bytes(main))
+  assert.equal(JSON.parse(fs.readFileSync(cacheFile(subPath), 'utf8')).size, fs.statSync(subPath).size)
+})
+
+test('会话内合并：transcript_path 为空或主记录不存在时返回 null，不去扫子代理目录', (t) => {
+  const dir = slash(tempDir(t, 'gate-noscan-'))
+  put(dir, 'nope/subagents/agent-1.jsonl', skillCall('net-auth')) // 旁边有可识别的子代理记录，也不得被读取
+  const missing = path.join(dir, 'nope.jsonl')
+  t.after(() => fs.rmSync(cacheFile(missing), { force: true }))
+  assert.equal(collectSkillCalls(missing), null)
+  assert.equal(collectSkillCalls(''), null)
+  assert.equal(collectSkillCalls(undefined), null)
+  assert.equal(fs.existsSync(cacheFile(missing)), false)
+})
+
+test('会话内合并：主记录不可核验则整体 fail-open，任何缓存都不写', (t) => {
+  const file = tempSession(t, '', { 'agent-1.jsonl': skillCall('net-auth') })
+  assert.equal(collectSkillCalls(file), null)
+  assert.equal(fs.existsSync(cacheFile(file)), false)
+  assert.equal(fs.existsSync(cacheFile(subFile(file, 'agent-1.jsonl'))), false)
+})
+
+test('会话内合并：子代理记录不可核验只是跳过该文件', (t) => {
+  const file = tempSession(t, userLine(), { 'agent-empty.jsonl': '', 'agent-junk.jsonl': 'not json at all\n' })
+  assert.ok(collectSkillCalls(file) instanceof Set)
+  assert.equal(fs.existsSync(cacheFile(subFile(file, 'agent-empty.jsonl'))), false)
+  assert.equal(fs.existsSync(cacheFile(subFile(file, 'agent-junk.jsonl'))), false)
+  assert.ok(fs.existsSync(cacheFile(file)))
+})
+
+test('会话内合并：只认 subagents/ 下的 agent-*.jsonl 文件', (t) => {
+  const file = tempSession(t, userLine(), {
+    'agent-1.jsonl': skillCall('net-auth'),
+    'notes.jsonl': skillCall('net-enum-dict'),
+  })
+  put(path.dirname(file), 'transcript/subagents/agent-dir.jsonl/x.jsonl', skillCall('net-cache-use')) // 同名的是目录，不是文件
+  const called = collectSkillCalls(file)
+  assert.ok(called.has('net-auth'))
+  assert.equal(called.has('net-enum-dict'), false)
+  assert.equal(called.has('net-cache-use'), false)
+})
+
+test('--pre 端到端：子代理加载了技能后写 src 下的文件不再被拦（复现子代理被误拦的场景）', (t) => {
+  const file = tempSession(t, userLine('做任务'))
+  const dir = slash(path.dirname(file))
+  let r = runPre(dir, 'src/x.test.ts', file)
+  assert.equal(r.status, 2)
+
+  // 子代理在自己的记录里加载了技能；钩子拿到的 transcript_path 仍是主记录
+  put(dir, 'transcript/subagents/agent-1.jsonl', userLine('子任务') + skillCall('vue-best-practices:vue-best-practices', 's1') + toolResult('s1'))
+  r = runPre(dir, 'src/x.test.ts', file)
+  assert.equal(r.status, 0, r.out)
+  assert.equal(r.out, '')
+})
+
+test('--pre 端到端：有子代理记录但没有 Skill 调用，仍然阻断', (t) => {
+  const file = tempSession(t, userLine('做任务'), { 'agent-1.jsonl': userLine('子任务') })
+  const r = runPre(path.dirname(slash(file)), 'src/x.test.ts', file)
+  assert.equal(r.status, 2)
+  assert.ok(r.reason.includes('vue-best-practices'))
+})
+
+// ---- 失败的调用不计：tool_result 带 is_error:true 的 Skill 调用不算已加载 ----
+
+test('失败的调用不计：同一技能先失败后成功，只计成功的那次', (t) => {
+  const file = tempTranscript(t, userLine()
+    + skillCall('thirdnet-fullstack:vue-best-practices', 't1') + toolResult('t1', true)
+    + skillCall('vue-best-practices:vue-best-practices', 't2') + toolResult('t2'))
+  const called = collectSkillCalls(file)
+  assert.equal(called.has('thirdnet-fullstack:vue-best-practices'), false)
+  assert.ok(called.has('vue-best-practices:vue-best-practices'))
+})
+
+test('失败的调用不计：结果后到时增量撤回', (t) => {
+  const file = tempTranscript(t, userLine() + skillCall('net-auth', 't1'))
+  assert.ok(collectSkillCalls(file).has('net-auth')) // 结果尚未返回：暂按已加载
+  fs.appendFileSync(file, toolResult('t1', true))
+  assert.equal(collectSkillCalls(file).has('net-auth'), false)
+  assert.ok(JSON.parse(fs.readFileSync(cacheFile(file), 'utf8')).failed.includes('t1'))
+})
+
+test('失败的调用不计：Write 被钩子拦截留下的错误结果不影响已加载的技能', (t) => {
+  const writeUse = JSON.stringify({ type: 'assistant', message: { content: [
+    { type: 'tool_use', id: 'w1', name: 'Write', input: { file_path: 'x/src/a.ts' } },
+  ] } }) + '\n'
+  const file = tempTranscript(t, userLine() + skillCall('net-auth', 't1') + toolResult('t1') + writeUse + toolResult('w1', true))
+  assert.ok(collectSkillCalls(file).has('net-auth'))
+  assert.equal(JSON.parse(fs.readFileSync(cacheFile(file), 'utf8')).failed.length, 0)
+})
+
+test('--pre 端到端：子代理的 Skill 调用失败则仍阻断，追加成功调用后放行', (t) => {
+  const file = tempSession(t, userLine('做任务'))
+  const dir = slash(path.dirname(file))
+  const sub = subFile(file, 'agent-1.jsonl')
+  put(dir, 'transcript/subagents/agent-1.jsonl', skillCall('vue-best-practices:vue-best-practices', 's1') + toolResult('s1', true))
+  assert.equal(runPre(dir, 'src/x.test.ts', file).status, 2)
+  fs.appendFileSync(sub, skillCall('vue-best-practices:vue-best-practices', 's2') + toolResult('s2'))
+  const r = runPre(dir, 'src/x.test.ts', file)
+  assert.equal(r.status, 0, r.out)
+})
+
+test('--pre 端到端：主代理里自有技能调用失败同样不计', (t) => {
+  const file = tempTranscript(t, userLine() + skillCall('net-api-developer', 'm1') + toolResult('m1', true))
+  const dir = slash(path.dirname(file))
+  const target = 'x/Admin/Controllers/NoticeController.cs'
+  let r = runPre(dir, target, file, 'Edit')
+  assert.equal(r.status, 2)
+  assert.ok(r.reason.includes('net-api-developer'))
+  fs.appendFileSync(file, skillCall('net-api-developer', 'm2') + toolResult('m2'))
+  r = runPre(dir, target, file, 'Edit')
+  assert.equal(r.status, 0, r.out)
+})
+
+// ---- 小修 ----
+
+test('配套检查：测试文件（*.test.ts / *.spec.ts）不是契约模块', () => {
+  assert.equal(companionPaths('D:/p/frontend/web/src/api/modules/manager/notice.test.ts'), null)
+  assert.equal(companionPaths('D:/p/frontend/web/src/mock/api/manager/notice.spec.ts'), null)
+  assert.equal(companionPaths('D:\\p\\frontend\\minigram\\src\\api\\modules\\orderApi.test.ts'), null)
+})
+
+test('--pre 端到端：阻断文案不出现「。。」', (t) => {
+  const file = tempTranscript(t, userLine())
+  const r = runPre(slash(path.dirname(file)), 'x/frontend/web/src/a.vue', file, 'Edit')
+  assert.equal(r.status, 2)
+  assert.equal(r.reason.includes('。。'), false)
+  assert.ok(r.reason.includes('代替。请先调用对应 Skill 工具加载规则'))
+})
+
+test('hooks.json：Skill 重复调用守卫把外部技能的裸名与其插件前缀名视为同一技能', () => {
+  const hooks = JSON.parse(fs.readFileSync(new URL('./hooks.json', import.meta.url), 'utf8'))
+  const guard = hooks.hooks.PreToolUse.find(h => h.matcher === 'Skill').hooks[0].prompt
+  assert.ok(guard.includes('外部技能的裸名与其所属插件的'))
+  assert.equal(guard.includes('（裸名与 thirdnet-fullstack: 前缀名视为同一技能）'), false)
+})
+
+// ---- 缓存格式（带版本号；旧格式 / 损坏 / 偏移越界一律忽略后重算）----
+
+test('缓存格式：旧格式缓存（无版本号）忽略后重算，并覆盖为新格式', (t) => {
+  const file = tempTranscript(t, userLine() + skillCall('net-auth', 't1'))
+  fs.writeFileSync(cacheFile(file), JSON.stringify({ size: fs.statSync(file).size, set: ['net-enum-dict'] })) // 旧格式：伪造一个没调用过的技能
+  const called = collectSkillCalls(file)
+  assert.ok(called.has('net-auth'))
+  assert.equal(called.has('net-enum-dict'), false)
+  const c = JSON.parse(fs.readFileSync(cacheFile(file), 'utf8'))
+  assert.equal(c.v, 2)
+  assert.ok(c.byId.some(pair => pair[0] === 't1' && pair[1] === 'net-auth'))
+})
+
+test('缓存格式：损坏、偏移越界或字段类型不对的缓存一律忽略', (t) => {
+  const file = tempTranscript(t, userLine() + skillCall('net-auth', 't1'))
+  const bad = ['{not json',
+    JSON.stringify({ v: 2, size: 100000, byId: [], noId: [], failed: [] }),
+    JSON.stringify({ v: 2, size: 0, byId: 'x', noId: [], failed: [] })]
+  for (const content of bad) {
+    fs.writeFileSync(cacheFile(file), content)
+    assert.ok(collectSkillCalls(file).has('net-auth'), content)
+  }
+})
+
+test('失败的调用不计：parseSkillCallsFromText 区分结果出错、正常、未返回与正则兜底四种情形', () => {
+  // 不完整的 JSON 行只能走正则兜底，拿不到 id
+  const tornLine = '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t4","name":"Skill","input":{"skill":"net-background-job"\n'
+  const st = newFileState()
+  parseSkillCallsFromText(skillCall('net-auth', 't1') + toolResult('t1', true)
+    + skillCall('net-cache-use', 't2') + toolResult('t2')
+    + skillCall('net-enum-dict', 't3')
+    + tornLine + toolResult('t4', true), st)
+  const live = liveSkills(st)
+  assert.equal(live.has('net-auth'), false) // 结果是错误：不计
+  assert.ok(live.has('net-cache-use')) // 结果正常
+  assert.ok(live.has('net-enum-dict')) // 结果尚未返回：暂按已加载
+  assert.ok(live.has('net-background-job')) // 正则兜底行拿不到 id，撤不回
+  assert.deepEqual([...st.failed], ['t1'])
 })
