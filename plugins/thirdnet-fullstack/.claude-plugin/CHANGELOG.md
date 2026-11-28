@@ -1,5 +1,44 @@
 # Changelog
 
+## 2.56.0 - 2026-11-28
+
+对齐模板 `feature/app-auth` 分支的实际实现，并接入小程序模板包 `create-thirdnet-uniapp`（技能数 29 → 30）。模板为事实源：下列名称、路径、键值均在模板代码中核对过；发现文档与代码不一致时以代码为准（已随本条更正）。
+
+### Added
+**新增 `uniapp-template-setup` 技能（1.0.0）**——小程序（uni-app，微信小程序 + H5）模板安装与使用指南：`npm exec --registry <NPM_REGISTRY> -- create-thirdnet-uniapp minigram --brand <应用名> [--api-target <URL>]`、凭据分层（演示凭据只在 `.env.development` / `.env.prototype`，真实凭据写 `.env.local`）、受保护内置模块清单、安装后验证清单、常见问题；参考文档 `minigram-template-structure.md`（技术栈、目录树、模块职责、导出清单、构建模式与 env 矩阵、微信端配置）与 `minigram-page-development-guide.md`（新增页面九步、契约层落点、附录 D 约束、防回归锚点）。
+
+- **`thirdnet-template-upgrade`（0.11.0 → 0.12.0）增加小程序一端**：按 `.template-version.json` 的 `templateIdentity` 区分 `ThirdNet.Admin.Frontend` / `ThirdNet.Uniapp.Minigram`；Phase 0 / 1 / 3 与验证补小程序命令块；`npx` 命令统一带 `--registry`（生成的项目不带 `.npmrc`——原「该目录 `.npmrc` 指向私有 registry」的说法对 admin 生成项目同样不符合实际，一并改正）；小程序的 override 文件（`package.json`、`src/pages.json`、`src/manifest.json`、`src/config/brand.ts`）须 `export-merge --include-override`。
+- **钩子脚本测试**（`hooks/skill-gate.test.mjs`，node:test 零依赖，16 用例）：transcript 空 / 无可识别行 fail-open、Skill 调用识别、反斜杠路径等价、五件套配套检查（web `manager/` 与小程序 `{entity}Api.ts` 两套布局）、`--post` / `--pre` 端到端、App 控制器权限提醒豁免、小程序工程路由。
+
+### Changed
+**存量技能对齐模板真实实现**：
+
+- **`net-auth`（1.0.3 → 1.1.0）**：管理端登录改为 `public-login` / `public-refresh` 端点表（9 行，含 `reissue`），Basic 签名的 `login` / `refresh` 保留给机对机客户端；新增「App 用户认证体系（`/api/app/*`）」——`AppBasic` + `AppUserPolicy`、模块开关 `AppAuth:Enabled`（503 `app_auth_disabled`）、令牌时长、与管理员体系双向隔离、密码失败分层、`IAppAuthMethodHandler` 扩展点；App 端认证端点按代码列 7 个（含 `GET /api/app/auth/methods`——spec §4.16.2 未列，以代码为准）；`IAccountValidator` 补 `BuildClaimsAsync(long userId)`；`rbac-flow.md` 流程线改走 `public-login`，`AdminAccountValidator.ValidateAsync()` 更正为 `Validate()`。
+- **`net-api-developer`（1.4.0 → 1.5.0）**：新增「App 端（用户端）端点模板」（直接继承 `ControllerBase`、类级 `AppUserPolicy` + `AppAuthGate` + `AppUserActive`、业务端点仅 POST + `[FromBody]`、DTO 带 `AppMap` 端段）；Service 归档口径改为按业务域（`Services/{Domain}/XxxManagerService.cs` 与 `AppXxxService.cs`，系统模块存量扁平；模板里没有 `Services/Manager`）；Controller 命名（`{Module}ManagerController` / `App{Module}Controller`）与 DTO 落点照实际；`SaveChangesWithUniqueGuardAsync` 标注为模板层扩展（`Admin.APIService/Services/DbConcurrencyExtensions.cs`，微服务模板未带）；`OperLogAttribute` 补 `RecordResponse` / `RecordFailure` 与敏感响应规则；参考文档 `controller-service-examples.md` 类名与路径改为 `SysUserService` / `OnlineUserService` 的真实落点。
+- **`backend-workflow`（1.4.0 → 1.5.0）**：能力目录——JSON 日期为进程本地时间、`IAccountValidator.BuildClaimsAsync`、`VisitLogAuthMasker`、`SystemConfigKeys` 10 个（加 `UploadMaxFileSize`、`MenuCollapseThreshold`）、`OperLogRedactor` 与 `[OperLog]` 新属性、缓存域 11 个（加 `AppItemCache`、`AppUserTagCache`）、新增「App 认证」小节、`ThirdNet.Migrate` 命令改为 `check` / `diff` / `export-merge` / `init-manifest` / `init-config`（删除 `apply`）；`internal-registry.md` npm 一节加 `create-thirdnet-uniapp`。
+- **`net-cache-use`（1.0.3 → 1.1.0）**：缓存域参考加 `AppItemCache`（30min）与 `AppUserTagCache`（2min）。
+- **`net-efcore-developer`（1.2.3 → 1.2.4）**：索引命名——新索引显式 `HasDatabaseName("idx_{短表名}_{列}")`，唯一性靠 `IsUnique()`，存量 `IX_*` 保留。
+- **`api-typescript-spec`（2.6.0 → 2.7.0）**：「工程内扁平」改为按模板既有布局（web `manager/` 子目录 + `{m}.ts`；小程序扁平 + `{e}Api.ts`），步骤 3 示例改按 web 真实落点；补 App 端规则（业务端点仅 POST + body，登录前端点由 `adapter.uni.ts` 的 `isBasicEndpoint` 自动签名）；`ApiError` 加 `code?: string`；步骤 4 补小程序 `@/env`；环境文件表与构建模式表按两个工程分列；日期为 `yyyy-MM-dd HH:mm:ss`；`auth-module.md` 与 `adapter-implementation.md` 整篇按模板真实实现重写（登录改 `public-login`，删除 Basic 签名登录写法）。
+- **`admin-template-setup`（1.3.1 → 1.4.0）**：API 模块清单 27 个（原 19 + 应用接入 7 + `file` 上传模块）与 `manager/` 落点；`.env` 五个变量 + `.env.production` + `.env.local`（去掉 `VITE_BASIC_AUTH_*`）；utils 去掉 `basicAuth`、加 `richText` / `sensitiveMask`；composables 13 个（加 `useECharts`）；组件加 `RichTextEditor`；登录走 `public-login`；安装示例的 registry 地址改为 `<NPM_REGISTRY>` 占位（地址只在 internal-registry 维护）。
+- **`fullstack-review`（1.3.0 → 1.4.0）**：A 区加 App 端点规则、登录端点 `RecordResponse = false` + `RecordFailure = true`、App 两层认证，TTL 表加两个 App 缓存域；B 区契约层五件套落点改两套布局、登录调用改 `public-login`，新增 B5「小程序模板」规则组（`pages.json` 注册 + `pageTitles` 同步、`--tn-*` token、`getPhoneNumber`、web-view 白名单、Mock 守卫、`.env` 凭据、发布构建不带 `:proto`、埋点）；模块推断补三种契约层路径。
+- **`frontend-workflow`（2.7.1 → 2.8.0）**：小程序改走 `create-thirdnet-uniapp` 模板（`uniapp-template-setup`），去除 `uni-preset-vue`、`degit` 与 Vant 组件双端策略；需求澄清「模板项目创建」例外覆盖小程序（一次确认 `--brand` / `--api-target`）；技能路由表加小程序两行；「移动端额外检查」骨架校验改为模板标志并加三项；`project-init.md` / `project-structure.md` / `tech-stack-and-templates.md` / `project-spec-template.md` / `page-spec-template.md` 同步（两套契约层布局、`public-login`）。
+- **协调技能 `thirdnet-fullstack`**：前端技能清单与任务路由加 `uniapp-template-setup`；创建步骤 4 改为调用 `uniapp-template-setup`；「19 个管理端模块」改为「26 个 Manager 控制器 + 6 个 App 控制器（以模板实际为准）」；类型映射 `DateTime` 改为 `yyyy-MM-dd HH:mm:ss`；共享 API 约定改 `public-login` / `public-refresh` 与 `AppBasic` + `AppUserPolicy`；`admin-module-mapping.md` 全部路径加 `manager/`、加应用接入 7 行与「App 端」对照小表。
+- **视觉 / 枚举 / 编码技能**：`design-apple`（1.1.1 → 1.1.2）与 `frontend-design`（1.0.0 → 1.1.0）——小程序工程的落地视觉以模板 `--tn-*` 双主题 token 为准，删除 Vant 表述；`vue-enum-dict`（1.1.0 → 1.1.1）——小程序为 uni-app 模板、App 端暂无字典端点；`vue-best-practices`（18.1.0 → 18.2.0）与 `vue-pinia-best-practices`（1.0.0 → 1.1.0）——各加小程序模板版本约束（Vue 3.4 / Pinia 2）。
+- **杂项**：`agents/frontend-developer.md` 契约层落点改按模板布局；`net-microservice-generator`（1.2.0 → 1.2.1）去掉写死的模板版本号 `0.0.43`，Service 归档口径与 net-api-developer 一致；`thirdnet-doc-generator`（1.6.0 → 1.7.0）需求规格模板技术栈去 Vant。
+- **`thirdnet-template-upgrade` 的 `commands.md`**：后端小节改为 Migrate 真实 5 个命令与真实选项（含多实例选项），删除已移除的 `apply` / `import-merge` 及其选项；离线模式删除 `thirdnet-migrate apply` 示例；源地址统一指向 internal-registry。
+- **`thirdnet-digital-twin`（2.32.1 → 2.33.0）**：契约层落点随宿主——Admin 模板宿主的 Real + 工厂 / Mock 实现 / Mock 数据收进 `manager/` 子目录（此前写成扁平路径，与模板布局相悖），并列出拷贝时须对齐的 3 处 import；`generate_data.py` 新增 `--mock-subdir`（缺省行为不变）；独立最小项目保持扁平。
+- **`e2e-test-generator`（0.4.0 → 0.5.0）**：参考文档与骨架模板里「组件库可能是 Vant」的举例改为中性表述（ThirdNet 小程序模板不含第三方组件库）；发现式逻辑不变。
+
+### Fixed
+- **钩子五件套配套检查对真实布局失效与误报**：原逻辑按「工程内扁平」查 `../interfaces/{m}.ts`、`../../mock/api/{m}.ts`——对 web（模块在 `manager/` 子目录）永不命中、对小程序（`{entity}Api.ts` / `mock/data/{entity}.ts`）误报；改为 `companionPaths` 按两套真实布局核对，web 的 `mock/api/helpers.ts` 等非模块文件不再误报。对两个真实模板的全部 api/mock 文件逐一验证：0 个报缺。
+- **钩子路径未归一化**：`requiredBackendSkills` / `requiredFrontendSkills` 先把反斜杠归一为正斜杠再匹配，Windows 路径与正斜杠路径得到相同路由。
+- **ZCode 空 transcript 放行修复入库**：已安装插件缓存里的 `hooks/skill-gate.mjs` 有一处 11-24 的 ZCode 兼容修复（transcript 为空 / 无可识别行时 fail-open 且不写缓存），仓库版本没有——插件升级重装后该修复会丢失，ZCode 下合规门将拦截所有代码写入。本次回灌并补测试。
+- **App 控制器误提示**：`--post` 对带类级 `[Authorize(Policy = …)]` / `[AppAuthGate]` / `[AppUserActive]` 的 App 控制器不再提示「缺 `[PermissionAuthorize]`」。
+- **前端功能性目录漏报**：`src/tracker/`、`src/bootstrap/`、`src/utils/`、`src/constants/`、`src/layouts/`、`src/directives/` 纳入「须同步 spec / changelog」提醒。
+
+### 版本同步
+`plugin.json` 与 `marketplace.json` 条目 2.55.9 → 2.56.0；marketplace `metadata.version` 0.87.0 → 0.88.0；协调技能 frontmatter → 2.56.0；`README.md` 版本行与根 `CLAUDE.md` 版本引用同步；技能数 29 → 30。
+
 ## 2.55.9 - 2026-11-23
 
 ### Added

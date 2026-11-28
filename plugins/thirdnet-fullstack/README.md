@@ -4,16 +4,16 @@ ThirdNet 全栈 Admin 开发插件（自包含）—— Claude Code 插件，为
 
 是 ThirdNet 前后端开发技能的**唯一来源**：后端 .NET 微服务与前端 Vue 3 的全部技能均收录于此，统一 `thirdnet-fullstack:` 命名空间，开箱即用。
 
-- **版本**：2.55.9（目录清单 `thirdnet-plugins` v0.87.0）
+- **版本**：2.56.0（目录清单 `thirdnet-plugins` v0.88.0）
 - **许可**：MIT
 
 ## 技术栈
 
 - **后端**：.NET 10 + PostgreSQL + EF Core；ThirdNet.Vibe 框架（自定义模板）；Redis 缓存 + JWT（国密 SM2）认证；仅允许 GET/POST 方法（网关限制）
-- **前端**：Vue 3 + Element Plus + Vite（Web 端）；uniapp + Vant 4（H5）/ @vant/weapp（微信小程序，发布为 mp-weixin）
+- **前端**：Vue 3 + Element Plus + Vite（Web 端）；uni-app 小程序模板（H5 + 微信小程序 mp-weixin 双端，`create-thirdnet-uniapp`）
 - **全栈协调**：前端先行、Admin CRUD 页面模式、前后端类型映射、RBAC 权限桥接、共享 API 约定同步；含 `backend-developer` / `frontend-developer` 两个子代理隔离重型阶段
 
-## 技能清单（29 个）
+## 技能清单（30 个）
 
 ### 后端（8 个 · `.NET`）
 | 技能 | 用途 |
@@ -27,12 +27,13 @@ ThirdNet 全栈 Admin 开发插件（自包含）—— Claude Code 插件，为
 | `net-background-job` | 后台任务（BackgroundRunner） |
 | `net-enum-dict` | 枚举字典 / 自定义字典（`[SystemDict]`） |
 
-### 前端（11 个 · `Vue`）
+### 前端（12 个 · `Vue`）
 | 技能 | 用途 |
 |------|------|
 | `frontend-workflow` | 前端开发完整工作流与规范 |
 | `api-typescript-spec` | API 接口 TypeScript 全流程规范（策略工厂模式 `IXxxApi`） |
 | `admin-template-setup` | Admin 管理后台前端模板安装与 CRUD 页面开发 |
+| `uniapp-template-setup` | 小程序（uni-app）模板安装与页面开发（`create-thirdnet-uniapp`） |
 | `vue-enum-dict` | 前端枚举字典 / 自定义字典使用 |
 | `design-apple` | Apple 风格设计系统与 CSS/SCSS 规范 |
 | `vue-best-practices` ⭐ | Vue 3 最佳实践（上游 `vuejs-ai`，英文） |
@@ -72,7 +73,7 @@ ThirdNet 全栈 Admin 开发插件（自包含）—— Claude Code 插件，为
 ### 模板升级（1 个）
 | 技能 | 用途 |
 |------|------|
-| `thirdnet-template-upgrade` | 前后端模板升级（`thirdnet-migrate` / `create-thirdnet-admin`），工具出 diff、AI 全量判定并直接升级 |
+| `thirdnet-template-upgrade` | 前后端模板升级（`thirdnet-migrate` / `create-thirdnet-admin` / `create-thirdnet-uniapp`），工具出 diff、AI 全量判定并直接升级 |
 
 ### 原型同步（1 个）
 | 技能 | 用途 |
@@ -95,7 +96,7 @@ ThirdNet 全栈 Admin 开发插件（自包含）—— Claude Code 插件，为
 
 ## 钩子（插件根 `hooks/hooks.json`，2 个 prompt 钩子 + 3 个 command 钩子）
 
-- **PreToolUse**：①`Write|Edit` 技能合规门（command 型 `hooks/skill-gate.mjs --pre`，零模型 token：按会话 transcript 核验必需技能的 Skill 调用记录，裸名/`thirdnet-fullstack:` 前缀名均认，缺失则阻断；transcript 不可读时 fail-open）；②`Skill` 重复调用守卫（prompt 型：技能正文仍完整可见时阻断重复注入，防上下文等量重复占用；已被压缩/摘要化则放行重调）；③`Read` 拦截（command 型，零模型 token：工作区外 `skills/*/SKILL.md` 禁止 Read，改走 Skill 工具；工作区内放行以支持插件源码维护）。
+- **PreToolUse**：①`Write|Edit` 技能合规门（command 型 `hooks/skill-gate.mjs --pre`，零模型 token：按会话 transcript 核验必需技能的 Skill 调用记录，裸名/`thirdnet-fullstack:` 前缀名均认，缺失则阻断；transcript 不可读 / 为空时 fail-open；小程序工程的新建页面与样式路由到 `uniapp-template-setup`）；②`Skill` 重复调用守卫（prompt 型：技能正文仍完整可见时阻断重复注入，防上下文等量重复占用；已被压缩/摘要化则放行重调）；③`Read` 拦截（command 型，零模型 token：工作区外 `skills/*/SKILL.md` 禁止 Read，改走 Skill 工具；工作区内放行以支持插件源码维护）。
 - **PostToolUse**（command 型 `--post`，零模型 token）：编辑功能性代码后输出软规范告警（仅 GET/POST、类型化 DTO、Fluent API、单文件单类型、API 工厂四件套配套检查、文档同步提醒），不阻断。
 - **Stop**（1 个 prompt 型，三门合一）：文档门（功能性变更须同步前后端 spec/changelog，脚手架产物与纯 Bug 修复/重构豁免）+ 注释门（中文注释完整性）+ 审查门（功能性变更须通过 `fullstack-review` 且无 Critical/Major；用户明确要求跳过则豁免）。
 
