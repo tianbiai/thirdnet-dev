@@ -26,7 +26,7 @@ metadata:
 本插件（`thirdnet-fullstack`）是 ThirdNet 前后端开发技能的唯一来源：后端 .NET 微服务与前端 Vue 3 的全部技能均收录于此，统一 `thirdnet-fullstack:` 命名空间，开箱即用，无需另装任何插件。本插件自带 PreToolUse 钩子，编辑前后端代码前强制调用对应技能。
 
 - **后端技能**：`backend-workflow`、`net-api-developer`、`net-efcore-developer`（含批量操作）、`net-auth`、`net-cache-use`、`net-background-job`、`net-enum-dict`、`net-microservice-generator`
-- **前端技能**：`frontend-workflow`、`api-typescript-spec`、`vue-best-practices`、`admin-template-setup`、`vue-pinia-best-practices`、`vue-router-best-practices`、`vue-jsx-best-practices`、`vue-enum-dict`、`create-adaptable-composable`、`design-apple`、`frontend-design`
+- **前端技能**：`frontend-workflow`、`api-typescript-spec`、`vue-best-practices`、`admin-template-setup`、`uniapp-template-setup`、`vue-pinia-best-practices`、`vue-router-best-practices`、`vue-jsx-best-practices`、`vue-enum-dict`、`create-adaptable-composable`、`design-apple`、`frontend-design`
 - **质量保障**：`fullstack-review`——功能开发完成后的全栈代码审查与验证（前后端规范、API、数据库、跨端契约、业务正确性、性能、安全、文档），产出审查报告与修改方案；由 Stop Hook 在收尾时强制
 - **E2E 测试生成**：`e2e-test-generator`——纯 UI 驱动的 Playwright（Python）E2E 测试套件生成；探索任意项目代码库后按真实选择器 / 业务流程生成测试（多角色 + 数据范围 + 跨端一致 + 越权负向「按钮 DOM 不存在」），测试不直连后端、仅驱动 DOM。项目无关，适用于任意 web / 移动代码库
 - **文档交付**：`thirdnet-doc-generator`——功能开发完成后基于代码库功能模块生成项目交付文档（需求规格说明书、系统设计文档、用户手册、测试用例文档等，每类有专属模板），输出 Markdown 并可转 Word；与 `fullstack-review` 同级，属交付类技能
@@ -50,6 +50,7 @@ metadata:
 | **同时改前端页面 + 后端 API**（新增模块、改跨端契约） | 用本技能的「全栈功能开发流程」（前端先行） |
 | **仅后端**（实体/接口/权限/缓存/任务） | 委派 `thirdnet-fullstack:backend-workflow`，不必进本技能 |
 | **仅前端**（页面/组件/路由/类型） | 委派 `thirdnet-fullstack:frontend-workflow`，不必进本技能 |
+| **新建小程序门户 / 在小程序模板里加业务模块** | 委派 `thirdnet-fullstack:uniapp-template-setup`；若同时要改后端 App 端（`/api/app/*`），仍用本技能的「全栈功能开发流程」协调 |
 | **新建 Service 微服务** | 委派 `thirdnet-fullstack:net-microservice-generator`，不必进本技能 |
 | **功能开发完成 / 上线前检查** | 委派 `thirdnet-fullstack:fullstack-review` 做全栈审查 |
 | **生成项目交付文档**（需求规格说明书 / 系统设计文档 / 用户手册 / 测试用例文档等） | 委派 `thirdnet-fullstack:thirdnet-doc-generator` 基于代码库生成文档 |
@@ -110,7 +111,7 @@ Task(
           status:enum(0=正常,1=停用)、created_by:string?、created_time:string(ISO 8601)
     分页/查询：page_index,page_size；title(模糊)、notice_type、status、date_range
     权限按钮：sys:notice:list/add/edit/remove/query
-    要求：1) 按 thirdnet-fullstack:api-typescript-spec 产出 api/types/notice.ts、api/interfaces/notice.ts(INoticeApi)、mock、api/modules/notice.ts(Real+工厂)
+    要求：1) 按 thirdnet-fullstack:api-typescript-spec 产出 api/types/notice.ts、api/interfaces/notice.ts(INoticeApi)、mock、api/modules/manager/notice.ts(Real+工厂)
           2) 按 thirdnet-fullstack:admin-template-setup+thirdnet-fullstack:vue-best-practices 产出 src/views/notice/index.vue(复用 useCrudTable/PaginationBar/validators)
           3) 用 Mock 验证页面可独立运行  4) 返回文件清单 + INoticeApi 方法签名/URL + 类型清单(供后端实现)
   """
@@ -165,14 +166,14 @@ Task(
 │   └── {ProjectName}.Admin/  # 后端工程根：模板产物仅 {ProjectName}.Admin.slnx、Admin/、Tools/；plan.md/changelog.md/spec.md 由 backend-workflow「文档先行」生成（Admin 模板创建例外不生成）
 └── frontend/
     ├── web/                  # 管理后台前端（create-thirdnet-admin，项目名传 web）
-    └── minigram/             # 用户端小程序（uni-app + Vant，按需创建）
+    └── minigram/             # 用户端小程序（uni-app，create-thirdnet-uniapp，按需创建）
 ```
 
 > ⚠️ 协调技能只规定"在哪个目录跑"，**不重复**两端工作流技能已有的命令细节（NuGet 源、品牌参数、EF 迁移等仍由各工作流技能负责）。两端脚手架都在 cwd 下创建命名文件夹，因此**cwd 必须精确**——否则会产生扁平布局（如 `admin-frontend/` 直接出现在根目录）。
 
 ### 创建步骤
 
-1. **建顶层目录**：在工作区根目录创建 `backend/` 与 `frontend/` 两个文件夹（小程序按需再建 `frontend/minigram/`）。
+1. **建顶层目录**：在工作区根目录创建 `backend/` 与 `frontend/` 两个文件夹（两个前端工程都由模板命令以项目名 `web` / `minigram` 在 `frontend/` 内创建，勿预建）。
 
 2. **后端**（`backend-workflow` 例外流程）：用一次 `AskUserQuestion` 确认项目名 `{ProjectName}`，然后**在工作区根目录执行** `dotnet new thirdnet-admin -n {ProjectName} -o {ProjectName}.Admin`（backend-workflow 自带 `mkdir -p backend; cd backend`，产出 `backend/{ProjectName}.Admin/`；`-n` 传裸 `{ProjectName}` 作为命名空间前缀，`-o` 保留 `.Admin` 文件夹名）。跳过需求澄清直接进入项目框架阶段（NuGet 源用默认内网/外网地址）。**模板每次必须取最新**：安装前先 `dotnet nuget locals http-cache clear` 再 `--force` 安装，并 `dotnet new list` 核对版本（`--force` 只为避免"模板已注册"报错，取最新真正靠清 http-cache；完整命令见 backend-workflow——用 Skill 工具加载 `thirdnet-fullstack:backend-workflow`）。注意：模板仅生成连接串/Redis/SM2 占位符、无可运行默认值；EF 迁移与运行前需由用户在 `appsettings.json` 填真实值（细节见 backend-workflow）。
 
@@ -180,11 +181,11 @@ Task(
 
    > `create-thirdnet-admin` 的项目名即目录名，无 `--out-dir`/`--parent` 参数，故必须用 cwd 控制落点。
 
-4. **用户端小程序（按需）**：若用户同时要 C 端小程序，按 `thirdnet-fullstack:frontend-workflow` 的手动初始化流程在 `frontend/minigram/` 创建 **uniapp 工程（强制框架，用官方 `uni-preset-vue#vite-ts` 模板，禁止原生小程序/Taro——见 frontend-workflow「平台技术栈分工总则」）+ Vant**；无此需求则跳过。
+4. **用户端小程序（按需）**：若用户同时要 C 端小程序，走 `uniapp-template-setup` 的例外流程——用一次 `AskUserQuestion` 确认 `--brand`（应用名）与 `--api-target`（开发环境后端地址，可用默认值），然后**在 `frontend/` 目录内执行** `npm exec --registry <NPM_REGISTRY> -- create-thirdnet-uniapp minigram --brand …`（项目名传 `minigram`，落地为 `frontend/minigram/`；registry 地址同上），**禁止手动搭建**；无此需求则跳过。
 
 5. **README.md**：在项目根创建 `README.md`，记录三端协调说明与目录布局（指向 `backend/` 与 `frontend/{web,minigram}/`）。
 
-模板内置约 19 个管理端模块（以模板实际为准，模块清单见 `thirdnet-fullstack:admin-template-setup` 技能（用 Skill 工具加载）；前后端 Controller↔API 模块映射见本技能的 [admin-module-mapping](references/admin-module-mapping.md)），功能固定无需澄清。创建后如需新增**业务模块**，再进入下面的全栈功能开发流程。
+模板内置 26 个 Manager 控制器 + 6 个 App 控制器（以模板实际为准；模块清单见 `thirdnet-fullstack:admin-template-setup` 技能（用 Skill 工具加载），前后端 Controller↔API 模块映射见本技能的 [admin-module-mapping](references/admin-module-mapping.md)），功能固定无需澄清。创建后如需新增**业务模块**，再进入下面的全栈功能开发流程。
 
 ## 全栈功能开发流程
 
@@ -202,18 +203,18 @@ Task(
 | 2 | 接口契约 | `thirdnet-fullstack:api-typescript-spec` | `src/api/interfaces/{module}.ts`（`I{Entity}Api`） |
 | 3 | Mock 数据 | `thirdnet-fullstack:api-typescript-spec` | `src/mock/data/{module}.ts` |
 | 4 | Mock 实现 | `thirdnet-fullstack:api-typescript-spec` | `src/mock/api/{module}.ts` |
-| 5 | Real 实现 + 工厂函数 | `thirdnet-fullstack:api-typescript-spec` | `src/api/modules/{module}.ts` |
+| 5 | Real 实现 + 工厂函数 | `thirdnet-fullstack:api-typescript-spec` | `src/api/modules/manager/{module}.ts` |
 | 6 | CRUD 页面开发 | `thirdnet-fullstack:admin-template-setup`（CRUD 指南） + `thirdnet-fullstack:vue-best-practices` | `src/views/{module}/index.vue` 等 |
 
 前端阶段完成后，页面已可通过 Mock 数据独立运行和验证交互。
 
-> 上表产出文件位于**管理后台工程**（`frontend/web/`，对应后端 Manager 端）。前端按工程分端、工程内 `src/api/` 与 `src/mock/` 扁平（不按端建子目录）；URL 前缀由工程所属端决定（admin 工程用 `/api/manager/...`、小程序工程 `frontend/minigram/` 用 `/api/app/...`）。后端 Controller/Service/DTO 仍按端分目录（见 `net-api-developer`）。详见 `thirdnet-fullstack:api-typescript-spec`「前端按工程分端」与 `thirdnet-fullstack:net-api-developer`「前后端对照」（用 Skill 工具加载）。
+> 上表产出文件位于**管理后台工程**（`frontend/web/`，对应后端 Manager 端）。契约层照各工程的既有布局（管理后台工程：Real + 工厂在 `src/api/modules/manager/`、Mock 在 `src/mock/api/manager/` 与 `src/mock/data/manager/`；小程序工程 `frontend/minigram/` 用 `{entity}Api.ts` 扁平命名，页面与模块写法见 `uniapp-template-setup`）；URL 前缀由工程所属端决定（`/api/manager/...` 与 `/api/app/...`）。后端 Controller / DTO 按端分目录、Service 按业务域归档（见 `net-api-developer`）。详见 `thirdnet-fullstack:api-typescript-spec`「前端按工程分端」与 `thirdnet-fullstack:net-api-developer`「前后端对照」（用 Skill 工具加载）。
 
 **步骤 6 详细指引**：Admin 模板提供了完整的 CRUD 页面开发基础设施，新增页面时复用既有 composables / 组件（`useCrudTable`、`PaginationBar`、`useDialogFocus`、`validators`、`confirmAction`、`formatDateTime` 等，并遵守「禁止手写 `usePagination + useActionLoading` 样板」「禁止直接使用 `el-pagination`」等约束）。
 
 具体清单与使用方式以 `thirdnet-fullstack:admin-template-setup` 为权威源（用 Skill 工具加载），其附属参考 [crud-page-development-guide](../admin-template-setup/references/crud-page-development-guide.md) 可用 Read 打开。
 
-**标准参考实现**：`src/views/api/blacklist/index.vue`
+**标准参考实现**：`src/views/api/blacklist/index.vue`；应用接入类页面（含富文本运营文案）参考 `src/views/app/announcement/index.vue`
 
 ### 后端阶段（跟随前端契约）
 
@@ -251,7 +252,7 @@ Task(
 | 规则 | 说明 |
 |------|------|
 | **字段名保持 snake_case** | 前端定义 `snake_case` 字段名，后端 DTO 属性直接用 snake_case 命名（C# 属性名即 JSON 字段名，无需 `[JsonPropertyName]`，见 `net-api-developer`），两端保持一致 |
-| **类型对应** | `number` ← `long`、`string` ← `string`/`DateTime`（ISO 8601）、`boolean` ← `bool`、`enum` ← `enum`（值完全一致） |
+| **类型对应** | `number` ← `long`、`string` ← `string`/`DateTime`（`yyyy-MM-dd HH:mm:ss`，非 ISO 8601）、`boolean` ← `bool`、`enum` ← `enum`（值完全一致） |
 | **可空类型** | TypeScript `?` 可选属性 ↔ C# `?` 标记，两端保持一致 |
 | **分页参数** | 前端 `PaginatedResponse<T>` ↔ 后端 `PageListInfo<List<T>>`（响应字段：`list`、`total`、`index`、`pages`，两端一致；页大小在请求 `QueryMap.page_size`，响应不重复） |
 | **枚举值** | 前端 `enum` 值与后端 `[SystemDict]` 枚举值完全一致 |
@@ -311,7 +312,7 @@ const canModify = computed(() => hasPermiOr(['sys:notice:edit', 'sys:notice:remo
 
 ## 共享 API 约定
 
-两端工作流各自独立描述这些契约，此处仅作协调要点提示：API 仅允许 GET/POST（网关限制）、字段统一 snake_case、成功响应直接返回 JSON 不做包装、认证采用 JWT（国密 SM2）+ HMAC-SM3 Basic Auth + API-Key 三 scheme（登录/刷新走 `/api/manager/auth/login`、`/api/manager/auth/refresh`，非 IdentityServer）。
+两端工作流各自独立描述这些契约，此处仅作协调要点提示：API 仅允许 GET/POST（网关限制）、字段统一 snake_case、成功响应直接返回 JSON 不做包装、认证采用 JWT（国密 SM2）+ HMAC-SM3 Basic Auth + API-Key 三 scheme：管理端浏览器登录 / 刷新走 `/api/manager/auth/public-login`、`/api/manager/auth/public-refresh`（`login` / `refresh` 保留给机对机 Basic 签名客户端），`/api/app/*` 用 `AppBasic`（应用签名）+ `AppUserPolicy`（小程序用户令牌），均非 IdentityServer。
 
 完整约定（响应包装细节、HTTP 状态码语义、DTO `Map` 后缀规则、路由格式 `/api/{endpoint}/{module}/{action}`、认证流程等）以两端工作流为权威源：`thirdnet-fullstack:backend-workflow` 与 `thirdnet-fullstack:frontend-workflow`（及 `net-api-developer`、`net-auth`、`api-typescript-spec` 子技能）——一律用 Skill 工具加载，不要 Read 其 SKILL.md。
 
@@ -326,13 +327,13 @@ const canModify = computed(() => hasPermiOr(['sys:notice:edit', 'sys:notice:remo
 - [ ] 认证流程变更 → 检查 `net-auth` 和 `api-typescript-spec` 认证模块
 - [ ] 权限字符串格式变更 → 检查 `net-auth` 和前端权限组件
 - [ ] API 路由格式变更 → 检查 `net-api-developer` 和 `api-typescript-spec` URL 命名规范
-- [ ] 端类型（terminal）变更（新增/调整端） → 查 `api-typescript-spec`「前端按工程分端」+ `net-api-developer`「端类型分层组织」「前后端对照」：后端单库按端分目录、前端按工程分端，工程内 api/ 扁平
+- [ ] 端类型（terminal）变更（新增/调整端） → 查 `api-typescript-spec`「前端按工程分端」+ `net-api-developer`「端类型分层组织」「前后端对照」：后端单库按端分目录（Service 按业务域归档）、前端按工程分端、契约层照各工程既有布局
 - [ ] 审查 / 交付前校验 → 功能开发完成后调用 `fullstack-review` 做全栈审查（含本清单 7 项的跨端一致性复核）；发现跨端不一致时以本技能的「类型映射」「RBAC 桥接」为对照基准
 
 **原则**：前端先定义接口契约，后端按契约实现。当前端契约变更时，需同步检查后端实现是否匹配；当后端架构约束变更时（如网关规则），需同步检查前端约定是否需调整。
 
 ## Admin 模板模块对照表
 
-Admin 模板内置约 19 个管理端模块（以模板实际为准），前端工程内 `api/modules/` 与后端 `Controllers/Manager/` 基本一一对应（前端按工程分端、工程内扁平；管理后台工程对应后端 Manager 端）。完整对照表（含 Controller 命名模式、权限字符串约定、「在线用户」合并说明）见 [admin-module-mapping](references/admin-module-mapping.md)。
+Admin 模板内置 26 个 Manager 控制器 + 6 个 App 控制器（以模板实际为准）。管理后台工程 `frontend/web/` 的 `src/api/modules/manager/` 与后端 `Controllers/Manager/` 基本一一对应；小程序工程 `frontend/minigram/` 的 `{entity}Api.ts` 契约模块对应后端 `Controllers/App/`。完整对照表（含 Controller 命名模式、权限字符串约定、「在线用户」合并说明、App 端对照）见 [admin-module-mapping](references/admin-module-mapping.md)。
 
 新增业务模块时，参考该对照表的命名模式。

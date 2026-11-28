@@ -4,10 +4,10 @@ description: MUST be used for Vue.js tasks. Strongly recommends Composition API 
 license: MIT
 metadata:
   author: github.com/vuejs-ai
-  version: "18.1.0"
+  version: "18.2.0"
 ---
 
-> **ThirdNet 适用范围注记**：在 Admin 模板工程（create-thirdnet-admin）中开发 CRUD 页面时，以 `thirdnet-fullstack:admin-template-setup` 的单文件页面模式（src/views/{module}/index.vue + useCrudTable/PaginationBar）为准，本技能的组件拆分规则（CRUD 至少拆 4 组件）不强制适用于此类模板 CRUD 页；该拆分规则适用于非模板项目、复杂自研页面与大型组件重构（见 sfc-large-component-refactoring）。
+> **ThirdNet 适用范围注记**：在 Admin 模板工程（create-thirdnet-admin）中开发 CRUD 页面时，以 `thirdnet-fullstack:admin-template-setup` 的单文件页面模式（src/views/{module}/index.vue + useCrudTable/PaginationBar）为准，本技能的组件拆分规则（CRUD 至少拆 4 组件）不强制适用于此类模板 CRUD 页；该拆分规则适用于非模板项目、复杂自研页面与大型组件重构（见 sfc-large-component-refactoring）。小程序模板（`frontend/minigram/`）锁定 Vue 3.4：不要用 3.5 专属 API（`useTemplateRef`、`useId`、响应式 props 解构），页面写法以 `thirdnet-fullstack:uniapp-template-setup` 为准。
 
 # Vue Best Practices Workflow
 

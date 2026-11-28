@@ -3,11 +3,11 @@ name: frontend-design
 description: Create distinctive, production-grade frontend interfaces with high design quality. Use this skill when the user asks to build web components, pages, artifacts, posters, or applications (examples include websites, landing pages, dashboards, Vue components, HTML/CSS layouts, or when styling/beautifying any web UI). Generates creative, polished code and UI design that avoids generic AI aesthetics.
 license: MIT
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   author: thirdnet
 ---
 
-> **适用范围与优先级（thirdnet 插件约定）**：本技能提供**创意探索方向**。**本技能正文的创意手法（渐变、纹理、多强调色、非系统字体）与 React 示例不适用于 thirdnet 插件工程——落地视觉一律以 `thirdnet-fullstack:design-apple` 为强制规范，本技能仅作 C 端创意探索时的风格参考。**ThirdNet 插件所有工程（Admin / Web / 小程序业务页）的**落地视觉规范以 `design-apple` 为强制默认**——两技能同时触发时（如"新建页面"任务），`design-apple` 优先，本技能仅作风格探索参考；偏离 `design-apple` 的设计须记录在页面 spec 中并经用户确认。本技能主要适用于 C 端营销页、官网、海报等创意场景。另：本插件前端工程统一 Vue 栈（禁 React）。
+> **适用范围与优先级（thirdnet 插件约定）**：本技能提供**创意探索方向**。**本技能正文的创意手法（渐变、纹理、多强调色、非系统字体）与 React 示例不适用于 thirdnet 插件工程——落地视觉一律以 `thirdnet-fullstack:design-apple` 为强制规范，本技能仅作 C 端创意探索时的风格参考。**ThirdNet 插件的 Web 工程（Admin / Web）落地视觉规范以 `design-apple` 为强制默认；小程序工程（ThirdNet 小程序模板）以模板 `--tn-*` 双主题 token 为准（见 `uniapp-template-setup`）**——两技能同时触发时（如"新建页面"任务），`design-apple` 优先，本技能仅作风格探索参考；偏离 `design-apple` 的设计须记录在页面 spec 中并经用户确认。本技能主要适用于 C 端营销页、官网、海报等创意场景。另：本插件前端工程统一 Vue 栈（禁 React）。
 
 This skill guides creation of distinctive, production-grade frontend interfaces that avoid generic "AI slop" aesthetics. Implement real working code with exceptional attention to aesthetic details and creative choices.
 

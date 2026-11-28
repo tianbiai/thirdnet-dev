@@ -5,7 +5,7 @@ description: >
   当用户涉及"下拉选项"、"枚举字典"、"自定义字典"、"useDict"、"getDictDataByType"、"el-select"、"*_label"、"dict_type"、"int 还是 string"、"加个下拉"、"魔法数字"、"枚举判断"时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.1.0"
+  version: "1.1.1"
   author: thirdnet
 ---
 
@@ -13,7 +13,7 @@ metadata:
 
 > 后端配套规范见 **`net-enum-dict`** 技能。
 >
-> 兼容性：Vue 3 + TypeScript + Element Plus（Web 端）。本技能规范基于 Web 端（/api/manager + Element Plus）；小程序工程（frontend/minigram，/api/app + Vant）的字典场景勿照搬本文 Element Plus 用法，接口路径按工程所属端替换。
+> 兼容性：Vue 3 + TypeScript + Element Plus（Web 端）。本技能规范基于 Web 端（`/api/manager` + Element Plus）；小程序工程（`frontend/minigram`，ThirdNet 小程序模板，无 Element Plus）的字典场景勿照搬本文 Element Plus 用法——App 端目前没有字典端点，字典驱动字段需后端在 `/api/app/*` 提供或由业务接口带 `*_label`。
 
 ## 概览：两条路径不混用
 

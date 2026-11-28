@@ -1,19 +1,19 @@
 ---
 name: design-apple
 description: >
-  Apple 风格设计系统与 CSS/SCSS 规范——所有 thirdnet 前端项目（Web + 移动端）强制落地的默认视觉参考：色板（Apple Blue + 纯黑/浅灰）、SF Pro 排版、组件（药丸 CTA/卡片/玻璃导航）、布局与响应式、Element Plus 主题覆盖。
+  Apple 风格设计系统与 CSS/SCSS 规范——所有 thirdnet Web 前端项目（Admin / 用户 Web）强制落地的默认视觉参考：色板（Apple Blue + 纯黑/浅灰）、SF Pro 排版、组件（药丸 CTA/卡片/玻璃导航）、布局与响应式、Element Plus 主题覆盖。
   当用户要"编写 CSS/SCSS"、"落地 Apple 风格视觉规范"、"配色/排版/布局/圆角/阴影"，或在 Admin 模板写样式时，必须使用此技能。与 frontend-design 分工：本技能为强制规范，frontend-design 仅作创意探索参考。
 license: MIT
 metadata:
-  version: "1.1.1"
+  version: "1.1.2"
   author: thirdnet
 ---
 
 # Apple 设计规范
 
-所有前端项目（Web 端 + 移动端）的默认视觉参考。基于 Apple 官网设计系统提炼。移动端（uni-app + Vant 小程序）仅取本技能的色彩/间距/排版**原则**；组件与单位落地以 uni 内置组件 + Vant 主题变量为准（references/components.md 的 Element Plus 主题覆盖不适用小程序）。
+Web 前端项目（Admin / 用户 Web）的默认视觉参考，基于 Apple 官网设计系统提炼。小程序工程（`frontend/minigram/`，ThirdNet 小程序模板）的落地视觉以模板 `--tn-*` 双主题 token 为准（详见 `uniapp-template-setup`），本技能仅作色彩 / 间距 / 排版**原则**的参考；references/components.md 的 Element Plus 主题覆盖不适用于小程序。
 
-**何时使用**：所有前端页面的样式实现（Web 端和移动端均适用），或用户明确要求 Apple 风格设计时。与 `frontend-design` 同时触发时，本技能为**强制默认**视觉规范——`frontend-design` 仅作创意探索参考，冲突以本技能为准（偏离须经用户确认并记录在页面 spec）。
+**何时使用**：Web 前端页面的样式实现，或用户明确要求 Apple 风格设计时。与 `frontend-design` 同时触发时，本技能为**强制默认**视觉规范——`frontend-design` 仅作创意探索参考，冲突以本技能为准（偏离须经用户确认并记录在页面 spec）。
 
 ## 参考文件索引
 
