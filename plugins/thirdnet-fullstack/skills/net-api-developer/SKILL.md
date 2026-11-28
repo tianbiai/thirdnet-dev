@@ -4,10 +4,10 @@ description: >
   ThirdNet API 接口开发规范：Controller/Service/DTO 按端分层（Manager/App/Cockpit/Third/Shared）、
   AdminControllerBase（自动 OperatorContext）、OperLog 操作日志。当用户提到"controller"、
   "AdminControllerBase"、"service"、"DTO"、"OperLog"、"API"、"接口开发"、"写接口"、"CRUD"、"HttpGet"、
-  "HttpPost"时，必须使用此技能。
+  "HttpPost"、"App 端"、"AppUserPolicy"时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.4.0"
+  version: "1.5.0"
   author: thirdnet
 ---
 
@@ -43,76 +43,80 @@ AdminControllerBase 提供：
 
 ### 端类型分层组织（Manager / App / Cockpit / Third / Shared）
 
-一个业务模块通常会同时面向多个调用端：管理端（Manager）、用户端（App）、驾驶舱（Cockpit，按需）、第三方（Third）。不同端的**权限范围、返回字段、入参校验都不一样**——管理端的 `UserItemManagerMap` 字段最全（含部门、角色、状态），而用户端（App）的 `UserItemAppMap` 只暴露昵称、头像等公开字段，驾驶舱（Cockpit）则只聚合大屏所需的统计/指标字段。如果 Controller / Service / DTO 混在同一目录、共用类名，同一模块的多端代码会纠缠在一起，难以隔离、难以定位、容易越权泄露字段。
+一个业务模块通常会同时面向多个调用端：管理端（Manager）、用户端（App）、驾驶舱（Cockpit，按需）、第三方（Third）。不同端的**权限范围、返回字段、入参校验都不一样**——管理端的 `AppUserItemManagerMap` 字段最全（含登录名、状态、标签），而用户端（App）的 `ProfileItemAppMap` 只暴露昵称、头像等公开字段，驾驶舱（Cockpit）则只聚合大屏所需的统计/指标字段。如果 Controller / Service / DTO 混在同一目录、共用类名，同一模块的多端代码会纠缠在一起，难以隔离、难以定位、容易越权泄露字段。
 
-因此**所有随端点变化的代码**——Controller、Service、DTO(Map)——统一按端类型分目录，且类名带端后缀；**真正跨端共用**的逻辑放 `Shared/`、类名不带端后缀。命名、文件夹、URL 路由三者一一对齐，看任意一处即能定位另两处。
+因此**随端点变化的代码**里，Controller 与 DTO(Map) 统一按端类型分目录、类名带端段；**真正跨端共用**的逻辑放 `Shared/`、类名不带端后缀。Service 是例外：出入参（DTO）已经按端隔离，Service 本身按**业务域**归档——同一业务域的管理端 / 用户端 Service 并排，不按端分目录（模板里没有 `Services/Manager` 这样的端目录）。命名、文件夹、URL 路由三者一一对齐，看任意一处即能定位另两处。
 
-> 以下结构以 **Service 微服务项目**为例（`{ServiceName}.API`）；Admin 项目把根换成 `{ProjectName}.Admin.APIService/`，规则完全相同。详见 backend-workflow。
+> 以下结构以 **Admin 模板的实际落点**为例（根 `{ProjectName}.Admin.APIService/`）；Service 微服务项目（根 `{ServiceName}.API/`）的 Controllers / DTOs 端分层规则相同，Service 同样按业务域归档。详见 backend-workflow。
 
 ```
-{ServiceName}.API/   （Admin 项目同理，根为 {ProjectName}.Admin.APIService/）
+{ProjectName}.Admin.APIService/   （Service 微服务项目同理，根为 {ServiceName}.API/）
 ├── Controllers/
 │   ├── Manager/              # 管理端（管理后台）
 │   │   └── UserManagerController.cs
 │   ├── App/                  # 用户端（C 端 / 移动端用户：小程序、H5）
-│   │   └── UserAppController.cs
+│   │   └── AppAnnouncementController.cs
 │   ├── Cockpit/              # 驾驶舱（按需：数据可视化 / 大屏）
 │   │   └── ParkCockpitController.cs
 │   ├── Third/                # 第三方端（开放 API）
 │   │   └── CallbackThirdController.cs
 │   └── Shared/               # 跨端共用 Controller（少见，如多端复用的健康检查）
-├── Services/
-│   ├── Manager/              # SysUserManagerService.cs
-│   ├── App/                  # SysUserAppService.cs
-│   ├── Cockpit/              # 驾驶舱聚合/统计逻辑（按需）
-│   ├── Third/                # 第三方回调/推送处理
-│   └── Shared/               # 跨端共用业务逻辑，类名无端后缀（如 SysUserSharedService.cs）
+├── Services/                 # 按业务域归档（不按端分目录，没有 Services/Manager 这类端目录）
+│   ├── XxxService.cs         # 系统模块存量：扁平（SysUserService.cs、SysRoleService.cs …）
+│   └── {Domain}/             # 业务域子目录（模板现有 AppAuth/、AppPortal/、AppTrack/）
+│       ├── XxxManagerService.cs   # 管理端用（AppAnnouncementManagerService.cs）
+│       └── AppXxxService.cs       # 用户端用（AppAnnouncementService.cs）
 └── DTOs/                     # 端类型优先，再按业务模块
-    ├── Manager/System/       # UserItemManagerMap.cs / UserCreateManagerMap.cs ...
-    ├── App/System/           # UserItemAppMap.cs
+    ├── Manager/{Module}/     # 应用接入类模块：AppPortal/AppAnnouncementRowManagerMap.cs
+    ├── App/{Module}/         # 应用接入类模块：Portal/AnnouncementItemAppMap.cs
+    ├── System/               # 系统模块存量 Map（UserItemMap.cs），文件名不带端段
     ├── Cockpit/System/       # ParkItemCockpitMap.cs（驾驶舱出入参，按需）
     ├── Third/System/         # UserItemThirdMap.cs（第三方出入参，同样带模块子层）
     └── Shared/System/        # 跨端通用 Map，类名无端后缀（如 UserItemMap.cs）
 ```
 
-> **端无关的层不参与此划分**：Models / EntityConfigurations / Cache 域 / Jobs / Auth 基础设施等是数据层或全局设施，不随端点变化，保持原有目录（如 `Models/`、`...Cache/Domain/`）。只有 Controller / Service / DTO 三层按端分。
+> **端无关的层不参与此划分**：Models / EntityConfigurations / Cache 域 / Jobs / Auth 基础设施等是数据层或全局设施，不随端点变化，保持原有目录（如 `Models/`、`...Cache/Domain/`）。只有 Controller / DTO 两层按端分；Service 按业务域归档。
 
 #### 类名后缀规则
 
 | 层 | 端特定（带后缀，放对应端目录） | 跨端共用（无后缀，放 Shared/） |
 |----|------------------------------|------------------------------|
-| Controller | `{Module}{Endpoint}Controller`：`UserManagerController` / `UserAppController` / `ParkCockpitController` / `CallbackThirdController` | `{Module}Controller`（少见） |
-| Service | `{Module}{Endpoint}Service`：`SysUserManagerService` / `SysUserAppService` / `ParkCockpitService` | `{Module}SharedService` 或 `{Module}Service`（如 `SysUserSharedService`） |
-| DTO(Map) | `{Entity}{Action}{Endpoint}Map`：`UserItemManagerMap` / `UserCreateAppMap` / `ParkItemCockpitMap` | `{Entity}{Action}Map`（如 `UserItemMap`） |
+| Controller | Manager：`{Module}ManagerController`（`UserManagerController`、`AppAnnouncementManagerController`）；App：`App{Module}Controller`（`AppAnnouncementController`、`AppUserController`）；其他端把端段放在与目录、路由一致的位置 | `{Module}Controller`（少见） |
+| Service | 不按端分目录；类名带端段：管理端 `XxxManagerService`、用户端 `AppXxxService`，按业务域归档到 `Services/{Domain}/`（系统模块存量扁平 `Services/XxxService.cs`，如 `SysUserService`） | `{Module}SharedService` 或 `{Module}Service`（少见；与各端 Service 同域并排） |
+| DTO(Map) | `{Entity}{Action}{Endpoint}Map`：`AppUserItemManagerMap` / `AnnouncementItemAppMap` / `ParkItemCockpitMap` | `{Entity}{Action}Map`（如 `UserItemMap`） |
 
-`{Endpoint}` 取自**官方命名端**：`Manager`（管理端）/ `App`（用户端）/ `Cockpit`（驾驶舱，按需）/ `Third`（第三方），与 URL 路由前缀、目录名、命名空间完全一致。其中 Manager/App/Third 是常见默认端，Cockpit 同为官方命名端但**按需创建**（项目有数据可视化/大屏需求时才建 `Controllers/Cockpit/`）。**该集合非封闭枚举——项目可按实际新增其他端**（如 `OpenAPI` 开放接口、`Iot` 设备端）：新增端沿用同一套目录/类名后缀/命名空间/路由规则即可——建对应子目录、URL 前缀、DTO 端段。后端新增端时，前端按需新建对应工程（如 `frontend/cockpit/`，URL 用 `/api/cockpit/...`），工程内 `api/` 仍扁平（见下「前后端对照」）。
+`{Endpoint}` 取自**官方命名端**：`Manager`（管理端）/ `App`（用户端）/ `Cockpit`（驾驶舱，按需）/ `Third`（第三方），与 URL 路由前缀、目录名、命名空间完全一致。其中 Manager/App/Third 是常见默认端，Cockpit 同为官方命名端但**按需创建**（项目有数据可视化/大屏需求时才建 `Controllers/Cockpit/`）。**该集合非封闭枚举——项目可按实际新增其他端**（如 `OpenAPI` 开放接口、`Iot` 设备端）：新增端沿用同一套目录/类名后缀/命名空间/路由规则即可——建对应子目录、URL 前缀、DTO 端段。后端新增端时，前端按需新建对应工程（如 `frontend/cockpit/`，URL 用 `/api/cockpit/...`），工程内契约层照 web / 小程序的既有布局择一（见下「前后端对照」）。
 
 #### 命名 ↔ 文件夹 ↔ 路由 统一对照
 
 以 `User` 模块为例，端类型在三个维度上一一对齐——只需知道其中一处，即可推出另两处：
 
-| 端 | URL 路由前缀 | Controller | Service | 列表 DTO |
-|----|------------|-----------|---------|---------|
-| Manager（管理端） | `api/manager/user/...` | `Controllers/Manager/UserManagerController.cs` | `Services/Manager/SysUserManagerService.cs` | `DTOs/Manager/System/UserItemManagerMap.cs` |
-| App（用户端） | `api/app/user/...` | `Controllers/App/UserAppController.cs` | `Services/App/SysUserAppService.cs` | `DTOs/App/System/UserItemAppMap.cs` |
-| Cockpit（驾驶舱，按需） | `api/cockpit/park/...` | `Controllers/Cockpit/ParkCockpitController.cs` | `Services/Cockpit/ParkCockpitService.cs` | `DTOs/Cockpit/System/ParkItemCockpitMap.cs` |
-| Third（第三方） | `api/third/user/...` | `Controllers/Third/UserThirdController.cs` | `Services/Third/SysUserThirdService.cs` | `DTOs/Third/System/UserItemThirdMap.cs` |
-| 共用 | — | `Controllers/Shared/`（如有） | `Services/Shared/SysUserSharedService.cs` | `DTOs/Shared/System/UserItemMap.cs` |
+以模板里两端都有的「公告」模块为例（管理端维护、用户端只读）：
 
-命名空间随之分层：`{ProjectName}.Admin.APIService.Controllers.Manager`、`...Services.App`、`...DTOs.Manager.System` 等。
+| 端 | URL 路由前缀 | Controller | Service（按业务域归档） | 列表 DTO |
+|----|------------|-----------|---------|---------|
+| Manager（管理端） | `api/manager/appannouncement/...` | `Controllers/Manager/AppAnnouncementManagerController.cs` | `Services/AppPortal/AppAnnouncementManagerService.cs` | `DTOs/Manager/AppPortal/AppAnnouncementRowManagerMap.cs` |
+| App（用户端） | `api/app/announcement/...` | `Controllers/App/AppAnnouncementController.cs` | `Services/AppPortal/AppAnnouncementService.cs` | `DTOs/App/Portal/AnnouncementItemAppMap.cs` |
+| Cockpit / Third（按需） | `api/cockpit/...`、`api/third/...` | 按需新建 `Controllers/Cockpit/`、`Controllers/Third/` | 归入对应业务域，类名带端段 | 按需新建 `DTOs/Cockpit/`、`DTOs/Third/` |
+| 共用 | — | `Controllers/Shared/`（如有） | 同域并排的 `{Module}SharedService`（少见） | `DTOs/Shared/`（如有） |
+
+系统模块的存量落点（用户、角色、菜单等）：Controller 在 `Controllers/Manager/XxxManagerController.cs`，Service 扁平在 `Services/XxxService.cs`（如 `SysUserService.cs`），DTO 在 `DTOs/System/`（文件名不带端段，如 `UserItemMap.cs`）。
+
+命名空间随之分层：`{ProjectName}.Admin.APIService.Controllers.Manager` / `.Controllers.App`、`...Services.AppPortal`（Service 跟随业务域目录）、`...DTOs.Manager.AppPortal`、`...DTOs.App.Portal` 等。
 
 #### 前后端对照（与 api-typescript-spec 对齐）
 
-后端是**单代码库服务所有端**，Controller/Service/DTO 必须按端分目录（按官方命名端 Manager/App/Cockpit/Third 分桶 + 共用 Shared）隔离字段与权限。前端则**按工程分端**——`frontend/web/`（管理后台）独立于 `frontend/minigram/`（用户端小程序），工程内 `api/` 与 `mock/` 扁平、不按端再分组。因此前后端的对照关系是「**工程 ↔ 端**」，而非逐层目录镜像：管理后台工程 ↔ 后端 Manager 端，用户端小程序工程 ↔ 后端 App 端。
+后端是**单代码库服务所有端**，Controller/DTO 按端分目录（按官方命名端 Manager/App/Cockpit/Third 分桶 + 共用 Shared）隔离字段与权限，Service 按业务域归档。前端则**按工程分端**——`frontend/web/`（管理后台）独立于 `frontend/minigram/`（用户端小程序），每个工程的契约层照自己的既有布局落点：web 在 `manager/` 子目录、文件名 `{module}.ts`；小程序扁平、文件名 `{entity}Api.ts`。因此前后端的对照关系是「**工程 ↔ 端**」，而非逐层目录镜像：管理后台工程 ↔ 后端 Manager 端，用户端小程序工程 ↔ 后端 App 端。
 
-| 层 | 后端（本文档，按端分目录） | 前端 api-typescript-spec（工程内扁平） |
+| 层 | 后端（本文档） | 前端 api-typescript-spec（web `frontend/web/` ｜ 小程序 `frontend/minigram/`） |
 |----|--------------|--------------------------|
-| Controller / 契约 | `Controllers/Manager/UserManagerController.cs` | `api/interfaces/user.ts`（`IUserApi`，位于管理后台工程） |
-| Service / Real+Mock | `Services/Manager/SysUserManagerService.cs` | `api/modules/user.ts`（`RealUserApi` + `MockUserApi` + `createUserApi`） |
-| DTO / types | `DTOs/Manager/System/UserItemManagerMap.cs` | `api/types/user.ts` |
-| 跨端共用 | `DTOs/Shared/System/UserItemMap.cs`、`Services/Shared/` | （前端单端工程内无跨端去重；多端工程例外时可按端分子目录） |
+| Controller / 契约 | `Controllers/Manager/UserManagerController.cs` ｜ `Controllers/App/AppAnnouncementController.cs` | web：`api/interfaces/user.ts`（`IUserApi`）｜ 小程序：`api/interfaces/announcementApi.ts`（`IAnnouncementApi`） |
+| Service / Real+工厂 | `Services/SysUserService.cs` ｜ `Services/AppPortal/AppAnnouncementService.cs` | web：`api/modules/manager/user.ts`（`RealUserApi` + `createUserApi`）｜ 小程序：`api/modules/announcementApi.ts` |
+| Mock 实现 / Mock 数据 | — | web：`mock/api/manager/user.ts`、`mock/data/manager/user.ts` ｜ 小程序：`mock/api/announcementApi.ts`、`mock/data/announcement.ts` |
+| DTO / types | `DTOs/.../*Map.cs` ｜ `DTOs/App/Portal/AnnouncementItemAppMap.cs` | web：`api/types/user.ts` ｜ 小程序：`api/types/announcement.ts` |
+| 跨端共用 | `DTOs/Shared/`（如有） | （前端单端工程内无跨端去重；多端工程例外时可按端分子目录） |
 
-后端按需启用官方命名端 `Cockpit`（驾驶舱）时，前端按需新建对应工程（`frontend/cockpit/`），工程内目录仍扁平、URL 用 `/api/cockpit/...`。命名对照：后端 `{Module}{Endpoint}Controller` ↔ 前端 `I{Entity}Api`、后端 `{Entity}{Action}{Endpoint}Map` ↔ 前端同名 TS interface。
+后端按需启用官方命名端 `Cockpit`（驾驶舱）时，前端按需新建对应工程（`frontend/cockpit/`），URL 用 `/api/cockpit/...`，契约层布局照 web 或小程序的既有约定择一。命名对照：后端 Controller（`{Module}ManagerController` / `App{Module}Controller`）↔ 前端 `I{Entity}Api`、后端 `{Entity}{Action}{Endpoint}Map` ↔ 前端 TS interface。
 
 #### 拆分原则：何时放 Shared/，何时各端一份
 
@@ -138,7 +142,7 @@ AdminControllerBase 提供：
 
 ## 端点模板
 
-以下为**管理端（Manager）** Controller 模板（路由 `api/manager/xxx/...`，类 `XxxManagerController`，注入 `XxxManagerService`）。App/Third 端把 `Manager` 段换成对应端、路由前缀换成 `app`/`third` 即可，DTO 与 Service 同步换端段。
+以下为**管理端（Manager）** Controller 模板（路由 `api/manager/xxx/...`，类 `XxxManagerController`，注入 `XxxManagerService`）。Cockpit / Third 等按需端把 `Manager` 段换成对应端、路由前缀同步即可；**App 端不是换端段**——它是另一套约定，见下文「App 端（用户端）端点模板」。
 
 ```csharp
 // ====== 列表查询 ======
@@ -206,9 +210,59 @@ public async Task<IActionResult> DeleteBatch([FromBody] List<long> ids)
 }
 ```
 
+### App 端（用户端）端点模板
+
+App 端（`/api/app/*`，小程序 / H5 用户）**不是把 Manager 模板换个端段**，而是另一套约定：小程序用户不是管理员，没有角色 / 权限码，也不能使用管理员域的 `OperatorContext`（角色 / 部门 / 权限缓存——miniapp 用户 id 与管理员 id 空间重叠时会查错域）。
+
+| 约定 | App 端 | 与 Manager 端的区别 |
+|------|------|------|
+| 基类 | 直接继承 `ControllerBase` | 不继承 `AdminControllerBase`（它的 `OnActionExecuting` 会按管理员 Claims 初始化 `OperatorContext`） |
+| 类级标注 | `[ApiController]` + `[Route("api/app/{module}")]` + `[Authorize(Policy = AppAuthSchemes.AppUserPolicy)]` + `[AppAuthGate]` + `[AppUserActive]` | 认证靠 `AppUserPolicy`（令牌 `user_type=miniapp`）；`[AppAuthGate]` 落实模块总开关（关闭时 503 `app_auth_disabled`）；`[AppUserActive]` 记录用户活跃 |
+| 登录前的端点 | `auth/login`、`auth/refresh`、`auth/methods`、`config/info` 标 `[Authorize(AuthenticationSchemes = AppAuthSchemes.AppBasic)]`；`auth/captcha` 标 `[AllowAnonymous]` | 这类控制器类上只挂 `[AppAuthGate]`，不挂类级 `[Authorize]` |
+| HTTP 方法 | 业务端点**仅 POST**，入参走 `[FromBody]`——列表与详情也是 | Manager 端查询用 GET + `[FromQuery]` / 路由参数 |
+| 授权 | **不用 `[PermissionAuthorize]`**；当前用户取自 Claims（`User.FindFirst(UserClaimTypes.UserId)`），端点只处理该用户自己的数据 | Manager 端逐端点标权限字符串 |
+| DTO | `{Entity}{Action}AppMap`，放 `DTOs/App/{Module}/` | Manager 端 `{Entity}{Action}ManagerMap` 放 `DTOs/Manager/{Module}/` |
+| Service | `Services/{Domain}/AppXxxService.cs`（Scoped） | 同域的管理端 Service 为 `XxxManagerService.cs` |
+
+模板参考实现 `Controllers/App/AppAnnouncementController.cs`（节选）：
+
+```csharp
+[ApiController]
+[Route("api/app/announcement")]
+[Authorize(Policy = AppAuthSchemes.AppUserPolicy)]
+[AppAuthGate]
+[AppUserActive]
+public class AppAnnouncementController : ControllerBase
+{
+    private readonly AppAnnouncementService _appAnnouncementService;
+
+    public AppAnnouncementController(AppAnnouncementService appAnnouncementService)
+    {
+        _appAnnouncementService = appAnnouncementService;
+    }
+
+    /// <summary>
+    /// 公告分页列表
+    /// </summary>
+    [ProducesResponseType(typeof(PageListInfo<List<AnnouncementItemAppMap>>), 200)]
+    [HttpPost("list")]
+    public async Task<IActionResult> GetList([FromBody] AnnouncementQueryAppMap query)
+    {
+        var result = await _appAnnouncementService.GetListAsync(query);
+        return Ok(result);
+    }
+}
+```
+
+新增 App 端点前先读 net-auth 的「App 用户认证体系」（AppBasic / AppUserPolicy / 两套用户域隔离 / 模块开关）。
+
 ### 权限 + 操作日志组合
 
-所有变更端点（create/update/delete）必须同时标注 `[PermissionAuthorize]` + `[OperLog]`（仅登录即可的自服务端点除外，如 profile——见 controller-service-examples）。仅查询端点只需 `[PermissionAuthorize]`。
+**管理端**：所有变更端点（create/update/delete）必须同时标注 `[PermissionAuthorize]` + `[OperLog]`（仅登录即可的自服务端点除外，如 profile——见 controller-service-examples）。仅查询端点只需 `[PermissionAuthorize]`。
+
+**敏感响应**：签发令牌、密钥或返回敏感信息（明文 api_key、完整手机号等）的端点，`[OperLog]` 必须标 `RecordResponse = false`——载荷不落日志表，审计只保留「谁在何时做了什么」（模板先例：`auth/login`、`auth/public-login`、`api-key/create`）；返回敏感信息的查询端点（如查看完整手机号）要挂 `[OperLog]` 记录查看行为。需要失败审计的登录类端点再加 `RecordFailure = true`。
+
+**App 端**：不用 `[PermissionAuthorize]`（见上「App 端（用户端）端点模板」），访问控制靠类级 `[Authorize(Policy = AppAuthSchemes.AppUserPolicy)]` 与 Service 内的数据归属校验；写操作按审计需要挂 `[OperLog]`，敏感响应规则同上。
 
 ## 返回类型规范
 
@@ -291,10 +345,10 @@ throw new WebApiException(HttpStatusCode.Forbidden, "无权操作");
 
 ### Service 模板
 
-Service 按端类型命名并归档：管理端 `Services/Manager/XxxManagerService.cs`，用户端 `Services/App/XxxAppService.cs`，驾驶舱（按需）`Services/Cockpit/XxxCockpitService.cs`；跨端共用逻辑放 `Services/Shared/XxxSharedService.cs`（类名无端后缀），由各端 Service 注入复用。
+Service 按业务域归档、类名带端段：管理端 `Services/{Domain}/XxxManagerService.cs`，用户端 `Services/{Domain}/AppXxxService.cs`——同一业务域两端的 Service 并排（模板 `Services/AppPortal/` 下是 `AppAnnouncementManagerService.cs` 与 `AppAnnouncementService.cs`；其余业务域为 `AppAuth/`、`AppTrack/`）。系统模块存量是扁平的 `Services/XxxService.cs`（如 `SysUserService.cs`、`SysRoleService.cs`）。**模板里没有 `Services/Manager`、`Services/App` 这类按端分的目录**；跨端共用逻辑抽成同域的 `{Module}SharedService`，由各端 Service 注入复用。
 
 ```csharp
-// 文件：Services/Manager/XxxManagerService.cs   命名空间：...Services.Manager
+// 文件：Services/{Domain}/XxxManagerService.cs   命名空间：...Services.{Domain}（跟随业务域目录）
 public class XxxManagerService
 {
     private readonly IDbContextFactory<AdminDbContext> _dbFactory;
@@ -351,8 +405,8 @@ queryable = queryable.Where(x => visibleDeptIds.Contains(x.dept_id));
 - [ ] 路由以 `api/` 开头，端标识（官方命名端 manager/app/cockpit/third，cockpit 按需；或项目扩展端）与目标端一致，无版本号
 
 ### 端类型分层
-- [ ] 端特定类（Controller/Service/DTO）按端类型分目录（官方命名端 Manager/App/Cockpit/Third，Cockpit 按需），跨端共用类放 Shared/
-- [ ] 端特定类类名带端后缀：`{Module}{Endpoint}Controller` / `{Module}{Endpoint}Service` / `{Entity}{Action}{Endpoint}Map`
+- [ ] Controller / DTO 按端类型分目录（官方命名端 Manager/App/Cockpit/Third，Cockpit 按需），跨端共用类放 Shared/；Service 按业务域归档到 `Services/{Domain}/`（不建 `Services/Manager` 这类端目录）
+- [ ] 类名带端段：Controller `{Module}ManagerController` / `App{Module}Controller`，Service `XxxManagerService` / `AppXxxService`，DTO `{Entity}{Action}{Endpoint}Map`
 - [ ] 同一模块的 URL 路由前缀、目录、命名空间、类名端段四处一致
 
 ### 命名
@@ -369,6 +423,8 @@ queryable = queryable.Where(x => visibleDeptIds.Contains(x.dept_id));
 ### 授权
 - [ ] 变更端点标注 `[PermissionAuthorize]` + `[OperLog]`
 - [ ] 查询端点标注 `[PermissionAuthorize]`
+- [ ] App 端控制器直接继承 `ControllerBase`，类级 `[Authorize(Policy = AppAuthSchemes.AppUserPolicy)]` + `[AppAuthGate]` + `[AppUserActive]`；业务端点仅 POST + `[FromBody]`，不用 `[PermissionAuthorize]`（见「App 端（用户端）端点模板」）
+- [ ] 签发令牌 / 密钥或返回敏感信息的端点 `[OperLog]` 标 `RecordResponse = false`；需失败审计的登录类端点标 `RecordFailure = true`
 
 ### 文件组织
 - [ ] 每个 .cs 文件只包含一个 class 定义
@@ -381,15 +437,17 @@ queryable = queryable.Where(x => visibleDeptIds.Contains(x.dept_id));
 |------|----------|------|
 | `AdminControllerBase` | `{ProjectName}.Common.Controllers` | Admin 控制器基类，提供 `CurrentUserId`/`CurrentUserName`/`CurrentDeptId`，自动初始化 `IOperatorContext` |
 | `WebApiException` | `ThirdNet.Vibe.WebAPI` | 业务异常类，构造参数 `(HttpStatusCode, string message)` |
-| `SaveChangesWithUniqueGuardAsync` | `ThirdNet.Vibe.WebAPI`（DbContext 扩展） | **保存兜底扩展**：`db.SaveChangesWithUniqueGuardAsync(HttpStatusCode, string)` —— 保存变更并在唯一约束冲突时转译为 `WebApiException`，兜底 `AnyAsync` 查重与落库之间的 TOCTOU 竞态 |
+| `SaveChangesWithUniqueGuardAsync` / `IsUniqueViolation` | `{ProjectName}.Admin.APIService.Services`（**模板层**扩展，`Services/DbConcurrencyExtensions.cs`；不在框架库 `ThirdNet.Vibe.WebAPI`） | **保存兜底扩展**：`db.SaveChangesWithUniqueGuardAsync(HttpStatusCode, string)` —— 保存变更并在唯一约束冲突时转译为 `WebApiException`，兜底 `AnyAsync` 查重与落库之间的 TOCTOU 竞态；Admin 模板自带，微服务模板生成的项目未带此扩展（需要时照 Admin 的 `DbConcurrencyExtensions.cs` 移植一份） |
 | `PageQueryDto` | `{ProjectName}.Common.DTOs` | 分页查询基类，含 `page_index`、`page_size` |
 | `PageListInfo<T>` | `ThirdNet.Vibe.WebAPI` | 分页返回类型，含 `List`、`Total`、`Index`、`Pages` |
 | `ToPageListAsync` | `ThirdNet.Vibe.WebAPI.ThirdNetWebApiExtensions` | **分页扩展**：`IQueryable<T>.ToPageListAsync(page_index, page_size) → Task<PageListInfo<List<T>>>`，勿自写分页 |
 | `IdResult` | `{ProjectName}.Common.DTOs` | 新增/更新操作的返回类型，含 `id` |
 | `UploadResult` | `{ProjectName}.Common.DTOs` | 文件上传响应，含 `file_name`（GUID 文件名 + 扩展名）和 `url`（相对路径如 `/uploads/xxx.jpg`） |
 | `IPasswordHasher` | `ThirdNet.Vibe.Common.Algorithm.Abstractions` | 密码哈希接口，`Hash(plainPassword)` / `Verify(...)`；经 `AddCrypto` 注册 |
-| `PermissionAuthorizeAttribute` | `ThirdNet.Vibe.WebAPI` | 权限授权特性，参数为权限字符串（如 `"sys:user:list"`） |
-| `OperLogAttribute` | `{ProjectName}.Common.OperLog` | 操作日志特性，参数 `Title`、`BusinessType` |
+| `PermissionAuthorizeAttribute` | `ThirdNet.Vibe.WebAPI` | 权限授权特性，参数为权限字符串（如 `"sys:user:list"`）；App 端控制器不用 |
+| `AppAuthSchemes` | `{ProjectName}.Admin.APIService.Services.AppAuth` | App 认证常量：`AppBasic`（应用认证 scheme）、`AppUserPolicy`（App 用户授权策略名）；控制器与 Startup 一律引用常量，不写字面量 |
+| `AppAuthGateAttribute` / `AppUserActiveAttribute` / `ManagerUserTypeGuardAttribute` | `{ProjectName}.Admin.APIService.Filters` | App 认证配套过滤器（自包含 Attribute 过滤器，无需 ServiceFilter 注册）：模块总开关（关闭 503）/ 用户活跃标记 / Manager 端拒收 miniapp 令牌（403 `invalid_user_type`） |
+| `OperLogAttribute` | `{ProjectName}.Common.OperLog` | 操作日志特性，参数 `Title`、`BusinessType`、`RecordResponse`（默认 `true`；签发令牌 / 密钥或返回敏感信息的端点设 `false`）、`RecordFailure`（默认 `false`；需失败审计的登录类端点设 `true`） |
 | `IOperatorContext` / `OperatorContext` | `{ProjectName}.Common.Interfaces` / `{ProjectName}.Cache.Context` | 操作者上下文（Scoped）。`Initialize(operatorId)`（幂等）、`HasWildcardPermission()`、`GetUserInfo()`、`GetUserRoleIds()`、`GetVisibleDeptIds()`——同一请求内懒加载缓存，避免重复读 Redis |
 | `DeptFilterHelper` | `{ProjectName}.Common.Extensions` | 部门数据范围过滤，`GetVisibleDeptIds()` |
 | `TreeBuilder` | `ThirdNet.Vibe.Common` | 扁平列表 → 树，`BuildForest()`（**仅此方法**） |
@@ -400,7 +458,7 @@ queryable = queryable.Where(x => visibleDeptIds.Contains(x.dept_id));
 
 ## 完整示例
 
-参考 [controller-service-examples.md](references/controller-service-examples.md) 查看 UserManagerController + SysUserManagerService 的完整代码（均位于 Manager 端目录）。
+参考 [controller-service-examples.md](references/controller-service-examples.md) 查看 UserManagerController + SysUserService 的完整代码（Controller 在 `Controllers/Manager/`；系统模块的 Service 扁平归档在 `Services/`，DTO 在 `DTOs/System/`）。
 
 ## 相关技能
 

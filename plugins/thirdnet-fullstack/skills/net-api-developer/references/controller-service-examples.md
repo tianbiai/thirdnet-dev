@@ -2,12 +2,12 @@
 
 本文档包含从代码库提取的完整 Controller 和 Service 代码示例，展示所有端点模式和 Service 层核心模式。
 
-> 以下为**管理端（Manager）**示例：Controller 在 `Controllers/Manager/`、Service 在 `Services/Manager/`、DTO 在 `DTOs/Manager/System/`，类名与命名空间均带 `Manager` 端段。App/Cockpit/Third 端把 `Manager` 换成对应端、目录与路由前缀同步即可——官方命名端为 `Manager/App/Cockpit/Third`（Cockpit 按需），其他端按项目扩展（如 `OpenAPI`、`Iot`），均沿用完全相同的换端规则（见 SKILL「端类型分层组织」）。
+> 以下为**管理端（Manager）**示例，类名与路径取自模板的真实落点：Controller 在 `Controllers/Manager/`；用户属系统模块，Service 扁平归档在 `Services/`（`SysUserService.cs`、`OnlineUserService.cs`），DTO 在 `DTOs/System/`（文件名不带端段）。应用接入类模块（公告、门户应用等）的 Service 按业务域归档在 `Services/{Domain}/`、DTO 在 `DTOs/Manager/{Module}/`。Cockpit / Third 等按需端把 `Manager` 换成对应端、目录与路由前缀同步即可；**App 端不是换端段**，见 SKILL「App 端（用户端）端点模板」。代码为节选，以模板实际为准。
 
 ## 目录
 
 1. [UserManagerController — 完整 Controller 示例](#usermanagercontroller)
-2. [SysUserManagerService — 核心 Service 方法](#sysusermanagerservice)
+2. [SysUserService — 核心 Service 方法](#sysuserservice)
 
 ---
 
@@ -20,9 +20,9 @@
 ```csharp
 using Microsoft.AspNetCore.Mvc;
 using {ProjectName}.Common.Controllers;
-using {ProjectName}.Admin.APIService.DTOs.Manager.System;   // 端类型优先：DTOs/Manager/System/
+using {ProjectName}.Admin.APIService.DTOs.System;          // 系统模块存量 DTO：DTOs/System/
 using {ProjectName}.Common.OperLog;
-using {ProjectName}.Admin.APIService.Services.Manager;      // Services/Manager/
+using {ProjectName}.Admin.APIService.Services;             // 系统模块 Service 扁平归档：Services/
 using {ProjectName}.Common.DTOs;
 using ThirdNet.Vibe.WebAPI;
 
@@ -31,14 +31,14 @@ namespace {ProjectName}.Admin.APIService.Controllers.Manager
     [Route("api/manager/user")]
     public class UserManagerController : AdminControllerBase
     {
-        private readonly SysUserManagerService _sysUserManagerService;
-        private readonly OnlineUserManagerService _onlineUserManagerService;
+        private readonly SysUserService _sysUserService;
+        private readonly OnlineUserService _onlineUserManagerService;
 
         public UserManagerController(
-            SysUserManagerService sysUserManagerService,
-            OnlineUserManagerService onlineUserManagerService)
+            SysUserService sysUserService,
+            OnlineUserService onlineUserManagerService)
         {
-            _sysUserManagerService = sysUserManagerService;
+            _sysUserService = sysUserService;
             _onlineUserManagerService = onlineUserManagerService;
         }
 
@@ -48,7 +48,7 @@ namespace {ProjectName}.Admin.APIService.Controllers.Manager
         [HttpGet("list")]
         public async Task<IActionResult> GetList([FromQuery] UserQueryManagerMap query)
         {
-            var result = await _sysUserManagerService.GetList(query, CurrentUserId);
+            var result = await _sysUserService.GetList(query, CurrentUserId);
             return Ok(result);
         }
 
@@ -58,7 +58,7 @@ namespace {ProjectName}.Admin.APIService.Controllers.Manager
         [HttpGet("{id}")]
         public async Task<IActionResult> GetById(long id)
         {
-            var result = await _sysUserManagerService.GetById(id, CurrentUserId);
+            var result = await _sysUserService.GetById(id, CurrentUserId);
             return Ok(result);
         }
 
@@ -69,7 +69,7 @@ namespace {ProjectName}.Admin.APIService.Controllers.Manager
         [HttpPost("create")]
         public async Task<IActionResult> Add([FromBody] UserCreateManagerMap dto)
         {
-            await _sysUserManagerService.Add(dto, CurrentUserId, CurrentUserName);
+            await _sysUserService.Add(dto, CurrentUserId, CurrentUserName);
             return Ok();
         }
 
@@ -80,7 +80,7 @@ namespace {ProjectName}.Admin.APIService.Controllers.Manager
         [HttpPost("update")]
         public async Task<IActionResult> Update([FromBody] UserUpdateManagerMap dto)
         {
-            var result = await _sysUserManagerService.Update(dto, CurrentUserId, CurrentUserName);
+            var result = await _sysUserService.Update(dto, CurrentUserId, CurrentUserName);
             return Ok(result);
         }
 
@@ -91,7 +91,7 @@ namespace {ProjectName}.Admin.APIService.Controllers.Manager
         [HttpPost("delete/{id}")]
         public async Task<IActionResult> Delete(long id)
         {
-            await _sysUserManagerService.Delete(id, CurrentUserId);
+            await _sysUserService.Delete(id, CurrentUserId);
             return Ok();
         }
 
@@ -102,7 +102,7 @@ namespace {ProjectName}.Admin.APIService.Controllers.Manager
         [HttpPost("delete-batch")]
         public async Task<IActionResult> DeleteBatch([FromBody] List<long> ids)
         {
-            await _sysUserManagerService.DeleteBatch(ids, CurrentUserId);
+            await _sysUserService.DeleteBatch(ids, CurrentUserId);
             return Ok();
         }
 
@@ -111,7 +111,7 @@ namespace {ProjectName}.Admin.APIService.Controllers.Manager
         [HttpPost("profile")]
         public async Task<IActionResult> UpdateProfile([FromBody] UpdateProfileManagerMap dto)
         {
-            await _sysUserManagerService.UpdateProfile(CurrentUserId, dto);
+            await _sysUserService.UpdateProfile(CurrentUserId, dto);
             return Ok();
         }
 
@@ -122,7 +122,7 @@ namespace {ProjectName}.Admin.APIService.Controllers.Manager
         [HttpPost("{id}/roles")]
         public async Task<IActionResult> AssignRoles(long id, [FromBody] AssignRolesManagerMap dto)
         {
-            await _sysUserManagerService.AssignRoles(id, dto, CurrentUserId);
+            await _sysUserService.AssignRoles(id, dto, CurrentUserId);
             return Ok();
         }
     }
@@ -145,17 +145,17 @@ namespace {ProjectName}.Admin.APIService.Controllers.Manager
 
 ---
 
-## SysUserManagerService
+## SysUserService
 
-**参考文件**（生成项目）：`Admin/{ProjectName}.Admin.APIService/Services/Manager/SysUserManagerService.cs`
+**参考文件**（生成项目）：`Admin/{ProjectName}.Admin.APIService/Services/SysUserService.cs`
 
 展示 Service 层的核心模式：IDbContextFactory、缓存注入、OperatorContext、部门过滤、缓存失效、事务。
 
 ### 构造函数 — 依赖注入
 
 ```csharp
-// 文件：Services/Manager/SysUserManagerService.cs   命名空间：...Services.Manager
-public class SysUserManagerService
+// 文件：Services/SysUserService.cs   命名空间：...Services（系统模块存量，扁平归档）
+public class SysUserService
 {
     private readonly IDbContextFactory<AdminDbContext> _dbFactory;
     private readonly UserCache _userCache;
@@ -166,7 +166,7 @@ public class SysUserManagerService
     private readonly OnlineCache _onlineCache;
     private readonly OperatorContext _operatorContext;
 
-    public SysUserManagerService(
+    public SysUserService(
         IDbContextFactory<AdminDbContext> dbFactory,
         UserCache userCache,
         DeptCache deptCache,
@@ -206,7 +206,7 @@ public async Task<PageListInfo<List<UserItemManagerMap>>> GetList(UserQueryManag
         queryable = queryable.Where(u => u.status == (StatusEnum)query.status.Value);
 
     // 部门筛选（含子部门）
-    // 注意：dept_id 须 > 0——真实 SysUserManagerService.GetList 会拒绝 dept_id == 0 与 -1（返 400 BadRequest），
+    // 注意：dept_id 须 > 0——真实 SysUserService.GetList 会拒绝 dept_id == 0 与 -1（返 400 BadRequest），
     // 因此前端/调用方传入前必须保证 dept_id 为正整数（前端下拉默认/未选时不要传 0 或 -1）。
     if (query.dept_id.HasValue && query.dept_id.Value > 0)
     {
