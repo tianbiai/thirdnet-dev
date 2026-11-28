@@ -1,5 +1,49 @@
 # Changelog
 
+## 3.0.0 - 2026-11-28
+
+**主版本变更**：插件不再自包含——`vue-best-practices`、`vue-pinia-best-practices`、`vue-router-best-practices`、`vue-jsx-best-practices`、`create-adaptable-composable`、`frontend-design` 6 个第三方技能删除内置副本，改为经插件市场引用（条目登记在本仓库 `thirdnet-plugins` 清单）。技能数 30 → 24（另 6 个外部引用）。2.0.0 曾把主版本定义为「插件成为完全自包含的全栈开发技能全集（不再依赖任何外部/独立技能目录）」，本次反转该定义。
+
+### 升级须知（必读）
+
+- **升级后须先安装 6 个外部技能插件**——否则前端代码写入被合规门拦截、流程技能在编码前检验到缺失即停。安装命令（安装后须重启会话）：
+
+  ```text
+  /plugin marketplace update thirdnet-plugins
+  /plugin install vue-best-practices@thirdnet-plugins
+  /plugin install vue-pinia-best-practices@thirdnet-plugins
+  /plugin install vue-router-best-practices@thirdnet-plugins
+  /plugin install vue-jsx-best-practices@thirdnet-plugins
+  /plugin install create-adaptable-composable@thirdnet-plugins
+  /plugin install frontend-design@thirdnet-plugins
+  ```
+
+- **旧调用名失效**：`thirdnet-fullstack:vue-best-practices` 等 6 个旧前缀名不再有效——技能已不在本插件内，按旧名调用直接失败，失败的调用记录同样不能让合规门放行。新调用名为所属插件的 `插件名:技能名`（如 `vue-best-practices:vue-best-practices`，任意 `插件名:` 前缀均可，裸名也可）。
+- **内容随上游变化**：外部技能内容跟随上游更新、本仓库不再修改——`vue-best-practices` 上游 19.x 已不再要求「CRUD 页面至少拆 4 组件」，改为按职责划界、行数与区块数只作评审信号（ThirdNet 自己的 SFC 行数硬上限不受影响、继续有效，已迁回自有技能）；`frontend-design` 换成新版克制、有意图的设计流程（计划 → 对照 brief 评审 → 实现）加文案指引，其「brief 钉定的视觉方向严格遵守」与 `design-apple` / `--tn-*` token 强制规范相容；`create-adaptable-composable` 回到上游写法、仍自定义 `MaybeRef` 类型，ThirdNet 的「从 `'vue'` 导入」约定改由 `frontend-workflow` 的「ThirdNet 覆盖约定」表约束。
+
+### Removed
+
+- **删除 6 个第三方技能的内置副本**（`skills/` 下共 43 个文件），改为外部引用。理由各一句：**副本滞后**——`vue-best-practices` 上游已到 19.1.0 而本地副本停在 18.2.0，`frontend-design` 上游整篇重写；**副本里混有 ThirdNet 约定**——在第三方内容里掺入本仓库规范，既阻碍跟随上游又造成规范归属混乱；**许可归属瑕疵**——`frontend-design` 上游为 Apache-2.0 而副本曾改成 MIT。
+
+### Changed
+
+- **合规门（`hooks/skill-gate.mjs`）**：新增 `EXTERNAL_SKILLS` 名单与新的 `has()` 判定——6 个外部技能接受裸名与任意 `插件名:` 前缀调用，唯独不认已失效的 `thirdnet-fullstack:` 旧名；缺失外部技能时阻断原因附插件市场安装命令；`hooks/hooks.json` 的钩子描述与 Read 拦截提示同步。
+- **`frontend-workflow`（2.8.0 → 2.9.0）**：新增「外部技能依赖检查」（6 个外部技能的来源表与安装命令，编码前检验、任一缺失即停并给出安装命令）与「ThirdNet 覆盖约定」（6 行适用范围表，与外部技能冲突时以表为准）两节；`sfc-large-component-refactoring.md` 由指针文件迁回「SFC 行数上限与大型组件拆分」全文；路由表、按需技能与检查清单里的外部技能旧调用名改裸名。
+- **`admin-template-setup`（1.4.0 → 1.5.0）**：「核心原则」新增「CRUD 页面采用单文件模式」「CRUD 页筛选状态不入 URL」两条（原先写在第三方技能副本里的 ThirdNet 注记迁回自有技能）。
+- **`fullstack-review`（1.4.0 → 1.5.0）**：审查前检验 6 个外部技能是否已安装，缺失时不得给出通过结论。
+- **`thirdnet-digital-twin`（2.33.0 → 2.33.1）**：外部技能调用名改裸名，并补缺失时的处理说明。
+- **协调技能 `thirdnet-fullstack` 与子代理 `agents/frontend-developer.md`**：前端技能清单拆成自有与外部两份，派发前加安装检查（缺失即停并回报父代理），外部技能旧调用名改裸名。
+
+### Added
+
+- **marketplace.json 登记 6 个外部技能条目**，两种写法：vuejs-ai 的五个（`vue-best-practices` / `vue-pinia-best-practices` / `vue-router-best-practices` / `vue-jsx-best-practices` / `create-adaptable-composable`）按仓库根 URL source 引用（上游仓库没有 `plugin.json`，带 `strict: false` 绕过按名解析）；`frontend-design` 按 git-subdir 直指 anthropics/skills 的 `skills/frontend-design` 子目录。
+- **`scripts/check-layout.mjs` 新增外部技能一致性断言**：合规门放行的外部技能名单 ↔ marketplace 外部条目 ↔ 插件内无残留副本，三者不符即发版失败。
+- **钩子测试用例 17 → 23**：覆盖外部技能旧名不放行、任意插件前缀放行、缺失外部技能的阻断文案带安装命令等场景。
+
+### 版本同步
+
+`plugin.json` 与 `marketplace.json` 条目 2.56.0 → 3.0.0；marketplace `metadata.version` 0.88.0 → 0.89.0；协调技能 frontmatter → 3.0.0；`README.md` 版本行与根 `CLAUDE.md` 版本引用同步；技能数 30 → 24（另 6 个外部引用）。
+
 ## 2.56.0 - 2026-11-28
 
 对齐模板 `feature/app-auth` 分支的实际实现，并接入小程序模板包 `create-thirdnet-uniapp`（技能数 29 → 30）。模板为事实源：下列名称、路径、键值均在模板代码中核对过；发现文档与代码不一致时以代码为准（已随本条更正）。
