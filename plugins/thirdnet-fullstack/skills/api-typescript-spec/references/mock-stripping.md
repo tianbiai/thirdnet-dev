@@ -1,6 +1,6 @@
 # 生产构建 Mock 数据剥离机制
 
-> 何时需要读：当你要修改 `vite.config.ts` 中的 `mockDataStripPlugin`、排查生产包是否真正不含 Mock 数据、为新前端工程（Web / 小程序 minigram——这些是**构建目标/工程目录**，与端无关；前端按工程分端、工程内 `api/` 与 `mock/` 扁平）配备该插件，或排查 tree-shaking 失效问题时再读。日常切换 Mock 开关无需读。
+> 何时需要读：当你要修改 `vite.config.ts` 中的 `mockDataStripPlugin`、排查生产包是否真正不含 Mock 数据、为新前端工程（Web / 小程序 minigram——这些是**构建目标/工程目录**，与端无关；前端按工程分端、契约层照各工程的既有布局）配备该插件，或排查 tree-shaking 失效问题时再读。日常切换 Mock 开关无需读。
 
 生产构建（`vite build`）**且 Mock 关闭**时，通过自定义 Vite 插件 `mockDataStripPlugin()`（`vite.config.ts`）剥离 Mock 数据，配合 `MOCK_ENABLED` 静态为 `false` 让 Mock 分支成为死代码被 tree-shaking 移除。Mock 开启的生产构建（原型/演示）不剥离。
 

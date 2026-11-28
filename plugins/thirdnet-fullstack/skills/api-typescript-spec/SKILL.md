@@ -2,14 +2,14 @@
 name: api-typescript-spec
 description: >
   前端 API 接口 TypeScript 规范（Interface Contract/Strategy Factory）：RealXxxApi/Mock、createXxxApi，Real/Mock 互换；涉及 api/、mock/ 或 API 层架构时必须使用。
-  触发词：API、接口、Mock、请求、adapter、类型定义、DTO、策略模式、工厂模式、接口契约、IXxxApi、管理端、用户端、驾驶舱、第三方对接、管理后台、小程序、frontend/web、frontend/minigram、frontend/cockpit、按工程分端、URL 前缀。
+  触发词：API、接口、Mock、请求、adapter、类型定义、DTO、策略模式、工厂模式、接口契约、IXxxApi、管理端、用户端、驾驶舱、第三方对接、管理后台、小程序、frontend/web、frontend/minigram、frontend/cockpit、按工程分端、URL 前缀、public-login、App 端接口。
 license: MIT
 metadata:
-  version: "2.6.0"
+  version: "2.7.0"
   author: thirdnet
 ---
 
-> **兼容性**：Vue 3 + TypeScript + Vite 项目，支持 Web（Element Plus）和移动端（uniapp + Vant，发布为微信小程序 mp-weixin）。**前端按工程分端**（`frontend/web/` 管理后台、`frontend/minigram/` 小程序是独立工程），工程内 `api/` 与 `mock/` 扁平、不再按端建子目录——详见「前端按工程分端（目录扁平）」。
+> **兼容性**：Vue 3 + TypeScript + Vite 项目，支持 Web（Element Plus）和小程序（ThirdNet 小程序模板 uni-app，发布为微信小程序 mp-weixin 与 H5）。**前端按工程分端**（`frontend/web/` 管理后台、`frontend/minigram/` 小程序是独立工程），每个工程的契约层照自己的既有布局落点（web 在 `manager/` 子目录，小程序用 `{entity}Api.ts` 命名）——详见「前端按工程分端」。
 
 # 前端 API 接口 TypeScript 规范（策略工厂模式）
 
@@ -23,15 +23,17 @@ API 层采用**接口契约的策略工厂模式**——组合策略（`IXxxApi`
 2. **字段名强制 snake_case**：所有 API 入参、出参、Mock 数据的字段名必须使用 `snake_case`（如 `order_id`、`created_at`、`user_name`），与后端 DTO 保持一致，**禁止使用 camelCase**
 3. **响应无包装**：成功直接返回实体 JSON 或 `PaginatedResponse<T>`，不用 `{ code, message, data }` 包装
 4. **错误走 HTTP 状态码**：通过 401/403/404/500 等区分错误
-5. **API 与 Mock 文件对应**：`api/modules/{module}.ts` 对应 `mock/api/{module}.ts` + `mock/data/{module}.ts`（工程内扁平，不按端分组；端由工程本身决定，见「前端按工程分端」）
+5. **API 与 Mock 文件对应**：`api/modules/` 下的模块文件对应 `mock/api/` 的 Mock 实现 + `mock/data/` 的 Mock 数据（落点与命名照同工程邻近模块，见「前端按工程分端」；端由工程本身决定）
 6. **全面 TypeScript**：所有前端代码必须使用 `.ts` 扩展名，Vue 组件必须使用 `<script setup lang="ts">`
 7. **TS 枚举的两种合法用途**：(a) **纯前端常量**（不来自后端字典、不会由运营改动）；(b) **镜像后端枚举字典供业务判断**——枚举字典（`dict_source=0`，int）字段参与 `if`/`switch`/三元/`v-if`/`:disabled` 等分支判断时，定义数值与后端 `[EnumMeta]` 一致的镜像 TS enum，判断写枚举成员，**禁止 `=== 0` 裸数字**。两种用途每个成员都加 JSDoc，禁止 union type / const object 替代。**纯展示/提交/筛选的后端字典字段仍不定义 TS enum**：枚举字典下拉走 `useDict(dictType)`、显示走后端 `*_label`、提交 number；自定义字典（`dict_source=1`，string）走 `dictApi.getDictDataByType`、提交 string，类型直接用 `number`/`string`，且自定义字典值**不参与**业务分支判断。详见 `vue-enum-dict` 技能（场景 E）
 
-## 前端按工程分端（目录扁平）
+## 前端按工程分端（按模板既有布局）
 
-前端工程本身就按端拆分：`frontend/web/` 是管理后台工程、`frontend/minigram/` 是小程序工程，各自只服务一个端。**工程即端**——因此工程内的 `api/` 与 `mock/` 不再按端建子目录，文件直接扁平铺开。
+前端工程本身就按端拆分：`frontend/web/` 是管理后台工程、`frontend/minigram/` 是小程序工程，各自只服务一个端。**工程即端**——契约层不需要再按端建目录；但两个模板的落点是历史形成的，彼此并不相同：web 的模块收在 `manager/` 子目录、文件名 `{module}.ts`；小程序是扁平目录、文件名带 `Api` 后缀。
 
-这与后端不同：后端是**单代码库服务所有端**，必须用 `Controllers/Manager/`、`Controllers/App/` 分目录隔离不同端的权限与字段（防止越权泄露，见 `net-api-developer`「端类型分层组织」）。前端既已按工程物理隔离，工程内二次按端分组就是冗余。
+**规则一句话：新模块照同工程邻近模块的落点与命名。** 不要把小程序文件改名成 web 的样子，也不要在 web 里新建 `api/modules/xxx.ts` 这种不在 `manager/` 下的模块（插件的五件套配套检查按这两套布局核对）。
+
+这与后端不同：后端是**单代码库服务所有端**，用 `Controllers/Manager/`、`Controllers/App/` 分目录隔离不同端的权限与字段（见 `net-api-developer`「端类型分层组织」）。前端既已按工程物理隔离，工程内再按端分组就是冗余。
 
 ### 工程 ↔ 端 ↔ URL 前缀 对照
 
@@ -44,26 +46,28 @@ API 层采用**接口契约的策略工厂模式**——组合策略（`IXxxApi`
 
 URL 前缀里的端段（官方命名端 `manager`/`app`/`cockpit`/`third`，`cockpit` 按需）来自后端路由，**由工程所属端决定，是工程级常量**——同一工程内所有模块共用一个前缀，不是逐模块选择的目录维度。Real 实现里直接写死本工程的前缀即可（如 admin 工程写 `/api/manager/...`）。
 
-### 工程内目录（扁平）
+### 工程内目录（两套既有布局）
 
-| 前端层 | ≈ 后端层 | 前端路径（扁平） |
+| 层 | web（`frontend/web/`，服务 Manager 端） | 小程序（`frontend/minigram/`，服务 App 端） |
 |---|---|---|
-| 接口契约 `I{Entity}Api` | Controller 契约 | `api/interfaces/{module}.ts` |
-| Real 实现 + 工厂 + 单例 | Service | `api/modules/{module}.ts` |
-| Mock 实现 | （前端独有） | `mock/api/{module}.ts` |
-| Mock 数据 | （前端独有） | `mock/data/{module}.ts` |
-| 类型定义（DTO/枚举） | DTO(Map) | `api/types/{module}.ts` |
-| 通用基础类型 / 跨模块枚举 | — | `api/types/common.ts`、`api/types/enums.ts` |
+| 接口契约 `I{Entity}Api` | `api/interfaces/{m}.ts` | `api/interfaces/{e}Api.ts` |
+| Real 实现 + 工厂 + 单例 | `api/modules/manager/{m}.ts` | `api/modules/{e}Api.ts` |
+| Mock 实现 | `mock/api/manager/{m}.ts` | `mock/api/{e}Api.ts` |
+| Mock 数据 | `mock/data/manager/{m}.ts` | `mock/data/{e}.ts` |
+| 类型定义（DTO / 枚举） | `api/types/{m}.ts` | `api/types/{e}.ts` |
+| 通用基础类型 | `api/types/common.ts`、`api/types/enums.ts` | `api/types/common.ts` |
 
-### 例外：单工程承载多端
+小程序的层间命名差异是既有历史约定：types / mock-data 层用 `{entity}.ts`，契约与实现层用 `{entity}Api.ts`（如 `api/types/home.ts` ↔ `api/interfaces/homeApi.ts`），不再统一。web 的 `mock/api/helpers.ts` 是 Mock 公共辅助，不属于任何模块。
 
-极少数前端工程同时承载多个端（如原型中心 `protohub` 同时含 app+manager 模块）。此时**可选**地在 `api/`、`mock/` 下按端建子文件夹作为例外分组（`api/modules/manager/...`、`api/modules/app/...`），但这是例外而非默认——常规单端工程一律扁平。
+### 其他工程与多端工程
+
+不是由两个模板新建的工程（或确属多端的工程，如同时含 app + manager 模块的原型中心）：契约层布局照 web / 小程序两套既有约定择一，需要区分端时在 `api/`、`mock/` 下按端建子目录；不要新造第三种命名。
 
 > **端 ≠ 构建目标**：「端」描述这段 API 服务谁（由工程决定）；「构建目标」描述跑在什么平台（`adapter.web.ts` 跑 Web / `adapter.uni.ts` 跑小程序发布为 `mp-weixin`，靠适配器切换）。两者正交：小程序工程（App 端）的模块既能跑 H5 也能跑小程序，与端无关。
 
 ## 文件职责分离
 
-每个 API 模块由 5 个文件组成，各司其职（工程内扁平，不按端分组）：
+每个 API 模块由 5 个文件组成，各司其职（落点照所在工程的既有布局，不按端再分组）：
 
 | 文件 | 职责 | 内容 |
 |------|------|------|
@@ -75,35 +79,58 @@ URL 前缀里的端段（官方命名端 `manager`/`app`/`cockpit`/`third`，`co
 
 ## 目录结构
 
-**工程内扁平**（前端按工程分端，工程内不再按端分组）：
+**web（管理后台工程，模块收在 `manager/` 子目录）**：
 
 ```
 src/
-├── config/index.ts                    # MOCK_ENABLED、API_BASE_URL
+├── config/index.ts                    # MOCK_ENABLED、API_BASE_URL、AUTH_CLIENT_ID、LOGIN_SCOPE
 ├── api/
 │   ├── types/
 │   │   ├── common.ts                  # 基础类型（PaginationParams、PaginatedResponse<T>、RequestConfig 等）
 │   │   ├── enums.ts                   # 通用枚举
 │   │   └── {module}.ts                # 模块专属：枚举 + 出入参类型
 │   ├── interfaces/
-│   │   └── {module}.ts                # I{Entity}Api 接口契约
+│   │   └── {module}.ts                # I{Module}Api 接口契约
 │   ├── adapter.ts                     # RequestAdapter 接口
 │   ├── adapter.web.ts                 # Axios 实现
-│   ├── adapter.uni.ts                 # uni.request 实现
 │   ├── request.ts                     # 统一 request<T>() 导出
 │   └── modules/
-│       └── {module}.ts                # RealXxxApi + 工厂函数 + 模块单例
-├── mock/
-│   ├── api/
-│   │   └── {module}.ts                # MockXxxApi 实现（引用 mock/data/ 数据）
-│   └── data/
-│       └── {module}.ts                # 纯 Mock 数据导出
-├── utils/token.ts                     # Token 存取（双平台适配）
+│       └── manager/
+│           └── {module}.ts            # Real{Module}Api + 工厂函数 + 模块单例
+└── mock/
+    ├── api/
+    │   ├── helpers.ts                 # Mock 公共辅助（非模块文件）
+    │   └── manager/
+    │       └── {module}.ts            # Mock{Module}Api 实现（引用 mock/data/ 数据）
+    └── data/
+        └── manager/
+            └── {module}.ts            # 纯 Mock 数据导出
 ```
 
-> **多端工程例外**：若一个前端工程确属多端（如原型中心同时含 app+manager），可选地在 `api/`、`mock/` 下按端建子文件夹（`api/modules/manager/...`），但这是例外。常规单端工程一律用上面的扁平结构。
+**小程序（`frontend/minigram/`，扁平目录 + `Api` 后缀）**：
 
-URL 前缀由工程所属端决定（admin 工程用 `/api/manager/...`、小程序工程用 `/api/app/...`），在 Real 实现里写死，不体现在目录结构上。
+```
+src/
+├── env.ts                             # API_TARGET、APP_KEY、APP_SECRET、MOCK_ENABLED
+├── api/
+│   ├── types/
+│   │   ├── common.ts                  # ApiError（含 code）与基础类型
+│   │   └── {entity}.ts                # 模块专属类型
+│   ├── interfaces/
+│   │   └── {entity}Api.ts             # I{Entity}Api 接口契约
+│   ├── adapter.ts                     # RequestAdapter 接口
+│   ├── adapter.uni.ts                 # uni.request 实现（含 AppBasic 签名注入、401 单飞刷新）
+│   ├── request.ts                     # 统一 request<T>() 导出
+│   └── modules/
+│       └── {entity}Api.ts             # Real{Entity}Api + 工厂函数 + 模块单例
+└── mock/
+    ├── api/
+    │   └── {entity}Api.ts             # Mock{Entity}Api 实现
+    └── data/
+        └── {entity}.ts                # 纯 Mock 数据导出
+```
+
+URL 前缀由工程所属端决定（web 用 `/api/manager/...`、小程序用 `/api/app/...`），在 Real 实现里写死；两个工程的目录差异只是历史落点，不表达端。
 
 ## 创建步骤
 
@@ -131,8 +158,15 @@ interface RequestConfig<TData = unknown> {
   skipAuthRefresh?: boolean
 }
 
-interface ApiError { status: number; message: string }
+interface ApiError {
+  status: number
+  message: string
+  /** 后端错误码（响应体 error 字段，由适配器透传 WebApiException 的 error，如 captcha_required）；没有则缺省 */
+  code?: string
+}
 ```
+
+> **日期时间是字符串**：框架输出进程本地时间 `yyyy-MM-dd HH:mm:ss`（不是 ISO 8601，没有时区后缀）。展示直接用字符串；要做时间运算或比较，先与后端约定时区口径，不要按 UTC 解析。
 
 **枚举规范**：命名格式 `{Entity}{Property}Enum`，每个成员加 JSDoc。何时用 enum 见核心约定 #7（纯前端常量，或业务判断用的后端枚举镜像——数值与后端一致；纯展示字典字段直接 `number`/`string`，详见 `vue-enum-dict` 场景 E）。通用枚举放 `api/types/enums.ts`，模块专属放 `api/types/{module}.ts`。完整枚举示例见下方 3.1。
 
@@ -140,11 +174,20 @@ interface ApiError { status: number; message: string }
 
 适配器层实现双平台统一，业务代码只调用 `request<T>()`。Mock 拦截不在适配器层，由策略模式在 API 模块层面处理。`adapter.ts` 定义 `RequestAdapter { request<TResponse>(config): Promise<TResponse> }`，`adapter.web.ts` 用 Axios、`adapter.uni.ts` 用 uni.request 实现；401 触发 refreshToken 失败后 clearToken 跳登录；uniapp 需手动拼 GET query string。
 
-完整 `UniAdapter` 实现、双平台 `request.ts` 导出方式见 [adapter-implementation.md](references/adapter-implementation.md)，当实现/修改适配器或排查 uniapp 双平台请求问题时再读。
+小程序模板的完整实现见 `frontend/minigram/src/api/adapter.uni.ts`；要点与双平台 `request.ts` 导出方式见 [adapter-implementation.md](references/adapter-implementation.md)，当实现/修改适配器或排查双平台请求问题时再读。
 
 ### 步骤 3：创建模块文件（5 个文件）
 
-以小程序工程（App 端）的 `order` 模块为例，按顺序创建 5 个文件（工程内扁平，不按端分组）。换工程时文件路径不变，只改 Real 实现里的 URL 前缀（admin 工程用 `/api/manager/...`、小程序工程用 `/api/app/...`）。
+以**管理后台工程（web）**的 `order` 模块为例，按顺序创建 5 个文件（web 布局：模块收在 `manager/` 子目录、文件名 `{module}.ts`）。换到小程序工程时落点与命名按下表换，URL 前缀改 `/api/app/...`，且业务端点一律 POST + JSON body（见下方「URL 命名规范」）。
+
+| 文件 | web（本文示例） | 小程序（`frontend/minigram/`） |
+|---|---|---|
+| 类型定义 | `api/types/order.ts` | `api/types/order.ts` |
+| 接口契约 | `api/interfaces/order.ts` | `api/interfaces/orderApi.ts` |
+| Real + 工厂 | `api/modules/manager/order.ts` | `api/modules/orderApi.ts` |
+| Mock 数据 | `mock/data/manager/order.ts` | `mock/data/order.ts` |
+| Mock 实现 | `mock/api/manager/order.ts` | `mock/api/orderApi.ts` |
+| Mock 开关来源 | `@/config`（`MOCK_ENABLED`） | `@/env`（`MOCK_ENABLED`） |
 
 #### URL 命名规范
 
@@ -159,6 +202,8 @@ interface ApiError { status: number; message: string }
 | 自定义 | `/api/{endpoint}/{module}/{action}` | POST |
 
 `{endpoint}` 由**工程所属端**决定（admin 工程=`manager`、小程序工程=`app`、驾驶舱工程=`cockpit`、第三方=`third`），小写、与后端路由前缀一致——是工程级常量，并非目录维度。
+
+**App 端（小程序工程）规则**：业务端点**仅 POST + JSON body**——列表、详情也是（如 `POST /api/app/announcement/list`、`POST /api/app/announcement/detail`），上表的 GET 列表 / 路径段详情只适用于管理后台工程。登录前可调的端点（`auth/login`、`auth/refresh`、`auth/methods`、`config/info`）由 `adapter.uni.ts` 的 `isBasicEndpoint(url)` 自动加 AppBasic 签名，模块内不手写签名；新增此类端点要同步该函数。
 
 #### DTO 命名：`{Entity}QueryParams`、`{Entity}CreateParams`、`{Entity}UpdateParams`、`{Entity}Item`
 
@@ -229,7 +274,7 @@ export interface IOrderApi {
 - 所有方法签名中的参数和返回值类型都引用 `api/types/` 中的类型
 - 导出接口供 Real 实现、Mock 实现、页面组件引用
 
-#### 3.3 Real 实现 + 工厂 — `api/modules/order.ts`
+#### 3.3 Real 实现 + 工厂 — `api/modules/manager/order.ts`
 
 ```typescript
 import { request } from '@/api/request'
@@ -237,21 +282,21 @@ import { MOCK_ENABLED } from '@/config'
 import type { IOrderApi } from '@/api/interfaces/order'
 import type { OrderQueryParams, OrderCreateParams, OrderItem } from '@/api/types/order'
 import type { PaginatedResponse } from '@/api/types/common'
-import { MockOrderApi } from '@/mock/api/order'
+import { MockOrderApi } from '@/mock/api/manager/order'
 
 // ---- Real 实现（适配 HTTP）----
 
 class RealOrderApi implements IOrderApi {
   async getOrderList(params: OrderQueryParams) {
     return request<PaginatedResponse<OrderItem>>({
-      url: '/api/app/order/list', method: 'GET', params,
+      url: '/api/manager/order/list', method: 'GET', params,
     })
   }
   async getOrderDetail(id: number) {
-    return request<OrderItem>({ url: `/api/app/order/${id}`, method: 'GET' })
+    return request<OrderItem>({ url: `/api/manager/order/${id}`, method: 'GET' })
   }
   async createOrder(data: OrderCreateParams) {
-    return request<OrderItem>({ url: '/api/app/order/create', method: 'POST', data })
+    return request<OrderItem>({ url: '/api/manager/order/create', method: 'POST', data })
   }
 }
 
@@ -270,9 +315,9 @@ export const orderApi = createOrderApi()
 - 文件只包含 Real 实现类、工厂函数、模块单例
 - 工厂函数返回接口类型：调用方只看到 `IXxxApi`，不知道具体实现
 - 模块实例是单例：`export const orderApi = createOrderApi()` 模块加载时执行一次
-- Mock 实现通过 `import { MockOrderApi } from '@/mock/api/...'` 引入
+- Mock 实现通过 `import { MockOrderApi } from '@/mock/api/manager/...'` 引入
 
-#### 3.4 Mock 数据 — `mock/data/order.ts`
+#### 3.4 Mock 数据 — `mock/data/manager/order.ts`
 
 ```typescript
 import type { OrderItem } from '@/api/types/order'
@@ -298,14 +343,14 @@ export const mockOrderList: OrderItem[] = [
 - 枚举字段必须使用 enum 值（如 `OrderStatusEnum.Paid`），禁止硬编码字符串或裸数字
 - 从 `@/api/types/` 导入类型和枚举（不依赖 api/modules 或 api/interfaces）
 
-#### 3.5 Mock 实现 — `mock/api/order.ts`
+#### 3.5 Mock 实现 — `mock/api/manager/order.ts`
 
 ```typescript
 import type { IOrderApi } from '@/api/interfaces/order'
 import type { OrderQueryParams, OrderCreateParams, OrderItem } from '@/api/types/order'
 import type { PaginatedResponse } from '@/api/types/common'
 import { OrderStatusEnum } from '@/api/types/order'
-import { mockOrderList } from '@/mock/data/order'
+import { mockOrderList } from '@/mock/data/manager/order'
 
 export class MockOrderApi implements IOrderApi {
   async getOrderList(params: OrderQueryParams): Promise<PaginatedResponse<OrderItem>> {
@@ -334,13 +379,13 @@ export class MockOrderApi implements IOrderApi {
 
 #### 不同工程的 URL 前缀
 
-5 个文件的目录路径在各工程里完全一致（扁平），唯一随工程变化的是 Real 实现里的 **URL 前缀**：
+随工程变化的是 Real 实现里的 **URL 前缀**与契约层落点（见「前端按工程分端」）：
 
 - **管理后台工程（`frontend/web/`）**：URL 用 `/api/manager/...`，如 `/api/manager/notice/list`。Admin 模板整站属此工程。
 - **小程序工程（`frontend/minigram/`）**：URL 用 `/api/app/...`，如上面的 `/api/app/order/list`。
-- **驾驶舱工程（`frontend/cockpit/`，按需）**：URL 用 `/api/cockpit/...`；同一工程内目录仍扁平。
+- **驾驶舱工程（`frontend/cockpit/`，按需）**：URL 用 `/api/cockpit/...`；契约层布局照 web 或小程序的既有约定择一。
 - **第三方对接**：通常无前端工程（后端被动接收回调/推送）；若需前端调用，URL 用 `/api/third/...`。
-- **其他扩展端**：后端按项目新增端（如 `openapi` 开放接口、`iot` 设备端）时，对应前端工程 URL 用对应前缀；同一工程内目录仍扁平。
+- **其他扩展端**：后端按项目新增端（如 `openapi` 开放接口、`iot` 设备端）时，对应前端工程 URL 用对应前缀；契约层布局同上。
 
 ### 步骤 4：配置
 
@@ -352,23 +397,38 @@ export const MOCK_ENABLED = import.meta.env.VITE_MOCK_ENABLED === 'true'
 export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? ''
 ```
 
+```typescript
+// 小程序工程：src/env.ts（没有 config/index.ts，统一从 @/env 取）
+export const API_TARGET: string = import.meta.env.VITE_API_TARGET ?? 'http://localhost:5000'
+export const APP_KEY: string = import.meta.env.VITE_APP_KEY ?? ''       // App Basic 认证的应用标识（非机密）
+export const APP_SECRET: string = import.meta.env.VITE_APP_SECRET ?? '' // App Basic HMAC-SM3 签名密钥
+export const MOCK_ENABLED: boolean = import.meta.env.VITE_MOCK_ENABLED === 'true'
+```
+
 #### 环境文件
 
 | 文件 | 值 | 用途 |
 |------|-----|------|
-| `.env.development` | `VITE_MOCK_ENABLED=false` | 日常开发（连真实 API，需后端就绪） |
-| `.env.prototype` | `VITE_MOCK_ENABLED=true` | 原型演示构建（走 Mock，无需后端） |
-| `.env.production` | `VITE_MOCK_ENABLED=false` | 生产构建（连真实 API） |
+| web：`.env` | `VITE_MOCK_ENABLED`、`VITE_API_BASE_URL`、`VITE_AUTH_CLIENT_ID`、`VITE_API_TARGET`、`VITE_LOGIN_SCOPE` | 共享默认值（单一 `.env`，手动改 `VITE_MOCK_ENABLED` 切换） |
+| web：`.env.production` | 生产覆盖项 | 生产构建 |
+| web：`.env.local` | 本地覆盖（如 `VITE_MOCK_ENABLED`），不入库 | 日常开发 |
+| 小程序：`.env` | 共享默认值：Mock 关、三项凭据留空 | 所有模式的底座 |
+| 小程序：`.env.development` | `VITE_MOCK_ENABLED=true` + 演示凭据 | 日常开发（走 Mock，无需后端） |
+| 小程序：`.env.prototype` | `VITE_MOCK_ENABLED=true` + 演示凭据 | 原型演示构建（走 Mock） |
+| 小程序：`.env.production` | `VITE_MOCK_ENABLED=false`，凭据留空由构建环境注入 | 生产构建（连真实 API） |
 
-> **Admin 模板项目例外**：使用 `create-thirdnet-admin` 创建的 Admin 模板项目采用**单一 `.env` 文件**（手动改 `VITE_MOCK_ENABLED` 切换），不使用上述三文件 `.env.{mode}` 模式。详见 `admin-template-setup`。
+> 两个模板都不使用「`.env.development` 连真实 API」的通用矩阵。小程序的 `.env.development` 有意开启 Mock（App 端日常开发以前端独立联调为主），演示凭据只落 `.env.development` / `.env.prototype`，`.env` 与 `.env.production` 的凭据留空；连真实后端时在 `.env.local`（不入库）写 `VITE_MOCK_ENABLED=false` 与真实地址 / 凭据。安装步骤与 `.env.local` 写法见 `admin-template-setup` / `uniapp-template-setup`。
 
 #### 构建模式
 
-| 命令 | mode | Mock 行为 | 构建优化 |
-|------|------|-----------|---------|
-| `dev` / `dev:h5` | development | 连真实 API（`VITE_MOCK_ENABLED=false`） | 无 |
-| `build:proto` / `build:h5:proto` | prototype | 正常加载，使用 MockApi | 有 |
-| `build` / `build:h5` | production | 排除 mock 代码，使用 RealApi | 有 |
+| 工程 | 命令 | mode | Mock 行为 | 构建优化 |
+|------|------|------|-----------|---------|
+| web | `dev` | development | 取决于 `.env` / `.env.local` 的 `VITE_MOCK_ENABLED` | 无 |
+| web | `build:proto` | prototype | 正常加载，使用 MockApi | 有 |
+| web | `build` | production | 排除 mock 代码，使用 RealApi | 有 |
+| 小程序 | `dev:h5` / `dev:mp-weixin` | development | 走 Mock（`.env.development` 置 `VITE_MOCK_ENABLED=true`） | 无 |
+| 小程序 | `build:h5:proto` / `build:mp-weixin:proto` | prototype | 正常加载，使用 MockApi | 有 |
+| 小程序 | `build:h5` / `build:mp-weixin` | production | 排除 mock 代码，使用 RealApi | 有 |
 
 #### 生产构建排除机制
 
@@ -378,9 +438,12 @@ export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? ''
 
 ## 认证模块（`auth.ts`）
 
-认证模块同样采用策略工厂模式和文件拆分，归属管理后台工程（接口契约 `api/interfaces/auth.ts`、实现 `api/modules/auth.ts`、Mock `mock/api/auth.ts` + `mock/data/auth.ts`）。Admin 模板的特殊点：登录/刷新端点必须用 `signBasicAuth(urlPath)`（HMAC-SM3，国密）生成 `Authorization: Basic ...` 头、请求体是普通 JSON（非 form-urlencoded、无 `grant_type`）、`login`/`refreshToken` 必须设 `skipAuthRefresh: true` 否则 401 死循环；`getCurrentUser` 走 `/api/manager/auth/info` 普通 Bearer。这是 ThirdNet 应用加密认证，不是 IdentityServer `/connect/token`。
+认证模块同样采用策略工厂模式和文件拆分，两个工程各有一份：
 
-完整 `RealAuthApi` / `MockAuthApi` / `mockCurrentUser` / `signBasicAuth` 实现与 `token.ts` 双平台适配见 [auth-module.md](references/auth-module.md)，当新增/修改 Admin 认证、排查 Basic 签名或 refresh 死循环时再读。
+- **管理后台工程（web）**：接口契约 `api/interfaces/auth.ts`、实现 `api/modules/manager/auth.ts`、Mock `mock/api/manager/auth.ts` + `mock/data/manager/auth.ts`。登录走 `POST /api/manager/auth/public-login`、刷新走 `public-refresh`——浏览器直登，**不做 Basic 签名**；`client_id`（`AUTH_CLIENT_ID`）是公开的应用标识，不是密钥。请求体是普通 JSON（非 form-urlencoded、无 `grant_type`），`login` / `refreshToken` 必须设 `skipAuthRefresh: true` 否则 401 死循环；`getCurrentUser` 走 `GET /api/manager/auth/info`（普通 Bearer）。
+- **小程序工程**：接口契约 `api/interfaces/authApi.ts`（`login` / `refresh` / `bindPhone` / `captcha` / `loginMethods`）。登录前端点的 AppBasic 签名（`Authorization: Basic base64(appkey:Base64(HMAC-SM3(path+query)))`）由 `adapter.uni.ts` 自动完成，模块内不手写。
+
+`IAuthApi` 的完整方法清单、Real / Mock 实现要点、`token.ts` 与小程序 401 单飞刷新见 [auth-module.md](references/auth-module.md)，当新增/修改认证模块或排查 refresh 死循环时再读。
 
 ## 页面调用
 
@@ -389,7 +452,7 @@ export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? ''
 ### 非 Admin 模板项目：手动调用
 
 ```typescript
-import { orderApi } from '@/api/modules/order'
+import { orderApi } from '@/api/modules/manager/order'
 import { OrderStatusEnum } from '@/api/types/order'
 import type { OrderItem } from '@/api/types/order'
 
