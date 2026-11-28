@@ -21,7 +21,9 @@ frontend/web/
 ├── index.html              # SPA 入口 HTML（品牌名称已替换）
 ├── package.json            # 项目名称已替换为实际品牌名
 ├── vite.config.ts          # API 代理目标已替换；生产构建经 mockDataStripPlugin 剥离 Mock 数据
-├── .env                    # 单一环境文件：VITE_MOCK_ENABLED（默认 false 连真实 API；设 true 走 Mock）/ VITE_API_BASE_URL / VITE_BASIC_AUTH_APP / VITE_BASIC_AUTH_KEY / VITE_API_TARGET
+├── .env                    # 共享默认值：VITE_MOCK_ENABLED（默认 false 连真实 API；设 true 走 Mock）/ VITE_API_BASE_URL / VITE_AUTH_CLIENT_ID / VITE_API_TARGET / VITE_LOGIN_SCOPE
+├── .env.production         # 生产构建覆盖项
+├── .env.local              # 本地覆盖（不入库），如 VITE_MOCK_ENABLED
 ├── tsconfig.json
 ├── tsconfig.app.json
 ├── tsconfig.node.json
@@ -43,13 +45,14 @@ src/
 ├── main.ts                 # 应用入口（Vue + Pinia + Router + Element Plus）
 ├── App.vue                 # 根组件
 │
-├── api/                    # API 策略工厂模块（工程内扁平，URL 走 /api/manager/...）
+├── api/                    # API 策略工厂模块（Real + 工厂在 modules/manager/，URL 走 /api/manager/...）
 │   ├── adapter.ts          # API 适配器接口
 │   ├── adapter.web.ts      # Web 适配器（Axios + token 刷新队列）
 │   ├── request.ts          # Axios 请求封装
-│   ├── interfaces/         # 19 个接口契约文件（扁平）
-│   ├── modules/            # 19 个 API 实现 + 工厂函数（扁平）
-│   └── types/              # TypeScript 类型定义（扁平）
+│   ├── interfaces/         # 接口契约 I{Module}Api（与模块一一对应）
+│   ├── modules/
+│   │   └── manager/        # Real{Module}Api + 工厂函数 + 模块单例（全部收在 manager/ 子目录）
+│   └── types/              # TypeScript 类型定义（{module}.ts，另有 common.ts / enums.ts）
 │
 ├── views/                  # 页面组件
 │   ├── login/              # 登录页（粒子动画背景）
@@ -57,7 +60,8 @@ src/
 │   ├── error/              # 404 错误页
 │   ├── redirect/           # 路由重定向辅助
 │   ├── system/             # 系统管理页面
-│   └── api/                # API 管理页面
+│   ├── api/                # API 管理页面
+│   └── app/                # 应用接入页面（application / user / tag / appitem / announcement / analytics / track）
 │
 ├── layouts/                # 布局组件
 │   ├── AdminLayout.vue     # 主布局外壳
@@ -70,10 +74,11 @@ src/
 │   ├── HelpBubble.vue      # 帮助气泡（演示模式专用）
 │   ├── IconSelect.vue      # 图标选择器
 │   ├── PaginationBar.vue   # 统一分页栏（CRUD 列表必用，禁用 el-pagination）
+│   ├── RichTextEditor.vue  # 富文本编辑器（wangEditor-next 封装；运营文案等 HTML 字段用）
 │   ├── TableEmpty.vue      # 表格空状态
 │   └── TableSkeleton.vue   # 表格骨架屏
 │
-├── composables/            # 12 个组合式函数
+├── composables/            # 13 个组合式函数（以模板实际为准）
 │   ├── useActionLoading.ts
 │   ├── useBreadcrumb.ts
 │   ├── useBreakpoint.ts
@@ -81,6 +86,7 @@ src/
 │   ├── useCrudTable.ts
 │   ├── useDialogFocus.ts
 │   ├── useDict.ts            # 枚举字典下拉/翻译（/dict/options，int）
+│   ├── useECharts.ts         # ECharts 图表（数据分析页用）
 │   ├── useHeartbeat.ts
 │   ├── useIdleTimeout.ts
 │   ├── useMenuItems.ts
@@ -99,13 +105,15 @@ src/
 │   └── dynamic.ts          # 动态路由生成（菜单树 → 路由）
 │
 ├── config/                 # 配置文件
-│   ├── index.ts            # 应用配置（Mock 模式、API 地址、Basic Auth）
+│   ├── index.ts            # 应用配置（MOCK_ENABLED、API_BASE_URL、AUTH_CLIENT_ID、LOGIN_SCOPE）
 │   └── brand.ts            # 品牌常量（BRAND_NAME、BRAND_INITIAL、BRAND_ABBR）
 │
-├── mock/                   # Mock 数据与实现（工程内扁平，不按端建子目录）
-│   ├── api/                # 19 个 Mock API 处理器
-│   ├── api/helpers.ts      # Mock 辅助工具
-│   └── data/               # 19 个 Mock 数据文件（与 API 模块一一对应）
+├── mock/                   # Mock 数据与实现（与 api/modules 同构，收在 manager/ 子目录）
+│   ├── api/
+│   │   ├── helpers.ts      # Mock 辅助工具
+│   │   └── manager/        # Mock{Module}Api 处理器（与 API 模块一一对应）
+│   └── data/
+│       └── manager/        # Mock 数据文件（与 API 模块一一对应）
 │
 ├── styles/                 # 样式文件
 │   ├── index.scss           # 主样式表（Element Plus 主题覆盖 + 布局）
@@ -121,13 +129,14 @@ src/
 │   └── registered.ts        # Element Plus 图标注册
 │
 ├── utils/                  # 工具函数
-│   ├── basicAuth.ts         # HMAC-SM3 Basic Auth 签名
+│   ├── richText.ts          # 富文本工具（运营文案纯文本 ↔ HTML 转换与规整）
 │   ├── confirm.ts           # 确认对话框封装
 │   ├── debounce.ts          # 防抖
 │   ├── format.ts            # 格式化（日期、数字）
 │   ├── iconMap.ts           # 图标名称映射
 │   ├── menuPath.ts          # 菜单路径工具
 │   ├── permission.ts        # 权限匹配（通配符支持）
+│   ├── sensitiveMask.ts     # 敏感载荷展示前掩码（令牌 / 密钥 / Authorization 头）
 │   ├── token.ts             # Token 存储（sessionStorage，降低 XSS 跨标签页窃取风险）
 │   ├── tree.ts              # 树形数据工具
 │   ├── validators.ts        # 表单验证规则
@@ -173,9 +182,9 @@ src/
 | 欢迎页 | `welcome/` | 系统首页仪表盘 |
 | 404 | `error/` | 页面不存在 |
 
-## API 模块清单（19 个）
+## API 模块清单（27 个，以模板实际为准）
 
-每个 API 模块遵循策略工厂模式：`I{Entity}Api` 接口 + `Real{Module}Api` 实现 + `create{Module}Api()` 工厂。后端 Controller 类名以生成代码实际为准（多数系统/业务实体**不带** `Sys` 前缀，仅 `SysConfigManagerController` 个别带前缀）。
+来源：`frontend/web/src/api/modules/manager/`。每个 API 模块遵循策略工厂模式：`I{Entity}Api` 接口 + `Real{Module}Api` 实现 + `create{Module}Api()` 工厂；文件落点：契约 `api/interfaces/{module}.ts`、Real + 工厂 `api/modules/manager/{module}.ts`、Mock `mock/api/manager/{module}.ts` + `mock/data/manager/{module}.ts`。后端 Controller 类名以生成代码实际为准（多数系统/业务实体**不带** `Sys` 前缀，仅 `SysConfigManagerController` 个别带前缀）。
 
 | 模块 | 文件 | 对应后端 Controller |
 |------|------|---------------------|
@@ -198,8 +207,16 @@ src/
 | api-whitelist | `api-whitelist.ts` | `ApiWhitelistManagerController` |
 | api-role | `api-role.ts` | `ApiRoleManagerController` |
 | api-visitlog | `api-visitlog.ts` | `ApiVisitLogManagerController` |
+| file | `file.ts` | `CommonManagerController`（`/common/upload`、`/common/download`） |
+| app | `app.ts` | `AppManagerController`（客户端应用） |
+| appuser | `appuser.ts` | `AppUserManagerController`（App 用户） |
+| apptag | `apptag.ts` | `AppTagManagerController`（应用标签） |
+| appitem | `appitem.ts` | `AppItemManagerController`（门户应用） |
+| announcement | `announcement.ts` | `AppAnnouncementManagerController`（运营公告 / 文案） |
+| analytics | `analytics.ts` | `AppAnalyticsManagerController`（埋点数据分析） |
+| track | `track.ts` | `AppTrackManagerController`（埋点明细） |
 
-## Composable 清单（12 个）
+## Composable 清单（13 个，以模板实际为准）
 
 | Composable | 文件 | 用途 |
 |------------|------|------|
@@ -210,6 +227,7 @@ src/
 | useCrudTable | `useCrudTable.ts` | 通用增删改查表格逻辑 |
 | useDialogFocus | `useDialogFocus.ts` | 对话框打开后自动聚焦 |
 | useDict | `useDict.ts` | 枚举字典下拉/翻译（`/dict/options`，int；供表单/筛选下拉） |
+| useECharts | `useECharts.ts` | ECharts 生命周期封装（惰性 init、resize 自适应、卸载 dispose；数据分析页用） |
 | useHeartbeat | `useHeartbeat.ts` | 心跳检测（在线状态） |
 | useIdleTimeout | `useIdleTimeout.ts` | 空闲超时自动登出 |
 | useMenuItems | `useMenuItems.ts` | 菜单项构建工具 |
@@ -262,17 +280,17 @@ src/
 
 ### API 策略工厂
 
-每个 API 模块遵循统一的架构模式（工程内扁平，对齐 `api-typescript-spec`）：
+每个 API 模块遵循统一的架构模式（落点对齐 `api-typescript-spec`「前端按工程分端」）：
 
 ```
-api/types/{module}.ts        → 类型定义（枚举 + 出入参 interface）
-api/interfaces/{module}.ts   → I{Entity}Api 接口定义
-api/modules/{module}.ts      → Real{Module}Api（Axios HTTP）+ create{Module}Api() 工厂
-mock/api/{module}.ts         → Mock{Module}Api（本地数据）
-mock/data/{module}.ts        → 纯数据导出
+api/types/{module}.ts               → 类型定义（枚举 + 出入参 interface）
+api/interfaces/{module}.ts          → I{Module}Api 接口定义
+api/modules/manager/{module}.ts     → Real{Module}Api（Axios HTTP）+ create{Module}Api() 工厂 + 模块单例
+mock/api/manager/{module}.ts        → Mock{Module}Api（本地数据）
+mock/data/manager/{module}.ts       → 纯数据导出
 ```
 
-> Admin 模板属管理后台工程，URL 前缀固定为 `/api/manager/...`（由工程所属端决定，非目录维度）。前端按工程分端，工程内 `api/` 与 `mock/` 一律扁平——新建模块直接放对应顶层目录，勿再建 `manager/` 子目录。
+> Admin 模板属管理后台工程，URL 前缀固定为 `/api/manager/...`（由工程所属端决定）。契约层照模板既有布局：Real + 工厂、Mock 实现、Mock 数据都收在 `manager/` 子目录，接口契约与类型在 `api/interfaces/`、`api/types/`——新建模块照邻近模块的落点与命名，不要在 `api/modules/` 下直接放文件。
 
 通过 `VITE_MOCK_ENABLED` 环境变量切换 Real/Mock 实现。生产构建时由 `vite.config.ts` 的 `mockDataStripPlugin()` 插件拦截 `/mock/data/**` 导入，为每个具名导出生成空数组桩模块（export const xxx = []），配合 `VITE_MOCK_ENABLED=false` + tree-shaking 彻底移除 Mock 代码（详见 `api-typescript-spec` 技能「生产构建排除机制」）。
 

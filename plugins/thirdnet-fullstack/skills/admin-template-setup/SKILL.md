@@ -8,7 +8,7 @@ description: >
   模板安装、品牌定制、初始化 admin 项目。
 license: MIT
 metadata:
-  version: "1.3.1"
+  version: "1.4.0"
   author: thirdnet
 ---
 # Admin 管理后台前端模板安装指南
@@ -20,9 +20,10 @@ metadata:
 - **所有新的 admin 前端项目必须使用模板创建**——模板不仅是脚手架，而是已实现完整功能的可运行管理后台：
   - 系统管理：用户管理、角色管理（含权限分配）、菜单管理、部门管理、字典管理、配置管理、操作日志、缓存管理
   - API 管理：应用管理、API Key 管理、IP 黑白名单、角色权限、访问日志
-  - 认证授权：登录/登出、Token 自动刷新、RBAC 三层权限（角色/范围/权限码）、动态菜单路由
+  - 应用接入：客户端应用、App 用户、应用标签、门户应用、公告（运营文案）、数据分析、埋点明细
+  - 认证授权：登录/登出（登录走 `public-login`，`client_id` 是公开标识不是密钥）、Token 自动刷新、RBAC 三层权限（角色/范围/权限码）、动态菜单路由
 - 前端采用**真实 API + Mock 数据并行**开发模式——通过单一 `.env` 中 `VITE_MOCK_ENABLED` 切换（见下方「生成项目结构概览」中的 `.env` 权威约定），开发阶段无需后端即可完整运行。API 策略工厂的完整规范（5 文件模块结构、Real/Mock 实现）详见 `api-typescript-spec` 技能；生产构建 Mock 剥离机制详见 [mock-stripping.md](../api-typescript-spec/references/mock-stripping.md)
-- **模板内置模块的业务逻辑受保护，安装后不可修改**——模板已实现的系统管理（用户、角色、菜单、部门、权限、操作日志、配置、字典、缓存）和 API 管理（应用、API Key、角色权限、IP 黑白名单、访问日志、动作列表、服务管理）功能模块的**业务逻辑代码**（script 部分、API 调用、组件嵌套关系、事件处理）属于模板资产，安装后禁止修改。页面样式（CSS/SCSS、布局、配色）可以自由调整。如需调整功能逻辑或扩展功能，应通过后端菜单配置新增页面，或新建独立的业务模块来实现。这条规则的目的是保证模板升级时不会与用户定制代码冲突。
+- **模板内置模块的业务逻辑受保护，安装后不可修改**——模板已实现的系统管理（用户、角色、菜单、部门、权限、操作日志、配置、字典、缓存）、API 管理（应用、API Key、角色权限、IP 黑白名单、访问日志、动作列表、服务管理）和应用接入（客户端应用、App 用户、标签、门户应用、公告、数据分析、埋点明细）功能模块的**业务逻辑代码**（script 部分、API 调用、组件嵌套关系、事件处理）属于模板资产，安装后禁止修改。页面样式（CSS/SCSS、布局、配色）可以自由调整。如需调整功能逻辑或扩展功能，应通过后端菜单配置新增页面，或新建独立的业务模块来实现。这条规则的目的是保证模板升级时不会与用户定制代码冲突。
 - 后端 API 服务需单独安装（参见 `thirdnet-fullstack:backend-workflow` 技能），本技能仅负责前端
 
 ## 前置条件
@@ -44,10 +45,7 @@ metadata:
 使用 `npm exec` 命令从私有 registry 安装并执行模板脚手架：
 
 ```bash
-# 基础安装（使用默认品牌 ThirdNet）
-npm exec --registry http://192.168.1.207:4873/ -- create-thirdnet-admin web
-
-# 内网不可达时，将 --registry 替换为外网地址（唯一来源：internal-registry）
+# 基础安装（使用默认品牌 ThirdNet）；<NPM_REGISTRY> 内网不可达时替换为外网地址（唯一来源：internal-registry）
 npm exec --registry <NPM_REGISTRY> -- create-thirdnet-admin web
 
 # 带品牌定制
@@ -94,20 +92,22 @@ npm run dev
 ```
 frontend/web/
 ├── src/
-│   ├── api/              # 19 个 API 模块（策略工厂模式，工程内扁平，URL 走 /api/manager/...）
-│   ├── views/            # 页面：系统管理 + API 管理 + 登录 + 欢迎页
+│   ├── api/              # 27 个 API 模块（策略工厂模式；Real + 工厂在 api/modules/manager/，URL 走 /api/manager/...，以模板实际为准）
+│   ├── views/            # 页面：系统管理 + API 管理 + 应用接入（views/app/）+ 登录 + 欢迎页
 │   ├── stores/           # 5 个 Pinia Store（auth / app / dict / theme / tagsView）
 │   ├── layouts/          # 布局：AdminLayout / Navbar / Sidebar / TagsView
-│   ├── composables/      # 12 个组合式函数（含 useDict 枚举字典）
+│   ├── composables/      # 13 个组合式函数（含 useDict 枚举字典、useECharts 图表）
 │   ├── router/           # 动态路由（菜单树 → 路由）
 │   ├── config/           # 品牌常量 + 应用配置（MOCK_ENABLED 等）
-│   ├── mock/             # Mock 数据 + 19 个 Mock API 实现
+│   ├── mock/             # Mock 数据 + Mock API 实现（收在 manager/ 子目录）
 │   ├── styles/           # 全局样式 + Element Plus 主题覆盖
 │   ├── directives/       # v-permission 权限指令
-│   ├── components/       # 公共组件（HelpBubble、IconSelect、PaginationBar 等）
-│   └── utils/            # 工具函数（basicAuth、token、tree、permission 等）
+│   ├── components/       # 公共组件（HelpBubble、IconSelect、PaginationBar、RichTextEditor 等）
+│   └── utils/            # 工具函数（token、tree、permission、richText、sensitiveMask 等）
 ├── public/               # changelog.md + viewer.html + marked.min.js
-├── .env                  # 单一环境文件：VITE_MOCK_ENABLED（默认 false 连真实 API；设 true 走 Mock）、VITE_API_BASE_URL、VITE_BASIC_AUTH_APP/KEY、VITE_API_TARGET
+├── .env                  # 共享默认值：VITE_MOCK_ENABLED（默认 false 连真实 API；设 true 走 Mock）、VITE_API_BASE_URL、VITE_AUTH_CLIENT_ID、VITE_API_TARGET、VITE_LOGIN_SCOPE
+├── .env.production       # 生产构建覆盖项
+├── .env.local            # 本地覆盖（不入库），如 VITE_MOCK_ENABLED
 ├── vite.config.ts        # API 代理已配置指向 --api-target；生产构建经 mockDataStripPlugin 剥离 Mock 数据
 └── package.json          # 项目名称已替换
 ```
