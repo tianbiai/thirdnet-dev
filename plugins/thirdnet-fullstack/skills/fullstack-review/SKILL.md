@@ -9,7 +9,7 @@ description: >
   或功能开发收尾时，必须使用此技能。支持 SVN（未提交 / 最近提交）与 git 变更范围自动识别。
 license: MIT
 metadata:
-  version: "1.4.0"
+  version: "1.5.0"
   author: thirdnet
 ---
 
@@ -117,8 +117,7 @@ metadata:
 2. **`IAuthApi` 字段**——以 `api/interfaces/auth.ts` 实际契约为准，不按 reference 文档的形状判错。
 3. **`online-user` 无独立后端 Controller**——前端 `online-user` 模块只管心跳，list/kick 走 `user.ts`。不要报“缺失 `OnlineUserManagerController`”。
 4. **Controller 的 `Sys` 前缀**——多数 Controller 是 `{Entity}ManagerController`（无 `Sys`），仅 `SysConfigManagerController` 等少数带前缀。读实际类名判定，不要假设必须带或不带 `Sys`。
-5. **`vue-jsx-best-practices` 用单数 `reference/` 目录**——历史决策（CHANGELOG 1.7.0），非笔误。
-6. **DTO 端段**——`net-api-developer` 规定端特定 DTO 带端段（`{Entity}{Action}{Endpoint}Map`），仅 `DTOs/Shared` 跨端共用 DTO 不带端段；跨端对照时按项目实际类名判定，不按无端段字面判错。
+5. **DTO 端段**——`net-api-developer` 规定端特定 DTO 带端段（`{Entity}{Action}{Endpoint}Map`），仅 `DTOs/Shared` 跨端共用 DTO 不带端段；跨端对照时按项目实际类名判定，不按无端段字面判错。
 
 > 原则：当技能与技能之间、或技能与项目代码之间出现矛盾，**以项目实际既定约定为准**，把矛盾作为「歧义与待确认」上报，而不是强行按某一条判错。
 

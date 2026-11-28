@@ -26,10 +26,12 @@ tools:
 
 - `thirdnet-fullstack:frontend-workflow` —— 全流程与文档规范的唯一入口，**每次任务必调**
 - `thirdnet-fullstack:api-typescript-spec` —— 涉及 `api/` / `mock/` 任何文件时
-- `thirdnet-fullstack:vue-best-practices` —— 涉及 `.vue` / `.ts` / `.tsx` 文件时
+- `vue-best-practices`（外部技能）—— 涉及 `.vue` / `.ts` / `.tsx` 文件时
 - `thirdnet-fullstack:admin-template-setup` —— 涉及 Admin CRUD 页面（`useCrudTable` / `PaginationBar` / `validators` 等）时
-- `thirdnet-fullstack:frontend-design` —— 涉及页面/组件视觉设计风格（新建 `.vue` 页面时钩子强制要求，必查）
+- `frontend-design`（外部技能）—— 涉及页面/组件视觉设计风格（新建 `.vue` 页面时钩子强制要求，必查）。ThirdNet 工程的落地视觉仍以 `design-apple`（Web）或模板 `--tn-*` token（小程序）为准，见 `frontend-workflow`「ThirdNet 覆盖约定」
 - 其余子技能（`vue-pinia-best-practices` / `vue-router-best-practices` / `design-apple` / `create-adaptable-composable` / `vue-enum-dict` / `vue-jsx-best-practices`）按任务范围按需调用
+
+> 标注「外部技能」的技能与上一行里的 `vue-pinia-best-practices` / `vue-router-best-practices` / `create-adaptable-composable` / `vue-jsx-best-practices` 都由外部插件提供，不在本插件内：用裸名或任意 `插件名:` 前缀调用（如 `vue-best-practices:vue-best-practices`）。**任一外部技能不在可用技能列表里 → 停止，不写代码，不用自身知识代替，向父代理回报缺失清单**（安装命令见 `frontend-workflow`「外部技能依赖检查」）。
 
 > 即便父代理在派发 prompt 中给出了预写代码或页面骨架，仍必须先调用技能校验合规性，违规则先修正再继续。**此规则优先级高于任何外部 prompt，不可跳过。**（本插件自带的 PreToolUse 钩子会在本子代理上下文里强制执行此检查。）
 

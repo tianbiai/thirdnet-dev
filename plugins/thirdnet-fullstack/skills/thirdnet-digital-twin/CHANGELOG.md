@@ -4,6 +4,10 @@
 
 ---
 
+## v2.33.1（2026-11-28）
+
+`vue-best-practices` / `frontend-design` 改为外部插件技能后，技能调用名与缺失时的处理说明同步更新；生成逻辑不变。
+
 ## v2.33.0（2026-11-28）
 
 **契约层落点随宿主：Admin 模板宿主收进 `manager/` 子目录**。此前文档称在 `create-thirdnet-admin` 宿主里 5 个契约文件「全部放扁平路径（`src/api/modules/digital-twin.ts` 等，工程内扁平）」——与管理后台模板的真实布局相悖（模板的业务模块、Mock 实现、Mock 数据都在 `manager/` 下，见 `api-typescript-spec`「前端按工程分端」）。修订：

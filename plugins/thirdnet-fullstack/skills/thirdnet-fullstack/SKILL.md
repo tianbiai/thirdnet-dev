@@ -26,7 +26,8 @@ metadata:
 本插件（`thirdnet-fullstack`）是 ThirdNet 前后端开发技能的唯一来源：后端 .NET 微服务与前端 Vue 3 的全部技能均收录于此，统一 `thirdnet-fullstack:` 命名空间，开箱即用，无需另装任何插件。本插件自带 PreToolUse 钩子，编辑前后端代码前强制调用对应技能。
 
 - **后端技能**：`backend-workflow`、`net-api-developer`、`net-efcore-developer`（含批量操作）、`net-auth`、`net-cache-use`、`net-background-job`、`net-enum-dict`、`net-microservice-generator`
-- **前端技能**：`frontend-workflow`、`api-typescript-spec`、`vue-best-practices`、`admin-template-setup`、`uniapp-template-setup`、`vue-pinia-best-practices`、`vue-router-best-practices`、`vue-jsx-best-practices`、`vue-enum-dict`、`create-adaptable-composable`、`design-apple`、`frontend-design`
+- **前端技能（本插件自有）**：`frontend-workflow`、`api-typescript-spec`、`admin-template-setup`、`uniapp-template-setup`、`vue-enum-dict`、`design-apple`
+- **前端技能（外部插件提供，使用前须安装）**：`vue-best-practices`、`vue-pinia-best-practices`、`vue-router-best-practices`、`vue-jsx-best-practices`、`create-adaptable-composable`、`frontend-design`——来源、安装命令与缺失时的处理见 `frontend-workflow`「外部技能依赖检查」
 - **质量保障**：`fullstack-review`——功能开发完成后的全栈代码审查与验证（前后端规范、API、数据库、跨端契约、业务正确性、性能、安全、文档），产出审查报告与修改方案；由 Stop Hook 在收尾时强制
 - **E2E 测试生成**：`e2e-test-generator`——纯 UI 驱动的 Playwright（Python）E2E 测试套件生成；探索任意项目代码库后按真实选择器 / 业务流程生成测试（多角色 + 数据范围 + 跨端一致 + 越权负向「按钮 DOM 不存在」），测试不直连后端、仅驱动 DOM。项目无关，适用于任意 web / 移动代码库
 - **文档交付**：`thirdnet-doc-generator`——功能开发完成后基于代码库功能模块生成项目交付文档（需求规格说明书、系统设计文档、用户手册、测试用例文档等，每类有专属模板），输出 Markdown 并可转 Word；与 `fullstack-review` 同级，属交付类技能
@@ -86,6 +87,7 @@ metadata:
 1. **任务路由判断**（用上文「任务路由」表）—— 决定是全栈、仅前端、仅后端
 2. **契约与字段定义** —— 与用户对齐模块名 / 实体名 / 字段 / 枚举 / 权限前缀（这些是派发 prompt 的输入）
 3. **派发后的「约定同步检查清单」**（见下文）—— 对照子代理返回的摘要核验跨端一致性
+4. **外部技能安装检查**（派发前端任务前）——在可用技能列表里确认上面 6 个外部前端技能都在；任一缺失则停止，告知用户安装命令（`/plugin install <技能名>@thirdnet-plugins`），不派发、不编码
 
 ### 派发 prompt 必须包含
 
@@ -112,7 +114,7 @@ Task(
     分页/查询：page_index,page_size；title(模糊)、notice_type、status、date_range
     权限按钮：sys:notice:list/add/edit/remove/query
     要求：1) 按 thirdnet-fullstack:api-typescript-spec 产出 api/types/notice.ts、api/interfaces/notice.ts(INoticeApi)、mock、api/modules/manager/notice.ts(Real+工厂)
-          2) 按 thirdnet-fullstack:admin-template-setup+thirdnet-fullstack:vue-best-practices 产出 src/views/notice/index.vue(复用 useCrudTable/PaginationBar/validators)
+          2) 按 thirdnet-fullstack:admin-template-setup+ vue-best-practices（外部技能，调用名带插件前缀，如 `vue-best-practices:vue-best-practices`）产出 src/views/notice/index.vue(复用 useCrudTable/PaginationBar/validators)
           3) 用 Mock 验证页面可独立运行  4) 返回文件清单 + INoticeApi 方法签名/URL + 类型清单(供后端实现)
   """
 )
@@ -147,7 +149,7 @@ Task(
 
 - 整段后端工作 → 委派 `thirdnet-fullstack:backend-workflow`
 - 整段前端工作 → 委派 `thirdnet-fullstack:frontend-workflow`
-- 具体子技能（如仅加权限注解、仅改一个 DTO 字段）→ 直接委派对应子技能（`thirdnet-fullstack:net-api-developer` / `thirdnet-fullstack:net-efcore-developer` / `thirdnet-fullstack:api-typescript-spec` / `thirdnet-fullstack:vue-best-practices` 等）
+- 具体子技能（如仅加权限注解、仅改一个 DTO 字段）→ 直接委派对应子技能（`thirdnet-fullstack:net-api-developer` / `thirdnet-fullstack:net-efcore-developer` / `thirdnet-fullstack:api-typescript-spec` / `vue-best-practices`（外部）等）
 
 详见下文「全栈功能开发流程」各步骤表中的「调用技能」列。子代理派发与 prose 委派产出的代码一致——区别仅在执行上下文与摘要回报方式。
 
@@ -204,7 +206,7 @@ Task(
 | 3 | Mock 数据 | `thirdnet-fullstack:api-typescript-spec` | `src/mock/data/{module}.ts` |
 | 4 | Mock 实现 | `thirdnet-fullstack:api-typescript-spec` | `src/mock/api/{module}.ts` |
 | 5 | Real 实现 + 工厂函数 | `thirdnet-fullstack:api-typescript-spec` | `src/api/modules/manager/{module}.ts` |
-| 6 | CRUD 页面开发 | `thirdnet-fullstack:admin-template-setup`（CRUD 指南） + `thirdnet-fullstack:vue-best-practices` | `src/views/{module}/index.vue` 等 |
+| 6 | CRUD 页面开发 | `thirdnet-fullstack:admin-template-setup`（CRUD 指南） + `vue-best-practices`（外部） | `src/views/{module}/index.vue` 等 |
 
 前端阶段完成后，页面已可通过 Mock 数据独立运行和验证交互。
 
