@@ -2,9 +2,9 @@
 
 `thirdnet-template-upgrade` 技能的完整命令与 flag 参考。
 
-所有命令默认用**内网** registry；内网不通换**外网**（NuGet `http://61.164.57.61:8088/nuget`、npm `http://61.164.57.61:14873/`，npm 外网端口 **14873**）。
+所有命令默认用**内网**源；内网不通换**外网**（NuGet / npm 的内外网地址与 npm 外网端口差异以 [`internal-registry`](../../backend-workflow/references/internal-registry.md) 为唯一源，本文件不重复罗列）。
 
-> **v0.8.0 引入的责任模型（现行）**：AI 主导模式下，工具**只用 `check` / `diff` / `export-merge` / `init-manifest`**（出对比素材与清单）；**`apply` / `import-merge` / `merge-workdir` 不用**——AI 自己用 Edit/Write 改项目文件。下表对这些命令标注了「主用 / 不用」。仅当你明确走旧的"工具落盘"路径时才用 apply/import-merge（与 AI 主导模式互斥）。
+> **责任模型（现行）**：升级由 AI 主导——工具**只出对比素材与清单**（`check` / `diff` / `export-merge` / `init-manifest`，后端另有 `init-config`），AI 自己用 Edit/Write 改项目文件。两端 CLI 都**没有**落盘套用类命令（旧文档里的 `apply` / `import-merge` / `merge-workdir` 已移除）。
 
 ---
 
@@ -20,8 +20,7 @@
 | `diff` | 预览用户项目与最新模板的差异（按 6 态分组 + 每文件建议），不改动文件 | ✅ 主用（AI 判定主输入） |
 | `export-merge` | 把 Conflict 文件导出为对比素材（3-way：base/mine/theirs + meta），供 AI 读 | ✅ 主用（取 3-way 素材） |
 | `init-manifest` | 为项目生成/重建 `.template-manifest.json`（不动业务文件） | ✅ 主用（升级后重算清单） |
-| `apply` | 把模板更新应用到项目；冲突文件逐个给建议 | ⛔ 不用（AI 直接改文件） |
-| `import-merge` | 把 workdir 合并产物安全落回项目（备份+陈旧检查+推进版本+重算清单） | ⛔ 不用（AI 直接改文件 + 手动备份） |
+| `init-config` | 按自动识别结果写出 `.thirdnet-migrate.json` 配置模板（多实例项目） | ✅ 按需 |
 
 > 提示：`diff` 的输出是 Phase 4 **AI 影响分析的主要输入之一**（覆盖 take-template 的 `UpstreamOnly`/`Added`）。建议保留 Phase 1 的 diff 文本供分析复用——AI 改完文件后再跑 `diff` 会把这些显示成已解决，丢失"模板改了什么"的信息。
 
@@ -30,22 +29,27 @@
 | 选项 | 默认 | 作用 |
 |---|---|---|
 | `-p, --project <path>` | 当前目录 | 用户项目路径 |
-| `-s, --source <url>` | `http://192.168.1.156:8088/nuget` | NuGet 源（外网换 `http://61.164.57.61:8088/nuget`） |
+| `-s, --source <url>` | 包内默认值（内网地址，见 internal-registry） | NuGet 源；内网不通换外网地址 |
 | `-v, --version <ver>` | 查询最新 | 目标模板版本号 |
 | `--nupkg <path>` | — | 用本地模板 nupkg（离线模式，跳过查询/下载） |
 | `--base-nupkg <path>` | — | 用本地旧模板基线 nupkg（离线 3-way 基线；缺则降级 2-way） |
 | `-o, --output <dir>` | `./.thirdnet-merge-work` | export-merge 工作目录 |
-| `-i, --input <dir>` | `./.thirdnet-merge-work` | import-merge 工作目录 |
-| `--dry-run` | — | 仅预览不改文件（仅 `apply`） |
-| `--force` | — | 强制套用模板版、覆盖你的改动（仅 `apply`，会先备份） |
-| `--non-interactive` | — | 非交互：UpstreamOnly 套用、UserOnly 保留、Conflict 保留并报告（退出码 2）（仅 `apply`） |
-| `--purge` | — | import-merge 全部已决且无陈旧/放弃时清理工作目录（默认保留作审计） |
+
+**多实例选项**（共享根：1 个 Admin + N 个 Service + 共享 Tools）：
+
+| 选项 | 作用 |
+|---|---|
+| `--config <path>` | 指定 `.thirdnet-migrate.json`（默认 `<project>/.thirdnet-migrate.json`） |
+| `--admin <path>` / `--admin-prefix <prefix>` | 覆盖 Admin 实例路径 / 前缀（= Service 的 `ADMIN_NAME`） |
+| `--tools <path>` / `--no-tools` | 覆盖 Tools 路径 / 跳过 Tools diff |
+| `--service <name=path>` | 声明一个 Service（可重复；出现任意一个即权威清单） |
+| `--instance <name>` | 仅处理指定实例（可重复） |
 
 ---
 
 ## 前端 `create-thirdnet-admin`（npx）
 
-前端无持久安装：`npx create-thirdnet-admin@latest <cmd>` 每次拉最新。升级子命令**必须在前端项目根目录**运行（`.npmrc` 指向私有 registry）。
+前端无持久安装：`npx --registry <npm源> create-thirdnet-admin@latest <cmd>` 每次拉最新（`<npm源>` 见 [internal-registry](../../backend-workflow/references/internal-registry.md)）。升级子命令**必须在管理后台项目根目录**（`frontend/web/`）运行；生成的项目不带 `.npmrc`，所以命令里显式带 `--registry`（本机 npm 已指向私有源时可省略）。
 
 ### 升级子命令
 
@@ -54,25 +58,51 @@
 | `check` | 检查是否有模板更新 | ✅ 主用 |
 | `diff` | 预览模板变更（不改文件） | ✅ 主用 |
 | `export-merge` | 导出冲突文件为对比素材（3-way），供 AI 读 | ✅ 主用 |
-| `apply` | 交互式应用模板更新 | ⛔ 不用 |
-| `import-merge` | 把 workdir 合并产物安全落回项目（备份+陈旧检查+推进版本） | ⛔ 不用 |
-| `merge-workdir` | 用 Claude API 对工作目录做批量语义合并（headless） | ⛔ 不用（AI 在对话里直接合并） |
+
+当前 CLI 只有这三个子命令；旧文档里的 `apply` / `import-merge` / `merge-workdir` 已移除——升级由 AI 直接改文件。
 
 ### 选项
 
 | 选项 | 默认 | 作用 |
 |---|---|---|
-| `--registry <url>` | `http://192.168.1.207:4873` | npm registry（外网换 `http://61.164.57.61:14873/`） |
+| `--registry <url>` | 包内默认值（内网地址，见 internal-registry） | npm registry；内网不通换外网地址 |
 | `--version <ver>` | 最新 | 指定目标版本 |
 | `-o, --output <dir>` | `./.thirdnet-merge-work` | export-merge 工作目录 |
-| `-i, --input <dir>` | `./.thirdnet-merge-work` | import-merge 工作目录 |
-| `--include-override` | — | export-merge 纳入品牌 override 文件（如 package.json 依赖升级）；默认跳过。**推荐默认带上**——配合 brand-merge 规则，brand 文件由 AI 合并而非交人工 |
-| `--dry-run` | — | 仅预览（仅 `apply`） |
-| `--force` | — | 强制应用所有变更（仅 `apply`） |
-| `--purge` | — | import-merge 全部已决且无陈旧/放弃时清理工作目录 |
+| `--include-override` | — | export-merge 纳入品牌 override 文件（`index.html`、`package.json`、`vite.config.ts`、`src/config/brand.ts`）；默认跳过。**推荐默认带上**——配合 brand-merge 规则，brand 文件由 AI 合并而非交人工 |
 | `-h, --help` | — | 显示帮助 |
 
-`merge-workdir` 专有选项：`--model <id>`（默认 `claude-sonnet-4-6`）、`--max-tokens <n>`（默认 8192）、`--dry-run`、`-h`。需要环境变量 `ANTHROPIC_API_KEY`。
+---
+
+## 前端 `create-thirdnet-uniapp`（npx，小程序）
+
+与 `create-thirdnet-admin` 同构：`npx --registry <npm源> create-thirdnet-uniapp@latest <cmd>`（`<npm源>` 见 [internal-registry](../../backend-workflow/references/internal-registry.md)）。**必须在小程序项目根目录 `frontend/minigram/` 运行**：读取 `.template-version.json`，其 `templateIdentity` 须为 `ThirdNet.Uniapp.Minigram`（拿别的模板生成的项目来跑，三个子命令都会在联网前报「项目模板标识不匹配」）。
+
+```bash
+cd frontend/minigram
+npx --registry <npm源> create-thirdnet-uniapp@latest check
+npx --registry <npm源> create-thirdnet-uniapp@latest diff
+npx --registry <npm源> create-thirdnet-uniapp@latest export-merge -o ./.tw --include-override
+```
+
+### 升级子命令
+
+| 子命令 | 作用 | AI 主导模式 |
+|---|---|---|
+| `check` | 检查是否有模板更新 | ✅ 主用 |
+| `diff` | 预览模板变更（不改文件） | ✅ 主用 |
+| `export-merge` | 导出冲突文件为 3-way 素材，供 AI 读后直接改项目文件 | ✅ 主用 |
+
+### 选项
+
+| 选项 | 默认 | 作用 |
+|---|---|---|
+| `--registry <url>` | 包内默认值（内网地址，见 internal-registry） | npm registry；内网不通换外网地址 |
+| `--version <ver>` | 最新 | 指定目标版本 |
+| `-o, --output <dir>` | `./.thirdnet-merge-work` | export-merge 工作目录 |
+| `--include-override` | — | 纳入 override 文件：`package.json`、`src/pages.json`、`src/manifest.json`、`src/config/brand.ts`。**小程序建议默认带上**——`pages.json` 每个项目都会改 |
+| `-h, --help` | — | 显示帮助 |
+
+对比时自动跳过 `node_modules/`、`dist/`、`__tests__/`、`package-lock.json`、`*.local`（如 `.env.local`）与 `.template-version.json`；`.env` / `.env.development` / `.env.prototype` / `.env.production` 参与对比（创建时的 `--api-target` 会按 `.template-version.json` 里记录的参数回填后再比）。
 
 ---
 
@@ -100,8 +130,7 @@
 ```bash
 thirdnet-migrate diff   --nupkg ./ThirdNet.Admin.Template.0.0.24.nupkg
 thirdnet-migrate diff   --nupkg ./New.nupkg --base-nupkg ./Old.nupkg   # 离线 3-way 基线
-thirdnet-migrate apply  --nupkg ./New.nupkg --base-nupkg ./Old.nupkg
 thirdnet-migrate export-merge --nupkg ./New.nupkg --base-nupkg ./Old.nupkg -o ./.tw
 ```
 
-`--base-nupkg` 提供"旧模板基线"以启用 3-way；缺它则相关 unit 降级为 2-way（AI 仍尽力合并，结果在报告里至少标 🟡 提示 review）。前端离线：把旧版 tgz 放在约定位置即可作为基线。
+`--base-nupkg` 提供"旧模板基线"以启用 3-way；缺它则相关 unit 降级为 2-way（AI 仍尽力合并，结果在报告里至少标 🟡 提示 review）。前端 CLI（`create-thirdnet-admin` / `create-thirdnet-uniapp`）没有离线模式：最新版与基线版模板都从 registry 下载，离线时无法对比。

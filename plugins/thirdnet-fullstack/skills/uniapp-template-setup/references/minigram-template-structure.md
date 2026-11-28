@@ -1,0 +1,145 @@
+# 小程序模板结构（minigram-template-structure）
+
+> 何时需要读：定位模板内置模块、查导出清单、了解构建模式与 env 矩阵、配置微信开发者工具时。底本：模板仓库 `frontend/minigram/spec.md` §1–§5、§9；名称与路径以模板实际为准。
+
+## 技术栈
+
+| 项 | 取值 |
+|---|---|
+| 框架 | uni-app `3.0.0-5030420261029002`（`@dcloudio/uni-app` 等 5 个包同版本） |
+| 视图 / 状态 | Vue `^3.4.21`、Pinia `^2.1.7` |
+| 构建 / 语言 | Vite `5.2.8`、TypeScript `^4.9.4`、`vue-tsc` |
+| 样式 | Sass `^1.99.0`（`uni.scss` + `styles/themes.scss`） |
+| 测试 | Vitest `^4.1.7` + happy-dom + `@vue/test-utils`（`src/__tests__/`，不随模板包分发） |
+| 加密 | `sm-crypto`（AppBasic 的 HMAC-SM3 签名） |
+
+模板锁定 Vue 3.4 / Pinia 2：不要用 3.5 专属 API（`useTemplateRef`、`useId`、响应式 props 解构）与 Pinia 3 专属用法。
+
+## 目录树
+
+```
+frontend/minigram/
+├── .env  .env.development  .env.prototype  .env.production   # 四层环境文件（见「构建模式与 env 矩阵」）
+├── .template-version.json        # 模板标识 ThirdNet.Uniapp.Minigram、版本、创建参数
+├── index.html                    # H5 入口
+├── src/manifest.json             # uni-app 应用配置（name / appid / mp-weixin.appid）
+├── src/pages.json                # 页面路由注册 + tabBar + globalStyle
+├── src/theme.json                # 深浅色主题变量（@navBg / @tabTxt 等引用）
+├── src/uni.scss                  # uni-app 全局样式变量
+├── src/App.vue                   # 根组件：onLaunch 启动认证、全局 mixin 采集 PV
+├── src/main.ts
+├── src/env.ts                    # API_TARGET / APP_KEY / APP_SECRET / MOCK_ENABLED（取自 .env*）
+├── src/
+│   ├── pages/
+│   │   ├── index/index.vue             # 首页（tabBar）
+│   │   ├── login/index.vue             # 登录
+│   │   ├── mine/index.vue          # 我的（tabBar）
+│   │   ├── apps/index.vue              # 全部应用
+│   │   ├── webview/index.vue           # web-view 包装页
+│   │   ├── announcement/list.vue       # 公告列表
+│   │   ├── announcement/detail.vue     # 公告详情
+│   │   └── doc/index.vue               # 关于我们 / 隐私政策 / 用户协议
+│   ├── api/
+│   │   ├── types/{entity}.ts           # 类型（auth、user、home、announcement、appConfig、common）
+│   │   ├── interfaces/{entity}Api.ts   # 契约 I{Entity}Api
+│   │   ├── modules/{entity}Api.ts      # Real{Entity}Api + create{Entity}Api() + 单例
+│   │   ├── adapter.ts  request.ts
+│   │   └── adapter.uni.ts              # uni.request 实现（AppBasic 签名注入、401 单飞刷新）
+│   ├── mock/
+│   │   ├── api/{entity}Api.ts          # Mock{Entity}Api
+│   │   └── data/{entity}.ts            # 纯数据夹具（home.ts 含 DEFAULT_HOME_APPS 演示应用）
+│   ├── stores/
+│   │   ├── user.ts                     # useUserStore：会话、静默登录、绑定、登出
+│   │   ├── portal.ts                   # usePortalStore：home/init 聚合数据、loadFailed
+│   │   ├── appConfig.ts                # useAppConfigStore：应用名称 + 三段文案
+│   │   └── theme.ts                    # useThemeStore：双主题 + 适老化
+│   ├── composables/useTheme.ts
+│   ├── tracker/
+│   │   ├── tracker.ts                  # 埋点 SDK
+│   │   └── pageTitles.ts               # 路由 → 页面名称映射（与 pages.json 同源维护）
+│   ├── bootstrap/authBootstrap.ts      # 启动认证时序
+│   ├── config/
+│   │   ├── brand.ts                    # APP_NAME（品牌，创建项目时替换）
+│   │   ├── version.ts                  # APP_VERSION
+│   │   ├── helpTexts.ts                # 各页帮助文案（MOCK_ENABLED 守卫）
+│   │   └── webviewAllowlist.ts         # web-view 域名白名单
+│   ├── utils/
+│   │   ├── token.ts  basicAuth.ts  appJump.ts  platform.ts  datetime.ts  richText.ts
+│   ├── styles/
+│   │   ├── tokens.ts                   # --tn-* 设计 token（双主题 / 适老缩放）
+│   │   └── themes.scss
+│   └── static/                         # changelog.md、viewer.html、marked.min.js（文档页渲染三件套）+ logo.png
+├── spec.md  specs/                     # 模板规格与页面级规格（index / login / apps / mine / webview / announcement / doc）
+├── vite.config.ts  vitest.config.ts  tsconfig.json
+```
+
+契约层布局是扁平目录 + `Api` 后缀：契约与实现层用 `{entity}Api.ts`，types 与 mock-data 层用 `{entity}.ts`（如 `api/types/home.ts` ↔ `api/interfaces/homeApi.ts`）。新模块照此落点（详见 `api-typescript-spec`「前端按工程分端」）。
+
+## 内置模块职责
+
+| 层 | 模块 | 职责 |
+|---|---|---|
+| 页面 | `pages/index` | 首页（Banner / 公告条 / 金刚区），tabBar 页 |
+| 页面 | `pages/login` | 登录页（微信两种形态 + 账号密码 + 底部协议位） |
+| 页面 | `pages/apps` | 全部应用页（金刚区第 9 格进入） |
+| 页面 | `pages/mine` | 我的（用户卡 / 绑定入口 / 主题 / 适老化 / 三段文档 / 退出），tabBar 页 |
+| 页面 | `pages/webview` | 通用 web-view 包装页（白名单校验） |
+| 页面 | `pages/announcement/list`、`detail` | 公告列表（滚动分页）与详情（正文全文） |
+| 页面 | `pages/doc` | 文档页（关于我们 / 隐私政策 / 用户协议，`?type=` 区分） |
+| 状态 | `stores/user` | 会话状态与登录 / 绑定 / 登出动作 |
+| 状态 | `stores/portal` | 门户 `home/init` 聚合数据；失败时 `loadFailed`（加载失败 + 点击重试） |
+| 状态 | `stores/appConfig` | 应用公开配置（应用名称 + 三段法务 / 介绍文案） |
+| 状态 | `stores/theme` | 双主题 + 适老化（两开关独立） |
+| 契约 | `authApi` / `userApi` / `homeApi` / `announcementApi` / `appConfigApi` | 5 个内置契约模块（`/api/app/auth`、`/user`、`/home`、`/announcement`、`/config`） |
+| 请求 | `api/*` | 策略工厂 + `adapter.uni.ts` 请求层 |
+| Mock | `mock/{api,data}/*` | Mock 实现与纯数据夹具 |
+| 埋点 | `tracker/tracker.ts` | 事件采集 → 队列 → 批量上报（`POST /api/app/track/batch`） |
+| 工具 | `utils/*` | token 双端存取 / Basic 签名 / 应用跳转 / 平台判定 / 日期格式化 / 富文本归一 |
+| 引导 | `bootstrap/authBootstrap.ts` | 启动认证时序（`App.onLaunch` → 静默登录 / 引导登录） |
+
+## 各模块导出清单
+
+| 文件 | 导出 |
+|---|---|
+| `tracker/tracker.ts` | `initTracker`、`trackEvent(type, props)`、`trackApiError`、`flushTracker`、`TrackEventType`、`TrackEventProps` |
+| `tracker/pageTitles.ts` | `resolvePageTitle(route)` |
+| `bootstrap/authBootstrap.ts` | `authBootstrap` |
+| `utils/appJump.ts` | `jumpToApp(item)`——按 `jump_type` 分派内部页 / web-view 包装页 / 其他小程序 |
+| `utils/platform.ts` | `isWeixinMp` |
+| `utils/richText.ts` | `normalizeRichTextContent`、`normalizeRichTextHtml`、`plainTextToHtml`、`isRichTextEmpty`、`isLegacyPlainText` |
+| `utils/datetime.ts` | `formatMonthDay`、`formatDateTime` |
+| `utils/token.ts` | `getToken`、`setToken`、`getRefreshToken`、`setRefreshToken`、`clearToken`（`uni.*StorageSync`） |
+| `config/webviewAllowlist.ts` | `WEBVIEW_ALLOWED_SUFFIXES`（域名后缀数组）、`isAllowedWebUrl(url)` |
+| `config/helpTexts.ts` | `INDEX_HELP`、`LOGIN_HELP`、`APPS_HELP`、`MINE_HELP`、`ANNOUNCEMENT_HELP`、`DOC_HELP`、`WEBVIEW_HELP` |
+| `config/version.ts` | `APP_VERSION`（与 `static/changelog.md` 最新条目同步） |
+| `config/brand.ts` | `APP_NAME` |
+| `composables/useTheme.ts` | `useTheme`（`themeClass`、`elderMode`、`setElderMode` 等） |
+
+## 构建模式与 env 矩阵
+
+| 命令 | mode | Mock | 用途 |
+|---|---|---|---|
+| `dev:h5` / `dev:mp-weixin` | development | **开**（`.env.development`） | 日常开发（Mock 演示，无需后端） |
+| `build:h5:proto` / `build:mp-weixin:proto` | prototype | **开**（`.env.prototype`） | 原型演示包 |
+| `build:h5` / `build:mp-weixin` | production | **关**（`.env.production`，`.env` 默认亦关） | 生产发布 |
+
+| 文件 | Mock | 凭据 |
+|---|---|---|
+| `.env` | 关（`VITE_MOCK_ENABLED=false`） | `VITE_API_TARGET` / `VITE_APP_KEY` / `VITE_APP_SECRET` 留空 |
+| `.env.development` | 开 | 演示凭据 + `VITE_API_TARGET=http://localhost:5000`（创建项目时由 `--api-target` 替换） |
+| `.env.prototype` | 开 | 演示凭据 |
+| `.env.production` | 关 | 留空，由构建环境注入 |
+| `.env.local`（不入库） | — | 连真实后端时在此覆盖 |
+
+- **规范豁免**：通用 env 矩阵默认 `.env.development` 连真实 API；本工程有意开启 Mock——App 端日常开发以前端独立联调为主。这是本工程对通用矩阵的唯一显式偏离。
+- **发布检查**：构建命令不带 `:proto`（`--mode prototype` 产出全 Mock 演示包）；生产构建且 Mock 关闭时 `vite.config.ts` 的 `mockDataStripPlugin()` 把 `/mock/data/` 导入替换为空桩，Mock 代码被 tree-shaking 移除。
+- 凭据分层：演示凭据只落 `.env.development` / `.env.prototype`；`.env` 与 `.env.production` 留空，未注入即构建 → 产物无有效凭据、登录必然失败（刻意让配置缺失显性化）。
+
+## 微信端配置
+
+| 项 | 说明 |
+|---|---|
+| AppID | `src/manifest.json` 的 `mp-weixin.appid`（模板留空，发布前填入小程序的 AppID） |
+| 调试 | `npm run dev:mp-weixin` 产出 `dist/dev/mp-weixin/`，用微信开发者工具「导入项目」选择该目录 |
+| 业务域名 | web-view 只能打开小程序后台「业务域名」里配置过的 https 域名；同时把域名**主域名后缀**加进 `src/config/webviewAllowlist.ts` 的 `WEBVIEW_ALLOWED_SUFFIXES`（子域名自动共享放行） |
+| 手机号授权 | `getPhoneNumber` 为微信小程序专属能力，其他平台不渲染绑定入口 |
