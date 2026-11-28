@@ -81,6 +81,9 @@ else → 无 VCS，全项目扫描 backend/ + frontend/*/src/
 | `frontend/.../src/api/types/{module}.ts` | `{module}` | `{Module}` |
 | `frontend/.../src/api/interfaces/{module}.ts` | `{module}` | `{Module}` |
 | `frontend/.../src/api/modules/{module}.ts` | `{module}` | `{Module}` |
+| `frontend/web/.../src/api/modules/manager/{module}.ts`（及 `mock/api/manager/`、`mock/data/manager/` 兄弟文件） | `{module}` | `{Module}` |
+| `frontend/minigram/.../src/api/modules/{entity}Api.ts`（及 `api/interfaces/{entity}Api.ts`、`mock/api/{entity}Api.ts`） | `{entity}` | `{Entity}` |
+| `frontend/minigram/.../src/mock/data/{entity}.ts`（及 `api/types/{entity}.ts`） | `{entity}` | `{Entity}` |
 | `frontend/.../src/mock/{api,data}/{module}.ts` | `{module}` | `{Module}` |
 | `backend/.../Controllers/Manager/{Entity}ManagerController.cs` | 小写 `{entity}` | `{Entity}` |
 | `backend/.../Models/{Entity}Model.cs` | 小写 `{entity}` | `{Entity}` |
@@ -100,13 +103,9 @@ else → 无 VCS，全项目扫描 backend/ + frontend/*/src/
 
 确定受影响模块 `{module}` / `{Entity}` 后，定位其完整产物一并审查：
 
-**前端 5 类契约 + 页面**（工程内扁平，不按端分组；端由工程决定）：
-- `api/types/{module}.ts`
-- `api/interfaces/{module}.ts`
-- `mock/data/{module}.ts`
-- `mock/api/{module}.ts`
-- `api/modules/{module}.ts`
-- `src/views/{module}/index.vue`（及该目录下其他组件）
+**前端 5 类契约 + 页面**（落点照各工程的既有布局；端由工程决定）：
+- web（管理后台）：`api/types/{module}.ts`、`api/interfaces/{module}.ts`、`api/modules/manager/{module}.ts`、`mock/api/manager/{module}.ts`、`mock/data/manager/{module}.ts`；页面 `src/views/{module}/index.vue`（及该目录下其他组件）
+- 小程序（`frontend/minigram/`）：`api/types/{entity}.ts`、`api/interfaces/{entity}Api.ts`、`api/modules/{entity}Api.ts`、`mock/api/{entity}Api.ts`、`mock/data/{entity}.ts`；页面 `src/pages/{page}/index.vue`（须在 `src/pages.json` 注册）
 
 **后端 8 件套**：
 - `Models/{Entity}Model.cs` + `EntityConfigurations/{Entity}Configuration.cs`

@@ -31,7 +31,7 @@
 |------|------|----------|
 | **仅 GET/POST**（网关屏蔽 PUT/DELETE/PATCH） | `backend-workflow` / `net-api-developer` | grep `[HttpPut]`/`[HttpDelete]`/`[HttpPatch]` → 命中即违例 |
 | 路由 `api/{端标识}/{模块}/{操作}`，**禁止**版本号（v1/v2） | `net-api-developer` | `[Route]`/`[Http*]` 路径无 `v1`/`v2` |
-| Controller 继承 `AdminControllerBase`（非 `ControllerBase`）；例外：Basic Auth 登录/刷新端点直接继承 `ControllerBase` | `net-api-developer` | `Controllers/Manager/` 下非 auth 控制器 derive `AdminControllerBase` |
+| 管理端 Controller 继承 `AdminControllerBase`（非 `ControllerBase`）；例外：含 Basic Auth / 匿名端点的 `AuthManagerController` 与全部 App 端控制器直接继承 `ControllerBase` | `net-api-developer` | `Controllers/Manager/` 下非 auth 控制器 derive `AdminControllerBase`；`Controllers/App/` 全部 derive `ControllerBase` |
 | 端点模板合规：list=`[HttpGet("list")]+[FromQuery]QueryMap`→`PageListInfo`；detail=`[HttpGet("{id}")]`→`DetailMap`；create/update=`[HttpPost]+[FromBody]`；delete=`[HttpPost("delete/{id}")]`/`delete-batch` | `net-api-developer` | 动词/路由/DTO 类型与模板表对照 |
 | 变更端点（create/update/delete）**同时**带 `[PermissionAuthorize]` + `[OperLog]`；查询端点只 `[PermissionAuthorize]` | `net-api-developer` | 每个 POST 端点两特性齐全 |
 | **禁**返回匿名对象（`return Ok(new {...})`） | `net-api-developer` | grep `return Ok(new {` / `return NotFound(new {` |
@@ -41,6 +41,7 @@
 | 错误用 `throw new WebApiException(HttpStatusCode.xxx,"msg")`，**禁** `NotFound()`/`BadRequest()` | `net-api-developer` | grep `return NotFound` / `return BadRequest` |
 | 分页用 `.ToPageListAsync(page_index,page_size)`，QueryMap 继承 `PageQueryDto` | `net-api-developer` | 无手写 `Skip/Take` 分页 |
 | 不手动 `ModelState.IsValid`、不重复 `[ApiController]`/`[Authorize]`（基类已含） | `backend-workflow` / `net-api-developer` | grep `ModelState.IsValid` → 命中即多余 |
+| **App 端控制器**（`Controllers/App/`）类级 `[ApiController]` + `[Route("api/app/{module}")]` + `[Authorize(Policy = AppAuthSchemes.AppUserPolicy)]` + `[AppAuthGate]` + `[AppUserActive]`；不用 `[PermissionAuthorize]`；业务端点**仅 POST** + `[FromBody]`（列表、详情也是）；DTO 带 App 端段 `{Entity}{Action}AppMap` | `net-api-developer` / `net-auth` | App 控制器类级特性齐全；无 `[HttpGet]` 业务端点；无 `[PermissionAuthorize]` |
 
 ### A3. EF Core / 数据库规范
 
@@ -68,7 +69,7 @@
 | 规则 | 来源 | 检查方法 |
 |------|------|----------|
 | 三层认证（Basic + Bearer/JWT(SM2) + APIKey），加密走 `AddCrypto`，**禁**自实现 | `net-auth` | 无自研加密代码 |
-| 登录 `POST /api/manager/auth/login`、刷新 `POST /api/manager/auth/refresh`（Basic+HMAC-SM3），refresh_token 单次失效 | `net-auth` | 端点路径/方法匹配；刷新逻辑作废旧 token |
+| Web 前端登录 `POST /api/manager/auth/public-login`、刷新 `public-refresh`（`AllowAnonymous`，不做 Basic 签名；`client_id` 是公开标识）；`login` / `refresh`（Basic+HMAC-SM3）保留给机对机客户端；refresh_token 单次失效 | `net-auth` | 端点路径/方法匹配；`public-login` 标 `[AllowAnonymous]`；刷新逻辑作废旧 token |
 | JWT claim 名固定：`user_id`(long)/`dept_id`/`admin_roles`/`name` | `net-auth` | `User.FindFirst("user_id")` 等 |
 | Admin **必须**注册 `IAccountValidator`；Service **不**注册 | `net-auth` / `net-microservice-generator` | Admin Startup 有注册，Service 无 |
 | `[PermissionAuthorize("m:e:a")]` 走角色权限；`[ProviderAuthorize("scope")]` 读 scope claim | `net-auth` | 特性参数格式正确，未混用 |
@@ -76,6 +77,8 @@
 | Token 失效用 `UserCacheInvalidation.InvalidateUserAuthAsync(...)`，**禁**直接 `_tokenCache.SetTokenInvalidationTime` | `net-auth` / `net-cache-use` | grep `_tokenCache.SetTokenInvalidationTime` → 命中即违例 |
 | Service **不**注册 `OperLogFilter`、端点**不**加 `[OperLog]`（操作日志统一由 Admin 处理） | `net-microservice-generator` | Service 控制器无 `[OperLog]` |
 | 数据权限走应用层（`DeptFilterHelper` + `OperatorContext`），**禁** Postgres RLS | `net-auth` / `net-efcore-developer` | 用 `OperatorContext`，无 RLS |
+| 登录端点 `[OperLog]` 必须 `RecordResponse = false` + `RecordFailure = true`；签发令牌 / 密钥或返回敏感信息的端点必须 `RecordResponse = false` | `net-api-developer` / `net-auth` | `auth/login`、`public-login` 的 `[OperLog(...)]` 两标志齐全；`api-key/create`、`regenerate`、查看完整手机号等敏感端点 `RecordResponse = false` |
+| App 端两层认证：登录前端点 `[Authorize(AuthenticationSchemes = AppAuthSchemes.AppBasic)]`，用户态端点 `[Authorize(Policy = AppAuthSchemes.AppUserPolicy)]`；miniapp 令牌打 `/api/manager/*` 由 `ManagerUserTypeGuardAttribute` 拒绝（403 `invalid_user_type`） | `net-auth` | App 控制器只用 `AppAuthSchemes` 常量；Startup 注册 `AppBasic` scheme 与 `AppUserPolicy` |
 
 ### A5. 缓存规范
 
@@ -83,7 +86,7 @@
 |------|------|----------|
 | 缓存域三区域：`Reader`(public virtual)/`Remove`(public virtual)/`Query`(private, `SqlQueryRaw`)，继承 `RedisCacheManager` | `net-cache-use` | 类含三区域、可见性正确 |
 | TTL 参数类型：`GetSingle`/`AddOrUpdate`/`RemoveSingle` 用 `TimeSpan?`；`GetMultiple`/`AddOrUpdateMultiple` 用 `DateTimeOffset?` | `net-cache-use` | 方法签名匹配 |
-| TTL 取值符合数据类型（用户/权限 8h、引用数据 24h、token 7d、会话 10min、验证码 5min、在线 540s） | `net-cache-use` | TTL 常量与表一致 |
+| TTL 取值符合数据类型（用户/权限 8h、引用数据 24h、token 7d、会话 10min、验证码 5min、在线 540s、`AppItemCache` 30min、`AppUserTagCache` 2min） | `net-cache-use` | TTL 常量与表一致 |
 | 全部 Singleton，注册于 `AddAdminCacheServices()` | `net-cache-use` | `AddSingleton<XxxCache>()`，非 Scoped/Transient |
 | Cache-Aside「变更后删除」：`SaveChangesAsync` → `RemoveXxx`；多键用 `RemoveMultiple`/`GetMultiple`，**禁**循环 `RemoveSingle` | `net-cache-use` | 变更方法在 SaveChanges 后 Remove；无循环单键 |
 | 单实体单 View + 单 key，**禁** `BriefView`+`DetailView` 拆 key | `net-cache-use` | 每实体一个 `{Entity}View` |
@@ -127,9 +130,9 @@
 
 | 规则 | 来源 | 检查方法 |
 |------|------|----------|
-| 每模块 5 文件齐全：`api/types/{module}.ts`、`api/interfaces/{module}.ts`、`api/modules/{module}.ts`、`mock/api/{module}.ts`、`mock/data/{module}.ts`（工程内扁平，端由工程决定） | `api-typescript-spec` | 对每个 `api/modules/{m}.ts`，4 个兄弟文件存在 |
+| 每模块 5 文件齐全，落点照所在工程的既有布局——web：`api/types/{m}.ts`、`api/interfaces/{m}.ts`、`api/modules/manager/{m}.ts`、`mock/api/manager/{m}.ts`、`mock/data/manager/{m}.ts`；小程序：`api/types/{e}.ts`、`api/interfaces/{e}Api.ts`、`api/modules/{e}Api.ts`、`mock/api/{e}Api.ts`、`mock/data/{e}.ts` | `api-typescript-spec` | 对每个模块文件，其余 4 个按对应布局存在 |
 | 接口名 `I{Entity}Api`，仅接口定义无实现 | `api-typescript-spec` | 文件含 `export interface I{Entity}Api` |
-| `api/modules/{m}.ts` 含三件：`class Real{Entity}Api implements I{Entity}Api` + `export function create{Entity}Api(): I{Entity}Api` + `export const {entity}Api` 单例 | `api-typescript-spec` | 三件齐全，工厂返回类型为接口 |
+| Real 模块文件（web `api/modules/manager/{m}.ts` / 小程序 `api/modules/{e}Api.ts`）含三件：`class Real{Entity}Api implements I{Entity}Api` + `export function create{Entity}Api(): I{Entity}Api` + `export const {entity}Api` 单例 | `api-typescript-spec` | 三件齐全，工厂返回类型为接口 |
 | Mock 类数据取自 `@/mock/data/`，非硬编码；方法签名与接口一致 | `api-typescript-spec` | Mock 类无内联数据字面量 |
 | DTO 命名 `{Entity}QueryParams`/`CreateParams`/`UpdateParams`/`Item`，QueryParams 继承 `PaginationParams` | `api-typescript-spec` | 类型名匹配 |
 | **仅** GET/POST，`request.ts` **禁**导出 PUT/DELETE/PATCH 便捷方法 | `api-typescript-spec` | grep `export.*put\|delete\|patch` → 命中即违例 |
@@ -170,10 +173,24 @@
 | SFC 顺序 `<script>`→`<template>`→`<style>` | `vue-best-practices` | 节顺序正确 |
 | Pinia state/getter **禁**直接解构，用 `storeToRefs()`；setup store **必须**返回全部 state | `vue-pinia-best-practices` | 用 storeToRefs；无隐藏私有 state |
 | Vue Router 4 守卫**返回式**，**禁** `next()`；异步守卫**必须** await | `vue-router-best-practices` | 无 `next(`；async 守卫有 await |
-| 登录/刷新用 `signBasicAuth`(HMAC-SM3 Basic) + `skipAuthRefresh:true`，body 为 JSON（非 form/`grant_type`） | `api-typescript-spec`(auth-module) | 调用含 signBasicAuth + skipAuthRefresh |
+| 登录/刷新调用为 `public-login` / `public-refresh`（不做 Basic 签名，`client_id` 是公开标识）+ `skipAuthRefresh:true`，body 为 JSON（非 form/`grant_type`） | `api-typescript-spec`(auth-module) | 调用路径为 public-*；含 skipAuthRefresh；模块内无手写 Basic 头 |
 | 移动端用 `uni.xxx` 替代 `window`/`document`；H5 专有用 `#ifdef H5` | `frontend-workflow` | 无直接 DOM 操作 |
 | 中文注释：类型 JSDoc、函数 `@param`/`@returns`、核心逻辑行内、API 方法、Store State/Action | `frontend-workflow` | 关键位置有注释 |
 | 未修改模板内置模块业务逻辑（`system/`、`api/` 视图 script 及对应 API/Mock/router/auth.ts/token.ts/adapter.web.ts） | `admin-template-setup` | 内置模块 script 逻辑未改 |
+| web 的 API 模块落点在 `api/modules/manager/`（Mock 在 `mock/api/manager/`、`mock/data/manager/`），不在 `api/modules/` 下直接放文件 | `api-typescript-spec` / `admin-template-setup` | 模块文件路径命中 `manager/` |
+
+### B5. 小程序模板（`frontend/minigram/`，uni-app）
+
+| 规则 | 来源 | 检查方法 |
+|------|------|----------|
+| 新页面已注册到 `src/pages.json`，且 `src/tracker/pageTitles.ts` 的路由→名称映射同步 | `uniapp-template-setup` | `pages.json` 的每个 `path` 在 `pageTitles` 映射里都有 |
+| 埋点：PV 由全局 mixin 自动采集（`page_view` 经 `tracker/pageTitles.ts` 带 `page_title`）；业务点击用 `trackEvent('app_click', {...})`；业务代码**不**直接请求 `track/batch` | `uniapp-template-setup` | grep 业务代码无 `track/batch` 请求；新页面有对应 `trackEvent` |
+| 颜色只用 `--tn-*` 设计 token（`styles/tokens.ts` / `themes.scss`），**禁**硬编码色值——双主题与适老化靠 token 生效 | `uniapp-template-setup` | `<style>` 与行内样式无 `#hex` / `rgb(` 色值字面量 |
+| `phone_bound=true` 绝不渲染 `getPhoneNumber`（收费组件至多一次）；绑定入口仅在应用启用 `wechat_phone` 且仅微信小程序端渲染 | `uniapp-template-setup` | 登录页 / 我的页模板分支；锚定测试 loginPage LP-001/002、minePage MINE-004~008 |
+| web-view 只放行 https 且命中 `config/webviewAllowlist.ts`（`isAllowedWebUrl`）；host 提取排除反斜杠 | `uniapp-template-setup` | webview 包装页渲染前校验；锚定测试 webviewAllowlist WV-004/005 |
+| Mock 专属文案（帮助入口、演示面板）有 `MOCK_ENABLED` 守卫，生产构建剥离 | `uniapp-template-setup` / mock-stripping | 帮助入口 / demo-panel 带 `v-if="MOCK_ENABLED"` |
+| `.env` 与 `.env.production` 不含演示凭据（演示凭据只在 `.env.development` / `.env.prototype`）；真实凭据写 `.env.local` | `uniapp-template-setup` | 两个文件的 `VITE_APP_KEY=` / `VITE_APP_SECRET=` 为空 |
+| 发布构建命令不带 `:proto`（`--mode prototype` 产出全 Mock 演示包） | `uniapp-template-setup` | 发布流水线用 `build:h5` / `build:mp-weixin` |
 
 ---
 
