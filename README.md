@@ -6,7 +6,7 @@ Claude Code 全栈开发插件集合，为 .NET 后端和 Vue 前端提供专业
 
 ### thirdnet-fullstack (v2.2.0)
 
-ThirdNet 全栈 Admin 开发插件（自包含），是前后端开发技能的**唯一来源**——后端 .NET 10 微服务（8 个技能）+ 前端 Vue 3（11 个技能）+ 全栈协调技能一体，统一 `thirdnet-fullstack:` 命名空间，开箱即用。
+ThirdNet 全栈 Admin 开发插件，是 ThirdNet 自有前后端开发技能的**唯一来源**——后端 .NET 10 微服务、前端 Vue 3 工程规范与全栈协调技能一体，统一 `thirdnet-fullstack:` 命名空间；通用 Vue 规范与设计方向技能（`vue-best-practices` 等 6 个）不内置，经插件市场引用外部插件，须另行安装。
 
 **后端（.NET 10 微服务）：**
 
@@ -54,6 +54,8 @@ git clone https://github.com/tianbiai/thirdnet-dev.git
 
 然后在 Claude Code 中执行 `claude` 打开后，通过 `/plugin marketplace add` 指向本仓库的 `.claude-plugin/marketplace.json`（或仓库根目录），再用 `/plugin install thirdnet-fullstack@thirdnet-plugins` 安装全栈开发插件。
 
+安装 `thirdnet-fullstack` 后，还需安装它引用的 6 个外部技能（从 3.0.0 起不再随插件内置）：`/plugin install vue-best-practices@thirdnet-plugins`，其余 `vue-pinia-best-practices`、`vue-router-best-practices`、`vue-jsx-best-practices`、`create-adaptable-composable`、`frontend-design` 同样格式。未安装时编辑前端代码会被合规门拦截。
+
 ## 目录结构
 
 ```
@@ -61,7 +63,7 @@ thirdnet-dev/
 ├── .claude-plugin/
 │   └── marketplace.json              # 插件集合注册清单 (v0.46.0)
 ├── plugins/
-│   └── thirdnet-fullstack/           # 全栈开发插件（自包含，v2.2.0）
+│   └── thirdnet-fullstack/           # 全栈开发插件（v3.0.0）
 │       ├── .claude-plugin/
 │       │   ├── plugin.json
 │       │   ├── hooks/                # 文档驱动 Stop Hook + 技能合规 PreToolUse/PostToolUse（6 条）

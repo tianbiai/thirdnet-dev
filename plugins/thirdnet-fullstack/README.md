@@ -1,11 +1,11 @@
 # thirdnet-fullstack
 
-ThirdNet 全栈 Admin 开发插件（自包含）—— Claude Code 插件，为后端 .NET 10 微服务 + 前端 Vue 3 全栈开发提供技能（领域知识）、子代理（重型阶段隔离）与钩子（合规与文档门）。
+ThirdNet 全栈 Admin 开发插件—— Claude Code 插件，为后端 .NET 10 微服务 + 前端 Vue 3 全栈开发提供技能（领域知识）、子代理（重型阶段隔离）与钩子（合规与文档门）。
 
-是 ThirdNet 前后端开发技能的**唯一来源**：后端 .NET 微服务与前端 Vue 3 的全部技能均收录于此，统一 `thirdnet-fullstack:` 命名空间，开箱即用。
+是 ThirdNet 自有前后端开发技能的**唯一来源**：后端 .NET 微服务与 ThirdNet 前端工程规范收录于此，统一 `thirdnet-fullstack:` 命名空间；通用 Vue 规范与设计方向技能不内置，经插件市场引用 6 个外部技能（见下「外部技能（引用，6 个）」），安装本插件后需另行安装。
 
 - **版本**：3.0.0（目录清单 `thirdnet-plugins` v0.89.0）
-- **许可**：MIT
+- **许可**：MIT（仅指 ThirdNet 自有技能；外部技能沿用各自上游许可）
 
 ## 技术栈
 
@@ -13,7 +13,7 @@ ThirdNet 全栈 Admin 开发插件（自包含）—— Claude Code 插件，为
 - **前端**：Vue 3 + Element Plus + Vite（Web 端）；uni-app 小程序模板（H5 + 微信小程序 mp-weixin 双端，`create-thirdnet-uniapp`）
 - **全栈协调**：前端先行、Admin CRUD 页面模式、前后端类型映射、RBAC 权限桥接、共享 API 约定同步；含 `backend-developer` / `frontend-developer` 两个子代理隔离重型阶段
 
-## 技能清单（30 个）
+## 技能清单（24 个自有 + 6 个外部引用）
 
 ### 后端（8 个 · `.NET`）
 | 技能 | 用途 |
@@ -27,7 +27,7 @@ ThirdNet 全栈 Admin 开发插件（自包含）—— Claude Code 插件，为
 | `net-background-job` | 后台任务（BackgroundRunner） |
 | `net-enum-dict` | 枚举字典 / 自定义字典（`[SystemDict]`） |
 
-### 前端（12 个 · `Vue`）
+### 前端（6 个 · `Vue`）
 | 技能 | 用途 |
 |------|------|
 | `frontend-workflow` | 前端开发完整工作流与规范 |
@@ -36,14 +36,31 @@ ThirdNet 全栈 Admin 开发插件（自包含）—— Claude Code 插件，为
 | `uniapp-template-setup` | 小程序（uni-app）模板安装与页面开发（`create-thirdnet-uniapp`） |
 | `vue-enum-dict` | 前端枚举字典 / 自定义字典使用 |
 | `design-apple` | Apple 风格设计系统与 CSS/SCSS 规范 |
-| `vue-best-practices` ⭐ | Vue 3 最佳实践（上游 `vuejs-ai`，英文） |
-| `vue-pinia-best-practices` ⭐ | Pinia 最佳实践（上游 `vuejs-ai`，英文） |
-| `vue-router-best-practices` ⭐ | Vue Router 最佳实践（上游 `vuejs-ai`，英文） |
-| `vue-jsx-best-practices` ⭐ | Vue JSX 语法（上游 `vuejs-ai`，英文） |
-| `create-adaptable-composable` ⭐ | 可适配 Composable 设计（上游 `vuejs-ai`，英文） |
-| `frontend-design` ⭐ | 设计方向与创意风格决策（通用，英文） |
 
-> ⭐ 为上游/第三方技能（作者 `github.com/vuejs-ai` 或通用来源），随插件分发但内容为英文、保持上游原样。
+### 外部技能（引用，6 个 · 不随插件内置）
+
+经仓库根 `.claude-plugin/marketplace.json` 引用，安装本插件后须另行安装；流程技能会在前端编码前检验是否已安装。
+
+| 技能 | 用途 | 来源 |
+|------|------|------|
+| `vue-best-practices` | Vue 3 最佳实践（英文） | [vuejs-ai/skills](https://github.com/vuejs-ai/skills) |
+| `vue-pinia-best-practices` | Pinia 最佳实践（英文） | 同上 |
+| `vue-router-best-practices` | Vue Router 最佳实践（英文，仅 Web 工程） | 同上 |
+| `vue-jsx-best-practices` | Vue JSX 语法（英文） | 同上 |
+| `create-adaptable-composable` | 可适配 Composable 设计（英文） | 同上 |
+| `frontend-design` | 设计方向与创意风格决策（英文） | [anthropics/skills](https://github.com/anthropics/skills) |
+
+```text
+/plugin marketplace update thirdnet-plugins
+/plugin install vue-best-practices@thirdnet-plugins
+/plugin install vue-pinia-best-practices@thirdnet-plugins
+/plugin install vue-router-best-practices@thirdnet-plugins
+/plugin install vue-jsx-best-practices@thirdnet-plugins
+/plugin install create-adaptable-composable@thirdnet-plugins
+/plugin install frontend-design@thirdnet-plugins
+```
+
+外部技能内容随上游更新，本仓库不做修改；ThirdNet 对它们的适用范围约定见 `frontend-workflow` 的「ThirdNet 覆盖约定」。
 
 ### 全栈协调（1 个）
 | 技能 | 用途 |
@@ -96,7 +113,7 @@ ThirdNet 全栈 Admin 开发插件（自包含）—— Claude Code 插件，为
 
 ## 钩子（插件根 `hooks/hooks.json`，2 个 prompt 钩子 + 3 个 command 钩子）
 
-- **PreToolUse**：①`Write|Edit` 技能合规门（command 型 `hooks/skill-gate.mjs --pre`，零模型 token：按会话 transcript 核验必需技能的 Skill 调用记录，裸名/`thirdnet-fullstack:` 前缀名均认，缺失则阻断；transcript 不可读 / 为空时 fail-open；小程序工程的新建页面与样式路由到 `uniapp-template-setup`）；②`Skill` 重复调用守卫（prompt 型：技能正文仍完整可见时阻断重复注入，防上下文等量重复占用；已被压缩/摘要化则放行重调）；③`Read` 拦截（command 型，零模型 token：工作区外 `skills/*/SKILL.md` 禁止 Read，改走 Skill 工具；工作区内放行以支持插件源码维护）。
+- **PreToolUse**：①`Write|Edit` 技能合规门（command 型 `hooks/skill-gate.mjs --pre`，零模型 token：按会话 transcript 核验必需技能的 Skill 调用记录，裸名/所属插件的 `插件名:技能名` 前缀名均认；外部技能接受任意 `插件名:` 前缀，不认已失效的 `thirdnet-fullstack:` 旧名，缺失则阻断；transcript 不可读 / 为空时 fail-open；小程序工程的新建页面与样式路由到 `uniapp-template-setup`）；②`Skill` 重复调用守卫（prompt 型：技能正文仍完整可见时阻断重复注入，防上下文等量重复占用；已被压缩/摘要化则放行重调）；③`Read` 拦截（command 型，零模型 token：工作区外 `skills/*/SKILL.md` 禁止 Read，改走 Skill 工具；工作区内放行以支持插件源码维护）。
 - **PostToolUse**（command 型 `--post`，零模型 token）：编辑功能性代码后输出软规范告警（仅 GET/POST、类型化 DTO、Fluent API、单文件单类型、API 工厂四件套配套检查、文档同步提醒），不阻断。
 - **Stop**（1 个 prompt 型，三门合一）：文档门（功能性变更须同步前后端 spec/changelog，脚手架产物与纯 Bug 修复/重构豁免）+ 注释门（中文注释完整性）+ 审查门（功能性变更须通过 `fullstack-review` 且无 Critical/Major；用户明确要求跳过则豁免）。
 
@@ -108,12 +125,15 @@ ThirdNet 全栈 Admin 开发插件（自包含）—— Claude Code 插件，为
 claude --plugin-dir /path/to/thirdnet-dev/plugins/thirdnet-fullstack
 ```
 
+安装本插件后，还需安装它引用的 6 个外部技能（命令见「外部技能（引用，6 个）」）。
+
 ## 前置条件
 
 - **后端**：.NET 10 SDK（`net10.0`）、EF Core CLI（`dotnet ef`）；可访问内部 NuGet 源（地址见 `backend-workflow/references/internal-registry.md`）
 - **前端**：Node.js（Vite 8 / Vue 3.5）；可访问内部 npm 源（同上）
 - **md-to-word**：Python 3 + `python-docx` / `markdown` / `Pillow`（`pip install python-docx markdown Pillow`）
 - **token-usage-analysis**：Python 3（仅标准库，无需安装依赖）
+- **外部技能**：需可访问 GitHub 安装 6 个外部插件
 
 ## 使用方式
 

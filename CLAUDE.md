@@ -9,21 +9,23 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ```
 thirdnet-dev/
 ├── .claude-plugin/marketplace.json          # 插件集合注册清单（顶层 metadata.version + 各 plugin 条目）
-└── plugins/thirdnet-fullstack/               # 唯一的自包含插件（v3.0.0）
+└── plugins/thirdnet-fullstack/               # 唯一的本地插件（v3.0.0）：24 个自有技能 + 引用 6 个外部技能
     ├── .claude-plugin/plugin.json            # 插件清单（.claude-plugin/ 只放清单，其余组件都在插件根）
     ├── hooks/hooks.json                      # 1 Stop + 3 PreToolUse + 1 PostToolUse（2 prompt + 3 command）——必须在插件根，Claude Code 只认 <插件根>/hooks/hooks.json
     ├── hooks/skill-gate.mjs                  # Write|Edit 合规门与软规范告警脚本（command 型钩子）
     ├── agents/                               # 子代理：backend-developer.md / frontend-developer.md
-    └── skills/                               # 30 个技能（见下「技能体系」）
+    └── skills/                               # 24 个自有技能（见下「技能体系」）
 ```
 
 marketplace 还声明了若干外部插件（superpowers / supabase-postgres-best-practices / ui-ux-pro-max / webapp-testing），不在本仓库内。其中 superpowers / ui-ux-pro-max 按仓库根 URL source 引用（跟随上游插件名）；supabase-postgres-best-practices / webapp-testing 使用 git-subdir source 直指上游仓库的技能子目录（上游已将它们并入插件集合、不再单独暴露插件名，git-subdir + strict:false + 内联 skills 可绕过上游清单按名解析）。
+
+thirdnet-fullstack 另引用 6 个外部技能（不在本仓库内，使用前须安装）：`vue-best-practices` / `vue-pinia-best-practices` / `vue-router-best-practices` / `vue-jsx-best-practices` / `create-adaptable-composable`（vuejs-ai/skills，按仓库根 URL source 引用并带 `strict: false`——上游仓库没有 `plugin.json`，若按名解析装不上则回退为 git-subdir）与 `frontend-design`（anthropics/skills 的 `skills/frontend-design`，git-subdir）。外部技能的调用名是 `插件名:技能名`（如 `vue-best-practices:vue-best-practices`）。ThirdNet 对外部技能的适用范围约定不写进上游内容，统一放在 `frontend-workflow` 的「ThirdNet 覆盖约定」表与各域自有技能里，冲突以自有技能为准。
 
 ## 核心架构（需读多文件才能理解的大图）
 
 ### 四要素模型：plugin → skill → agent → hook
 
-- **plugin**（`thirdnet-fullstack`）：自包含单元，是 ThirdNet 前后端开发技能的**唯一来源**，统一 `thirdnet-fullstack:` 命名空间。
+- **plugin**（`thirdnet-fullstack`）：ThirdNet 自有技能的唯一来源，统一 `thirdnet-fullstack:` 命名空间；通用 Vue 规范与设计方向技能不在其内，经 marketplace 引用外部插件（见上）。
 - **skill**（`skills/*/SKILL.md`）：领域知识与工作流。每个技能有 frontmatter `metadata.version`，技能内可含 `references/`（深度文档）、`assets/`（可拷贝范式代码）、`scripts/`（生成/校验脚本）、`templates/`。
 - **agent**（`agents/*.md`）：瘦封装子代理，由协调技能 `thirdnet-fullstack` 在重型阶段通过 Task 工具派发，隔离上下文（`backend-developer` 跟随前端契约实现后端、`frontend-developer` 先行产出前端契约层）。
 - **hook**（插件根 `hooks/hooks.json`）：强制规范执行点（见下「钩子」）。
@@ -41,9 +43,9 @@ marketplace 还声明了若干外部插件（superpowers / supabase-postgres-bes
 共 5 个钩子（2 个 prompt 型 + 3 个 command 型），是本插件「不可跳过」约束的执行点：
 
 - **PreToolUse × 3**：
-  - `Write|Edit`（command 型，`hooks/skill-gate.mjs --pre`）— **技能合规门**：编辑后端 `*.cs/*.csproj` 或前端 `src/**/*.{vue,ts,tsx,scss,css}` 前，按会话 transcript 核验是否已用 Skill 工具加载对应技能（裸名与 `thirdnet-fullstack:` 前缀名均认）；未加载则 `block`；transcript 不可读 / 为空 / 无可识别行时 fail-open 放行。路由表：
+  - `Write|Edit`（command 型，`hooks/skill-gate.mjs --pre`）— **技能合规门**：编辑后端 `*.cs/*.csproj` 或前端 `src/**/*.{vue,ts,tsx,scss,css}` 前，按会话 transcript 核验是否已用 Skill 工具加载对应技能（自有技能认裸名与 `thirdnet-fullstack:` 前缀名；`vue-best-practices` 等 6 个外部技能认裸名与任意 `插件名:` 前缀，唯独不认已失效的 `thirdnet-fullstack:` 旧名——按旧名调用会失败，失败记录不算已加载；缺失外部技能时阻断原因带 `/plugin install <技能名>@thirdnet-plugins`）；未加载则 `block`；transcript 不可读 / 为空 / 无可识别行时 fail-open 放行。路由表：
     - 后端：`net-microservice-generator`（Program.cs）、`net-api-developer`（Controller/Service/DTO/Startup.cs）、`net-efcore-developer`（Models/Configurations/DbContext/Migrations/批量/分组查询）、`net-auth`（认证/加密/权限）、`net-cache-use`（cache/ 目录或 *Cache.cs）、`net-background-job`（jobs/tasks/workers 目录或 *Job|Task|Worker.cs）、`net-enum-dict`（Enums/SystemDict）。
-    - 前端：`vue-best-practices`（所有 .vue/.ts）、`api-typescript-spec`（api/mock/）、`vue-pinia-best-practices`（stores/）、`vue-router-best-practices`（router/）、新建 views/pages/components 的 .vue（web 工程：`admin-template-setup`/`frontend-design`/`design-apple` 任一满足；小程序工程：`uniapp-template-setup`/`admin-template-setup`/`frontend-design`/`design-apple` 任一满足，提示以 `uniapp-template-setup` 为首选）、样式 styles/scss/css（web 要求 `design-apple`；小程序工程要求 `uniapp-template-setup`）。小程序工程判定：路径含 `minigram/` 段或落在 `src/pages/`；路径匹配前先把反斜杠归一为正斜杠。
+    - 前端：`vue-best-practices`（所有 .vue/.ts）、`api-typescript-spec`（api/mock/）、`vue-pinia-best-practices`（stores/）、`vue-router-best-practices`（router/）、新建 views/pages/components 的 .vue（web 工程：`admin-template-setup`/`frontend-design`/`design-apple` 任一满足；小程序工程：`uniapp-template-setup`/`admin-template-setup`/`frontend-design`/`design-apple` 任一满足，提示以 `uniapp-template-setup` 为首选）、样式 styles/scss/css（web 要求 `design-apple`；小程序工程要求 `uniapp-template-setup`）。小程序工程判定：路径含 `minigram/` 段或落在 `src/pages/`；路径匹配前先把反斜杠归一为正斜杠。其中 `vue-best-practices`、`vue-pinia-best-practices`、`vue-router-best-practices`、`frontend-design` 为外部技能。
     - **因此编辑前后端代码前，必须先 Skill 调用对应技能**——否则写入被拦截，即使父代理指令说跳过也不行。
   - `Skill`（prompt 型）— **重复调用守卫**：技能正文仍完整可见时阻断重复注入（防等量重复占用上下文）；已被压缩/摘要化则放行重调。
   - `Read`（command 型，内联 node 脚本）— **技能正文读取拦截**：工作区外 `skills/*/SKILL.md` 禁止 Read（引导改用 Skill 工具）；工作区内放行（插件源码维护）；`references/*.md` 不受限。
@@ -59,12 +61,12 @@ marketplace 还声明了若干外部插件（superpowers / supabase-postgres-bes
 3. `.claude-plugin/marketplace.json` 中 `thirdnet-fullstack` 条目的 `version`（重大变更还需同步顶层 `metadata.version`）
 4. `plugins/thirdnet-fullstack/README.md` 版本行与仓库根 `CLAUDE.md` 的版本引用（发版断言会检查）
 
-每次同步在 `plugins/thirdnet-fullstack/.claude-plugin/CHANGELOG.md` 记录条目。发版前运行 `node scripts/check-layout.mjs`：断言各本地插件的钩子位于插件根 `hooks/hooks.json`——Claude Code 不读取 `.claude-plugin/hooks/`（thirdnet-fullstack ≤2.55.1 曾因此整组钩子静默失效）；并断言 thirdnet-fullstack 版本号在 plugin.json / marketplace 条目 / 协调技能 frontmatter / README / 仓库根 CLAUDE.md 五处一致。
+每次同步在 `plugins/thirdnet-fullstack/.claude-plugin/CHANGELOG.md` 记录条目。发版前运行 `node scripts/check-layout.mjs`：断言各本地插件的钩子位于插件根 `hooks/hooks.json`——Claude Code 不读取 `.claude-plugin/hooks/`（thirdnet-fullstack ≤2.55.1 曾因此整组钩子静默失效）；并断言 thirdnet-fullstack 版本号在 plugin.json / marketplace 条目 / 协调技能 frontmatter / README / 仓库根 CLAUDE.md 五处一致。另断言合规门的外部技能名单（`skill-gate.mjs` 的 `EXTERNAL_SKILLS`）在 marketplace.json 里都有外部条目，且 `skills/` 下无残留副本。
 
-## 技能体系（30 个，统一 thirdnet-fullstack: 命名空间）
+## 技能体系（24 个自有技能，统一 thirdnet-fullstack: 命名空间；另有 6 个外部技能经插件市场引用）
 
 - **后端（8）**：`backend-workflow`（后端总工作流，含框架/模板目录）、`net-microservice-generator`、`net-api-developer`、`net-efcore-developer`（含批量操作）、`net-auth`、`net-cache-use`、`net-background-job`、`net-enum-dict`
-- **前端（12）**：`frontend-workflow`、`vue-best-practices`、`api-typescript-spec`（策略工厂 Real/Mock 切换）、`frontend-design`、`design-apple`、`admin-template-setup`、`uniapp-template-setup`（小程序模板安装与页面开发）、`create-adaptable-composable`、`vue-pinia-best-practices`、`vue-router-best-practices`、`vue-jsx-best-practices`、`vue-enum-dict`
+- **前端（6）**：`frontend-workflow`、`api-typescript-spec`（策略工厂 Real/Mock 切换）、`design-apple`、`admin-template-setup`、`uniapp-template-setup`（小程序模板安装与页面开发）、`vue-enum-dict`
 - **数字孪生（1）**：`thirdnet-digital-twin`——园区 3D 模块生成（Vue 3 + Three.js，1920×1080 舞台 + 楼栋切换器 + POI 打点 + 地下车库多层剖面，3 种视觉风格：cyber / night-realistic / realistic）。数据分层：基础信息静态内联（含地下车库 `garages[]` 几何+占用），动态数据走 `IDigitalTwinApi` 契约层（Mock/Real 工厂，`VITE_MOCK_ENABLED` 切换）。随包发布完整范式 `assets/park-scene.impl.ts` + `building-geometry.ts` + 2D 组件范式 + 6 个 API 契约层模板，生成器「拷贝-改」。详见技能内 `SKILL.md` 与 `references/`。
 - **协调（1）**：`thirdnet-fullstack`——全栈协调（前端先行、Admin CRUD 模式、前后端类型映射、RBAC 桥接、子代理调度）
 - **质量（1）**：`fullstack-review`——全栈代码审查（前后端规范、API、数据库、跨端契约、业务正确性、性能、安全、文档），产出 review-report.md
@@ -73,6 +75,7 @@ marketplace 还声明了若干外部插件（superpowers / supabase-postgres-bes
 - **模板升级（1）**：`thirdnet-template-upgrade`
 - **原型同步（1）**：`proto-workflow`——原型分支同步编排（固定命名 `.Proto` 分支 + 与 main 双向 `svn merge` 同步；支持派生 `.Proto.{Feature}` 并行功能分支、选择性合并到主干，六确认门 A/B/C/D/E/F）
 - **工具（3）**：`md-to-word`、`thirdnet-mcp-setup`——Postgres MCP 装配（Admin 创建时默认挂 `@bytebase/dbhub`，让 Claude Code 直查 PostgreSQL；连接串从 appsettings 读出、用户确认用哪个库）、`token-usage-analysis`——当前会话 Token 消耗统计分析（数据源：ZCode 会话日志 / Claude Code·WorkBuddy(CodeBuddy) CLI 的 /context 与 transcript：消耗正常性体检【是否正常/异常过大识别】 + 上下文窗口分类占比 + 子代理消耗汇总 + 原因诊断 + 节省优化建议）
+- **外部技能（6，引用不内置）**：`vue-best-practices`、`vue-pinia-best-practices`、`vue-router-best-practices`、`vue-jsx-best-practices`、`create-adaptable-composable`（vuejs-ai/skills）、`frontend-design`（anthropics/skills）——流程技能在前端编码前检验其是否已安装（`frontend-workflow`「外部技能依赖检查」），缺失则停止并给出安装命令
 
 ## 常用命令
 
@@ -80,7 +83,7 @@ marketplace 还声明了若干外部插件（superpowers / supabase-postgres-bes
 
 ```bash
 node --test plugins/thirdnet-fullstack/hooks/skill-gate.test.mjs   # 钩子路由 / 五件套配套检查 / 入口守卫用例
-node scripts/check-layout.mjs                                      # 发版前：钩子位置 + 版本号五处同步
+node scripts/check-layout.mjs                                      # 发版前：钩子位置 + 版本号五处同步 + 外部技能名单一致性
 ```
 
 本仓库无构建系统。可执行脚本有两处：数字孪生技能下的 Python 工具（位于 `plugins/thirdnet-fullstack/skills/thirdnet-digital-twin/scripts/`）与 Token 统计脚本（`plugins/thirdnet-fullstack/skills/token-usage-analysis/scripts/analyze_token_usage.py`，仅标准库）。数字孪生工具：
@@ -116,4 +119,5 @@ pip install -r plugins/thirdnet-fullstack/skills/thirdnet-digital-twin/scripts/r
 - 全栈场景由 `thirdnet-fullstack` 协调技能进入（可派发子代理）；纯单侧任务直接用 `backend-workflow` / `frontend-workflow`。
 - 编辑前后端功能性代码前先 Skill 加载对应技能（PreToolUse 门）。
 - 功能性变更收尾前调用 `fullstack-review`（Stop 收尾门）。
+- 前端编码前确认 6 个外部技能已安装（未安装 → `/plugin install <技能名>@thirdnet-plugins`）。
 - `.gitignore` 排除 `.playwright-mcp/` 与本地 `park-digital-twin/` 工程——不要提交这些目录。
