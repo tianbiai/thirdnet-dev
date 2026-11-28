@@ -117,6 +117,7 @@
   | 47 | 句末加「；调用前先完成下文「外部技能依赖检查」」 |
   | 77 | 括号内改为「本插件自有技能：裸名或 `thirdnet-fullstack:` 前缀名；外部技能：裸名或其所属插件的 `插件名:` 前缀名」 |
   | 93 / 95 / 96 | 技能列的 `thirdnet-fullstack:vue-best-practices` 等全名依次改为 `vue-best-practices`（外部）、`vue-pinia-best-practices`（外部）、`vue-router-best-practices`（外部） |
+  | 98 | `thirdnet-fullstack:frontend-design` | `frontend-design`（外部） |
   | 107 | 技能列改为 `create-adaptable-composable`（外部；`MaybeRef` / `MaybeRefOrGetter` 直接从 `'vue'` 导入，不自定义副本） |
   | 108 | 场景列改为「JSX（仅模板语法无法表达的动态渲染，如按 schema 生成列/表单；默认 SFC）」；技能列改为 `vue-jsx-best-practices`（外部；先加载 `vue-best-practices`） |
 
@@ -178,7 +179,7 @@
 
   ```bash
   f=plugins/thirdnet-fullstack/skills/frontend-workflow/SKILL.md
-  grep -c -E '^### (外部技能依赖检查|ThirdNet 覆盖约定)' $f; grep -c -E 'thirdnet-fullstack:(vue-|create-adaptable-composable|frontend-design)' $f; grep -c '/plugin install' $f
+  grep -c -E '^### (外部技能依赖检查|ThirdNet 覆盖约定)' $f; grep -c -E 'thirdnet-fullstack:(vue-best-practices|vue-pinia-best-practices|vue-router-best-practices|vue-jsx-best-practices|create-adaptable-composable|frontend-design)' $f; grep -c '/plugin install' $f
   ```
 
   Expected: `2`、`0`、`8`（6 行安装命令 + 备选一句 + 错误处理表 1 行）。
