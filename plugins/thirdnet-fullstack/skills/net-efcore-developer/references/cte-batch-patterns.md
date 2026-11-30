@@ -72,12 +72,12 @@ public async Task<int> ArchiveExpiredContracts(DateTime cutoffTime)
 }
 ```
 
-**使用 ExecuteSqlInterpolated 的参数化版本**：
+**使用内插 `SqlQuery` 重载（入参 `FormattableString`，EF Core 自动参数化）的版本**（注意：`SqlQueryRaw` 只接收已拼好的字符串，同样的内插写法传给它不会参数化）：
 
 ```csharp
 public async Task<int> ArchiveExpiredContracts(DateTime cutoffTime, string targetStatus)
 {
-    var sql = $@"
+    FormattableString sql = $@"
         WITH
         expired AS (
             SELECT id, contract_no, customer_name, status, amount, created_at
@@ -98,7 +98,7 @@ public async Task<int> ArchiveExpiredContracts(DateTime cutoffTime, string targe
         )
         SELECT COUNT(*)::int AS archived_count FROM removed";
 
-    var result = await _dbcontext.Database.SqlQueryRaw<ArchiveResultView>(sql)
+    var result = await _dbcontext.Database.SqlQuery<ArchiveResultView>(sql)
         .AsNoTracking()
         .FirstOrDefaultAsync();
     return result?.archived_count ?? 0;

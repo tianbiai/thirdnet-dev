@@ -5,16 +5,16 @@ description: >
   时间字段、PostgresqlAsyncBulk 批量（CopyToServer 等）。当用户提到"实体/数据库/DbContext/
   migration/xmin/schema/创建实体/建张表/加个字段/数据库迁移/EF Core/CTE/批量/导入/同步/大数据量/
   Excel 导入/数据迁移/Upsert/Merge/CopyToServer/BulkCopy/时间字段/时间类型/时区/timestamptz/
-  timestamp with time zone/DateTime.UtcNow/UtcNow"等时，必须使用此技能。
+  timestamp with time zone/DateTime.UtcNow/UtcNow/统计/聚合/原生 SQL/SqlQueryRaw/分组统计"等时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.2.4"
+  version: "1.3.0"
   author: thirdnet
 ---
 
 # ThirdNet 数据库实体开发
 
-> 复杂的分组/聚合/动态条件查询，框架提供「分组查询构建器」（见文末），不要手拼 SQL 字符串。完整的可复用类清单见 [能力目录](../backend-workflow/references/framework-and-template-catalog.md)。
+> **统计类查询与已在库的复杂操作优先用原生 SQL 在数据库内一次算完**（见「统计与复杂查询」）：禁止把明细拉进内存再聚合、也禁止先拉全表再在内存过滤。维度 / 筛选条件要在运行时动态组合的多维分组，用框架的「分组查询构建器」（见文末）生成片段与参数，同样落到原生 SQL 执行。任何写法都不得用字符串拼接值来拼 SQL。完整的可复用类清单见 [能力目录](../backend-workflow/references/framework-and-template-catalog.md)。
 
 ## 核心规则
 
@@ -53,7 +53,7 @@ public class UserModel
 
 ### 时间字段类型（timestamptz）
 
-所有 `DateTime` / `DateTime?` 属性**统一映射为 `timestamp with time zone`（`timestamptz`）**。Npgsql 默认把 `DateTime` 映射成 `timestamp without time zone`（不带时区），服务器时区不一致或跨时区查询时数据会错位；`timestamptz` 在数据库内统一存 UTC，是唯一可靠的列类型。
+所有 `DateTime` / `DateTime?` 属性**统一映射为 `timestamp with time zone`（`timestamptz`）**。模板使用 Npgsql 10（`Npgsql` 与 Npgsql EF Provider 均为 10.0.1）且未开启 `Npgsql.EnableLegacyTimestampBehavior`，`DateTime` / `DateTime?` **默认即映射为 `timestamptz`**，新实体无需任何列类型配置（不要显式写 `HasColumnType` / `SetColumnType`，更不能配置成 `timestamp without time zone`）；`timestamptz` 在数据库内统一存 UTC，可避免服务器时区不一致或跨时区查询时数据错位。
 
 与列类型绑定的硬规则——**应用层对任何时间字段赋值时必须用 `DateTime.UtcNow`，禁止 `DateTime.Now`**：`timestamptz` 列要求写入的 `DateTime` 为 `Kind == Utc`，写 `DateTime.Now`（`Kind == Local`）Npgsql 会直接抛 `InvalidCastException`。
 
@@ -65,10 +65,11 @@ user.last_active_time = DateTime.UtcNow;
 user.last_active_time = DateTime.Now;
 ```
 
-落地方式（优先全局约定，逐列显式兜底）：
+落地方式：**零配置**——Npgsql 10 默认映射已保证 `timestamptz`，模板的 `AdminDbContext.OnModelCreating`（见下文「DbContext 核心约定」）**没有** timestamptz 全局循环，各 EntityConfiguration 也不逐列标注时间类型：
 
 ```csharp
-// 方法一：DbContext 全局约定（推荐，新实体零配置即合规）
+// 可选模式（模板未使用）：仅当接手的时间列仍是 timestamp without time zone 的遗留库、
+// 需要让模型统一按 timestamptz 处理时才需要——DbContext 全局约定
 foreach (var prop in modelBuilder.Model.GetEntityTypes()
     .SelectMany(e => e.GetProperties())
     .Where(p => p.ClrType == typeof(DateTime) || p.ClrType == typeof(DateTime?)))
@@ -76,11 +77,11 @@ foreach (var prop in modelBuilder.Model.GetEntityTypes()
     prop.SetColumnType("timestamptz");
 }
 
-// 方法二：逐列显式（更可控）
+// 可选模式（模板未使用）：逐列显式（更可控）
 builder.Property(x => x.last_active_time).HasColumnType("timestamptz");
 ```
 
-- **审计字段** `created_time` / `updated_time` 走 `now()` 默认值（`HasDefaultValueSql("now()")`，本身就是 `timestamptz`），Service 层无需赋值；本规则针对**业务时间字段**（`login_date`、`last_active_time`、各类计划/截止时间）及批量入库时应用层提供的时间值。
+- **审计字段**：仅 `created_time` 走 `now()` 默认值（`HasDefaultValueSql("now()")`，本身就是 `timestamptz`），Service 层新增时无需赋值；`updated_time` **没有默认值**，更新时必须由 Service 层手动赋值（`role.updated_time = DateTime.UtcNow;`，模板没有拦截器代填）。本规则针对**业务时间字段**（`login_date`、`last_active_time`、各类计划/截止时间）及批量入库时应用层提供的时间值。
 - **既有库改 `timestamptz`** 属破坏性变更，须 expand/contract（新列 → 回填 → 切换 → 删旧列）；**新项目/新实体直接建为 `timestamptz`**。背景与迁移细节见 [postgres-best-practices.md](references/postgres-best-practices.md)「七、迁移安全性 / 八、时区类型」。
 
 ### 索引策略
@@ -219,7 +220,7 @@ namespace {ProjectName}.Admin.Database.Models
 
 **不适用 IAuditableEntity 的实体**：日志表（本身就是审计记录）、中间关联表。
 
-> 审计字段（`created_time` / `updated_time`）保留 `now()` 数据库默认值，列类型为 `timestamptz`；**业务时间字段**的列类型与赋值规则见上文「核心规则 · 时间字段类型（timestamptz）」。
+> 审计字段中仅 `created_time` 有 `now()` 数据库默认值（新增时无需赋值）；`updated_time` 无默认值，更新时由 Service 层手动赋值（`updated_time = DateTime.UtcNow`）。两者列类型均为 `timestamptz`（Npgsql 10 默认映射，无需配置）；**业务时间字段**的列类型与赋值规则见上文「核心规则 · 时间字段类型（timestamptz）」。
 
 ## EntityConfiguration 规范
 
@@ -256,7 +257,7 @@ public class XxxConfiguration : IEntityTypeConfiguration<XxxModel>
 | 表名前缀 | `t_` 开头（如 `t_sys_user`） |
 | 主键 | `long id`（bigint 自增） |
 | 审计字段 | `ConfigureAuditFields()` 一行配置 |
-| 默认时间 | `HasDefaultValueSql("now()")` 在 ConfigureAuditFields 中已包含 |
+| 默认时间 | 仅 `created_time` 在 ConfigureAuditFields 中包含 `HasDefaultValueSql("now()")`；`updated_time` 无默认值，更新时由 Service 层手动赋值 |
 | 时间列类型 | 全局映射为 `timestamptz`（详见「核心规则 · 时间字段类型」） |
 | 索引命名 | 新索引一律显式 `HasDatabaseName("idx_{短表名}_{列}")`（如 `idx_app_user_login_name`）；唯一与普通索引同用 `idx_` 前缀，唯一性靠 `IsUnique()` 表达。存量 `IX_*` 默认名保留不动（以模板实际为准） |
 | 唯一索引 | `HasIndex(x => x.field).IsUnique()` |
@@ -327,6 +328,21 @@ dotnet ef database update <MigrationName> # 回滚到指定迁移
 | 连接字符串 | DefaultConnectionString | ConnectionString |
 | 迁移程序集 | APIService | Database |
 | 注册方式 | 框架内部注册 | 手动 AddPooledDbContextFactory |
+
+## 统计与复杂查询：优先原生 SQL
+
+聚合与复杂计算必须在数据库内完成，能一条 SQL 算完的不拆成多条。**禁止对未限制行数的数据集 `ToListAsync()` 后在内存里 `GroupBy` / `Sum` / `Count` / `Distinct`，或先拉全表再在内存过滤**（已由分页 / 当页 id / 小表字典限定的集合不在此列，那是列表补充字段的批量取法，见 net-cache-use「缓存决策」）。
+
+| 场景 | 写法 |
+|------|------|
+| 单表 CRUD、固定的少量条件、分页 | EF LINQ：`AsNoTracking` + `Select` 投影 + `ToPageListAsync` |
+| 单表简单聚合（LINQ 的 `GroupBy` 能完整翻译成 SQL） | LINQ `GroupBy`（范本 `AppAnalyticsManagerService.GetOverviewAsync`）或原生 SQL |
+| **统计类查询**：日期分桶、时区换算（`AT TIME ZONE`）、`COUNT(DISTINCT …)`、窗口函数、`FILTER (WHERE …)`、多表 JOIN 聚合、递归 | **原生 SQL** `db.Database.SqlQueryRaw<Row>(sql, 参数…)`（范本 `AppTrackSqlDialect` 与 `GetTrendAsync` / `GetHourlyActiveAsync`：窗口函数 + 递归 CTE 全部下推） |
+| 维度 / 筛选条件在运行时动态组合的多维报表 | 分组查询构建器（`ISqlGroupHandler`）生成 WHERE / JOIN / GROUP BY / ORDER BY 片段与参数，再包成原生 SQL 执行 |
+| 数据已在库的多步写入（归档 / 同步 / 清理 / 迁移） | 单语句 CTE（见下节） |
+| 缓存域里的统计回源 | `CacheDbContext` + `SqlQueryRaw`（Cache 工程不引用业务 DbContext，见 net-cache-use） |
+
+写法约束（参数化、schema 前缀、行类型、SQL 文本集中管理）与完整范例见 [dbcontext-and-queries](references/dbcontext-and-queries.md)「统计与复杂查询：选型与范例」。上线的统计 SQL 经 `EXPLAIN (ANALYZE, BUFFERS)` 验证。
 
 ## CTE 批量数据处理
 
@@ -412,9 +428,9 @@ await db.Database.ExecuteSqlInterpolatedAsync($@"WITH ... DELETE ...");
 注入方式与连接串（业务库 `ConnectionString` / 框架库 `DefaultConnectionString`）见 [bulk-operations.md](references/bulk-operations.md)「依赖注入」。
 
 ```csharp
-// 批量插入（实体带 Model 后缀、表名 t_ 前缀 + snake_case，与实体命名规范一致）
+// 批量插入（实体带 Model 后缀、表名 t_ 前缀 + snake_case，与实体命名规范一致；表名必须带 schema 前缀）
 await _bulkCopy.InitDefaultMappings<UserModel>();
-await _bulkCopy.CopyToServer(_connectionString, "t_sys_user", users);
+await _bulkCopy.CopyToServer(_connectionString, "admin.t_sys_user", users);
 ```
 
 `[DbBulk]` 字段映射特性的完整配置（`Ignore` / `ColumnName` / `Type` / `UnknownType`）与 `MergeToServer` / `MergeAndDeleteToServer` 等方法示例见 [bulk-operations.md](references/bulk-operations.md)。
@@ -425,7 +441,7 @@ await _bulkCopy.CopyToServer(_connectionString, "t_sys_user", users);
 
 ## 分组查询构建器（query 框架）
 
-需要**分组/聚合/动态多条件**查询（如按时间/地区/类目多维分组统计、运行时拼装筛选条件）时，框架提供分组查询构建器，避免手拼 SQL 字符串或写大量条件分支。命名空间 `ThirdNet.Vibe.Common`（NuGet 包内 `query/` 目录）。
+需要**分组/聚合/动态多条件**查询（如按时间/地区/类目多维分组统计、运行时拼装筛选条件）时，框架提供分组查询构建器：它按分组类型与查询数据生成 WHERE / JOIN / GROUP BY / ORDER BY 片段和参数，避免手拼这些片段或写大量条件分支；生成的片段最终仍包进一条原生 SQL 执行（选型见「统计与复杂查询」）。命名空间 `ThirdNet.Vibe.Common`（NuGet 包内 `query/` 目录）。
 
 | 类/接口 | 用途 |
 |---------|------|
@@ -435,7 +451,7 @@ await _bulkCopy.CopyToServer(_connectionString, "t_sys_user", users);
 | `GroupQueryData` / `SqlGroup` | 输入（GroupType/QueryType/Values）/ 输出（GroupKey/Where/Join/OrderBy/参数列表） |
 | `DefaultQueryHandlerFactory` + 各 `IQueryHandler` | 按 `WhereQueryType` 生成条件片段（Between/In/Like/SingleSymbol） |
 
-**何时用**：维度分组统计、报表聚合、查询条件需运行时动态组合（前端传任意筛选组合）。**何时不用**：简单单表 CRUD、固定的 1-2 个条件查询（直接 LINQ `Where` 更清晰）。配合 CTE 批量模式可处理"分组统计 → 写回"场景。完整方法签名见 [能力目录](../backend-workflow/references/framework-and-template-catalog.md)「分组查询构建器」。
+**何时用**：维度或筛选条件需运行时动态组合的多维分组统计（前端传任意筛选组合）。**何时不用**：简单单表 CRUD、固定的 1-2 个条件查询（直接 LINQ `Where` 更清晰）；维度与条件固定的统计查询（直接写原生 SQL，见「统计与复杂查询」）。配合 CTE 批量模式可处理"分组统计 → 写回"场景。完整方法签名见 [能力目录](../backend-workflow/references/framework-and-template-catalog.md)「分组查询构建器」。
 
 ## 参考文件索引
 
@@ -445,7 +461,7 @@ await _bulkCopy.CopyToServer(_connectionString, "t_sys_user", users);
 | [cte-batch-patterns.md](references/cte-batch-patterns.md) | CTE 批量处理的 4 种完整场景示例 | 实现数据归档、同步、清理时 |
 | [bulk-operations.md](references/bulk-operations.md) | BulkCopy 完整 API 参数与示例（CopyToServer/MergeToServer 等） | 内存数据批量导入、同步、Excel 导入时 |
 | [complex-types.md](references/complex-types.md) | JSONB、数组类型的配置模式 | 遇到嵌套对象或数组字段时 |
-| [dbcontext-and-queries.md](references/dbcontext-and-queries.md) | DbContext 模板、注册、原生 SQL 查询 | 配置 DbContext 或编写 SQL 查询时 |
+| [dbcontext-and-queries.md](references/dbcontext-and-queries.md) | DbContext 模板、注册、原生 SQL 查询、统计与复杂查询的选型表与范例 | 配置 DbContext、编写 SQL 查询或写统计 / 聚合时 |
 | [postgres-best-practices.md](references/postgres-best-practices.md) | 索引/N+1/分页/连接/监控/并发/迁移最佳实践补齐 | 涉及性能优化、生产部署、慢查询、迁移上线时 |
 
 ## 设计取舍说明

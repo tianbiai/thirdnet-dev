@@ -1,14 +1,15 @@
 ---
 name: net-cache-use
 description: >
-  ThirdNet Redis 缓存域开发规范：缓存键命名、View 投影、CacheDbContext 回退查询、
-  缓存域三区域结构（Reader/Remove/Query）、RedisCacheManager（熔断/防击穿/TTL 抖动）、
-  RedisLock 分布式锁、缓存失效策略。
+  ThirdNet Redis 缓存域开发规范：缓存决策（什么数据必须缓存）、缓存键命名、View 投影、
+  CacheDbContext 回退查询、缓存域三区域结构（Reader/Remove/Query）、RedisCacheManager
+  （熔断/防击穿/TTL 抖动）、缓存穿透、聚合结果缓存、RedisLock 分布式锁、缓存失效策略。
   当用户提到"cache"、"缓存域"、"redis"、"RedisCacheManager"、"RedisLock"、
-  "分布式锁"、"加缓存"、"CacheDbContext"时，必须使用此技能。
+  "分布式锁"、"加缓存"、"CacheDbContext"、"减少查库"、"热点数据"、"缓存穿透"、
+  "缓存决策"时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.1.1"
+  version: "1.2.0"
   author: thirdnet
 ---
 
@@ -25,6 +26,8 @@ metadata:
                                    → 写入 Redis (TTL)
                                    → 返回数据
 ```
+
+先按下文「缓存决策」判断这类数据要不要缓存，再按本文的写法实现。
 
 ### 核心架构
 
@@ -185,7 +188,7 @@ public class XxxCache : RedisCacheManager
 
 ## TTL 约定
 
-TTL 根据数据特性选取，范围从 540 秒（在线状态，3× 心跳，默认心跳 180s）到 7 天（Token 时间）。完整的 TTL 对照表见 [admin-cache-domains](references/admin-cache-domains.md)。
+TTL 根据数据特性选取，范围从 30 秒–5 分钟（首页 / 仪表盘的汇聚结果，见「缓存决策」）、540 秒（在线状态，3× 心跳，默认心跳 180s）到 7 天（Token 时间）。完整的 TTL 对照表见 [admin-cache-domains](references/admin-cache-domains.md)。
 
 ## 缓存失效策略
 
@@ -211,6 +214,83 @@ public async Task<IdResult> Update(XxxUpdateMap dto, long operatorId)
 4. 多个 key 使用 `RemoveMultiple` 一次完成，减少 Redis 网络往返
 
 > **涉及用户/角色权限变更**：不要手写散落的 `UserCache`/`RoleCache` 失效 + `TokenCache.SetTokenInvalidationTime`。统一调用 `UserCacheInvalidation.InvalidateUserAuthAsync(_userCache, _tokenCache, userId)`（`{ProjectName}.Admin.APIService.Services`），一次清权限+角色缓存并写 Token 失效时间。本节是 `UserCacheInvalidation` 用法的权威定义，其他技能（net-api-developer、net-auth）均指向此处。
+
+## 缓存决策：什么数据必须缓存
+
+缓存是为了让高频读取不落到数据库。判断标准是「读多写少 + 被多个请求重复读取」，而不是「需求里有没有提到缓存」——落在下表「必须」行的数据，即使没人提也要缓存。
+
+| 数据 | 结论 | 做法 |
+|------|------|------|
+| 引用数据：自定义字典、系统配置、菜单树、部门树、角色权限、应用项等被多数请求读取的数据 | **必须缓存** | 优先复用内置缓存域（`DictCache`、`ConfigCache`、`MenuCache`、`DeptCache`、`RoleCache`、`AppItemCache`…）；枚举标签走 `EnumHelper`（进程内，不查库）；业务侧的引用数据（分类、标签、地区…）新建 `{Entity}Cache`，TTL 取 24h 档 |
+| 同一请求内多次读取的数据：当前用户、角色、可见部门、权限 | **必须请求级缓存** | Service 注入具体类 `OperatorContext`（Scoped，内部是 `AsyncMemo`，同一请求只读一次；`IOperatorContext` 接口只有 `Initialize`，数据访问方法在具体类上），用 `GetUserInfo()` / `GetVisibleDeptIds()` / `GetUserRoleIds()` / `GetPermissions()` 取；不要各自再查 |
+| 列表的补充字段：创建人姓名、部门名、字典标签 | **必须批量** | 先取当页 id 集合，再一次 `GetMultiple` / `= ANY({0})` 取回、内存回填；字典标签直接用响应里的 `{field}_label`（见 net-enum-dict）；禁止逐行查询。范本 `SysUserService.GetList` |
+| 首页 / 仪表盘 / 概览的汇聚结果 | **必须缓存（短 TTL）** | 整体作为一个 key，TTL 30 秒–5 分钟（按可接受的延迟定），靠 TTL 过期；key 按用户 / 部门数据范围隔离，不同范围不共享。写法见下文「聚合结果缓存」 |
+| 读多写少的热点实体（被多数页面引用的业务主数据） | 应当缓存 | `{Entity}Cache` + 单 View 单 key，TTL 按数据特性 |
+| 统计 / 报表指标 | 应当预聚合 | 后台任务定时汇总到统计表（范本 `AppTrackAggregateJob`，每小时），请求只读汇总表 + 短 TTL 缓存，不在请求时现算（见 net-background-job） |
+| 强实时、写后必须立即读到的数据，或每次结果都不同的数据 | 不缓存或极短 TTL | 在线状态用 `OnlineCache`（TTL = 3 × 心跳）；验证码 5 分钟 |
+| 低频页面的一次性查询：详情、后台管理带的条件列表 | 不要求 | `AsNoTracking()` + `Select` 投影 + `ToPageListAsync` 直接查库；缓存收益低于失效成本 |
+
+落在「必须」行却没有缓存的，须在 `spec.md`「性能优化 → 缓存决策」写明原因。
+
+### 缓存穿透
+
+`RedisCacheManager.GetSingle` 回源得到 null 时**不写缓存**——查不到的键每次请求都会再查一次数据库。对「可能不存在且会被高频查询」的键（按键查配置、按编码查业务引用数据），照 `ConfigCache` 的做法：Query 把「不存在」映射成一个非 null 的哨兵值，让 `GetSingle` 一并缓存；Reader 命中哨兵时还原为 null。该数据的写操作要删除对应 key，缺失态才能随之失效。
+
+击穿与雪崩已由基类处理（进程内锁 + Double-check、TTL ±10% 抖动）。击穿锁是**进程内**的：多实例部署时每个实例各放行一个回源请求，重建成本很高的聚合结果可改用 `SessionRunner` 在后台任务里定时刷新成进程内字典（见 net-background-job）。
+
+### 聚合结果缓存
+
+汇聚接口的返回整体缓存，放在缓存域的 Reader 里。缓存域在 Cache 工程，只能用 `CacheDbContext` 的原生 SQL 回源（Cache 工程不引用业务 Database 工程）：
+
+```csharp
+public class DashboardCache : RedisCacheManager
+{
+    private readonly IDbContextFactory<CacheDbContext> _dbFactory;
+    private static readonly TimeSpan _ttl1min = TimeSpan.FromMinutes(1);
+
+    public DashboardCache(IRedisDatabase redis, ILogger<DashboardCache> log,
+        IDbContextFactory<CacheDbContext> dbFactory)
+        : base(redis, log)
+    {
+        _dbFactory = dbFactory;
+    }
+
+    #region Reader
+
+    /// <summary>
+    /// 部门数据范围内的工单统计，TTL 1 分钟；key 按「部门 + 是否含子部门」隔离。
+    /// GetSingle 返回 null 也可能是 Redis 熔断回退（不抛异常），按 miss 回源。
+    /// </summary>
+    public virtual async Task<DashboardStatsView> GetStats(long deptId, bool includeSubDepts)
+    {
+        var key = $"{AdminCacheKeys.DashboardStatsPrefix}{deptId}.{(includeSubDepts ? 1 : 0)}";
+        return await GetSingle(key, () => QueryStats(deptId, includeSubDepts), _ttl1min)
+               ?? await QueryStats(deptId, includeSubDepts);
+    }
+
+    #endregion
+
+    #region Remove
+
+    // 统计只靠 TTL 过期，不做事件失效；写后必须立即可见的数字不要走缓存，直接查
+
+    #endregion
+
+    #region Query
+
+    // QueryStats：CacheDbContext + SqlQueryRaw 原生 SQL 统计，
+    // 完整写法见 net-api-developer 的 controller-service-examples.md「汇聚接口」
+
+    #endregion
+}
+```
+
+在 `AdminCacheKeys` 加对应常量：`public const string DashboardStatsPrefix = "admin.dashboard.stats.";`（完整 key 形如 `admin.dashboard.stats.5.1`）。
+
+### 并行取数注意
+
+- 互不依赖的缓存读取可以并行（范本 `AuthService.GetUserInfo` 的两批 `Task.WhenAll`）；但 `DeptCache` 的祖先链解析按其源码注释不支持并发触发，涉及它的读取保持串行。
+- `Task.WhenAll` 里的各任务不得共用同一个 `DbContext` 实例（EF Core 的 DbContext 非线程安全），需要并行的查询各自 `CreateDbContextAsync()`。
 
 ## 分布式锁：RedisLock
 
@@ -273,6 +353,13 @@ public virtual async Task<List<XxxView>> GetXxxList(List<long> ids)
 - [ ] 多个 key 的读取使用 `GetMultiple` 而非循环 `GetSingle`
 - [ ] 同一实体没有为不同字段子集创建多个 View 或多个 key
 
+### 缓存决策
+
+- [ ] 属于「必须缓存」的数据走了缓存域 / `OperatorContext`，没有在请求路径上直接查库
+- [ ] 汇聚结果做了短 TTL 缓存，key 按用户 / 部门数据范围隔离
+- [ ] 可能不存在且高频查询的键处理了缓存穿透（非 null 哨兵）
+- [ ] spec.md「性能优化 → 缓存决策」写明了缓存决策，含不缓存的理由
+
 ## Admin 内置缓存域
 
 Admin 项目已提供 11 个缓存域（UserCache、RoleCache、MenuCache、DeptCache、ConfigCache、DictCache、TokenCache、OnlineCache、ApiKeyCache、AppItemCache、AppUserTagCache）。新增业务缓存前先确认能否复用，参考实现见生成项目 `Tools/{ProjectName}.Cache/Domain/`。
@@ -287,4 +374,5 @@ Admin 项目已提供 11 个缓存域（UserCache、RoleCache、MenuCache、Dept
 
 - **backend-workflow**：后端开发入口与文档驱动流程（→ 见该技能）
 - **net-efcore-developer**: 数据库实体开发（缓存基于实体创建 View 和 Query）/ 批量数据操作（批量导入后需删除对应缓存）
-- **net-api-developer**: API 接口开发（缓存通过 Service 层注入调用）
+- **net-api-developer**: API 接口开发（缓存通过 Service 层注入调用；汇聚接口见其「核心模式」第 6 条）
+- **net-background-job**: 后台任务（统计预聚合、热点数据定时刷新、日志类非关键写入的批量落库）

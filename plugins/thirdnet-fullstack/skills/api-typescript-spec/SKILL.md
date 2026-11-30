@@ -5,7 +5,7 @@ description: >
   触发词：API、接口、Mock、请求、adapter、类型定义、DTO、策略模式、工厂模式、接口契约、IXxxApi、管理端、用户端、驾驶舱、第三方对接、管理后台、小程序、frontend/web、frontend/minigram、frontend/cockpit、按工程分端、URL 前缀、public-login、App 端接口。
 license: MIT
 metadata:
-  version: "2.7.1"
+  version: "2.7.2"
   author: thirdnet
 ---
 
@@ -417,7 +417,7 @@ export const MOCK_ENABLED: boolean = import.meta.env.VITE_MOCK_ENABLED === 'true
 | 小程序：`.env.prototype` | `VITE_MOCK_ENABLED=true` + 演示凭据 | 原型演示构建（走 Mock） |
 | 小程序：`.env.production` | `VITE_MOCK_ENABLED=false`，凭据留空由构建环境注入 | 生产构建（连真实 API） |
 
-> 两个模板都不使用「`.env.development` 连真实 API」的通用矩阵。小程序的 `.env.development` 有意开启 Mock（App 端日常开发以前端独立联调为主），演示凭据只落 `.env.development` / `.env.prototype`，`.env` 与 `.env.production` 的凭据留空；连真实后端时在 `.env.local`（不入库）写 `VITE_MOCK_ENABLED=false` 与真实地址 / 凭据。安装步骤与 `.env.local` 写法见 `admin-template-setup` / `uniapp-template-setup`。
+> 两个模板都不使用「`.env.development` 连真实 API」的通用矩阵。小程序的 `.env.development` 有意开启 Mock（App 端日常开发以前端独立联调为主），演示凭据只落 `.env.development` / `.env.prototype`，`.env` 与 `.env.production` 的凭据留空；连真实后端时写 `VITE_MOCK_ENABLED=false` 与真实地址 / 凭据：管理后台写 `.env.local`，小程序写 `.env.development.local`（均不入库；小程序的 `.env.local` 会被 `.env.development` 盖掉，不生效）。安装步骤与写法见 `admin-template-setup` / `uniapp-template-setup`。
 
 #### 构建模式
 

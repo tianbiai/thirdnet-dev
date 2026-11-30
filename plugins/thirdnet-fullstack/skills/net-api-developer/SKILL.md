@@ -7,7 +7,7 @@ description: >
   "HttpPost"、"App 端"、"AppUserPolicy"时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.5.0"
+  version: "1.6.0"
   author: thirdnet
 ---
 
@@ -258,7 +258,7 @@ public class AppAnnouncementController : ControllerBase
 
 ### 权限 + 操作日志组合
 
-**管理端**：所有变更端点（create/update/delete）必须同时标注 `[PermissionAuthorize]` + `[OperLog]`（仅登录即可的自服务端点除外，如 profile——见 controller-service-examples）。仅查询端点只需 `[PermissionAuthorize]`。
+**管理端**：所有变更端点（create/update/delete）必须同时标注 `[PermissionAuthorize]` + `[OperLog]`；仅需登录的自服务端点（如 profile）不挂 `[PermissionAuthorize]`，但 `[OperLog]` 同样不能省（见 controller-service-examples）。仅查询端点只需 `[PermissionAuthorize]`。
 
 **敏感响应**：签发令牌、密钥或返回敏感信息（明文 api_key、完整手机号等）的端点，`[OperLog]` 必须标 `RecordResponse = false`——载荷不落日志表，审计只保留「谁在何时做了什么」（模板先例：`auth/login`、`auth/public-login`、`api-key/create`）；返回敏感信息的查询端点（如查看完整手机号）要挂 `[OperLog]` 记录查看行为。需要失败审计的登录类端点再加 `RecordFailure = true`。
 
@@ -373,11 +373,13 @@ public class XxxManagerService
 
 **2. 初始化 OperatorContext**：`_operatorContext.Initialize(operatorId)`（幂等）。需要权限校验的增删改方法必须调用。
 
-**3. 查询模式**：`AsNoTracking()` + 条件筛选 + 部门数据过滤 + `Select` 投影 + `ToPageListAsync` 分页（`ThirdNet.Vibe.WebAPI.ThirdNetWebApiExtensions` 扩展，框架提供，勿自写分页）。绝不返回实体。
+**3. 查询模式**：`AsNoTracking()` + 条件筛选 + 部门数据过滤 + `Select` 投影 + `ToPageListAsync` 分页（`ThirdNet.Vibe.WebAPI.ThirdNetWebApiExtensions` 扩展，框架提供，勿自写分页）。先投影再分页；存在性判断用 `AnyAsync`，不用 `FirstOrDefaultAsync` / `CountAsync`；列表的补充字段按当页 id 批量取。绝不返回实体。统计 / 聚合 / 复杂多表查询下推为原生 SQL（`SqlQueryRaw`），禁止拉明细后在内存聚合——选型见 net-efcore-developer「统计与复杂查询」。
 
-**4. 变更模式**：验证（`AnyAsync` 预检唯一性）→ 创建实体 → 保存 → 缓存失效。**写入唯一键字段的保存必须用框架扩展 `SaveChangesWithUniqueGuardAsync(db, code, message)`，而非裸 `SaveChangesAsync`**——它捕获唯一约束冲突并转译为与预检一致的 `WebApiException`，兜底 `AnyAsync` 与落库之间的 TOCTOU 竞态（否则裸 `DbUpdateException` 冒泡成 500）。`code`/`message` 与预检命中时保持一致。完整示例见 [controller-service-examples](references/controller-service-examples.md) 的 Add 方法，方法语义见 net-efcore-developer「保存变更 / 唯一冲突兜底」。
+**4. 变更模式**：验证（`AnyAsync` 预检唯一性）→ 创建实体 → 保存 → 缓存失效。**写入唯一键字段的保存必须用框架扩展 `SaveChangesWithUniqueGuardAsync(db, code, message)`，而非裸 `SaveChangesAsync`**——它捕获唯一约束冲突并转译为与预检一致的 `WebApiException`，兜底 `AnyAsync` 与落库之间的 TOCTOU 竞态（否则裸 `DbUpdateException` 冒泡成 500）。`code`/`message` 与预检命中时保持一致。完整示例见 [controller-service-examples](references/controller-service-examples.md) 的 Add 方法，方法语义见 net-efcore-developer「保存变更 / 唯一冲突兜底」。日志、埋点、审计等非关键数据的写入不走这里的同步保存：请求内只向后台批量写入器入队，由它定时整批落库（见 net-background-job「非关键写入：异步批量落库」）。
 
 **5. 事务（安全关键操作）**：使用 `Serializable` 隔离级别。
+
+**6. 汇聚接口（首页 / 仪表盘 / 概览）**：Manager 端 `GET /api/manager/{module}/init`（或 `overview`）+ `[PermissionAuthorize]`，返回一个 `{Module}{Action}ManagerMap`。Service 内互不依赖的数据用 `Task.WhenAll` 并行取，各任务自建 DbContext（**同一 DbContext 实例不得并行使用**）；能走缓存的先走缓存；返回结果按 net-cache-use「缓存决策」做短 TTL 缓存，key 按数据范围隔离。完整示例见 [controller-service-examples](references/controller-service-examples.md)「汇聚接口」。
 
 ### 部门数据过滤
 
@@ -426,6 +428,15 @@ queryable = queryable.Where(x => visibleDeptIds.Contains(x.dept_id));
 - [ ] App 端控制器直接继承 `ControllerBase`，类级 `[Authorize(Policy = AppAuthSchemes.AppUserPolicy)]` + `[AppAuthGate]` + `[AppUserActive]`；业务端点仅 POST + `[FromBody]`，不用 `[PermissionAuthorize]`（见「App 端（用户端）端点模板」）
 - [ ] 签发令牌 / 密钥或返回敏感信息的端点 `[OperLog]` 标 `RecordResponse = false`；需失败审计的登录类端点标 `RecordFailure = true`
 
+### 查询性能
+
+- [ ] 只读查询 `AsNoTracking()`，先 `Select` 投影再分页；存在性判断用 `AnyAsync`
+- [ ] 列表的补充字段按当页 id 批量取，没有循环内查询
+- [ ] 统计 / 聚合在数据库内一次算完（原生 SQL / 分组查询构建器 / CTE），没有拉明细后在内存聚合
+- [ ] 汇聚接口（如有）：互不依赖的数据并行取且未共用 DbContext；结果短 TTL 缓存、key 按数据范围隔离
+- [ ] 引用数据走缓存域、请求内重复读取走 `OperatorContext`，没有在请求路径上直接查库
+- [ ] 请求路径内没有大批量写入 / 循环外部调用 / 全表统计；日志 / 埋点 / 审计类数据经后台批量写入器入队
+
 ### 文件组织
 - [ ] 每个 .cs 文件只包含一个 class 定义
 
@@ -442,7 +453,7 @@ queryable = queryable.Where(x => visibleDeptIds.Contains(x.dept_id));
 | `PageListInfo<T>` | `ThirdNet.Vibe.WebAPI` | 分页返回类型，含 `List`、`Total`、`Index`、`Pages` |
 | `ToPageListAsync` | `ThirdNet.Vibe.WebAPI.ThirdNetWebApiExtensions` | **分页扩展**：`IQueryable<T>.ToPageListAsync(page_index, page_size) → Task<PageListInfo<List<T>>>`，勿自写分页 |
 | `IdResult` | `{ProjectName}.Common.DTOs` | 新增/更新操作的返回类型，含 `id` |
-| `UploadResult` | `{ProjectName}.Common.DTOs` | 文件上传响应，含 `file_name`（GUID 文件名 + 扩展名）和 `url`（相对路径如 `/uploads/xxx.jpg`） |
+| `UploadResult` | `{ProjectName}.Common.DTOs` | 文件上传响应，含 `file_name`（GUID 文件名 + 扩展名）、`storage_path`（相对存储路径如 `2026/06/xxx.jpg`，与存储引擎/域名解耦——**业务字段应持久化此值**，写入前经 `IFileUrlResolver.Normalize` 归一化）和 `url`（后端按当前存储配置拼接的**完整绝对地址**：Local 存储补请求 origin，FTP/CDN 用 BaseUrl——仅供即时展示，不要持久化，读时由 `IFileUrlResolver.Resolve` 从 `storage_path` 还原） |
 | `IPasswordHasher` | `ThirdNet.Vibe.Common.Algorithm.Abstractions` | 密码哈希接口，`Hash(plainPassword)` / `Verify(...)`；经 `AddCrypto` 注册 |
 | `PermissionAuthorizeAttribute` | `ThirdNet.Vibe.WebAPI` | 权限授权特性，参数为权限字符串（如 `"sys:user:list"`）；App 端控制器不用 |
 | `AppAuthSchemes` | `{ProjectName}.Admin.APIService.Services.AppAuth` | App 认证常量：`AppBasic`（应用认证 scheme）、`AppUserPolicy`（App 用户授权策略名）；控制器与 Startup 一律引用常量，不写字面量 |

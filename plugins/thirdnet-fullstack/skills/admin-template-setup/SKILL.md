@@ -8,7 +8,7 @@ description: >
   模板安装、品牌定制、初始化 admin 项目。
 license: MIT
 metadata:
-  version: "1.5.0"
+  version: "1.6.0"
   author: thirdnet
 ---
 # Admin 管理后台前端模板安装指南
@@ -32,7 +32,7 @@ metadata:
 
 | 条件         | 要求                                             |
 | ------------ | ------------------------------------------------ |
-| Node.js      | ≥ 18.0.0                                        |
+| Node.js      | `^20.19.0 \|\| >=22.12.0`（推荐 22，与模板 `web/.nvmrc` 一致；这是生成项目所用 Vite 8 的 `engines` 要求。脚手架 CLI 自身 `engines` 声明的 `>=18.0.0` 不是真实要求）                                        |
 | npm          | 随 Node.js 安装                                  |
 | npm registry（内网） | Verdaccio 私有仓库 `<NPM_REGISTRY>`（内网不可达时改用外网，见下方说明） |
 
@@ -63,7 +63,7 @@ npm exec --registry <NPM_REGISTRY> -- create-thirdnet-admin web \
 - `--brand` — 品牌名称，出现在登录页、侧边栏、导航栏、HTML 标题
 - `--initial` — 品牌首字母，显示在 Logo 图标方块内
 - `--abbr` — 品牌缩写，侧边栏折叠时显示
-- `--api-target` — 后端 API 服务地址，用于 Vite 开发代理
+- `--api-target` — 后端 API 服务地址；仅替换 `vite.config.ts` 中 proxy target 的兜底值（`env.VITE_API_TARGET || '<此值>'`）。生成的项目 `.env` 固定写了 `VITE_API_TARGET=http://localhost:5000`，代理实际以它为准，所以该参数不会改变开发代理；后端不在本机时直接改 `.env` 的 `VITE_API_TARGET`，无需带此参数重装
 
 ### 品牌定制参数详解
 
@@ -72,7 +72,7 @@ npm exec --registry <NPM_REGISTRY> -- create-thirdnet-admin web \
 | `--brand`      | `__BRAND_NAME__`       | `ThirdNet`              | 品牌名称     | 登录页标题、侧边栏、导航栏、欢迎页、HTML `<title>` |
 | `--initial`    | `__BRAND_INITIAL__`    | `T`                     | 品牌首字母   | Logo 图标方块（导航栏 + 侧边栏）                     |
 | `--abbr`       | `__BRAND_ABBR__`       | `TN`                    | 品牌缩写     | 侧边栏折叠状态的 Logo                                |
-| `--api-target` | `__API_PROXY_TARGET__` | `http://localhost:5000` | API 代理目标 | `vite.config.ts` 中的 proxy 配置                   |
+| `--api-target` | `__API_PROXY_TARGET__` | `http://localhost:5000` | 代理兜底地址 | 仅替换 `vite.config.ts` 中 proxy target 的兜底值（`env.VITE_API_TARGET \|\| '__API_PROXY_TARGET__'`）；`.env` 的 `VITE_API_TARGET` 不受影响，实际代理仍指向它                   |
 | （项目名）       | `__PROJECT_NAME__`     | —                        | npm 包名     | `package.json` 的 name 字段                        |
 
 > **注意**：所有品牌参数可独立使用，未指定的参数保持默认值。`--brand`、`--initial`、`--abbr` 三者独立替换，不会联动推导（例如仅传 `--brand MyApp` 不会自动将 `--initial` 改为 `M`）。
@@ -85,7 +85,7 @@ npm install
 npm run dev
 ```
 
-开发服务器默认在端口 3009 启动（`vite.config.ts` 的 `server.port`），访问 `http://localhost:3009` 即可看到登录页。
+开发服务器默认在端口 3000 启动（`vite.config.ts` 的 `server.port`；3009 只是模板参考工程 `web/` 自身的端口，脚手架用 override 覆盖为 3000），访问 `http://localhost:3000` 即可看到登录页。
 
 ## 生成项目结构概览
 
@@ -110,9 +110,11 @@ frontend/web/
 ├── .env                  # 共享默认值：VITE_MOCK_ENABLED（默认 false 连真实 API；设 true 走 Mock）、VITE_API_BASE_URL、VITE_AUTH_CLIENT_ID、VITE_API_TARGET、VITE_LOGIN_SCOPE
 ├── .env.production       # 生产构建覆盖项
 ├── .env.local            # 本地覆盖（不入库），如 VITE_MOCK_ENABLED
-├── vite.config.ts        # API 代理已配置指向 --api-target；生产构建经 mockDataStripPlugin 剥离 Mock 数据
+├── vite.config.ts        # API 代理目标取 .env 的 VITE_API_TARGET（--api-target 仅为兜底值）；生产构建经 mockDataStripPlugin 剥离 Mock 数据
 └── package.json          # 项目名称已替换
 ```
+
+> **依赖缺失提醒**：脚手架生成的 `package.json` 不含 `echarts` 与 `@wangeditor-next/editor` / `@wangeditor-next/editor-for-vue`（依赖不随模板合并），而源码里的 `useECharts.ts`、`RichTextEditorCore.vue` 引用了它们。新装项目用 `useECharts` 或 `RichTextEditor` 前先 `npm install echarts @wangeditor-next/editor @wangeditor-next/editor-for-vue`（版本对齐模板 `web/package.json`：`echarts ^6.1.0`、`@wangeditor-next/editor ^6.7.0`、`@wangeditor-next/editor-for-vue ^6.7.0`）。
 
 详细的项目结构、页面清单、API 模块列表和 Composable 列表参见 [frontend-template-structure](references/frontend-template-structure.md)。
 
@@ -123,16 +125,16 @@ CRUD 页面开发详细指南（Composable 使用、页面布局模板、工具�
 模板安装完成后，逐项验证：
 
 - [ ] `npm install` 无错误
-- [ ] `npm run dev` 启动成功，终端显示 `Local: http://localhost:3009/`
-- [ ] 浏览器访问 `http://localhost:3009`，登录页正常显示
+- [ ] `npm run dev` 启动成功，终端显示 `Local: http://localhost:3000/`
+- [ ] 浏览器访问 `http://localhost:3000`，登录页正常显示
 - [ ] 品牌名称在登录页标题正确显示（非默认 `ThirdNet`）
 - [ ] 品牌首字母在 Logo 图标方块内正确显示
 - [ ] 浏览器访问 `/viewer.html` 与 `/marked.min.js` 确认可访问（changelog 渲染依赖）
-- [ ] API 代理指向正确的后端地址（检查 `vite.config.ts` 中的 proxy target）
+- [ ] API 代理指向正确的后端地址（检查项目 `.env` 的 `VITE_API_TARGET`，默认 `http://localhost:5000`；`vite.config.ts` 的 proxy target 取该值，`--api-target` 只是它为空时的兜底）
 - [ ] Mock 模式：在 `.env` 中将 `VITE_MOCK_ENABLED` 设为 `true`，重启 `npm run dev`，可无后端独立运行全部管理功能
-- [ ] 切换为真实 API：在 `.env` 中将 `VITE_MOCK_ENABLED` 设为 `false`（脚手架默认值），需后端服务已启动且 `--api-target` 正确
+- [ ] 切换为真实 API：在 `.env` 中将 `VITE_MOCK_ENABLED` 设为 `false`（脚手架默认值），需后端服务已启动且 `.env` 的 `VITE_API_TARGET` 指向它
 
-若后端 API 已启动且 `--api-target` 配置正确，还可验证：
+若后端 API 已启动且 `.env` 的 `VITE_API_TARGET` 配置正确，还可验证：
 
 - [ ] Mock 模式下可直接登录进入管理页面（无需输入凭据，Mock 数据直接放行）
 - [ ] 侧边栏菜单正常加载
@@ -159,8 +161,8 @@ CRUD 页面开发详细指南（Composable 使用、页面布局模板、工具�
 **解决**：
 
 1. 确认后端 API 服务已启动（默认 `http://localhost:5000`）
-2. 检查 `vite.config.ts` 中 proxy target 是否指向正确的后端地址
-3. 若后端不在本机，重新安装模板并指定 `--api-target` 参数
+2. 检查项目 `.env` 的 `VITE_API_TARGET` 是否指向正确的后端地址（`vite.config.ts` 的 proxy target 取 `env.VITE_API_TARGET`，它不为空时 `--api-target` 不生效）
+3. 若后端不在本机，把 `.env` 的 `VITE_API_TARGET` 改为后端地址后重启 `npm run dev`；重新安装并指定 `--api-target` 无效——它只替换 `vite.config.ts` 的兜底值，不会改 `.env`
 
 ### 登录页品牌名称仍显示 ThirdNet
 
@@ -190,6 +192,7 @@ CRUD 页面开发详细指南（Composable 使用、页面布局模板、工具�
 
 **关键原则**：
 - **禁止重复造轮子** — 使用模板已有的 Composable 和组件
+- **非 CRUD 的数据展示页（首页 / 仪表盘 / 概览）** — 进入页面的业务数据走**一个汇聚接口**，互不依赖的请求并行。模板首页 `welcome/index.vue` 现状不调用业务接口（统计卡读 `authStore`），把它改造成仪表盘时尤其注意；规则与示例见 `frontend-workflow`「项目特定规范 → 接口调用与加载」
 - 所有列表页使用 `useCrudTable` 管理分页、搜索、加载、删除（禁止手写 `usePagination + useActionLoading + debounced search` 样板）
 - 所有弹窗使用 `useDialogFocus` 管理焦点
 - 所有表单验证使用 `validators.ts` 的规则工厂（`requiredRule`、`requiredSelectRule` 等）

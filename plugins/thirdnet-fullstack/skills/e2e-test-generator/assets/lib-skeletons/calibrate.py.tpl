@@ -22,6 +22,14 @@ import sys
 import time
 import difflib
 
+# 路径引导：本脚本位于 testing/lib/，config.py 在上一级 testing/ 根目录。按文档方式
+# `cd testing && python lib/calibrate.py` 运行时 sys.path[0] 是脚本自身目录（testing/lib），
+# 不加上一级目录则 `import config` 报 ModuleNotFoundError（与 run_all.py 的引导同理）。
+here = os.path.dirname(os.path.abspath(__file__))   # testing/lib
+root = os.path.dirname(here)                        # testing/（上一级）
+if root not in sys.path:
+    sys.path.insert(0, root)
+
 import config as cfg
 from lib import selectors as S
 from lib.harness import Harness

@@ -19,7 +19,7 @@
 | `check` | 查询模板是否有更新版本，报告当前清单状态 | ✅ 主用 |
 | `diff` | 预览用户项目与最新模板的差异（按 6 态分组 + 每文件建议），不改动文件 | ✅ 主用（AI 判定主输入） |
 | `export-merge` | 把 Conflict 文件导出为对比素材（3-way：base/mine/theirs + meta），供 AI 读 | ✅ 主用（取 3-way 素材） |
-| `init-manifest` | 为项目生成/重建 `.template-manifest.json`（不动业务文件） | ✅ 主用（升级后重算清单） |
+| `init-manifest` | 以目标模板（默认最新，`-v` 指定）为基线生成/重建 `.template-manifest.json`（不动业务文件，也不改 `.template-version.json`） | ✅ 仅升级收尾：文件全部落地后重算清单；`diff` 与合并之间禁止跑 |
 | `init-config` | 按自动识别结果写出 `.thirdnet-migrate.json` 配置模板（多实例项目） | ✅ 按需 |
 
 > 提示：`diff` 的输出是 Phase 4 **AI 影响分析的主要输入之一**（覆盖 take-template 的 `UpstreamOnly`/`Added`）。建议保留 Phase 1 的 diff 文本供分析复用——AI 改完文件后再跑 `diff` 会把这些显示成已解决，丢失"模板改了什么"的信息。
@@ -49,7 +49,7 @@
 
 ## 前端 `create-thirdnet-admin`（npx）
 
-前端无持久安装：`npx --registry <npm源> create-thirdnet-admin@latest <cmd>` 每次拉最新（`<npm源>` 见 [internal-registry](../../backend-workflow/references/internal-registry.md)）。升级子命令**必须在管理后台项目根目录**（`frontend/web/`）运行；生成的项目不带 `.npmrc`，所以命令里显式带 `--registry`（本机 npm 已指向私有源时可省略）。
+前端无持久安装：`npx create-thirdnet-admin@latest <cmd> --registry <npm源>` 每次拉最新（`<npm源>` 见 [internal-registry](../../backend-workflow/references/internal-registry.md)）。升级子命令**必须在管理后台项目根目录**（`frontend/web/`）运行；生成的项目不带 `.npmrc`，所以 `--registry` 显式带在子命令之后——CLI 只解析子命令之后的参数，写在包名之前的 `--registry` 只告诉 npx 去哪拉 CLI 本身，不会传给 CLI。
 
 ### 升级子命令
 
@@ -65,7 +65,7 @@
 
 | 选项 | 默认 | 作用 |
 |---|---|---|
-| `--registry <url>` | 包内默认值（内网地址，见 internal-registry） | npm registry；内网不通换外网地址 |
+| `--registry <url>` | 包内默认值（内网地址，见 internal-registry） | npm registry；**写在子命令之后**（如 `diff --registry <url>`），内网不通换外网地址；包名之前的 `--registry` 归 npx，不会传给 CLI |
 | `--version <ver>` | 最新 | 指定目标版本 |
 | `-o, --output <dir>` | `./.thirdnet-merge-work` | export-merge 工作目录 |
 | `--include-override` | — | export-merge 纳入品牌 override 文件（`index.html`、`package.json`、`vite.config.ts`、`src/config/brand.ts`）；默认跳过。**推荐默认带上**——配合 brand-merge 规则，brand 文件由 AI 合并而非交人工 |
@@ -75,13 +75,13 @@
 
 ## 前端 `create-thirdnet-uniapp`（npx，小程序）
 
-与 `create-thirdnet-admin` 同构：`npx --registry <npm源> create-thirdnet-uniapp@latest <cmd>`（`<npm源>` 见 [internal-registry](../../backend-workflow/references/internal-registry.md)）。**必须在小程序项目根目录 `frontend/minigram/` 运行**：读取 `.template-version.json`，其 `templateIdentity` 须为 `ThirdNet.Uniapp.Minigram`（拿别的模板生成的项目来跑，三个子命令都会在联网前报「项目模板标识不匹配」）。
+与 `create-thirdnet-admin` 同构：`npx create-thirdnet-uniapp@latest <cmd> --registry <npm源>`（`<npm源>` 见 [internal-registry](../../backend-workflow/references/internal-registry.md)）。**必须在小程序项目根目录 `frontend/minigram/` 运行**：读取 `.template-version.json`，其 `templateIdentity` 须为 `ThirdNet.Uniapp.Minigram`（拿别的模板生成的项目来跑，三个子命令都会在联网前报「项目模板标识不匹配」）。
 
 ```bash
 cd frontend/minigram
-npx --registry <npm源> create-thirdnet-uniapp@latest check
-npx --registry <npm源> create-thirdnet-uniapp@latest diff
-npx --registry <npm源> create-thirdnet-uniapp@latest export-merge -o ./.tw --include-override
+npx create-thirdnet-uniapp@latest check --registry <npm源>
+npx create-thirdnet-uniapp@latest diff --registry <npm源>
+npx create-thirdnet-uniapp@latest export-merge -o ./.tw --include-override --registry <npm源>
 ```
 
 ### 升级子命令
@@ -96,7 +96,7 @@ npx --registry <npm源> create-thirdnet-uniapp@latest export-merge -o ./.tw --in
 
 | 选项 | 默认 | 作用 |
 |---|---|---|
-| `--registry <url>` | 包内默认值（内网地址，见 internal-registry） | npm registry；内网不通换外网地址 |
+| `--registry <url>` | 包内默认值（内网地址，见 internal-registry） | npm registry；**写在子命令之后**（如 `diff --registry <url>`），内网不通换外网地址；包名之前的 `--registry` 归 npx，不会传给 CLI |
 | `--version <ver>` | 最新 | 指定目标版本 |
 | `-o, --output <dir>` | `./.thirdnet-merge-work` | export-merge 工作目录 |
 | `--include-override` | — | 纳入 override 文件：`package.json`、`src/pages.json`、`src/manifest.json`、`src/config/brand.ts`。**小程序建议默认带上**——`pages.json` 每个项目都会改 |

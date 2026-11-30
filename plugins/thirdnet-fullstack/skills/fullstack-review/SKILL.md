@@ -9,7 +9,7 @@ description: >
   或功能开发收尾时，必须使用此技能。支持 SVN（未提交 / 最近提交）与 git 变更范围自动识别。
 license: MIT
 metadata:
-  version: "1.5.1"
+  version: "1.6.0"
   author: thirdnet
 ---
 
@@ -65,7 +65,7 @@ metadata:
 | **B 前端规范遵守** | 5 文件契约结构、策略工厂（`I{Entity}Api`+`Real/Mock`+工厂+单例）、CRUD 页（`useCrudTable`/`PaginationBar`/`useDialogFocus`/`validators`）、`v-permission` 数组、`MOCK_ENABLED` 守卫、按钮防抖、字典 `useDict`/`getDictDataByType` 不混、TS 强制、注释、Pinia/Router 陷阱 | `api-typescript-spec`、`vue-best-practices`、`admin-template-setup`、`vue-pinia-best-practices`、`vue-router-best-practices`、`design-apple`、`vue-enum-dict`、`frontend-workflow` |
 | **C 跨端契约一致性** | 类型映射逐字段对照（`{Entity}Item`↔`{Entity}ItemMap`）、`v-permission`↔`[PermissionAuthorize]` 串逐字比对、URL action≠权限 action、snake_case 全链路、`约定同步检查清单` 7 项 | `thirdnet-fullstack`（类型映射/RBAC 桥接/约定同步） |
 | **D 业务功能正确性** | 逻辑与 `spec.md`/`specs/{page}.md` 一致、边界/空值/并发、每个变更端点都有权限覆盖、事务完整、软删语义 | spec 文档 + 通用工程准则 |
-| **E 性能** | N+1、`AsNoTracking`、缺索引（`dept_id`/jsonb GIN）、缓存误用（拆 key 反例、循环 `RemoveSingle`）、批量 vs 循环 `SaveChanges`、CTE 单语句 | `net-efcore-developer`、`net-cache-use` + 通用准则 |
+| **E 性能** | 接口调用与加载（首页 / 仪表盘单一汇聚接口、请求瀑布、重复请求 store 数据、轮询未停）、查询与缓存（N+1、`AsNoTracking`、先投影再分页、缺索引、缓存决策、聚合结果缓存、缓存穿透、拉明细后内存聚合）、请求路径（批量 vs 循环 `SaveChanges`、CTE 单语句、请求内大批量处理 / 逐条写日志、统计现算） | `frontend-workflow`、`uniapp-template-setup`、`net-efcore-developer`、`net-cache-use`、`net-api-developer`、`net-background-job` + 通用准则 |
 | **F 安全性** | 禁自实现加密、`appsettings.json` 无真实密钥、`View`/缓存无敏感字段、SQL 必参数化、权限全覆盖、PII 不外泄、refresh_token 单次失效 | `net-auth`、`net-cache-use`、appsettings 管理 + 通用准则 |
 | **G 文档与流程** | `plan/changelog/spec` 同步、`specs/{page}.md`、中文注释完整、`dotnet build` 0 警告、文档驱动流程合规 | `backend-workflow` / `frontend-workflow` 的「文档驱动开发」与「开发完成校验」 |
 
@@ -74,7 +74,7 @@ metadata:
 按以下步骤推进，每步都要落到实地：
 
 1. **确定范围**——VCS 检测 + 模块推断，列出受影响模块清单与其完整产物路径（见 [scope-and-vcs](references/scope-and-vcs.md)）。
-2. **加载规范**——通过 Skill 工具调起涉及领域的权威清单：`net-api-developer` 的 `代码审查清单`、`net-cache-use` 的 `代码审查清单`、`thirdnet-fullstack` 的 `约定同步检查清单`、两侧的 `开发完成校验`。**先调后审**，避免凭记忆漏规则。审查前先在可用技能列表里确认 6 个外部前端技能（`vue-best-practices`、`vue-pinia-best-practices`、`vue-router-best-practices`、`vue-jsx-best-practices`、`create-adaptable-composable`、`frontend-design`）都在（任意 `插件名:` 前缀均可）；**任一缺失不得给出「通过」结论**，在报告开头写明哪些规则源无法核对并附安装命令（见 `frontend-workflow`「外部技能依赖检查」）。
+2. **加载规范**——通过 Skill 工具调起涉及领域的权威清单：`net-api-developer` 的 `代码审查清单`、`net-cache-use` 的 `代码审查清单`、`thirdnet-fullstack` 的 `约定同步检查清单`、两侧的 `开发完成校验`；涉及性能维度（E）时再读 `frontend-workflow`「接口调用与加载」、`net-efcore-developer`「统计与复杂查询」、`net-background-job`「非关键写入：异步批量落库」。**先调后审**，避免凭记忆漏规则。审查前先在可用技能列表里确认 6 个外部前端技能（`vue-best-practices`、`vue-pinia-best-practices`、`vue-router-best-practices`、`vue-jsx-best-practices`、`create-adaptable-composable`、`frontend-design`）都在（任意 `插件名:` 前缀均可）；**任一缺失不得给出「通过」结论**，在报告开头写明哪些规则源无法核对并附安装命令（见 `frontend-workflow`「外部技能依赖检查」）。
 3. **逐维度检查**——
    - 小范围（单模块）：内联逐维度跑，参照 [review-rules](references/review-rules.md) 的检查方法。
    - 大范围（多模块 / 全项目）：用 Task 工具并行派发审查子代理（后端审查者 / 前端审查者 / 跨端审查者），prompt 与返回 schema 见 [references/report-format](references/report-format.md) 的「子代理派发」。子代理隔离上下文，主上下文只汇总。
@@ -87,7 +87,7 @@ metadata:
 严重级别定义与 finding 条目格式见 [references/report-format](references/report-format.md)。要点：
 
 - 🔴 **Critical**：安全漏洞 / 数据丢失 / 跨端契约断裂 / 编译错误 / 时间类型错误（`DateTime.Now` 写 `timestamptz` 必抛 `InvalidCastException`）/ SQL 注入风险。**必须修，阻断交付。**
-- 🟠 **Major**：违反明确规范（缺 `[PermissionAuthorize]`/`[OperLog]`、`Map` 后缀错、手写分页、漏索引、缺文档、按钮无防抖、缓存拆 key 等）。**应当修，阻断交付。**
+- 🟠 **Major**：违反明确规范（缺 `[PermissionAuthorize]`/`[OperLog]`、`Map` 后缀错、手写分页、漏索引、缺文档、按钮无防抖、缓存拆 key、首页 / 仪表盘请求瀑布、拉明细后内存聚合等）。**应当修，阻断交付。**
 - 🟡 **Minor**：命名瑕疵、注释缺失、轻微不一致。建议修，不阻断。
 - 🔵 **Info**：优点肯定 / 更优模式建议。不阻断。
 
@@ -118,6 +118,7 @@ metadata:
 3. **`online-user` 无独立后端 Controller**——前端 `online-user` 模块只管心跳，list/kick 走 `user.ts`。不要报“缺失 `OnlineUserManagerController`”。
 4. **Controller 的 `Sys` 前缀**——多数 Controller 是 `{Entity}ManagerController`（无 `Sys`），仅 `SysConfigManagerController` 等少数带前缀。读实际类名判定，不要假设必须带或不带 `Sys`。
 5. **DTO 端段**——`net-api-developer` 规定端特定 DTO 带端段（`{Entity}{Action}{Endpoint}Map`），仅 `DTOs/Shared` 跨端共用 DTO 不带端段；跨端对照时按项目实际类名判定，不按无端段字面判错。
+6. **模板内置模块的存量写法 vs 性能规则**——数据分析页串行发 5 个请求、`AppHomeService` 顺序取数等，是受保护内置模块的存量代码（项目不得修改）。性能维度（review-rules 的 E1–E3）只对**本次新写或改动的代码**定级；存量写法在报告里记为已知存量（Info），不判 Major。`thirdnet-digital-twin` 生成的 3D 场景页首屏是 2 个并行请求、有自己的加载纪律，不查「单一汇聚接口」。模板内置的小表内存拼接（如用应用名小表做字典映射）属于已限定集合的补充字段，不算「应用层现算」。
 
 > 原则：当技能与技能之间、或技能与项目代码之间出现矛盾，**以项目实际既定约定为准**，把矛盾作为「歧义与待确认」上报，而不是强行按某一条判错。
 

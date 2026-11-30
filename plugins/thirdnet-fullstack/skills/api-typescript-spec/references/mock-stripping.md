@@ -6,7 +6,14 @@
 
 ## 完整插件源码（可直接粘贴运行）
 
-下面是与 `frontend/web/vite.config.ts` 一致的完整实现——不是省略版，含 `fs` 读文件、`@/` 别名解析、导出名提取、空桩生成、`loadEnv` 读 Mock 开关、`command === 'build' && !mockEnabled` 双守卫、`.filter(Boolean)` 挂载。照抄即可运行：
+下面是一份完整、可直接运行的通用实现——含 `fs` 读文件、`@/` 别名解析、导出名提取、空桩生成、`loadEnv` 读 Mock 开关、`command === 'build' && !mockEnabled` 双守卫、`.filter(Boolean)` 挂载。它**不是** `frontend/web/vite.config.ts` 的逐字拷贝，与真实文件的差异如下：
+
+- **桩值**：本块为空数组 `[]`；`frontend/web/vite.config.ts` 为空对象 `{}`；脚手架生成项目所用的 `frontend/create-thirdnet-admin/overrides/vite.config.ts` 为 `[]`（与本块一致）。
+- **`resolveId`**：本块对 `@/` 别名基于 `srcDir` 解析；两处真实文件均为 `source.replace('@/', '')` 后按 importer 目录解析。
+- **`loadEnv`**：本块为 `loadEnv(mode, process.cwd())`（默认只读 `VITE_` 前缀）；两处真实文件均为 `loadEnv(mode, process.cwd(), '')`。
+- **额外插件**：`frontend/web/vite.config.ts` 另配有 `stripMockPublicFilesPlugin`（Mock 关闭的构建删除 `dist/` 中来自 `public/` 的文件）与 `viteCompression`（gzip 预压缩）；本块与脚手架 override 均没有。
+
+照抄本块即可运行；要与现有工程逐字一致时，以该工程的 `vite.config.ts` 为准：
 
 ```typescript
 // vite.config.ts

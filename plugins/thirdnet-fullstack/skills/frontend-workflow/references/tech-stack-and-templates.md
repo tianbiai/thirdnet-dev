@@ -30,3 +30,4 @@
 | 创建 Markdown 查看器 | [markdown-viewer](markdown-viewer.md)                                 | 通用 HTML 页面                 |
 | 配置 marked.js       | [marked-js-setup](marked-js-setup.md)                                 | marked.min.js 获取方式         |
 | SFC 组件重构         | [sfc-large-component-refactoring](sfc-large-component-refactoring.md) | .vue 行数限制与四步拆分法      |
+| 写首页 / 仪表盘 / 多数据区块页面 | [page-loading-examples](page-loading-examples.md)                   | 汇聚接口、并行加载、轮询启停的照写示例 |

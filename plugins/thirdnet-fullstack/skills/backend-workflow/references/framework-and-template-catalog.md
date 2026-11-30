@@ -63,7 +63,7 @@
 
 #### 分组查询构建器（query/）
 
-用于复杂**分组/聚合/动态条件**查询，避免手拼 SQL 字符串。
+用于维度 / 筛选条件需在运行时动态组合的**分组 / 聚合**查询：按分组类型与查询数据生成 WHERE / JOIN / GROUP BY / ORDER BY 片段和参数，不必手拼这些片段；生成的片段仍包进一条原生 SQL 执行（统计类查询的选型见 `net-efcore-developer`「统计与复杂查询」）。
 
 | 类/接口 | 文件 | 用途 |
 |---------|------|------|
@@ -243,7 +243,7 @@
 | `MenuCache` | MenuCache.cs | 菜单树缓存（用 `TreeBuilder.BuildForest`）。 |
 | `RoleCache` | RoleCache.cs | 角色→权限（`GetRolePermissions`）。 |
 | `TokenCache` | TokenCache.cs | Token 失效时间（实现 `IAccountTokenTimeCache`：`SetTokenInvalidationTime`/`ClearTokenInvalidationTime`/`TryGetAsync`）。注意：`GetUserRoleIds` 在 `UserCache` 上，不在 `TokenCache`。 |
-| `ConfigCache` | ConfigCache.cs | 系统配置缓存（`GetConfigInt`/`GetConfigBool`/`RemoveConfigDic`）。 |
+| `ConfigCache` | ConfigCache.cs | 系统配置缓存（`GetConfigInt`/`GetConfigBool`/`RemoveConfig(key)`/`RemoveAllConfigs()`）。 |
 | `DictCache` | DictCache.cs | 字典数据按 dict_type 缓存（含系统枚举和自定义字典）；key `admin.dict.data.{dictType}`，TTL 24h。 |
 | `DeptCache` | DeptCache.cs | 部门树/可见部门。 |
 | `OnlineCache` | OnlineCache.cs | 在线状态（`BatchCheckOnlineStatus`）。**例外**：不继承 `RedisCacheManager`、无 Read-Through，直接注入 `IDatabase`；在线阈值 = 3× 心跳（默认 180s → 540s）。 |

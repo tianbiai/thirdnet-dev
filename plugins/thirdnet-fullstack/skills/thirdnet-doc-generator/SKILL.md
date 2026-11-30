@@ -6,7 +6,7 @@ description: >
   未指明类型时用 AskUserQuestion 询问并推荐全部 4 类交付套件；表结构文档需 dbhub 已连接，未连接走 thirdnet-mcp-setup。
 license: MIT
 metadata:
-  version: "1.7.1"
+  version: "1.7.2"
   author: thirdnet
 ---
 > **定位**：本技能是功能开发完成后的**文档交付**技能，与 `fullstack-review` 同级——前者产出审查报告，本技能产出可交付的项目文档。属于质量/交付类技能，**不触发** PreToolUse 编码门禁，也不修改任何代码（扫描阶段只读）。本技能只依赖本插件自有技能，不涉及外部技能，直接可用。
@@ -98,7 +98,7 @@ metadata:
 用户手册必须图文并茂，截图要反映系统真实界面与字段文案。**仅当文档集合中包含用户手册时执行本步**（单类用户手册、或批量路径含用户手册均执行）——不含用户手册则跳过。详细操作见 [references/user-manual-screenshot-guide](references/user-manual-screenshot-guide.md)，要点：
 
 - **范围**：严格按 Step 3 用户**裁剪后**的模块清单截图，不截无关模块。
-- **以 mock 模式启动前端**：确认 `VITE_MOCK_ENABLED=true`（字符串，非布尔；Admin 模板改 `.env` 后 `npm run dev`，默认端口 3009；非 Admin 改 `.env.development` 或用 `prototype` 模式）。mock 模式下前端用内置假数据完整运行全部模块、登录直接放行、无需后端——既保证截图真实，又零外部依赖与数据风险。
+- **以 mock 模式启动前端**：确认 `VITE_MOCK_ENABLED=true`（字符串，非布尔；Admin 模板改 `.env` 后 `npm run dev`，默认端口 3000；非 Admin 改 `.env.development` 或用 `prototype` 模式）。mock 模式下前端用内置假数据完整运行全部模块、登录直接放行、无需后端——既保证截图真实，又零外部依赖与数据风险。
 - **逐页截图**：用 **Playwright MCP**（`playwright@claude-plugins-official` 插件，会话内已启用，仓库无需任何 npm 依赖）的 `browser_navigate` / `browser_snapshot` / `browser_take_screenshot`（`fullPage: true`），从主界面点左侧菜单进入每个模块（贴近用户真实路径），列表页与新增/编辑弹窗分别截图，落盘到 `docs/images/user-manual/{模块key}-{视图}.png`。
 - **同步记录功能流程**：截图过程中记录每个模块的入口路径、按钮文案、字段标签、操作顺序——这是 Step 4「操作步骤」「字段说明」文案的**权威来源**，手册文字必须与截图页面一致，杜绝臆造。
 - **产出**：一份「截图清单」（模块 → 图片相对路径 → 关键操作/字段记录），供 Step 4 把模板中的截图占位符（`![...](images/...)`）替换为真实相对路径。

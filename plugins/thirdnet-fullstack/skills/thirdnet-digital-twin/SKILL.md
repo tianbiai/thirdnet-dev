@@ -6,7 +6,7 @@ description: >
   也适用于扩展/修复已存在驾驶舱——加图例、按类别重上色、切换风格（赛博/写实日景/写实夜景）、打 POI、写死数据改走后端 API、加地下场景/连廊等。
 license: MIT
 metadata:
-  version: "2.33.1"
+  version: "2.33.2"
   author: park-cockpit
 compatibility: Vue 3 + TypeScript + Vite + Three.js 项目；赛博风格消费 WebGL 片段着色器（`gridGround.glsl` 网格地面）。动态数据契约层遵循 `api-typescript-spec`（`IDigitalTwinApi` + Real/Mock 工厂，`VITE_MOCK_ENABLED` 切换）。可在范例仓库、create-thirdnet-admin 项目或任何最小化的 Vite+Vue+Three 脚手架中运行。
 ---
@@ -127,7 +127,7 @@ v2.17 起**程序化发光窗流水线覆盖全部 2 个深色风格**（cyber/n
 ## 约定
 
 - **Vue 3 `<script setup lang="ts">`**，Composition API，严格 TS。除非项目已存在，否则不用 router/pinia。
-- **开发服务器端口 3000**（独立脚手架默认；嵌入 Admin 模板宿主时沿用宿主端口，Admin 模板 dev 端口为 3009）。脚本：`dev`、`build`（`vue-tsc --noEmit && vite build`）、`typecheck`。
+- **开发服务器端口 3000**（独立脚手架默认；嵌入 Admin 模板宿主时沿用宿主端口，Admin 模板生成的项目 dev 端口为 3000）。脚本：`dev`、`build`（`vue-tsc --noEmit && vite build`）、`typecheck`。
 - **字体**：Noto Sans SC（中文）+ Rajdhani（拉丁/数字），来自 Google Fonts。
 - **固定 1920×1080 舞台**，通过 `useScaleBoard` 信箱式缩放（非响应式）。
 - **数据分层**：基础信息静态内联，动态数据走 `IDigitalTwinApi`（GET-only、snake_case、响应无 `{code,message,data}` 信封；`VITE_MOCK_ENABLED` 字符串 `"true"`/`"false"` 切 Mock/Real——**非** `VITE_USE_MOCK`）。

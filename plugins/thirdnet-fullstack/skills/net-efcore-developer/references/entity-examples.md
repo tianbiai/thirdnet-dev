@@ -303,16 +303,17 @@ public static void ConfigureAuditFields<T>(this EntityTypeBuilder<T> builder)
     where T : class, IAuditableEntity
 {
     builder.Property(x => x.created_by).HasComment("创建人");
-    builder.Property(x => x.created_time).HasDefaultValueSql("now()").HasColumnType("timestamptz").HasComment("创建时间");
+    builder.Property(x => x.created_time).HasDefaultValueSql("now()").HasComment("创建时间");
     builder.Property(x => x.updated_by).HasComment("更新人");
-    builder.Property(x => x.updated_time).HasColumnType("timestamptz").HasComment("更新时间");
+    builder.Property(x => x.updated_time).HasComment("更新时间");
     builder.Property(x => x.remark).HasComment("备注");
 }
 ```
 
 **特点**：
 - `created_time` 有数据库默认值 `now()`，Service 层无需手动赋值
-- `created_time` / `updated_time` 列类型为 `timestamptz`（时间字段统一带时区）
+- `created_time` / `updated_time` 不显式声明列类型：Npgsql 10 默认把 `DateTime` / `DateTime?` 映射为 `timestamptz`，零配置即合规（模板源码中没有任何 `HasColumnType("timestamptz")`）
+- `updated_time` 没有默认值，更新时由 Service 层手动赋值（`updated_time = DateTime.UtcNow`）
 - `updated_by` 和 `updated_time` 可空（首次创建时无更新）
 - 只有实现 `IAuditableEntity` 的实体才能调用（泛型约束保证编译时类型安全）
 - **业务时间字段**（非审计字段）由应用层赋值时必须用 `DateTime.UtcNow`，详见主技能「核心规则 · 时间字段类型」

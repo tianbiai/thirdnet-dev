@@ -29,7 +29,8 @@ export async function request<T>(config: RequestConfig): Promise<T> {
     : ''
   // v1.8: 超时——用 AbortController 合并调用方 signal 与超时 signal，任一触发即中止。
   const ctrl = new AbortController()
-  const timer = setTimeout(() => ctrl.abort(new Error('timeout')), timeoutMs)
+  let timedOut = false
+  const timer = setTimeout(() => { timedOut = true; ctrl.abort() }, timeoutMs)
   if (signal) signal.addEventListener('abort', () => ctrl.abort((signal as AbortSignal & { reason?: unknown }).reason))
   try {
     const resp = await fetch(`${API_BASE_URL}${url}${qs}`, {
@@ -47,10 +48,11 @@ export async function request<T>(config: RequestConfig): Promise<T> {
     return resp.json() as Promise<T>
   } catch (e: unknown) {
     // 区分「调用方主动取消」与「超时/网络错误」——前者静默（调用方 onCleanup 已处理），后者抛 ApiError
+    if (e instanceof ApiError) throw e   // HTTP 错误（含状态码）原样透传，勿再包成 status=0
     if (signal?.aborted) throw e
     const name = (e as { name?: string } | null | undefined)?.name
     const message = (e as { message?: string } | null | undefined)?.message
-    if (name === 'AbortError') throw new ApiError(0, '请求超时')
+    if (timedOut || name === 'AbortError') throw new ApiError(0, '请求超时')
     throw new ApiError(0, message ?? '网络错误')
   } finally {
     clearTimeout(timer)

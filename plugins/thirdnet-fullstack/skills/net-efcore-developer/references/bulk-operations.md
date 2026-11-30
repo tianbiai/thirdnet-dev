@@ -22,7 +22,7 @@ public class MyService
     public MyService(IDbAsyncBulk bulkCopy, IConfiguration configuration)
     {
         _bulkCopy = bulkCopy;
-        _connectionString = configuration.GetConnectionString("ConnectionString")!;
+        _connectionString = configuration["ConnectionString"]!.GetConnectionStringWithAppName();
     }
 }
 ```
@@ -111,7 +111,7 @@ var users = new List<UserModel>
     new UserModel { id = 2, name = "李四", age = 30 }
 };
 await bulkCopy.InitDefaultMappings<UserModel>();
-await bulkCopy.CopyToServer(connectionString, "t_sys_user", users);
+await bulkCopy.CopyToServer(connectionString, "admin.t_sys_user", users);
 ```
 
 **注意事项**:
@@ -165,7 +165,7 @@ await bulkCopy.InitDefaultMappings<UserModel>();
 await bulkCopy.CopyToServerWithoutUniqueKey(
     connectionString,
     new List<string> { "id" },
-    "t_sys_user",
+    "admin.t_sys_user",
     users
 );
 
@@ -173,7 +173,7 @@ await bulkCopy.CopyToServerWithoutUniqueKey(
 await bulkCopy.CopyToServerWithoutUniqueKey(
     connectionString,
     new List<string> { "id", "name" },
-    "t_sys_user",
+    "admin.t_sys_user",
     users
 );
 
@@ -181,7 +181,7 @@ await bulkCopy.CopyToServerWithoutUniqueKey(
 await bulkCopy.CopyToServerWithoutUniqueKey(
     connectionString,
     new List<string> { "id" },
-    "t_sys_user",
+    "admin.t_sys_user",
     users,
     "temp_t_sys_user",
     new List<string> { "id", "name" }
@@ -191,7 +191,7 @@ await bulkCopy.CopyToServerWithoutUniqueKey(
 await bulkCopy.CopyToServerWithoutUniqueKey(
     connectionString,
     new List<string> { "id" },
-    "t_sys_user",
+    "admin.t_sys_user",
     users,
     where_extend_sql: "age > 20"
 );
@@ -244,7 +244,7 @@ await bulkCopy.InitDefaultMappings<UserModel>();
 await bulkCopy.MergeToServer(
     connectionString,
     new List<string> { "id" },
-    "t_sys_user",
+    "admin.t_sys_user",
     users
 );
 
@@ -252,7 +252,7 @@ await bulkCopy.MergeToServer(
 await bulkCopy.MergeToServer(
     connectionString,
     new List<string> { "id" },
-    "t_sys_user",
+    "admin.t_sys_user",
     users,
     insertmapping: new List<string> { "id", "name", "age" },
     updatemapping: new List<string> { "name", "age" }
@@ -262,7 +262,7 @@ await bulkCopy.MergeToServer(
 await bulkCopy.MergeToServer(
     connectionString,
     new List<string> { "id" },
-    "t_sys_user",
+    "admin.t_sys_user",
     users,
     update_extend_sql: "visit_count = visit_count + EXCLUDED.visit_count"
 );
@@ -321,7 +321,7 @@ await bulkCopy.UpdateToServer(
     connectionString,
     new List<string> { "id" },
     new List<string> { "name", "age" },
-    "t_sys_user",
+    "admin.t_sys_user",
     users
 );
 
@@ -330,7 +330,7 @@ await bulkCopy.UpdateToServer(
     connectionString,
     new List<string> { "id" },
     new List<string> { "name" },
-    "t_sys_user",
+    "admin.t_sys_user",
     users,
     update_extend_sql: "update_time = NOW()"
 );
@@ -340,7 +340,7 @@ await bulkCopy.UpdateToServer(
     connectionString,
     new List<string> { "id" },
     new List<string> { "age" },
-    "t_sys_user",
+    "admin.t_sys_user",
     users,
     where_extend_sql: "status = 'active'"
 );
@@ -348,9 +348,9 @@ await bulkCopy.UpdateToServer(
 // 复用临时表进行多次更新
 await bulkCopy.CopyToServer(connection, "t_sys_user_temp", users);
 await bulkCopy.UpdateToServer(connection, new List<string> { "id" },
-    new List<string> { "name" }, "t_sys_user", users, "t_sys_user_temp", createtemp: false);
+    new List<string> { "name" }, "admin.t_sys_user", users, "t_sys_user_temp", createtemp: false);
 await bulkCopy.UpdateToServer(connection, new List<string> { "id" },
-    new List<string> { "age" }, "t_sys_user", users, "t_sys_user_temp", createtemp: false);
+    new List<string> { "age" }, "admin.t_sys_user", users, "t_sys_user_temp", createtemp: false);
 ```
 
 ---
@@ -363,12 +363,12 @@ await bulkCopy.UpdateToServer(connection, new List<string> { "id" },
 
 ```csharp
 // 方法1：使用连接字符串（自动包含事务）
-Task MergeAndDeleteToServer<T>(string connection_string, List<string> keys,
+Task MergeAndDeleteToServer<T>(string connection_string, List<string> keys, List<string> scopeKeys,
     string targetTable, List<T> list, string tempTable = null,
     List<string> insertmapping = null, List<string> updatemapping = null,
     string update_extend_sql = null)
 // 方法2：使用已打开的数据库连接（不包含事务，需手动管理）
-Task MergeAndDeleteToServer<T>(DbConnection connection, List<string> keys,
+Task MergeAndDeleteToServer<T>(DbConnection connection, List<string> keys, List<string> scopeKeys,
     string targetTable, List<T> list, string tempTable = null,
     List<string> insertmapping = null, List<string> updatemapping = null,
     string update_extend_sql = null)
@@ -376,9 +376,10 @@ Task MergeAndDeleteToServer<T>(DbConnection connection, List<string> keys,
 
 **参数**:
 - `keys`: 用于匹配的字段列表（需要是主键或唯一约束字段）
+- `scopeKeys`: 删除孤儿记录的作用域（分区）键。非空时只删除与本次合并数据**同一作用域**内、`keys` 不匹配的记录（共享表用，避免跨分区误删）；传**空列表则全表删除孤儿**（仅适用于本服务独占的表）。通常取 `keys` 中作为分区键的列，如框架同步 `t_actionlist` 时：`keys = [domain, controller, action]`、`scopeKeys = [domain]`
 - `targetTable`: 目标表名
 - `list`: 待导入的数据列表
-- `tempTable`: 临时表名（可选，默认为 `targetTable + "_temp"`）
+- `tempTable`: 临时表名（可选，默认为去掉 schema 的表名 + `"_temp"`，如 `admin.t_sys_user` → `t_sys_user_temp`）
 - `insertmapping`: 指定插入的字段（可选）
 - `updatemapping`: 指定更新的字段（可选）
 - `update_extend_sql`: 自定义更新语句（可选）
@@ -400,10 +401,12 @@ var users = new List<UserModel>
 await bulkCopy.InitDefaultMappings<UserModel>();
 
 // 完整同步：更新 id=1 和 id=3，删除其他不在列表中的记录
+// scopeKeys 传空列表：不限制作用域，目标表中所有不在本次列表内的记录都会被删除（仅适用于本服务独占的表）
 await bulkCopy.MergeAndDeleteToServer(
     connectionString,
     new List<string> { "id" },
-    "t_sys_user",
+    new List<string>(),
+    "admin.t_sys_user",
     users
 );
 
@@ -411,7 +414,8 @@ await bulkCopy.MergeAndDeleteToServer(
 await bulkCopy.MergeAndDeleteToServer(
     connectionString,
     new List<string> { "id" },
-    "t_sys_user",
+    new List<string>(),
+    "admin.t_sys_user",
     users,
     insertmapping: new List<string> { "id", "name" },
     updatemapping: new List<string> { "name" },
@@ -429,7 +433,8 @@ using (var connection = new NpgsqlConnection(connectionString))
             await bulkCopy.MergeAndDeleteToServer(
                 connection,
                 new List<string> { "id" },
-                "t_sys_user",
+                new List<string>(),
+                "admin.t_sys_user",
                 users
             );
             await transaction.CommitAsync();
@@ -469,7 +474,7 @@ Task CreateTempTable(string tempTable, string targetTable, DbConnection connecti
 using (var connection = new NpgsqlConnection(connectionString))
 {
     await connection.OpenAsync();
-    await bulkCopy.CreateTempTable("temp_t_sys_user", "t_sys_user", connection);
+    await bulkCopy.CreateTempTable("temp_t_sys_user", "admin.t_sys_user", connection);
 }
 ```
 

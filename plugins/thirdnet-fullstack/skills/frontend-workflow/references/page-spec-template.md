@@ -89,6 +89,17 @@
 | [接口1] | GET/POST | `/api/{endpoint}/{module}/list` | `{ param_name }` | `{ field_name }` | `mock/data/{module}.ts` |
 | [接口2] | GET/POST | `/api/{endpoint}/{module}/list` | `{ param_name }` | `{ field_name }` | `mock/data/{module}.ts` |
 
+#### 加载与性能
+
+> 规则见 `frontend-workflow`「项目特定规范 → 接口调用与加载」；审查时按本节的声明对照代码。
+
+- **页面类型**：[CRUD 列表 / 表单 / 首页·仪表盘·概览 / 其他]
+- **进入页面时的业务请求数**：[N]（store 已缓存的不计；首页 / 仪表盘 / 概览类须为 1 个汇聚接口）
+- **偏离说明**：[请求数 > 1 的原因；无则填「—」]
+- **并行 / 串行**：[互不依赖的请求用 `Promise.all`；串行处写明依赖关系]
+- **复用的 store 数据**：[`useAuthStore` 的用户 / 菜单 / 权限、`useDict` 的字典 …]
+- **定时 / 轮询**：[无 / 间隔；页面隐藏、失活、卸载时如何停止]
+
 ---
 
 ## 布局与组件

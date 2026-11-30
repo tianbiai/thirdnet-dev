@@ -3,7 +3,7 @@ name: thirdnet-template-upgrade
 description: 把用 ThirdNet 模板生成的旧项目（.NET Admin/Service 后端、Vue 前端、uni-app 小程序）升级到模板最新版本——工具只做 diff 对比，由 AI 全量判定并直接升级文件（Edit/Write，不走 apply/import-merge）。当用户说"升级/更新/同步模板""模板出新版了""迁移模板项目""thirdnet-migrate"、"升级小程序"、"create-thirdnet-uniapp"、"uniapp"，或要调和自己的改动与模板变更、新版 ThirdNet 包发布后想让老项目跟随时，使用本技能。覆盖后端 `thirdnet-migrate`（dotnet 工具）与前端 `create-thirdnet-admin` / `create-thirdnet-uniapp`（npx，后者对应小程序工程 `frontend/minigram/`）。默认前后端齐升 + 内网优先（连接失败自动转外网）+ AI 直接改文件，禁止就范围/网络询问用户。
 license: MIT
 metadata:
-  version: "0.12.0"
+  version: "0.12.1"
   author: thirdnet
 ---
 
@@ -16,7 +16,7 @@ metadata:
 升级时的"**升级范围**"和"**网络源**"有固定默认值——**禁止用 `AskUserQuestion`，也禁止用文字提问去问用户这两件事**，直接按默认执行（用户反复要求过，问一次就是多余打扰）。
 
 - **范围（默认 = 前后端一起升）**：在用户工作区检测后端根（`.slnx` / `.template-manifest.json`）和前端根（`.template-version.json` / 含 admin 模板的 `package.json`）。前端根除看 `.template-version.json` 是否存在外，**按其中的 `templateIdentity` 区分模板**：`ThirdNet.Admin.Frontend` 走 `create-thirdnet-admin`，`ThirdNet.Uniapp.Minigram` 走 `create-thirdnet-uniapp`（小程序工程固定在 `frontend/minigram/`，与 `frontend/web/` 并存时两个前端各跑一遍）。检测到的每一端都升（各自跑一遍 Phase 0→4）；只检测到一端 → 只升那一端。**只有用户本轮主动说**"只升后端 / 只升前端 / 只升某一侧"才收窄——AI 不主动开口。
-- **网络源（默认 = 内网优先，不通自动转外网）**：所有 `--add-source` / `--registry` 先填内网地址；命令因**连接类错误**（超时 / 拒接 / DNS 失败 / 拉不到包）失败时，**自动换外网地址重试一次，不问用户**；重试切外网时在报告里记一句"内网不通，已切外网"。**唯一允许就网络开口的情形**：内网 + 外网都连不上——此时也优先写进升级报告（列两条地址 + 失败原因 + 走离线模式的建议），**不要用 `AskUserQuestion` 阻塞式提问**。
+- **网络源（默认 = 内网优先，不通自动转外网）**：所有 `--add-source` / `--registry` 先填内网地址；命令因**连接类错误**（超时 / 拒接 / DNS 失败 / 拉不到包）失败时，**自动换外网地址重试一次，不问用户**（前端的 `--registry` 写在子命令之后，换外网换的就是它；包名之前的 `--registry` 只管 npx 拉 CLI 本身，见 Phase 0）；重试切外网时在报告里记一句"内网不通，已切外网"。**唯一允许就网络开口的情形**：内网 + 外网都连不上——此时也优先写进升级报告（列两条地址 + 失败原因 + 走离线模式的建议），**不要用 `AskUserQuestion` 阻塞式提问**。
 
 **源地址**（NuGet / npm 内外网映射，含 npm 外网端口 **14873** 非 4873 的坑）以 [`backend-workflow` → internal-registry](../backend-workflow/references/internal-registry.md) 为唯一源，本技能不重复罗列。
 
@@ -72,9 +72,9 @@ dotnet tool list -g | grep -i migrate
 
 更轻的等价做法：`dotnet tool update -g ThirdNet.Migrate --add-source <NuGet源>`。
 
-**前端（npx，无持久安装）**——`npx --registry <npm源> create-thirdnet-admin@latest <cmd>`（管理后台）与 `npx --registry <npm源> create-thirdnet-uniapp@latest <cmd>`（小程序）每次从 registry 拉最新（`<npm源>` 取自 [internal-registry](../backend-workflow/references/internal-registry.md)，内网先、失败换外网；本机 npm 已指向私有源时 `--registry` 可省略）。
+**前端（npx，无持久安装）**——`npx create-thirdnet-admin@latest <cmd> --registry <npm源>`（管理后台）与 `npx create-thirdnet-uniapp@latest <cmd> --registry <npm源>`（小程序）每次从 registry 拉最新（`<npm源>` 取自 [internal-registry](../backend-workflow/references/internal-registry.md)，内网先、失败换外网）。**`--registry` 必须写在子命令之后**——CLI 只解析子命令之后的参数，写在包名**之前**的 `--registry` 只告诉 npx 去哪拉 CLI 本身，不会传给 CLI。因此内网不通换外网时，换的是子命令之后的 `--registry`；只改包名之前的地址（`npx --registry <外网地址> create-thirdnet-admin@latest <cmd>`）时，CLI 下载模板仍走包内默认的内网地址，重试照样失败。若 npx 这一步就拉不到 CLI（本机 npm 配置指向的源不通），再在包名前补一个 `--registry <外网地址>`。
 - 若曾 `npm i -g create-thirdnet-admin` / `create-thirdnet-uniapp`，先 `npm uninstall -g` 清掉全局旧版，避免 npx 命中缓存。
-- 前端命令**必须在对应前端项目目录内**运行（`frontend/web/` 或 `frontend/minigram/`）。生成的项目**不带 `.npmrc`**，不会自动指向私有源——所以命令里显式带 `--registry`（或依赖本机 npm 配置）。
+- 前端命令**必须在对应前端项目目录内**运行（`frontend/web/` 或 `frontend/minigram/`）。生成的项目**不带 `.npmrc`**，不会自动指向私有源——所以子命令之后显式带 `--registry`（CLI 不读本机 npm 配置，省略时用包内默认的内网地址）。
 
 ### Phase 1 — 对比（工具的唯一职责）
 
@@ -86,30 +86,30 @@ thirdnet-migrate check     # 查最新版 + 当前清单状态
 thirdnet-migrate diff      # 预览差异，按 6 态分组 + 每文件建议（AI 判定的主输入）
 
 # 前端·管理后台（cd 进 frontend/web/）
-npx --registry <npm源> create-thirdnet-admin@latest check
-npx --registry <npm源> create-thirdnet-admin@latest diff
+npx create-thirdnet-admin@latest check --registry <npm源>
+npx create-thirdnet-admin@latest diff --registry <npm源>
 
 # 前端·小程序（cd 进 frontend/minigram/）
-npx --registry <npm源> create-thirdnet-uniapp@latest check
-npx --registry <npm源> create-thirdnet-uniapp@latest diff
+npx create-thirdnet-uniapp@latest check --registry <npm源>
+npx create-thirdnet-uniapp@latest diff --registry <npm源>
 ```
 
 **需要 3-way 素材时**（对 Conflict / brand 文件做语义合并，AI 要读 base/mine/theirs）：
 
 ```bash
 thirdnet-migrate export-merge -o ./.tw          # 后端
-npx --registry <npm源> create-thirdnet-admin@latest export-merge -o ./.tw --include-override    # 管理后台：带 --include-override 把 package.json 等 brand 文件也导出
-npx --registry <npm源> create-thirdnet-uniapp@latest export-merge -o ./.tw --include-override   # 小程序：同样必须带 --include-override
+npx create-thirdnet-admin@latest export-merge -o ./.tw --include-override --registry <npm源>    # 管理后台：带 --include-override 把 package.json 等 brand 文件也导出
+npx create-thirdnet-uniapp@latest export-merge -o ./.tw --include-override --registry <npm源>   # 小程序：同样必须带 --include-override
 ```
 
 `export-merge` 也属于"出对比素材"——它把 base/mine/theirs 落成可读文件供 AI 读，但 **AI 不写它的 `merged`/`declined`，也不跑 `import-merge`**（AI 直接改项目文件，见 Phase 3）。
 
 **小程序的 override 文件**是 `package.json`、`src/pages.json`、`src/manifest.json`、`src/config/brand.ts`（`pages.json` 每个项目都会改，按 override 处理最安全）；不带 `--include-override` 时它们的差异不会导出，所以小程序的 `export-merge` 必须带该参数。
 
-**边缘情况**：后端若报缺 `.template-manifest.json`（项目早于清单机制），先跑一次 `thirdnet-migrate init-manifest` 生成清单（不动业务文件），再继续。
+**边缘情况**：后端若报缺 `.template-manifest.json`（项目早于清单机制；此时 `check` / `diff` 会提示"运行 init-manifest"），**不要跑 `init-manifest`，直接继续 `diff`**——无清单时 `diff` 会按 `.template-version.json` 记录的当前版本下载旧模板 nupkg 作基线，分类依然准确。`init-manifest` 是把目标模板（默认最新版）的内容哈希写成新基线：此刻跑它等于宣称"项目已在最新版"，待升级的模板变更会全部判成 `UserOnly`（你的定制、保留不动），升级变成空转，也不再有 Conflict 触发下面的强制门。若确实要给项目建清单，用 `thirdnet-migrate init-manifest -v <项目当前所处的模板版本>`（即 `.template-version.json` 的 `templateVersion`）作基线，且**绝不在一次升级的 `diff` 与合并之间跑**；升级收尾的重算见 Phase 3 第 4 步。
 
 **异常冲突强制门（diff 后必查）**：若 `diff` 报告的 Conflict 文件**数量异常多**，且大多是你没印象改过的框架/配置文件（`Program.cs`、`Startup.cs`、`*DbContext.cs`、`appsettings*`、`_GlobalVibeUsings.cs` 等），先别往下走——这通常是占位符/命名空间未正确替换或基线缺失导致大面积 2-way 降级的信号。排查：
-1. `.template-manifest.json`（后端）/ `.template-version.json`（前端）是否存在，`templateIdentity` 是否与目标模板一致（后端缺清单先跑 `init-manifest`；前端管理后台应为 `ThirdNet.Admin.Frontend`、小程序应为 `ThirdNet.Uniapp.Minigram`）
+1. `.template-manifest.json`（后端）/ `.template-version.json`（前端）是否存在，`templateIdentity` 是否与目标模板一致（后端缺清单**不要**跑 `init-manifest`——无清单时 `diff` 自会按标记版本下载旧版 nupkg 作基线；标记缺失或版本对不上基线时才降级 2-way，用 `--base-nupkg` 指定旧版包；前端管理后台应为 `ThirdNet.Admin.Frontend`、小程序应为 `ThirdNet.Uniapp.Minigram`）
 2. 命名空间/项目名占位符是否在 diff 里大面积未替换
 3. 是否因缺 `--base-nupkg` / 旧版 tgz 而整体降级 2-way
 
@@ -156,7 +156,7 @@ AI 读 Phase 1 的 `diff` 输出（必要时读 `.tw/units/*/` 的 base/mine/the
    - `keep-user`：跳过，不改
    - `flag-with-plan`：**不写该文件**，但把它的冲突两侧代码 + 双方逻辑 + 合并建议整理好，留到 Phase 4 报告「待人工决策的冲突」呈现
    - `flag-human`：不动，记入 Phase 4 报告
-4. **更新版本标记**：有文件落地后，AI 更新版本标记——前端（管理后台与小程序相同）改 `.template-version.json` 的 `templateVersion`；后端改 `.template-manifest.json` 的 `targetTemplateVersion`，并跑 `thirdnet-migrate init-manifest` 重算清单避免漂移。
+4. **更新版本标记**：有文件落地后，AI 更新版本标记——前端（管理后台与小程序相同）改 `.template-version.json` 的 `templateVersion`；后端改的同样是 `.template-version.json` 的 `templateVersion`（工具只从这个文件读当前版本，`templateIdentity` / `sourceName` 不动；`.template-manifest.json` 里并没有 `targetTemplateVersion`，该键只存在于 `export-merge` 工作目录的 `manifest.json`），值 = 本次实际升到的模板版本；然后跑 `thirdnet-migrate init-manifest`（用 `--version` 升到指定版本时带 `-v <同一版本>`）以目标模板为基线重算 `.template-manifest.json`，避免清单版本与标记版本漂移——`init-manifest` 只写清单、**不会**更新 `.template-version.json`，标记必须由 AI 自己改。两步都做完后 `thirdnet-migrate check` 应显示"当前已是最新版本"，且不再有"清单版本…与标记版本…不一致"的告警。
 5. **不删文件**：`Deleted` 态只 `flag-human` 提示，AI 不删用户文件。
 6. **不自动提交**：agent 不执行 `git commit` / `svn commit`；用户审阅报告后自行落库。
 
@@ -188,12 +188,12 @@ dotnet build                           # 编译通过
 dotnet test                            # 测试通过
 
 # 前端·管理后台（frontend/web/）
-npx --registry <npm源> create-thirdnet-admin@latest check
+npx create-thirdnet-admin@latest check --registry <npm源>
 npm run build                          # vue-tsc + vite 构建通过
 npm test                               # Vitest 通过
 
 # 前端·小程序（frontend/minigram/）
-npx --registry <npm源> create-thirdnet-uniapp@latest check
+npx create-thirdnet-uniapp@latest check --registry <npm源>
 npm run type-check                     # vue-tsc --noEmit 0 错误
 npm run build:h5 && npm run build:mp-weixin   # 双端构建通过
 ```

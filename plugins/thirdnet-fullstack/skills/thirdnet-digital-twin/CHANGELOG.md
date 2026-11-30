@@ -4,6 +4,10 @@
 
 ---
 
+## v2.33.2（2026-11-29）
+
+`assets/api/request.ts`：`catch` 不再把自身抛出的 `ApiError` 重新包成状态码 0（HTTP 错误码恢复透传，超时改用标记判定）；`SKILL.md` 中 Admin 模板宿主的 dev 端口更正为 3000。生成逻辑不变。
+
 ## v2.33.1（2026-11-28）
 
 `vue-best-practices` / `frontend-design` 改为外部插件技能后，技能调用名与缺失时的处理说明同步更新；生成逻辑不变。

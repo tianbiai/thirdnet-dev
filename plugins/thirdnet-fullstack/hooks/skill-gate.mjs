@@ -200,16 +200,19 @@ const EXTERNAL_HINT = '其中外部技能由插件市场提供，调用名为 `�
 
 // ---- 路径 → 必需技能（与 backend-workflow / frontend-workflow 技能路由表对齐）----
 // 后端：Controller/Service/DTO/DI 注册（Startup.cs 第 9 步）→ net-api-developer；cache/job 匹配收紧为目录段或文件名后缀，避免子串误命中（如 *.Cache.csproj）
+// 补齐模板真实文件的落点（原先不命中任何关键字、可零技能写入）：Filters/ 与 Hosting/（过滤器、启动期校验等宿主层）→ net-api-developer；
+// App 认证过滤器（AppAuthGate / AppUserActive / ManagerUserTypeGuard）、菜单对账 MenuSync（RBAC 菜单）→ net-auth；
+// MigrateHelper / SeedData / ConfigSync / DeptNameUniquenessGuard（迁移与启动期数据对账）→ net-efcore-developer
 function requiredBackendSkills(p) {
   const s = norm(p).toLowerCase();
   const out = new Set();
   if (/program\.cs$/.test(s)) out.add('net-microservice-generator');
-  if (s.includes('controller') || ['services/', 'dtos/'].some(k => s.includes(k)) || /startup\.cs$/.test(s)) out.add('net-api-developer');
-  if (['models/', 'configurations/', 'dbcontext', 'migrations', 'sqlgroup', 'groupquery', 'wherequerytype', 'bulkcopy'].some(k => s.includes(k))) out.add('net-efcore-developer');
-  if (['auth/', 'crypto', 'signer', 'passwordhasher', 'jwt', 'permissionauthorize', 'rolemenu'].some(k => s.includes(k))) out.add('net-auth');
+  if (s.includes('controller') || ['services/', 'dtos/', 'filters/', 'hosting/'].some(k => s.includes(k)) || /startup\.cs$/.test(s)) out.add('net-api-developer');
+  if (['models/', 'configurations/', 'dbcontext', 'migrations', 'sqlgroup', 'groupquery', 'wherequerytype', 'bulkcopy', 'migratehelper', 'seeddata', 'deptnameuniquenessguard', 'configsync'].some(k => s.includes(k))) out.add('net-efcore-developer');
+  if (['auth/', 'crypto', 'signer', 'passwordhasher', 'jwt', 'permissionauthorize', 'rolemenu', 'appauthgate', 'appuseractive', 'usertypeguard', 'menusync'].some(k => s.includes(k))) out.add('net-auth');
   if (s.includes('cache/') || /cache\.cs$/.test(s)) out.add('net-cache-use');
   if (/(jobs?|tasks?|workers?)\//.test(s) || /(job|task|worker)\.cs$/.test(s)) out.add('net-background-job');
-  if (['enums/', 'systemdict', 'enummeta'].some(k => s.includes(k))) out.add('net-enum-dict');
+  if (['enums/', 'systemdict', 'systemenumdict', 'enummeta'].some(k => s.includes(k))) out.add('net-enum-dict');
   return [...out];
 }
 
@@ -382,7 +385,7 @@ function main() {
       }
       if (/DbContext\.cs$/i.test(p)) {
         if (/OnModelCreating/.test(content) && /modelBuilder\.Entity</.test(content) && !/ApplyConfiguration</.test(content)) msgs.push('EF 规范：DbContext 的 OnModelCreating 应通过 ApplyConfiguration<> 注册实体配置，而非直接内联映射。');
-        if (/modelBuilder\.Entity</.test(content) && !/xmin|timestamptz/i.test(content)) msgs.push('EF 规范：Fluent API 链式调用应拆分到独立 Configuration 文件（xmin 并发令牌全局注册、timestamptz 全局约定等框架级循环除外）。');
+        if (/modelBuilder\.Entity</.test(content) && !/xmin|timestamptz/i.test(content)) msgs.push('EF 规范：Fluent API 链式调用应拆分到独立 Configuration 文件（xmin 并发令牌全局注册等框架级循环，以及仅遗留库才用的可选 timestamptz 全局循环除外）。');
       }
       const modelFile = /(^|\/)models\//.test(p.toLowerCase()) || /model\.cs$/i.test(p);
       if (modelFile && /\[\s*(Table|Column|Key|MaxLength|Required|StringLength)\s*\(/.test(content) && !/\[\s*DbBulk/.test(content)) {

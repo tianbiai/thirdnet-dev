@@ -21,7 +21,7 @@
 | View 模型 `View` 后缀（`UserView`），无 Fluent 配置 | `net-efcore-developer` | `View/*.cs` 以 `View` 结尾，无对应 `IEntityTypeConfiguration<>` |
 | 缓存键 `const string` 于 `AdminCacheKeys`，格式 `admin.{module}.{id}` 全小写点分 | `net-cache-use` | 键常量匹配 `^admin\.[a-z_]+(\.[a-z_0-9]+)*$` |
 | 表名 `t_` + snake_case；索引名 `idx_xxx` | `net-efcore-developer` | `ToTable("...")` 参数匹配 `^t_[a-z_]+$` |
-| 权限串格式 `module:entity:action`（module 常见 `sys`/`api`/`monitor`（框架域）+ 业务模块自定义前缀（如 `biz`），以项目实际 `[PermissionAuthorize]`/`t_sys_menu` 为准） | `net-auth` | `[PermissionAuthorize("...")]` 参数匹配 `^[a-z_]+:[a-z_]+:[a-z_]+$` |
+| 权限串格式 `module:entity:action`（module 常见 `sys`/`api`/`app`（框架域）+ 业务模块自定义前缀（如 `biz`），以项目实际 `[PermissionAuthorize]`/`t_sys_menu` 为准） | `net-auth` | `[PermissionAuthorize("...")]` 参数匹配 `^[a-z_]+:[a-z_]+:[a-z_]+$` |
 | 枚举单文件，`[SystemDict("snake_type","中文名")]` + 成员 `[EnumMeta("中文")]` 显式值从 0 | `net-enum-dict` | `Common/Enums/` 一文件一枚举；`[SystemDict]` 首参匹配 `^[a-z_]+$` |
 | 一文件一类型（class/enum/interface） | `backend-workflow` | 单 `.cs` 顶级类型声明数 ≤ 1（排除 Designer/ModelSnapshot） |
 
@@ -51,8 +51,8 @@
 | 主键 `public long id`，`builder.HasKey(x=>x.id)` | `net-efcore-developer` | 每实体一个 `long id` |
 | **不创建外键**，用 `long xxx_id` 列 + 复合唯一索引关联 | `net-efcore-developer` | 无 `HasOne`/`HasMany`/`HasForeignKey` |
 | 字符串不设 `HasMaxLength`，默认映射 `text` | `net-efcore-developer` | grep `.HasMaxLength(` → 命中即违例（除非有明确业务约束） |
-| `IAuditableEntity` 5 审计字段（`created_by`/`created_time`/`updated_by`/`updated_time`/`remark`），`ConfigureAuditFields()`；`created_time`/`updated_time` 用 `HasDefaultValueSql("now()")`；中间表/日志表例外 | `net-efcore-developer` | 审计实体 5 字段齐全且可空性正确 |
-| **时间类型**：所有 `DateTime`/`DateTime?` 映射 `timestamptz`（`OnModelCreating` 全局循环 或 逐列 `.HasColumnType("timestamptz")`） | `net-efcore-developer` | `OnModelCreating` 有全局 timestamptz 循环 或 每个时间属性显式标注 |
+| `IAuditableEntity` 5 审计字段（`created_by`/`created_time`/`updated_by`/`updated_time`/`remark`），`ConfigureAuditFields()`；仅 `created_time` 用 `HasDefaultValueSql("now()")`，`updated_time` 无默认值、更新时由 Service 层赋值；中间表/日志表例外 | `net-efcore-developer` | 审计实体 5 字段齐全且可空性正确；更新路径有 `updated_time = DateTime.UtcNow` |
+| **时间类型**：Npgsql 10 默认把 `DateTime`/`DateTime?` 映射为 `timestamptz`，无需列类型配置；**禁**显式配置成 `timestamp without time zone`（模板无全局循环、也不逐列标注） | `net-efcore-developer` | 无 `timestamp without time zone` 列类型声明；不要求全局循环或逐列标注 |
 | **时间赋值**：应用层用 `DateTime.UtcNow`，**禁** `DateTime.Now`（`timestamptz` 要求 `Kind==Utc`，否则 Npgsql 抛 `InvalidCastException`） | `net-efcore-developer` | grep Service/Handler 中 `DateTime.Now` → 命中即 Critical |
 | 数据范围过滤列（`dept_id` 等）**必建索引**；jsonb/array 用 GIN | `net-auth` / `net-efcore-developer` | 含 `dept_id` 属性的实体有 `HasIndex(x=>x.dept_id)` |
 | DbContext 用 `AddPooledDbContextFactory`，经 `IDbContextFactory<>` + `await using`，**禁**直接注入 `DbContext` | `net-efcore-developer` | 构造参数为 `IDbContextFactory<>`，无裸 `AdminDbContext` |
@@ -73,7 +73,7 @@
 | JWT claim 名固定：`user_id`(long)/`dept_id`/`admin_roles`/`name` | `net-auth` | `User.FindFirst("user_id")` 等 |
 | Admin **必须**注册 `IAccountValidator`；Service **不**注册 | `net-auth` / `net-microservice-generator` | Admin Startup 有注册，Service 无 |
 | `[PermissionAuthorize("m:e:a")]` 走角色权限；`[ProviderAuthorize("scope")]` 读 scope claim | `net-auth` | 特性参数格式正确，未混用 |
-| Admin `Program.cs` 调 `InitializePermissionCatalogTableAsync()`；Service **不**调 | `net-auth` / `net-microservice-generator` | Admin 有调用，Service 只有同步 `InitializeDatabases()` |
+| Admin `Program.cs` 调 `InitializePermissionCatalogTableAsync()`；Service **不**调 | `net-auth` / `net-microservice-generator` | Admin 有调用，Service 只调 `InitializeDatabasesAsync()`（迁移 ServiceDbContext + 菜单对账） |
 | Token 失效用 `UserCacheInvalidation.InvalidateUserAuthAsync(...)`，**禁**直接 `_tokenCache.SetTokenInvalidationTime` | `net-auth` / `net-cache-use` | grep `_tokenCache.SetTokenInvalidationTime` → 命中即违例 |
 | Service **不**注册 `OperLogFilter`、端点**不**加 `[OperLog]`（操作日志统一由 Admin 处理） | `net-microservice-generator` | Service 控制器无 `[OperLog]` |
 | 数据权限走应用层（`DeptFilterHelper` + `OperatorContext`），**禁** Postgres RLS | `net-auth` / `net-efcore-developer` | 用 `OperatorContext`，无 RLS |
@@ -86,7 +86,7 @@
 |------|------|----------|
 | 缓存域三区域：`Reader`(public virtual)/`Remove`(public virtual)/`Query`(private, `SqlQueryRaw`)，继承 `RedisCacheManager` | `net-cache-use` | 类含三区域、可见性正确 |
 | TTL 参数类型：`GetSingle`/`AddOrUpdate`/`RemoveSingle` 用 `TimeSpan?`；`GetMultiple`/`AddOrUpdateMultiple` 用 `DateTimeOffset?` | `net-cache-use` | 方法签名匹配 |
-| TTL 取值符合数据类型（用户/权限 8h、引用数据 24h、token 7d、会话 10min、验证码 5min、在线 540s、`AppItemCache` 30min、`AppUserTagCache` 2min） | `net-cache-use` | TTL 常量与表一致 |
+| TTL 取值符合数据类型（用户/权限 8h、引用数据 24h、token 7d、会话 10min、验证码 5min、在线 540s、`AppItemCache` 30min、`AppUserTagCache` 2min、首页/仪表盘聚合结果 30 秒–5 分钟） | `net-cache-use` | TTL 常量与表一致 |
 | 全部 Singleton，注册于 `AddAdminCacheServices()` | `net-cache-use` | `AddSingleton<XxxCache>()`，非 Scoped/Transient |
 | Cache-Aside「变更后删除」：`SaveChangesAsync` → `RemoveXxx`；多键用 `RemoveMultiple`/`GetMultiple`，**禁**循环 `RemoveSingle` | `net-cache-use` | 变更方法在 SaveChanges 后 Remove；无循环单键 |
 | 单实体单 View + 单 key，**禁** `BriefView`+`DetailView` 拆 key | `net-cache-use` | 每实体一个 `{Entity}View` |
@@ -120,7 +120,7 @@
 | 业务分支判断（`if`/`switch`/`Where`/三元）用枚举成员或 `(int)枚举成员`，**禁**裸数字比较字典字段；原生 SQL 用 `{(int)枚举}` 内插或行内注释标注 | `net-enum-dict` | 无 `status == 0` 式魔法数字判断（SQL 值有枚举出处） |
 | 后台任务继承 `BackgroundRunner`（设 `SleepTime`/`Name`，实现 `Check`+`WorkAsync`） | `net-background-job` | 任务类 derive `BackgroundRunner` |
 | `BackgroundRunner` 为 Singleton，通过 `IServiceScopeFactory` 取 Scoped 服务，**禁**直接注入 `DbContext` | `net-background-job` | 构造参数含 `IServiceScopeFactory` |
-| 内置任务（`DatabaseOperLogLogger`/`OnlineUserHeartbeatLogger`/`VisitLogCleanupRunner`）**不重复注册** | `net-background-job` | 业务代码无重复 `AddHostedService<...>` |
+| 内置任务（`DatabaseOperLogLogger`/`OnlineUserHeartbeatLogger`/`AppTrackWriter`/`AppUserHeartbeatLogger`/`AppTrackAggregateJob`，及框架的 `VisitLogCleanupRunner`/`NpgsqlVisitLogRunner`）**不重复注册** | `net-background-job` | 业务代码无重复 `AddHostedService<...>` |
 
 ---
 
@@ -192,8 +192,9 @@
 | `phone_bound=true` 绝不渲染 `getPhoneNumber`（收费组件至多一次）；绑定入口仅在应用启用 `wechat_phone` 且仅微信小程序端渲染 | `uniapp-template-setup` | 登录页 / 我的页模板分支（模板源码仓库内有锚定测试 loginPage LP-001/002、minePage MINE-004~008；生成项目不分发这些测试，按行为描述核对） |
 | web-view 只放行 https 且命中 `config/webviewAllowlist.ts`（`isAllowedWebUrl`）；host 提取排除反斜杠 | `uniapp-template-setup` | webview 包装页渲染前校验（模板源码仓库内有锚定测试 webviewAllowlist WV-004/005；生成项目按行为描述核对） |
 | Mock 专属文案（帮助入口、演示面板）有 `MOCK_ENABLED` 守卫，生产构建剥离 | `uniapp-template-setup` / mock-stripping | 帮助入口 / demo-panel 带 `v-if="MOCK_ENABLED"` |
-| `.env` 与 `.env.production` 不含演示凭据（演示凭据只在 `.env.development` / `.env.prototype`）；真实凭据写 `.env.local` | `uniapp-template-setup` | 两个文件的 `VITE_APP_KEY=` / `VITE_APP_SECRET=` 为空 |
+| `.env` 与 `.env.production` 不含演示凭据（演示凭据只在 `.env.development` / `.env.prototype`）；真实凭据写 `.env.development.local` / `.env.production.local`（`.env.local` 会被 mode 文件盖掉，不生效） | `uniapp-template-setup` | 两个文件的 `VITE_APP_KEY=` / `VITE_APP_SECRET=` 为空 |
 | 发布构建命令不带 `:proto`（`--mode prototype` 产出全 Mock 演示包） | `uniapp-template-setup` | 发布流水线用 `build:h5` / `build:mp-weixin` |
+| 新增页面首屏要多块数据时用一个聚合接口（门户 `home/init` 为范本），互不依赖的请求并行，不重复请求 store 已有数据 | `uniapp-template-setup` / `frontend-workflow` | 数 `onShow` / `onLoad` 里的业务请求（内置 8 页受保护，不查） |
 
 ---
 
@@ -231,16 +232,46 @@
 
 ## E. 性能
 
+> **定级口径**：本节只对**本次新写或改动的代码**定级。模板内置受保护模块的存量写法（如数据分析页串行请求、`AppHomeService` 顺序取数）不按本节定级，在报告里记为已知存量（Info）。页面 spec 写于本节规则生效之前、没有「加载与性能」小节时，缺声明记 Minor；代码实际违规才按下列检查方法定级。
+
+### E1. 接口调用与加载
+
 | 检查点 | 来源 | 检查方法 |
 |--------|------|----------|
-| N+1 查询（循环内查询 / 未用 `Include` 替代的应用层批量） | 通用准则 | 审查 Service 查询循环 |
+| 首页 / 仪表盘 / 概览页未用汇聚接口：进入页面发出多个业务请求，或后端为同一页面提供了多个独立取数端点 | `frontend-workflow` / `net-api-developer` | 数页面初始加载（`onMounted` / `onActivated`）里的业务请求（store 已缓存的不计）；对照页面 spec「加载与性能」声明的数量与偏离说明。`thirdnet-digital-twin` 生成的场景页豁免 |
+| 请求瀑布：互不依赖的初始请求串行 `await` | `frontend-workflow` | 初始加载函数内连续 `await`，后一请求的参数不依赖前一响应 |
+| 重复请求：页面另发请求取 store 已有的用户 / 菜单 / 权限 / 字典；同页同一数据多次请求未共享 Promise | `frontend-workflow` / `vue-enum-dict` | 页面对 `authApi.getCurrentUser`、字典接口的直接调用；同一数据的多个调用点 |
+| 定时 / 轮询请求未在页面隐藏、失活、卸载时停止 | `frontend-workflow` | `setInterval` / 递归 `setTimeout` 的清理位置；spec 未记录的轮询 |
+| 一次性拉取并渲染大量行（模板无虚拟滚动） | `frontend-workflow` / `admin-template-setup` | 列表是否经 `useCrudTable` / 服务端分页；是否把 `page_size` 顶格取 1000 当全量用 |
+| 重型库静态进入口 / 布局；绕过 `useECharts` 整包引入 `echarts` | `frontend-workflow` | `main.ts` / `App.vue` / `layouts/` / `router/` 的静态 import；`from 'echarts'` |
+| 小程序新增页面首屏多块数据未用聚合接口、互不依赖的请求串行 | `uniapp-template-setup` | 同上两行，范围为 `src/pages/` 新增页面（内置 8 页受保护，不查） |
+
+### E2. 查询与缓存
+
+| 检查点 | 来源 | 检查方法 |
+|--------|------|----------|
+| N+1 查询：循环内查询；列表补充字段未按当页 id 批量取（应用层批量：`GetMultiple` / `= ANY`） | 通用准则 / `net-cache-use` | 循环内 `await` 查询；逐行取姓名 / 标签 |
 | 只读查询未加 `AsNoTracking()` | `net-efcore-developer` | 查询路径用 AsNoTracking |
+| 未先投影再分页；存在性判断用 `FirstOrDefaultAsync` / `CountAsync` 而非 `AnyAsync` | `net-api-developer` | `Skip` / `ToPageListAsync` 之前无 `Select`；grep `FirstOrDefaultAsync(...) != null`、`CountAsync() > 0` |
+| **应用层现算**：对未限制行数的数据集 `ToListAsync()` 后内存 `GroupBy` / `Sum` / `Distinct`，或先拉全表再内存过滤 | `net-efcore-developer` | 看被聚合的集合是否已被分页 / 当页 id / 小表字典限定；未限定的应改为原生 SQL（`SqlQueryRaw`）/ 分组查询构建器 / CTE |
+| 统计查询拆成多条 SQL 后在内存拼接（能一条语句完成） | `net-efcore-developer` | Minor：建议合并 |
 | 缺索引：`dept_id` 等过滤列、jsonb/array 未建 GIN | `net-auth` / `net-efcore-developer` | 实体配置有对应 `HasIndex` |
 | 缓存误用：`BriefView`+`DetailView` 拆 key、循环 `RemoveSingle`/`GetSingle` 多键 | `net-cache-use` | 单 View 单 key；多键用 Multiple |
+| **引用数据在请求路径上直接查库**：字典 / 配置 / 权限 / 菜单 / 部门等未走内置缓存域（管理该数据本身的 CRUD 端点除外） | `net-cache-use` | Service 读取路径中出现对这些表的直接查询；应改为注入对应 `*Cache` |
+| 同一请求内重复读取（多次查同一用户 / 部门 / 权限，未经 `OperatorContext`） | `net-cache-use` / `net-api-developer` | 同一请求调用链里对同一数据的多次查询；Minor |
+| 汇聚结果未缓存或缓存越界：未做短 TTL 缓存；按用户 / 部门范围不同的结果共用一个 key；并行取数共用同一 `DbContext` | `net-cache-use` / `net-api-developer` | 聚合 Service 是否经 `*Cache.GetXxx` + TTL；key 是否含范围标识；`Task.WhenAll` 内各任务是否各建 DbContext |
+| 缓存穿透：可能不存在且高频查询的键，`GetSingle` 回源得 null 不缓存 | `net-cache-use` | Query 可能返回 null 的键是否有哨兵处理（参照 `ConfigCache`） |
 | 分页缺失或页大小无上限（`page_size` 应 1-1000） | `net-api-developer` | 用 `ToPageListAsync`，PageQueryDto 限制生效 |
+
+### E3. 请求路径与后台任务
+
+| 检查点 | 来源 | 检查方法 |
+|--------|------|----------|
 | 批量写用 `SaveChanges` 循环而非 `IDbAsyncBulk`/CTE | `net-efcore-developer` | 大批量用 BulkCopy 或 CTE |
 | 大表全表扫描 / `SELECT *` / 缺 `WHERE` | 通用准则 | 审查 SQL 与查询 |
-| 前端：列表未分页、未做虚拟滚动的大表、未防抖的搜索 | `frontend-workflow` | 列表有分页；搜索有防抖 |
+| **请求路径内大批量处理**：超过 1000 行的写入 / 导入 / 同步、循环调用外部接口 | `net-background-job` | Controller / Service 请求调用链里的循环写库、循环外部调用；应移交后台任务 |
+| **非关键数据在请求内逐条写库**：日志 / 埋点 / 审计 / 行为轨迹每请求一次 `INSERT` | `net-background-job` | 这类数据是否只调用批量写入器入队（Singleton + `BackgroundRunner` 批量 `CopyToServer`） |
+| **统计接口现算**：请求时跨多行多表聚合而非读预聚合表 | `net-background-job` / `net-cache-use` | 统计类端点的 SQL；应改为后台任务定时汇总 + 读汇总表 |
 
 ---
 
@@ -292,3 +323,10 @@
 11. 手写分页 / 直接 `el-pagination` → **Major**
 12. 批量操作后未删缓存 → **Major**（脏数据）
 13. 唯一键写入未用 `SaveChangesWithUniqueGuardAsync`（裸 `DbUpdateException` 冒泡成 500 / 手写 `IsUniqueViolation` catch）→ **Major**
+14. 首页 / 仪表盘 / 概览页进入时发多个业务请求，且页面 spec 无偏离说明 → **Major**（`thirdnet-digital-twin` 生成的场景页豁免）
+15. 互不依赖的初始请求串行瀑布 → **Major**
+16. 引用数据（字典 / 配置 / 权限 / 菜单 / 部门等）在请求路径上直接查库，未走缓存域 → **Major**
+17. 请求路径内循环写库 / 循环调用外部接口 / 超过 1000 行的批量处理 / 日志·埋点·审计类数据在请求内逐条写库 → **Major**
+18. 对未限制行数的数据集 `ToListAsync()` 后在应用层聚合（`GroupBy` / `Sum` / `Distinct`）→ **Major**
+
+> 14–18 只对本次新写或改动的代码定级；模板内置模块的存量写法记为已知存量（Info），见「E. 性能」前的定级口径。

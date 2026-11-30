@@ -7,7 +7,7 @@ description: >
   "backend"、"开发流程"时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.5.1"
+  version: "1.6.0"
   author: thirdnet
 ---
 
@@ -83,7 +83,7 @@ metadata:
 
 核心命令：`dotnet new thirdnet-admin -n {ProjectName} -o {ProjectName}.Admin`（在 `backend/` 目录内执行），随后按解决方案文件夹归集 `.slnx`（Admin 层 / Tools 层，`--include-references:false`）、配置双库连接串、执行 EF 迁移、运行、（默认开启可跳过）装配 Postgres MCP。**完整 8 步命令、slnx 归集参数与生成产物结构树见 [project-creation](references/project-creation.md)（用 Read 打开）。**
 
-> ⚠️ 模板生成的 `appsettings.json` 仅含占位符、无可运行默认值：执行 `dotnet ef database update` / `dotnet run` 前，需由用户在 `backend/{ProjectName}.Admin/Admin/{ProjectName}.Admin.APIService/appsettings.json` 填入真实 PostgreSQL / Redis / SM2 配置（完整警示见「需求澄清 → Admin 模板项目创建」）。
+> ⚠️ 模板生成的 `appsettings.json` 仅含占位符、无可运行默认值：执行 `dotnet ef database update` / `dotnet run` 前，需由用户在 `backend/{ProjectName}.Admin/Admin/{ProjectName}.Admin.APIService/appsettings.json` 填入真实 PostgreSQL / Redis / SM2 配置及 `CryptoOptions`（`sm4_key`/`sm3_pepper`，启动必需——占位串未替换会被启动守卫直接拒绝）（完整警示见「需求澄清 → Admin 模板项目创建」）。
 
 ### 创建 Service 微服务项目
 
@@ -111,10 +111,9 @@ Admin 项目的 Program.cs 和 Startup.cs 遵循固定的启动模式和 10 步 
 2. 数据库迁移
    └── dotnet ef migrations add AddNotice --project Database --startup-project APIService
 
-3. 缓存层 — thirdnet-fullstack:net-cache-use
-   ├── 创建 View 模型（如 NoticeView）
-   ├── 创建 Cache 域（如 NoticeCache : RedisCacheManager）
-   └── 注册 Singleton
+3. 缓存层 — thirdnet-fullstack:net-cache-use（是否新建缓存域按该技能「缓存决策」判定）
+   ├── 引用数据 / 读多写少的热点实体 / 首页汇聚结果：创建 View 模型（如 NoticeView）+ Cache 域（如 NoticeCache : RedisCacheManager），注册 Singleton
+   └── 低频的一次性查询可不建缓存，并在 spec「性能优化 → 缓存决策」写明
 
 4. DTO 层 — thirdnet-fullstack:net-api-developer
    └── 按端类型放在 DTOs/{Manager,App,Cockpit,Third}/<模块>/：QueryManagerMap、CreateManagerMap、UpdateManagerMap、ItemManagerMap、DetailManagerMap（跨端共用放 DTOs/Shared/，类名无端段；Cockpit 按需）
@@ -140,21 +139,21 @@ Admin 项目的 Program.cs 和 Startup.cs 遵循固定的启动模式和 10 步 
 |---------|-------------|
 | 创建 Admin/Service 项目 | `thirdnet-fullstack:backend-workflow` + `thirdnet-fullstack:net-microservice-generator` |
 | 配置 Postgres MCP（让 Claude 直查数据库）/ Admin 创建时默认装配 | `thirdnet-fullstack:thirdnet-mcp-setup` |
-| 创建或修改数据库实体、DbContext、迁移、批量操作 | `thirdnet-fullstack:net-efcore-developer` |
-| 创建或修改 Redis 缓存域 | `thirdnet-fullstack:net-cache-use` |
+| 创建或修改数据库实体、DbContext、迁移、批量操作，以及统计 / 聚合 / 原生 SQL 查询 | `thirdnet-fullstack:net-efcore-developer` |
+| 创建或修改 Redis 缓存域；判断某类数据要不要缓存 | `thirdnet-fullstack:net-cache-use` |
 | 创建或修改 Controller、Service、DTO | `thirdnet-fullstack:net-api-developer` |
 | 认证（IAccountValidator/Token/JWT）与授权（权限/角色/菜单 RBAC） | `thirdnet-fullstack:net-auth` |
-| 后台任务（BackgroundRunner） | `thirdnet-fullstack:net-background-job` |
+| 后台任务（BackgroundRunner）：定时 / 批量工作，以及日志、埋点等非关键写入的异步批量落库 | `thirdnet-fullstack:net-background-job` |
 | 新增下拉选项枚举、[SystemDict] 字典 | `thirdnet-fullstack:net-enum-dict` |
 | 功能开发完成后 / 交付前全栈审查（编码后） | `thirdnet-fullstack:fullstack-review`（Stop Hook 强制） |
 
 ### 编码前检查清单
 
-- [ ] 涉及实体/数据库/批量操作 → 已调用 `thirdnet-fullstack:net-efcore-developer`
-- [ ] 涉及缓存 → 已调用 `thirdnet-fullstack:net-cache-use`
+- [ ] 涉及实体/数据库/批量操作，或要写统计 / 聚合 / 原生 SQL 查询 → 已调用 `thirdnet-fullstack:net-efcore-developer`
+- [ ] 涉及缓存，或需要判断某类数据要不要缓存 → 已调用 `thirdnet-fullstack:net-cache-use`
 - [ ] 涉及 Controller/Service/DTO → 已调用 `thirdnet-fullstack:net-api-developer`
 - [ ] 涉及认证/Token/权限/角色 → 已调用 `thirdnet-fullstack:net-auth`
-- [ ] 涉及后台任务 → 已调用 `thirdnet-fullstack:net-background-job`
+- [ ] 涉及后台任务，或要写日志 / 埋点等非关键数据的落库 → 已调用 `thirdnet-fullstack:net-background-job`
 - [ ] 涉及新项目 → 已调用 `thirdnet-fullstack:net-microservice-generator`（如适用）
 - [ ] 涉及新增枚举字典 → 已调用 `thirdnet-fullstack:net-enum-dict`（如适用）
 - [ ] 所有适用项勾选后，方可开始编码
@@ -167,7 +166,7 @@ Admin 项目的 Program.cs 和 Startup.cs 遵循固定的启动模式和 10 步 
 
 **替代操作**：使用一次 `AskUserQuestion` 仅确认项目名称（`{ProjectName}`，用于 `dotnet new thirdnet-admin -n {ProjectName} -o {ProjectName}.Admin`）。NuGet 源地址见 [internal-registry](references/internal-registry.md)（默认内网，不可达改外网）。
 
-> ⚠️ 模板生成的 `appsettings.json` 仅含占位符（`DefaultConnectionString`/`ConnectionString` 是中文描述串、`RedisExtension.Connection` 为 `"Redis连接地址（host:port,password=xxx）"`、`JwtOptions` 的 `public_key`/`private_key` 为 `"JWT公钥（SM2）"`/`"JWT私钥（SM2）"`、`AdminSecret` 为空串），无可运行默认值。创建阶段不确认这些值，但执行步骤 6（`dotnet ef database update`）/ 步骤 7（`dotnet run`）前，需由用户在 `backend/Admin/{ProjectName}.Admin.APIService/appsettings.json` 中填入真实的 PostgreSQL / Redis / SM2 配置；若本次只想生成代码、暂不运行，可保留占位符并跳过步骤 6/7。
+> ⚠️ 模板生成的 `appsettings.json` 仅含占位符（`DefaultConnectionString`/`ConnectionString` 是中文描述串、`RedisExtension.Connection` 为 `"Redis连接地址（host:port,password=xxx）"`、`JwtOptions` 的 `public_key`/`private_key` 为 `"JWT公钥（SM2）"`/`"JWT私钥（SM2）"`、`AdminSecret` 为空串、`CryptoOptions` 的 `sm4_key`/`sm3_pepper` 为占位串），无可运行默认值。创建阶段不确认这些值，但执行步骤 6（`dotnet ef database update`）/ 步骤 7（`dotnet run`）前，需由用户在 `backend/{ProjectName}.Admin/Admin/{ProjectName}.Admin.APIService/appsettings.json` 中填入真实的 PostgreSQL / Redis / SM2 配置及 `CryptoOptions`（`sm4_key`：国密 SM4 对称密钥，手机号密文与渠道凭据共用，建议 16 字符以上随机串；`sm3_pepper`：SM3 pepper，phone_hash 查重哈希的库外秘密，建议 32 字符以上随机串——`Startup.ConfigureServices` 内 `PhoneCipher.Configure` 读取这两项，占位串未替换会被启动守卫直接拒绝，项目无法启动）；若本次只想生成代码、暂不运行，可保留占位符并跳过步骤 6/7。
 
 确认后直接跳转至「开发阶段」的阶段 2（项目框架：使用模板创建标准化项目结构）。
 
@@ -256,6 +255,12 @@ Admin 项目的 Program.cs 和 Startup.cs 遵循固定的启动模式和 10 步 
 - [ ] 核心业务流程有中文行内注释
 - [ ] Fluent API 配置有字段约束说明注释
 - [ ] 每个 .cs 文件只包含一个 class/enum/interface 定义
+- [ ] 引用数据（字典 / 配置 / 权限 / 菜单 / 部门等）与请求内重复读取走缓存域 / `OperatorContext`，未在请求路径上直接查库
+- [ ] 汇聚接口（如有）：互不依赖的数据并行取、未共用同一 DbContext，返回结果有短 TTL 缓存且按数据范围隔离
+- [ ] 统计 / 聚合在数据库内一次算完（原生 SQL / 分组查询构建器 / CTE），没有拉明细后在内存聚合
+- [ ] 日志 / 埋点 / 审计等非关键数据经后台批量写入器入队，未在请求内逐条写库
+- [ ] 大批量写入、循环外部调用、全表统计未放在请求路径内（已移交后台任务 / 预聚合）
+- [ ] spec.md「性能优化」写明了缓存决策、不缓存的理由与后台任务
 
 ### 编译与运行
 
@@ -296,4 +301,9 @@ Admin 项目的 Program.cs 和 Startup.cs 遵循固定的启动模式和 10 步 
 | 认证/授权 | Basic + Bearer(JWT) + ApiKey；`[PermissionAuthorize]`/`[Authorize(Policy=...)]` → 见 net-auth |
 | 后台任务 | `BackgroundRunner`（设 SleepTime/Check，实现 WorkAsync） → 见 net-background-job |
 | 批量操作 | `IDbAsyncBulk`（CopyToServer/MergeToServer） → 见 net-efcore-developer |
+| 接口调用与聚合 | 首页 / 仪表盘 / 概览页各由一个汇聚接口返回；互不依赖的数据并行取、不共用同一 DbContext；结果短 TTL 缓存 → 见 net-api-developer「核心模式」第 6 条、net-cache-use「缓存决策」 |
+| 缓存决策 | 引用数据、请求内重复读取、列表补充字段、汇聚结果必须缓存 / 批量；可能不存在的高频键处理缓存穿透 → 见 net-cache-use「缓存决策」 |
+| 统计与复杂查询 | 聚合在数据库内一次算完：统计类用原生 SQL（`SqlQueryRaw`），运行时动态多维分组用分组查询构建器，在库多步写用单语句 CTE；禁止拉明细后在内存聚合 → 见 net-efcore-developer「统计与复杂查询」 |
+| 非关键写入 | 日志 / 埋点 / 审计等允许延迟落库的数据不在请求内逐条 INSERT：入内存缓冲，由后台任务每 30 秒整批 `CopyToServer` → 见 net-background-job「非关键写入：异步批量落库」 |
+| 请求路径 | 超过 1000 行的批量处理、循环调用外部接口、全表现算统计移交后台任务 / 预聚合 → 见 net-background-job「请求路径之外」 |
 | 枚举/字典 | `[SystemDict]` + `[EnumMeta]`；自定义字典用 `DictCache` → 见 net-enum-dict |

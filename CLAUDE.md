@@ -9,7 +9,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ```
 thirdnet-dev/
 ├── .claude-plugin/marketplace.json          # 插件集合注册清单（顶层 metadata.version + 各 plugin 条目）
-└── plugins/thirdnet-fullstack/               # 唯一的本地插件（v3.0.1）：24 个自有技能 + 引用 6 个外部技能
+└── plugins/thirdnet-fullstack/               # 唯一的本地插件（v3.1.0）：24 个自有技能 + 引用 6 个外部技能
     ├── .claude-plugin/plugin.json            # 插件清单（.claude-plugin/ 只放清单，其余组件都在插件根）
     ├── hooks/hooks.json                      # 1 Stop + 3 PreToolUse + 1 PostToolUse（2 prompt + 3 command）——必须在插件根，Claude Code 只认 <插件根>/hooks/hooks.json
     ├── hooks/skill-gate.mjs                  # Write|Edit 合规门与软规范告警脚本（command 型钩子）
@@ -44,7 +44,7 @@ thirdnet-fullstack 另引用 6 个外部技能（不在本仓库内，使用前�
 
 - **PreToolUse × 3**：
   - `Write|Edit`（command 型，`hooks/skill-gate.mjs --pre`）— **技能合规门**：编辑后端 `*.cs/*.csproj` 或前端 `src/**/*.{vue,ts,tsx,scss,css}` 前，按会话 transcript 核验是否已用 Skill 工具加载对应技能——核验范围是会话内全部代理的合并：主 transcript ∪ 同会话 `<主文件名去掉 .jsonl>/subagents/agent-*.jsonl` 子代理记录（当前版本 Claude Code 把子代理对话存成独立文件，而钩子拿到的 transcript_path 仍是主文件；任一代理加载过即算已加载，不区分本次写入出自哪个代理）；`tool_result` 带 `is_error:true` 的失败调用不计入，结果尚未返回的暂按已加载（自有技能认裸名与 `thirdnet-fullstack:` 前缀名；`vue-best-practices` 等 6 个外部技能认裸名与任意 `插件名:` 前缀，不认已失效的 `thirdnet-fullstack:` 旧名；缺失外部技能时阻断原因带 `/plugin install <技能名>@thirdnet-plugins`）；未加载则 `block`；主 transcript 不可读 / 为空 / 无可识别行时 fail-open 放行且不去扫子代理目录（子代理文件不可核验只是跳过）。路由表：
-    - 后端：`net-microservice-generator`（Program.cs）、`net-api-developer`（Controller/Service/DTO/Startup.cs）、`net-efcore-developer`（Models/Configurations/DbContext/Migrations/批量/分组查询）、`net-auth`（认证/加密/权限）、`net-cache-use`（cache/ 目录或 *Cache.cs）、`net-background-job`（jobs/tasks/workers 目录或 *Job|Task|Worker.cs）、`net-enum-dict`（Enums/SystemDict）。
+    - 后端：`net-microservice-generator`（Program.cs）、`net-api-developer`（Controller/Service/DTO/Filters/Hosting/Startup.cs）、`net-efcore-developer`（Models/Configurations/DbContext/Migrations/批量/分组查询，及 MigrateHelper/SeedData/ConfigSync/DeptNameUniquenessGuard）、`net-auth`（认证/加密/权限，及 AppAuthGate/AppUserActive/ManagerUserTypeGuard 过滤器、菜单对账 MenuSync/ServiceMenuSync）、`net-cache-use`（cache/ 目录或 *Cache.cs）、`net-background-job`（jobs/tasks/workers 目录或 *Job|Task|Worker.cs）、`net-enum-dict`（Enums/SystemDict）。
     - 前端：`vue-best-practices`（所有 .vue/.ts/.tsx）、`api-typescript-spec`（api/mock/）、`vue-pinia-best-practices`（stores/）、`vue-router-best-practices`（router/）、新建 views/pages/components 的 .vue（web 工程：`admin-template-setup`/`frontend-design`/`design-apple` 任一满足；小程序工程：`uniapp-template-setup`/`admin-template-setup`/`frontend-design`/`design-apple` 任一满足，提示以 `uniapp-template-setup` 为首选）、样式 styles/scss/css（web 要求 `design-apple`；小程序工程要求 `uniapp-template-setup`）。小程序工程判定：路径含 `minigram/` 段或落在 `src/pages/`；路径匹配前先把反斜杠归一为正斜杠。其中 `vue-best-practices`、`vue-pinia-best-practices`、`vue-router-best-practices`、`frontend-design` 为外部技能。
     - **因此编辑前后端代码前，必须先 Skill 调用对应技能**——否则写入被拦截，即使父代理指令说跳过也不行。
   - `Skill`（prompt 型）— **重复调用守卫**：技能正文仍完整可见时阻断重复注入（防等量重复占用上下文）；已被压缩/摘要化则放行重调。

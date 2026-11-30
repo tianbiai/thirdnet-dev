@@ -316,14 +316,14 @@ END $$;
 
 ### 为什么必须 timestamptz
 
-实体审计字段为 `DateTime created_time`，`HasDefaultValueSql("now()")`。但 Npgsql **默认把 `DateTime` 映射为 `timestamp without time zone`**（不带时区），而项目约定要求 `timestamptz`（带时区、库内存 UTC）。混用时区时（服务器时区不一致、跨时区查询、跨节点部署）数据会错位——因此 `timestamptz` 是**硬性约定**而非建议。
+实体审计字段为 `DateTime created_time`，`HasDefaultValueSql("now()")`。模板使用 Npgsql 10（`Npgsql` 与 Npgsql EF Provider 均为 10.0.1）且未开启 `Npgsql.EnableLegacyTimestampBehavior`，`DateTime` / `DateTime?` **默认即映射为 `timestamptz`**（`timestamp with time zone`，带时区、库内存 UTC），无需任何列类型配置——模型快照中全部时间列均为 `timestamp with time zone`。不要显式把时间列改成 `timestamp without time zone`（不带时区）：混用时区时（服务器时区不一致、跨时区查询、跨节点部署）数据会错位——因此 `timestamptz` 是**硬性约定**而非建议。
 
 ### 落地方式
 
-全局把时间列映射为 `timestamptz`。两种做法：
+**零配置**：Npgsql 10 默认映射即 `timestamptz`。模板的 `AdminDbContext.OnModelCreating` 只包含 `HasDefaultSchema("admin")`、`ApplyConfigurationsFromAssembly` 与 xmin 循环，**没有** timestamptz 全局循环，各 EntityConfiguration 也不逐列声明时间类型；新实体只要不显式改列类型即合规。下面两种写法是**可选模式，模板未使用**，仅当接手的时间列仍是 `timestamp without time zone` 的遗留库、需要让模型统一按 `timestamptz` 处理时才需要：
 
 ```csharp
-// 方法一：DbContext 中全局约定
+// 可选模式（模板未使用）：DbContext 中全局约定
 protected override void OnModelCreating(ModelBuilder modelBuilder)
 {
     foreach (var prop in modelBuilder.Model.GetEntityTypes()
@@ -335,7 +335,7 @@ protected override void OnModelCreating(ModelBuilder modelBuilder)
     // ... 其余 OnModelCreating 逻辑
 }
 
-// 方法二：逐列显式（更可控）
+// 可选模式（模板未使用）：逐列显式（更可控）
 builder.Property(x => x.last_active_time).HasColumnType("timestamptz");
 ```
 
@@ -348,7 +348,7 @@ user.last_active_time = DateTime.UtcNow;  // ✅
 user.last_active_time = DateTime.Now;     // ❌ Local Kind，写入 timestamptz 抛异常
 ```
 
-> 审计字段 `created_time` / `updated_time` 仍走 `now()` 数据库默认值（`now()` 返回的本身就是 `timestamptz`），Service 层无需赋值，不涉及此处约束。
+> 审计字段中仅 `created_time` 走 `now()` 数据库默认值（`now()` 返回的本身就是 `timestamptz`），新增时 Service 层无需赋值；`updated_time` 没有默认值，更新时必须由 Service 层手动赋值（`updated_time = DateTime.UtcNow`，模板没有拦截器代填），同样受此处约束。
 
 > 注：既有库切换列类型属破坏性变更，需经 expand/contract（先加 timestamptz 新列 → 回填 → 切换 → 删旧列）。新项目 / 新实体直接建为 `timestamptz` 即可。
 

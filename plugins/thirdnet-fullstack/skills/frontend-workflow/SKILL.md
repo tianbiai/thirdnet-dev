@@ -7,7 +7,7 @@ description: >
   当执行前端开发任务时必须使用，尤其是新建前端项目、创建页面规格、生成 changelog/viewer、校验交付物。
 license: MIT
 metadata:
-  version: "2.9.1"
+  version: "2.10.0"
   author: thirdnet
 ---
 # 前端开发工作流
@@ -242,7 +242,7 @@ metadata:
 每个页面对应一个 `specs/{页面名}.md`，与 `.vue` 文件一一对应：
 
 1. 读取 [page-spec-template](references/page-spec-template.md) 模板
-2. 为每个页面创建 spec，填写：业务目标、功能清单、API 接口、组件架构
+2. 为每个页面创建 spec，填写：业务目标、功能清单、API 接口、加载与性能、组件架构
 3. 所有页面 spec 完成后，才能开始编码
 
 ## 模板文件索引与技术栈
@@ -259,6 +259,18 @@ metadata:
 > 完整 `mockDataStripPlugin` 源码、tree-shaking 原理与文案剥离代码示例见 `api-typescript-spec` 的 [mock-stripping.md](../api-typescript-spec/references/mock-stripping.md)。
 
 ## 项目特定规范
+
+### 接口调用与加载
+
+> Web 与小程序都适用。新建或改造首页 / 仪表盘等多数据区块的页面时，照着写的示例见 [page-loading-examples](references/page-loading-examples.md)（用 Read 打开）。
+
+1. **首页与聚合页用一个汇聚接口。** 首页（`src/views/welcome/index.vue`）、仪表盘 / 工作台 / 概览类页面，进入页面所需的业务数据由**一个**汇聚接口一次返回（Manager 端 `GET /api/manager/{module}/init` 或 `overview`；小程序 `POST /api/app/{module}/init`），不为每个卡片 / 图表各发一个请求。例外须在该页 spec「加载与性能」写明原因：数据已在 store 中；分页、下拉刷新、轮询等需要独立刷新的区块；参数要等用户交互才有的区块。`thirdnet-digital-twin` 生成的 3D 场景页不适用本条（它有自己的加载纪律）。
+2. **互不依赖的请求并行发起**（`Promise.all` / `Promise.allSettled`）；只有后一个请求的参数取自前一个的响应时才串行 `await`。并行的请求各自兜底（`.catch` 降级），单块失败不拖垮整页；错误提示遵守下文「并发错误去重」。
+3. **store 已有的数据不再请求。** 当前用户 / 角色 / 权限 / 菜单读 `useAuthStore`（登录后一次 `GET /api/manager/auth/info` 已取回）；枚举字典用 `useDict`（`dict` store 幂等加载、并发去重）；同一页面多处用同一份数据时共享同一个 Promise（范本：`stores/auth.ts` 的 `loadingPromise`、`stores/dict.ts` 的 `inflight`）。
+4. **列表靠服务端分页。** 列表页用 `useCrudTable`（默认每页 20 条，`page_size` 上限 1000），不一次性拉取并渲染成百上千行。模板没有虚拟滚动组件：数据量大时用分页或懒加载解决，不自引虚拟表格库。
+5. **定时与轮询要能停。** 默认不做轮询；确需轮询时，间隔写进页面 spec，并在页面隐藏（Web：`document.visibilitychange`，范本 `useHeartbeat`）、被 keep-alive 缓存（`onDeactivated`）、卸载（`onUnmounted`）时停止或清理。
+6. **keep-alive 感知。** `AdminLayout` 对所有内容路由统一套了 `<keep-alive :max="10">`，页面切走再切回不会重新挂载：需要切回时刷新的数据放 `onActivated`，不要为了刷新去绕开缓存。小程序页面没有这个机制（用 `onShow`）。
+7. **重型库按需加载。** 图表用模板的 `useECharts`（按需注册 + 惰性初始化 + 卸载 dispose），不整包引入 `echarts`；重型组件用 `defineAsyncComponent(() => import(...))`（范本 `RichTextEditor.vue`）；不在 `main.ts`、`App.vue`、`layouts/`、`router/` 里静态引入业务页面或重型库。
 
 ### 按钮防重复点击
 
@@ -314,6 +326,11 @@ metadata:
 - [ ] 所有可交互按钮具备防重复点击机制（API 按钮：Loading + disabled；其他：防抖/节流）
 - [ ] API 调用按钮使用 `try/finally` 确保 loading 状态恢复
 - [ ] 多请求失败时错误提示只弹一次（并发错误去重）
+- [ ] 首页 / 仪表盘 / 概览类页面进入时只有一个业务汇聚接口，偏离已在页面 spec「加载与性能」写明
+- [ ] 互不依赖的初始请求并行发起，没有请求瀑布
+- [ ] 未重复请求 store 已有的数据（用户 / 菜单 / 权限 / 字典）；同页同一数据共享 Promise
+- [ ] 定时 / 轮询请求在页面隐藏、失活、卸载时停止
+- [ ] 重型库与重组件按需加载，未静态进入口 / 布局
 - [ ] 类型定义、函数有 JSDoc 中文注释
 - [ ] 核心业务逻辑有中文行内注释
 - [ ] API 方法和 Store State/Action 有注释说明

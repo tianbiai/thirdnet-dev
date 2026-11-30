@@ -7,7 +7,7 @@ description: >
   全新项目创建路径，以及子代理调度（backend-developer / frontend-developer，Task 派发重型阶段）。
 license: MIT
 metadata:
-  version: "3.0.1"
+  version: "3.1.0"
   author: thirdnet
 ---
 
@@ -133,7 +133,7 @@ Task(
                   createNotice(POST /api/manager/notice/create)、updateNotice(POST /api/manager/notice/update)、
                   removeNotice(POST /api/manager/notice/delete/{id})
       类型字段：（同前端子代理返回的类型清单）
-    要求：1) 按 thirdnet-fullstack:backend-workflow 实现 Notice 实体→(缓存按需)→DTO/Service/NoticeManagerController→
+    要求：1) 按 thirdnet-fullstack:backend-workflow 实现 Notice 实体→(缓存按 net-cache-use「缓存决策」判定)→DTO/Service/NoticeManagerController→
           [PermissionAuthorize]→Startup.cs DI→t_sys_menu 数据
           2) DTO 字段与前端类型一一对应(snake_case + Map 后缀，端特定带端段如 NoticeItemManagerMap)，
              权限串 sys:notice:list/add/edit/remove/query
@@ -306,7 +306,7 @@ const canModify = computed(() => hasPermiOr(['sys:notice:edit', 'sys:notice:remo
 |---------|------|------|
 | module | 模块前缀 | `sys`、`api`、`biz` |
 | entity | 实体名称 | `user`、`role`、`notice` |
-| action | 操作类型 | `list`、`query`、`add`、`edit`、`remove`；模块特例如 `resetPwd`、`kick`（用户）、`info`/`clear`（缓存）、`view-key`（API 服务）等，以控制器实际 `[PermissionAuthorize]` 为准 |
+| action | 操作类型 | `list`、`query`、`add`、`edit`、`remove`；模块特例如 `resetpwd`、`kick`（用户）、`info`/`clear`（缓存）、`view-key`（API 服务）等，以控制器实际 `[PermissionAuthorize]` 为准 |
 
 > **权限 action 以后端 `net-auth` 为权威源**（`PermissionCatalog` 启动时按 `[PermissionAuthorize]` 实际标注扫描）。注意区分两个命名空间：**权限 action** 用 `query`（详情）、`edit`（编辑）、`remove`（删除）；而前端 **URL 路由**用 `/{id}`（详情 GET）、`/update`、`/delete/{id}`（与后端 `net-api-developer` 端点模板一致，见 `api-typescript-spec` 的 URL 命名规范）。两者不要混用——例如详情权限是 `sys:notice:query`，不是 `sys:notice:detail`。
 

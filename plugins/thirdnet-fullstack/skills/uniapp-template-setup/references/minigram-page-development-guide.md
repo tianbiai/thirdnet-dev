@@ -18,6 +18,7 @@
 4. **写页面**：`src/pages/{name}/index.vue`，`<script setup lang="ts">`，节点顺序 `script → template → style`；只用 `uni.*` API（不碰 `window` / `document`）。
    - 尺寸用 `rpx`；颜色**只用 `--tn-*` token**（`var(--tn-border)` 等），禁硬编码色值——双主题与适老化靠 token 生效。
    - 字号写 `calc(28rpx * var(--tn-font-scale))`，适老缩放才会生效。
+   - **首屏要多块数据时用一个聚合接口**：门户首页的 `home/init` 是范本（App 冷启动仅此一个业务请求，见 [minigram-template-structure](minigram-template-structure.md) 的 `portal.ts`）。互不依赖的请求用 `Promise.all` 并行；portal / user store 里已有的数据不再请求。规则见 `frontend-workflow`「接口调用与加载」。
 
    参考页的样式写法：
 

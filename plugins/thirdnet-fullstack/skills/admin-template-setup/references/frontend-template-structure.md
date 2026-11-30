@@ -179,7 +179,7 @@ src/
 | 页面 | 路径 | 功能 |
 |------|------|------|
 | 登录 | `login/` | 用户名密码登录（粒子动画背景） |
-| 欢迎页 | `welcome/` | 系统首页仪表盘 |
+| 欢迎页 | `welcome/` | 系统首页：统计卡与快捷入口读 `authStore`，不调用业务接口；改造成仪表盘时遵守 `frontend-workflow`「接口调用与加载」 |
 | 404 | `error/` | 页面不存在 |
 
 ## API 模块清单（27 个，以模板实际为准）
@@ -255,7 +255,7 @@ src/
 | `__BRAND_NAME__` | `--brand` | `ThirdNet` | 品牌名称，出现在登录页、侧边栏、导航栏、欢迎页、HTML 标题 |
 | `__BRAND_INITIAL__` | `--initial` | `T` | 品牌首字母，显示在 Logo 图标方块内（导航栏和侧边栏） |
 | `__BRAND_ABBR__` | `--abbr` | `TN` | 品牌缩写，侧边栏折叠时显示 |
-| `__API_PROXY_TARGET__` | `--api-target` | `http://localhost:5000` | Vite 开发服务器 API 代理目标地址 |
+| `__API_PROXY_TARGET__` | `--api-target` | `http://localhost:5000` | Vite 开发服务器 API 代理的兜底目标地址（`.env` 的 `VITE_API_TARGET` 优先） |
 | `__PROJECT_NAME__` | 位置参数（项目名） | — | npm 包名，写入 package.json |
 
 ### Override 文件清单

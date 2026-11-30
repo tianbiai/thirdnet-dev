@@ -89,9 +89,31 @@
 
 ## 性能优化
 
-### 缓存策略
+> 规则出处：接口聚合见 `net-api-developer`「核心模式」第 6 条；缓存见 `net-cache-use`「缓存决策」；统计与原生 SQL 见 `net-efcore-developer`「统计与复杂查询」；后台任务与批量落库见 `net-background-job`。
 
-按需创建缓存，参考 `net-cache-use` 技能。
+### 接口与查询
+
+- [ ] 首页 / 仪表盘 / 概览类页面各由一个汇聚接口返回，互不依赖的数据并行取
+- [ ] 列表的补充字段（姓名 / 部门名 / 字典标签）按当页 id 批量取，无逐行查询
+- [ ] 统计 / 聚合在数据库内一次算完：统计类用原生 SQL，未拉取明细后在内存聚合
+- [ ] 存在性判断用 `AnyAsync`（不用 `FirstOrDefaultAsync` / `CountAsync`）；先 `Select` 投影再分页
+
+### 缓存决策
+
+按 `net-cache-use`「缓存决策」逐类填写；落在「必须缓存 / 必须批量」行却没做的，在「理由」列写明原因。
+
+| 数据 | 结论 | 做法 / TTL | 理由 |
+|------|------|-----------|------|
+| 引用数据（字典 / 配置 / 菜单 / 部门 / 权限…） | 必须缓存 | 内置缓存域 | — |
+| 请求内重复读取（当前用户 / 可见部门 / 权限） | 必须请求级缓存 | `OperatorContext` | — |
+| 首页 / 仪表盘汇聚结果 | 必须缓存（短 TTL） | [30 秒–5 分钟，key 按数据范围隔离] | |
+| [本模块的实体或统计] | [缓存 / 预聚合 / 不缓存] | [做法与 TTL] | [原因] |
+
+### 请求路径之外
+
+HTTP 请求内只做当次请求必须立刻返回的事。下列工作不在请求路径内同步完成，登记到下方「后台任务」表（规则见 `net-background-job`「请求路径之外」与「非关键写入」）：日志 / 埋点 / 审计等非关键写入（内存缓冲 → 每 30 秒整批落库）；统计指标（定时汇总到统计表，请求只读汇总结果）；超过 1000 行的导入 / 同步、循环调用外部接口、清理 / 归档。
+
+> 模板没有现成的「导出任务」基建（只有文件下载接口 `GET /api/manager/common/download`）；需要异步导出时在「后台任务」表写明方案（任务登记、进度查询、文件落点），并经用户确认后再实现。
 
 ### 异步处理
 
@@ -100,7 +122,7 @@
 
 ### 数据库优化
 
-- [ ] 避免 N+1 查询（优先 `Select` 投影；多集合 `Include` 用 `AsSplitQuery`）
+- [ ] 避免 N+1 查询（优先 `Select` 投影；列表补充字段按当页 id 批量取。模板实体不建导航属性，不用 `Include`）
 - [ ] 使用投影（Select）
 - [ ] 分页查询（常规 `ToPageListAsync`，深翻页/实时流用 keyset）
 - [ ] jsonb/数组列配 GIN 索引
@@ -125,10 +147,11 @@
 | 任务 | 描述 | 执行频率 |
 |------|------|----------|
 | [Task1] | [描述] | [频率] |
+| [XxxLogWriterJob] | [非关键写入：请求内只入内存缓冲，每 30 秒 `CopyToServer` 整批落库] | [每 30 秒，缓冲非空即执行] |
 
 **框架**：BackgroundRunner
 
-**注册方式**：在 `Startup.ConfigureServices` 中 `services.AddHostedService<[TaskName]>()`
+**注册方式**：在 `Startup.ConfigureServices` 中 `services.AddHostedService<[TaskName]>()`；需要把接口暴露给 Service 注入的任务（如批量写入器）用三行注册（`AddSingleton` + 接口转发 + `AddHostedService`），见 `net-background-job`
 
 ---
 

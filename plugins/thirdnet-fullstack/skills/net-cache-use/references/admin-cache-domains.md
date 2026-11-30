@@ -11,6 +11,7 @@
 | Token 时间 | 7 天 | 与 JWT 有效期匹配 |
 | 验证码 | 5 分钟 | 安全要求 |
 | 在线状态 | 540 秒（3 × 心跳；默认心跳 180s） | 心跳驱动 |
+| 业务聚合结果（本规范新增的约定档位，不是内置缓存域） | 30 秒–5 分钟 | 首页 / 仪表盘汇聚接口的返回整体缓存，key 按数据范围隔离；见 SKILL「聚合结果缓存」 |
 
 ## Admin 内置缓存域
 
@@ -22,7 +23,7 @@ Admin 项目已提供一组缓存域（生成项目 `Tools/{ProjectName}.Cache/D
 | `RoleCache` | `GetRoleDic`/`GetRolePermissions` | 角色→权限（`CachePermissionProvider` 依赖） |
 | `MenuCache` | 菜单树（用 `TreeBuilder.BuildForest`） | 菜单/路由 |
 | `DeptCache` | 部门树/可见部门 | 部门数据范围过滤 |
-| `ConfigCache` | `GetConfigInt`/`GetConfigBool`/`RemoveConfigDic` | 系统配置（`SystemConfigKeys`） |
+| `ConfigCache` | `GetConfigInt`/`GetConfigBool`/`RemoveConfig(key)`/`RemoveAllConfigs()` | 系统配置（`SystemConfigKeys`） |
 | `DictCache` | `GetDictData`/`RemoveDictData` | 字典数据按 dict_type 缓存（含系统枚举和自定义字典）；key `admin.dict.data.{dictType}`，TTL 24h |
 | `TokenCache` | `SetTokenInvalidationTime`/`ClearTokenInvalidationTime`/`TryGetAsync`（实现 `IAccountTokenTimeCache`） | Token 失效时间。注意 `GetUserRoleIds` 在 `UserCache` 上，不在 `TokenCache` |
 | `OnlineCache` | `BatchCheckOnlineStatus` | 在线状态（心跳驱动）。**例外**：`OnlineCache` 不继承 `RedisCacheManager`、无 Read-Through 语义，构造时直接注入 `IDatabase` |

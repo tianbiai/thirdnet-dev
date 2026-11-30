@@ -48,6 +48,9 @@
 {
   // 数据库连接字符串
   "DefaultConnectionString": "框架配置库连接字符串（Host=localhost;Port=5432;Username=xxx;Password=xxx;Database=xxx）",
+  // 服务库连接串：存储服务自有业务数据；ServiceDbContext 与 CacheDbContext 共用，
+  // Startup.cs / MigrateHelper.cs 以 Configuration["ConnectionString"]! 读取，不可缺失
+  "ConnectionString": "服务数据库连接字符串（Host=localhost;Port=5432;Username=xxx;Password=xxx;Database=xxx）",
 
   // Redis 缓存配置
   "RedisExtension": {
@@ -63,15 +66,19 @@
     "type": "SM2"
   },
 
-  // Swagger 帮助页面
+  // Swagger 帮助页面（Versions：分组名 → 显示名，SwaggerHelper 据此生成各分组的 swagger 端点）
   "HelpPage": {
     "Title": "服务名称 API",
-    "Description": "服务描述"
+    "Description": "服务描述",
+    "Versions": {
+      "service": "service"
+    }
   },
 
-  // 跨域配置
+  // 跨域配置：AllowedOrigins 为字符串数组，支持通配符（*.example.com、192.168.1.*、* 全部允许）；
+  // 数组为空不放行任何来源，未配置 Cors 节时 CORS 不生效
   "Cors": {
-    "Origins": "允许的跨域来源（逗号分隔，如 http://localhost:5173,http://localhost:3000）"
+    "AllowedOrigins": []
   }
 }
 ```
@@ -83,6 +90,7 @@
 ```json
 {
   "DefaultConnectionString": "Host=localhost;Port=5432;Username=devuser;Password=devpass;Database=myapp_dev",
+  "ConnectionString": "Host=localhost;Port=5432;Username=devuser;Password=devpass;Database=myapp_service_dev",
 
   "RedisExtension": {
     "Connection": "localhost:6379,password=devpass",
@@ -97,11 +105,14 @@
 
   "HelpPage": {
     "Title": "MyApp API",
-    "Description": "MyApp 开发环境 API 文档"
+    "Description": "MyApp 开发环境 API 文档",
+    "Versions": {
+      "service": "service"
+    }
   },
 
   "Cors": {
-    "Origins": "http://localhost:5173,http://localhost:3000"
+    "AllowedOrigins": ["http://localhost:5173", "http://localhost:3000"]
   }
 }
 ```
@@ -166,6 +177,7 @@
 | 配置节 | 属性 | 说明 |
 |--------|------|------|
 | 顶层 | `DefaultConnectionString` | PostgreSQL 框架配置库连接字符串 |
+| 顶层 | `ConnectionString` | 服务业务库连接字符串（`ServiceDbContext` 与 `CacheDbContext` 共用；`Startup.cs` / `MigrateHelper.cs` 以索引器读取，不可缺失） |
 | `RedisExtension` | `Connection` | Redis 连接地址（host:port,password=xxx） |
 | `RedisExtension` | `KeyPrefix` | 缓存键前缀，多应用隔离 |
 | `RedisExtension` | `DefaultDatabase` | 默认数据库编号 |
@@ -174,4 +186,5 @@
 | `JwtOptions` | `type` | 密钥类型（SM2/RSA） |
 | `HelpPage` | `Title` | Swagger 文档标题 |
 | `HelpPage` | `Description` | Swagger 文档描述 |
-| `Cors` | `Origins` | 允许的跨域来源（逗号分隔） |
+| `HelpPage` | `Versions` | Swagger 分组（分组名 → 显示名，如 `service`），`SwaggerHelper` 据此生成分组端点 |
+| `Cors` | `AllowedOrigins` | 允许的跨域来源（字符串数组，支持通配符 `*.example.com`、`192.168.1.*`、`*`）；数组为空不放行任何来源，未配置 `Cors` 节时 CORS 不生效 |

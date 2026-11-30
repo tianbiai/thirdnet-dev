@@ -1,5 +1,62 @@
 # Changelog
 
+## 3.1.0 - 2026-11-30
+
+补齐性能规范。此前插件里没有任何「页面请求数 / 汇聚接口」规则，缓存只写了怎么做、没写什么数据必须缓存，前端性能规则只有防抖、防重复点击、错误去重三条，统计查询与日志类写入在模板里有现成范式却没写成规则。本次把规则分散写进用到它的现有技能（不新增技能、不改钩子，技能数仍为 24），审查维度 E 重组并钉 5 条 Major。规则引用的名称、路径、行为均对照模板源码仓库（`feature/app-auth` 分支）核过，事实清单见 `docs/superpowers/specs/2026-11-29-performance-rules-design.md` §2.2；**未实际运行**安装验证。
+
+### Added
+
+- **前端加载规则**（`frontend-workflow` 2.9.1 → 2.10.0、`admin-template-setup` 1.5.1 → 1.6.0、`uniapp-template-setup` 1.0.2 → 1.1.0）：`frontend-workflow`「项目特定规范」新增「接口调用与加载」7 条——首页 / 仪表盘 / 概览类页面由**一个汇聚接口**返回；互不依赖的请求并行；store 已有的数据不重复请求；列表靠服务端分页；定时 / 轮询可停；keep-alive 感知（`AdminLayout` 对内容路由套了 `<keep-alive :max="10">`）；重型库按需加载。配套：完成校验清单加 5 项；页面 spec 模板新增「加载与性能」小节（声明进入页面时的请求数与偏离说明）；新参考文档 `page-loading-examples.md`（首页改仪表盘、瀑布→并行、重复请求→读 store、轮询启停、懒加载）；`admin-template-setup`「关键原则」加一条指针；小程序页面指南加「首屏多块数据用一个聚合接口」（门户 `home/init` 为范本）。`thirdnet-digital-twin` 生成的 3D 场景页豁免「单一汇聚接口」一条（它有自己的加载纪律与契约资产）。
+- **缓存决策**（`net-cache-use` 1.1.2 → 1.2.0）：新增「缓存决策：什么数据必须缓存」——引用数据、请求内重复读取、列表补充字段、首页 / 仪表盘汇聚结果四类**必须**缓存 / 批量；读多写少的热点实体应当缓存、统计应当预聚合；强实时数据与低频一次性查询不要求。同节写明缓存穿透（`GetSingle` 回源得 null 不缓存，照 `ConfigCache` 用非 null 哨兵值）、聚合结果缓存写法（整体一个 key、TTL 30 秒–5 分钟、按数据范围隔离）、并行取数注意（各任务不共用 `DbContext`；`DeptCache` 祖先链解析按其源码注释不支持并发触发）。TTL 表新增聚合档位；审查清单加 4 项；description 补「缓存决策 / 缓存穿透 / 减少查库 / 热点数据」等触发词。
+- **统计与复杂查询优先原生 SQL**（`net-efcore-developer` 1.2.5 → 1.3.0）：新增短节「统计与复杂查询：优先原生 SQL」与选型表——简单 CRUD 用 LINQ；能完整翻译成 SQL 的单表聚合用 LINQ 或原生 SQL；日期分桶、时区换算、`COUNT(DISTINCT)`、窗口函数、多表 JOIN 聚合、递归等统计类查询用 `SqlQueryRaw`（范本 `AppTrackSqlDialect`：窗口函数 + 递归 CTE 全部下推）；运行时动态多维分组用分组查询构建器；在库多步写用单语句 CTE。硬规则：禁止对未限制行数的数据集 `ToListAsync()` 后在内存聚合、或先拉全表再内存过滤。`dbcontext-and-queries.md` 加选型表、写法约束与范例。
+- **非关键写入异步批量落库**（`net-background-job` 1.0.2 → 1.1.0）：新增「非关键写入：异步批量落库」——日志 / 操作记录 / 埋点 / 心跳 / 审计 / 行为轨迹不在请求路径内逐条 `INSERT`，按模板的生产者-消费者范式（请求内入内存缓冲 → `BackgroundRunner` 每 30 秒整批 `CopyToServer` → 停机清空 → 三行注册；POCO 不含自增 id 与默认值列、枚举列用 int）；范本 `DatabaseOperLogLogger`、`AppTrackWriter`。
+- **请求路径之外**（`net-background-job`）：新增「什么工作必须交给后台任务」——统计预聚合、超过 1000 行的批量处理、批量外部调用、清理归档；并写明模板没有「导出任务」基建，异步导出须先在 spec 写明方案。
+- **汇聚接口写法**（`net-api-developer` 1.5.1 → 1.6.0）：「核心模式」加第 6 条（`GET /api/manager/{module}/init`、互不依赖的数据 `Task.WhenAll` 并行且各建 DbContext、结果短 TTL 缓存并按范围隔离）；`controller-service-examples.md` 新增完整示例（DTO / Controller / Service / `DashboardCache` 三区域 + 递归 CTE 原生 SQL / DI 两处 / 权限登记）；查询模式补「先投影再分页、存在性判断用 `AnyAsync`、统计下推原生 SQL」；变更模式补「非关键写入走批量写入器入队」；审查清单加「查询性能」6 项。
+- **后端工作流同步**（`backend-workflow` 1.5.2 → 1.6.0）：技能路由表与编码前检查清单补「统计 / 聚合 / 原生 SQL → `net-efcore-developer`」「非关键写入 → `net-background-job`」；功能开发流程第 3 步改为「是否建缓存域按缓存决策判定」（原先把缓存层写成固定步骤，与协调技能的「缓存按需」矛盾）；代码规范速查加 5 行；完成校验加 6 项；`project-spec-template.md`「性能优化」重写为接口与查询 / 缓存决策 / 请求路径之外 / 数据库优化。
+
+### Changed
+
+- **审查维度 E 重组并钉 5 条 Major**（`fullstack-review` 1.5.2 → 1.6.0）：`review-rules.md` 的「E. 性能」拆成 E1 接口调用与加载（7 行）、E2 查询与缓存（12 行）、E3 请求路径与后台任务（5 行），每行带来源技能与检查方法；「速查」新增 14–18 五条 Major——首页 / 仪表盘进入时多个业务请求且 spec 无偏离说明、互不依赖的初始请求串行瀑布、引用数据在请求路径直接查库、请求内循环写库 / 循环外部调用 / 超 1000 行批量处理 / 日志类数据逐条写库、对未限制行数的数据集拉明细后内存聚合。A5 的 TTL 行补聚合档位，A7 内置任务清单按 `Startup.cs` 补全，B5 加小程序首屏聚合一行；`report-format.md` 两个审查者 prompt 的「高优先扫」「已知例外」同步。
+- **定级口径**：性能规则只对本次新写或改动的代码定级；模板内置受保护模块的存量写法（数据分析页串行 5 请求、`AppHomeService` 顺序取数等）记为已知存量（Info），不判 Major——否则整体扫描 / 新项目首审会被无法修复的 Major 卡住。写在 `review-rules.md` E 节前、`fullstack-review/SKILL.md`「已知歧义与例外」第 6 条与两个审查者 prompt。
+- **两处与源码不符的描述更正**：`net-background-job` 把 `IBackgroundLogger` 写成「后台批量日志记录器（用于操作日志等批量写入场景）」——框架的 `DatabaseBackgroundLogger` 每次调用写一行，是后台任务自身的运行日志，不是批量通道；`admin-template-setup` 的 `frontend-template-structure.md` 把欢迎页写成「系统首页仪表盘」——它只读 `authStore`、不调用业务接口。另把 `net-background-job`「Admin 内置后台任务」按 `Startup.cs` 实况补全（原只列 2 个，实际还有 `AppTrackWriter`、`AppUserHeartbeatLogger`、`AppTrackAggregateJob` 与框架的访问日志批量写入）。
+- **「不要手拼 SQL」改写为选型表**：`net-efcore-developer` 顶部说明原为「复杂的分组 / 聚合 / 动态条件查询用分组查询构建器，不要手拼 SQL 字符串」，能力目录 `framework-and-template-catalog.md` 的「分组查询构建器」一句同调，与「统计优先原生 SQL」方向不一致。改为：构建器只生成 WHERE / JOIN / GROUP BY / ORDER BY 片段与参数、执行的仍是原生 SQL；「禁止拼接值」原样保留。
+- **协调技能**（`thirdnet-fullstack` 3.1.0）：后端派发示例里的「(缓存按需)」改为「(缓存按 net-cache-use「缓存决策」判定)」。
+- **文档**：新增设计文档 `docs/superpowers/specs/2026-11-29-performance-rules-design.md` 与实施计划 `docs/superpowers/plans/2026-11-29-performance-rules.md`；插件 README 的 `net-api-developer` / `net-efcore-developer` / `net-cache-use` / `net-background-job` 四行描述补新增内容。
+- **未在本次修改内**：模板仓库自身的反例与缺失基建（数据分析页串行 5 请求、`AppHomeService` 顺序取数、无导出任务；`AddResponseCompression` 未显式配置压缩 Provider，实际是否压缩未做运行验证）不在本仓库修改范围；钩子层面的性能软告警未做；聚合结果 TTL 30 秒–5 分钟是本次新增的约定档位，现有内置缓存域里只有 `AppUserTagCache` 用到 2 分钟这一量级。ZCode 不加载 prompt 型钩子，Stop 收尾门在 ZCode 不会自动触发，需人工补跑 `fullstack-review`。
+
+### 版本同步
+
+`plugin.json` 与 `marketplace.json` 条目 3.0.2 → 3.1.0；marketplace `metadata.version` 0.91.0 → 0.92.0；协调技能 frontmatter → 3.1.0；`README.md` 版本行、仓库根 `README.md` 与根 `CLAUDE.md` 的版本引用同步。合规门路由、`hooks.json`、`scripts/`、`agents/` 未改。
+
+## 3.0.2 - 2026-11-29
+
+对 3.0.1 做的一轮全量一致性审查（12 路分领域核对 + 独立复核，裁决依据为模板源码仓库 `feature/app-auth` 分支）后，修正 37 条经复核确认的不符（25 条照做即出错或静默失效，12 条与模板不符但影响次之），并顺带清理了同一错误在其他文件里的残留。模板为事实源：名称、路径、键值、签名均对照模板代码核过；**未实际运行**构建、测试、脚手架与 `dotnet new`，涉及生成项目布局与依赖的结论来自对模板包与同步脚本的静态阅读。
+
+### Fixed
+
+- **后端：照做即编译失败或静默失效**
+  - `net-efcore-developer`（1.2.4 → 1.2.5）：连接串改用索引器 `Configuration["ConnectionString"]`（模板把该键放在顶层、没有 `ConnectionStrings` 节，`GetConnectionString(...)` 读到 null）；`SqlQueryRaw` 不再被描述为自动参数化——示例改用 `{0}` 占位加参数，或内插的 `SqlQuery` / `ExecuteSql` 重载；`MergeAndDeleteToServer` 两个重载补上 `scopeKeys` 并说明其作用（空列表即全表删孤儿）；批量示例的表名统一带 `admin.` 前缀。
+  - `net-microservice-generator`（1.2.1 → 1.2.2）：Service `Program.cs` 示例改为模板的 `await host.InitializeDatabasesAsync()`；Service 目录按模板包实际布局修正为 `backend/{ServiceName}/{ServiceName}/{ServiceName}.API/`，sln / Fix A / EF 命令路径同步（Fix A 改为 `..\..\..\{ProjectName}.Admin\Tools\...`）；Service `Startup.cs` 示例补 `IGetAccountTokenKey → AccountTokenKeyProvider` 注册（缺它则 Admin 发起的强退 / 改密在 Service 端不生效）；CORS 键改为 `AllowedOrigins` 数组；「完整 appsettings 模板」与常见配置项表补 `ConnectionString` 与 `HelpPage.Versions`。
+  - `net-cache-use`（1.1.1 → 1.1.2）/ `net-background-job`（1.0.1 → 1.0.2）/ `backend-workflow`：`ConfigCache.RemoveConfigDic()`（模板不存在）改为 `RemoveConfig(key)` / `RemoveAllConfigs()`；访问日志清理配置由不存在的 `"DefaultOptions"` 嵌套节改为顶层 `"VisitLog"` 节。
+  - `net-auth`（1.1.1 → 1.1.2）：权限串示例改为模板实际值并注明权限串恒为小写（`sys:user:resetpwd`、`api:service:view-key`；模块前缀 `monitor` 改为 `app`）；删去 `[Authorize(Roles = …)]` 示例——Admin JWT 的角色声明类型是 `ClaimTypes.Role`，并不映射到 `admin_roles`；Basic 认证的 HMAC 改为直接用 `Key` 签名、时间戳校验默认关闭；「微服务不需要单独注册」限定为不适用于 API Key 认证。
+  - `net-api-developer`（1.5.0 → 1.5.1）：`controller-service-examples.md` 的 `Update` 示例改为仅当 `role_ids` 非 null 时替换角色并恢复操作者不可见的旧角色；`Add` 示例改在同一事务内写入并对 `role_ids` 去重；两处保存统一用 `SaveChangesWithUniqueGuardAsync`；`profile` 不再豁免 `[OperLog]`；`UploadResult` 行补 `storage_path` 并改正 `url` 的含义。
+  - `backend-workflow`（1.5.1 → 1.5.2）：首次运行的占位符清单补 `CryptoOptions`（带启动守卫，不替换则起不来）；修正 Admin `appsettings.json` 的路径（与同文件另一处统一为 `backend/{ProjectName}.Admin/Admin/...`）。
+- **模板升级**（`thirdnet-template-upgrade` 0.12.0 → 0.12.1）：`npx ... --registry` 移到子命令之后（CLI 只解析子命令之后的参数，写在包名前只影响 npx 拉 CLI 本身）；后端缺清单时不再先跑 `init-manifest`（它以最新模板为基线，会把待升级的改动判成用户定制、使升级空转），确需建清单用 `init-manifest -v <当前版本>`；升级收尾的版本标记改为 `.template-version.json` 的 `templateVersion`。
+- **前端**：`admin-template-setup`（1.5.0 → 1.5.1）开发端口改为 3000（3009 只是参考工程）；`--api-target` 如实描述为只替换代理兜底值，改代理须改 `.env` 的 `VITE_API_TARGET`；Node.js 前置条件改为 Vite 8 的要求（`^20.19.0 || >=22.12.0`）；提示脚手架 `package.json` 不含 `echarts` / `@wangeditor-next/*`。`uniapp-template-setup`（1.0.1 → 1.0.2）连真实后端的覆盖文件改为 `.env.development.local` / `.env.production.local`（`.env.local` 会被 mode 文件盖掉）。`vue-enum-dict`（1.1.2 → 1.1.3）`getDictDataByType` 的返回类型改为 `DictOption[]`。`api-typescript-spec`（2.7.1 → 2.7.2）`mock-stripping.md` 不再自称与 `web/vite.config.ts` 一致，改为列出与两处真实文件的差异。
+- **数据访问约定**（`net-efcore-developer`、`fullstack-review` 1.5.1 → 1.5.2）：timestamptz 规则改正——Npgsql 10 默认即映射为 timestamptz，模板 `AdminDbContext` 没有全局循环，技能里的循环降为「可选模式（模板未使用）」；仅 `created_time` 有 `now()` 默认值，`updated_time` 须由 Service 层赋值。审查规则 `review-rules.md` 的对应两行及另外三行（权限模块前缀、Service 初始化调用、小程序真实凭据落点）同步改正。
+- **工具技能**：`e2e-test-generator`（0.5.0 → 0.5.1）校准探针 `calibrate.py.tpl` 补路径引导，按文档命令 `python lib/calibrate.py` 运行不再 `ModuleNotFoundError`；`thirdnet-digital-twin`（2.33.1 → 2.33.2）`assets/api/request.ts` 不再把自身抛出的 `ApiError` 重新包成状态码 0，超时改用标记判定；`token-usage-analysis`（1.4.0 → 1.4.1）Claude 来源的累计用量按 `message.id` 去重（同一条消息拆成多行会重复计入；「当前窗口占用」口径不变）。
+
+### Changed
+
+- **合规门路由**（`hooks/skill-gate.mjs`）：`Filters/`、`Hosting/` → `net-api-developer`；`AppAuthGate` / `AppUserActive` / `ManagerUserTypeGuard` 过滤器与菜单对账 `MenuSync` / `ServiceMenuSync` → `net-auth`；`MigrateHelper` / `SeedData` / `ConfigSync` / `DeptNameUniquenessGuard` → `net-efcore-developer`；`net-enum-dict` 补 `systemenumdict` 关键字（`Data/SystemEnumDictSync.cs` 原先也覆盖不到）。此前这些模板真实文件不命中任何关键字，可零技能写入。路由表同步到仓库根 `CLAUDE.md`。
+- **钩子测试 48 → 51**：新增「模板真实落点各有必需技能」「新增关键字不改变既有路由」「未加载对应技能时阻断、加载后放行」三个用例。
+- **连带清理**：端口 3000 与 CORS 语义（空白名单不放行任何来源——模板 appsettings 的注释写的是「允许所有来源」，与框架代码不符，以代码为准）在 `thirdnet-doc-generator`（1.7.1 → 1.7.2）、`thirdnet-digital-twin`、`uniapp-template-setup`、`api-typescript-spec` 里的同类表述一并改正。
+- **未在本次修改内**：审查中复核为 75–79 分的 10 条（如 300 行 SFC 上限与受保护模板页面的冲突、生成项目无 `build:proto` 脚本、钩子 `auth/` 关键词的覆盖面）留待另行决定；模板仓库自身的过期文档（其 `CLAUDE.md` 的 Service 目录层级、`.env.local`、`npx --registry`、`v-permission` 表述，以及脚手架 `package.json` 缺依赖）不在本仓库修改范围。
+
+### 版本同步
+
+`plugin.json` 与 `marketplace.json` 条目 3.0.1 → 3.0.2；marketplace `metadata.version` 0.90.0 → 0.91.0；协调技能 frontmatter → 3.0.2；`README.md` 版本行、仓库根 `README.md` 与根 `CLAUDE.md` 的版本引用同步。
+
 ## 3.0.1 - 2026-11-28
 
 对 3.0.0（尚未推送）做的复核修正：按模板源码逐条裁决技能文档里互相矛盾的说法，修掉合规门在子代理里失效的问题，并把 vuejs-ai 外部条目改为更稳妥的清单写法。**安装验证（升级本插件、安装 6 个外部技能并核对调用名）仍未做**，需 GitHub 可达。

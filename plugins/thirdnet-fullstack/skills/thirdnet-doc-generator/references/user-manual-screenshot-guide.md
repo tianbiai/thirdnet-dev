@@ -23,8 +23,8 @@
 
 ## 启动 dev server
 
-- **命令**：在确认的前端项目根执行 `npm run dev`（Admin 模板默认端口 **3009**，访问 `http://localhost:3009`）。
-- **方式**：后台运行（Bash 工具 `run_in_background: true`），记录任务 ID；轮询基础 URL（如 `curl -s -o /dev/null -w "%{http_code}" http://localhost:3009`）直至返回 200/3xx，再开始截图。
+- **命令**：在确认的前端项目根执行 `npm run dev`（Admin 模板默认端口 **3000**，访问 `http://localhost:3000`）。
+- **方式**：后台运行（Bash 工具 `run_in_background: true`），记录任务 ID；轮询基础 URL（如 `curl -s -o /dev/null -w "%{http_code}" http://localhost:3000`）直至返回 200/3xx，再开始截图。
 - **超时**：等待端口就绪超过 ~60s 视为启动失败，走降级。
 - **登录**：mock 模式下登录通常直接放行——导航到登录页，填任意账号密码（按页面实际占位提示），点「登录」进入主界面。
 
@@ -54,7 +54,7 @@
 完成截图后，产出一份结构化清单供 Step 4 引用：
 
 ```markdown
-## 截图清单（mock 模式，dev server: http://localhost:3009）
+## 截图清单（mock 模式，dev server: http://localhost:3000）
 
 | 模块 | 视图 | 图片相对路径 | 关键操作/字段记录 |
 |------|------|-------------|------------------|
@@ -72,7 +72,7 @@
 - Playwright MCP 工具不在会话中。
 
 **降级动作**：
-1. **备选工具**：若 Playwright MCP 不可用，可改用 Playwright CLI（需先 `npm i -D playwright` + `npx playwright install chromium`）：`npx playwright screenshot --full-page --wait-for-timeout 2000 http://localhost:3009/#/user docs/images/user-manual/user-list.png`。CLI 不可用则继续降级。
+1. **备选工具**：若 Playwright MCP 不可用，可改用 Playwright CLI（需先 `npm i -D playwright` + `npx playwright install chromium`）：`npx playwright screenshot --full-page --wait-for-timeout 2000 http://localhost:3000/#/user docs/images/user-manual/user-list.png`。CLI 不可用则继续降级。
 2. **保留占位符**：用户手册模板中的 `![...](images/...)` 占位符原样保留，不替换为真实路径。
 3. **记录待补清单**：在手册文末「备注」列出「待补截图清单：模块 → 失败原因」，并提示用户：环境就绪后可单独重跑本步骤补齐截图（图片替换占位符即可，无需重写全文）。
 

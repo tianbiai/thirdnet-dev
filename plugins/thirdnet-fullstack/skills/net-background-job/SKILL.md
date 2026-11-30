@@ -2,12 +2,14 @@
 name: net-background-job
 description: >
   ThirdNet 后台任务开发规范。基于 BackgroundRunner 创建循环执行的后台任务
-  （SleepTime 毫秒间隔，非 Cron 表达式）：核心属性、Scoped 服务模式、常见场景示例。
+  （SleepTime 毫秒间隔，非 Cron 表达式）：核心属性、Scoped 服务模式、常见场景示例；
+  以及什么工作必须移出请求路径、日志 / 埋点等非关键写入的异步批量落库。
   当用户提到"定时"、"后台任务"、"Job"、"Worker"、"每隔"、"自动执行"、
-  "BackgroundRunner"、"循环任务"、"心跳检测"时，必须使用此技能。
+  "BackgroundRunner"、"循环任务"、"心跳检测"、"批量写入"、"批量落库"、
+  "非关键写入"、"请求路径"时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.0.1"
+  version: "1.1.0"
   author: thirdnet
 ---
 
@@ -24,7 +26,7 @@ metadata:
 | `BackgroundRunner` | 循环执行的后台任务基类（本技能主用）。设 `SleepTime`/`Check`，实现 `WorkAsync`。 |
 | `SessionRunner<Key,Value>` | **字典缓存型**后台任务（继承 `BackgroundRunner`）。实现 `ISessionReader<Key,Value>` + `ISessionRefresh`，周期性刷新一个内存字典供高频读取（`TryGet`/`GetAll`/`RefreshAsync`）。适合「热数据定期预热、请求时零延迟读取」场景，而非每次查库/查 Redis。 |
 | `AsyncMemo<T>` | 轻量异步记忆化：`GetOrFetchAsync(fetchFunc)`，请求级懒加载缓存。`OperatorContext` 即基于它。 |
-| `IBackgroundLogger` / `BackgroundLog` | 后台任务日志接口与日志条目 POCO。`DatabaseBackgroundLogger`（框架 `ThirdNet.Vibe.WebAPI`）为写库实现。 |
+| `IBackgroundLogger` / `BackgroundLog` | 后台任务**运行**日志的接口与日志条目 POCO（任务名 / 状态 / 备注）。`DatabaseBackgroundLogger`（框架 `ThirdNet.Vibe.WebAPI`）为写库实现，每次调用写一行。 |
 
 > 完整类清单见 [能力目录](../backend-workflow/references/framework-and-template-catalog.md)「后台任务与异步缓存」小节。
 
@@ -36,7 +38,7 @@ metadata:
 | `Name` | string | null | 任务名称，用于日志标识 |
 | `Check` | bool | - | 抽象属性，判断是否执行任务 |
 | `Logger` | ILogger | - | 标准日志记录器 |
-| `BackgroundLogger` | IBackgroundLogger | - | 后台批量日志记录器（用于操作日志等批量写入场景） |
+| `BackgroundLogger` | IBackgroundLogger | - | 后台任务自身的运行日志：`BackgroundRunner` 每次执行经它记一行（任务名 / 状态 / 备注）。它记录任务跑得怎么样，**不是**业务日志的批量写入通道（批量落库见下文「非关键写入：异步批量落库」） |
 
 ## 核心方法
 
@@ -46,6 +48,40 @@ metadata:
 | `ExecuteAsync` | 重写方法 | 后台服务主执行逻辑 |
 | `StartAsync` | 重写方法 | 服务启动时的日志记录 |
 | `StopAsync` | 重写方法 | 服务停止时的日志记录 |
+
+## 请求路径之外：什么工作必须交给后台任务
+
+HTTP 请求内只做「当次请求必须立刻返回」的事。下列工作**不得**在 Controller / Service 的请求调用链里同步完成：
+
+| 工作 | 判定 | 做法 | 模板先例 |
+|------|------|------|----------|
+| 日志 / 埋点 / 心跳等非关键写入 | 每个请求都可能产生一条，允许延迟落库 | 请求内只入内存缓冲，后台任务整批落库（见下节） | `DatabaseOperLogLogger`、`AppTrackWriter`、`OnlineUserHeartbeatLogger` |
+| 统计指标 | 请求时要跨多行 / 多表聚合才能得出 | 后台任务定时汇总到统计表，请求只读汇总结果 | `AppTrackAggregateJob`（每小时：日统计 → 月统计 → 90 天归档） |
+| 大批量写入 / 导入 / 同步 | 超过 1000 行，或数据来自 Excel / 外部系统 | 后台任务 + `IDbAsyncBulk`（见 net-efcore-developer「批量数据操作」）；前端轮询进度或等完成通知 | — |
+| 批量外部调用（通知 / 推送 / 第三方接口） | 循环调用，单次可能超时 | 后台任务逐批调用；请求内只登记待办 | — |
+| 清理 / 归档 | 定期删除或搬迁过期数据 | 后台任务分批执行 | `VisitLogCleanupRunner`（框架）、`AppTrackAggregateJob.ArchiveExpiredAsync`（每批 5000） |
+
+判定口诀：请求线程里出现「循环 + 写库 / 外部调用」，或一条 SQL 要扫全表来现算，就该移出去。
+
+模板没有现成的「导出任务」基建（只有文件下载接口 `GET /api/manager/common/download`）。需要异步导出时，在 `spec.md`「性能优化 → 请求路径之外」写明方案（任务登记、进度查询、文件落点），经用户确认后再实现。
+
+## 非关键写入：异步批量落库
+
+**适用**：日志、操作记录、埋点、心跳、审计、行为轨迹——允许延迟约 30 秒落库、进程崩溃时丢掉缓冲区里的数据也不影响业务。这类数据**不得在请求路径内逐条 `INSERT`**（每条一次数据库往返，是把数据库拖慢的最常见写法）。
+
+**不适用**：业务主数据（订单、单据、账户），以及必须写后立即可见或要参与事务的数据——照常同步写入（见 net-api-developer「变更模式」）。
+
+照模板的生产者-消费者范式写。范本：`DatabaseOperLogLogger`（`Tools/{ProjectName}.Common/OperLog/`，`lock` 保护的 `List` 缓冲）与 `AppTrackWriter`（`Jobs/`，`ConcurrentQueue` + 计数上限）：
+
+1. **生产者**：请求内只调用批量写入器（Singleton）上的入队方法（如 `Log(entry)` / `Write(...)`），不碰数据库。
+2. **缓冲**：进程内缓冲，设上限（范本 1 万条），溢出丢弃并计数——非关键数据宁丢不反压。
+3. **消费者**：继承 `BackgroundRunner`，`SleepTime = 30000`，`Check` 为「缓冲非空」，`WorkAsync` 一次性取出整批 → `_bulk.CopyToServer<T>(连接串, "admin.t_xxx", list)`。类名以 `Task` / `Job` / `Worker` 结尾（命名约定见「创建任务类」）。
+4. **停机清空**：重写 `StopAsync`，应用停止时把缓冲区剩余数据写完。
+5. **注册**：三行注册（`AddSingleton` + 接口转发 + `AddHostedService`），同一个实例承担三种角色（见「注册服务」）。
+
+写入用的 POCO 注意两点（照 `AppTrackWriter` 的注释）：不含自增 `id` 和带数据库默认值的列（如 `created_time`），否则 COPY 会绕过自增写入 0、后续批次主键冲突；枚举列用 `int`（`InitDefaultMappings` 对枚举回落为 Text，写入 integer 列会失败）。在构造函数里调用 `InitDefaultMappings<T>()` 注册映射。
+
+缓冲是进程内的：多实例部署时各批各的，互不影响。不要用未等待的 `Task.Run` / fire-and-forget 写库来代替批量写入器（无法批量、异常无人处理）。
 
 ## 开发步骤
 
@@ -158,7 +194,7 @@ public class DataSyncTask : BackgroundRunner
 
 ## Admin 内置后台任务
 
-Admin 项目的 DI 管道中已注册两个内置后台任务（二者源码位置不同：`DatabaseOperLogLogger` 在 `Tools/{ProjectName}.Common/OperLog/`，`OnlineUserHeartbeatLogger` 在 `Admin/{ProjectName}.Admin.APIService/Jobs/`——不要到 `OperLog/` 里找心跳任务）：
+Admin 项目的 `Startup.cs` 里已注册下列后台任务，**都不要重复注册**；新业务任务照它们的范式另写（源码位置不同：`DatabaseOperLogLogger` 在 `Tools/{ProjectName}.Common/OperLog/`，其余在 `Admin/{ProjectName}.Admin.APIService/Jobs/`——不要到 `OperLog/` 里找心跳任务）：
 
 ### 操作日志后台写入（DatabaseOperLogLogger）
 
@@ -187,9 +223,28 @@ services.AddHostedService(sp => sp.GetRequiredService<OnlineUserHeartbeatLogger>
 
 负责维护在线用户状态（在线阈值 = 3 × 心跳间隔；默认心跳 `HeartbeatIntervalSeconds = 180`，故离线判定阈值约 **540 秒 / 9 分钟**；该任务自身 `SleepTime = 30000`，即每 30 秒扫描一次心跳）。
 
+### 埋点批量写入（AppTrackWriter）
+
+```csharp
+// DI 管道 —— 三行注册模式（Jobs/AppTrackWriter.cs）
+services.AddSingleton<AppTrackWriter>();
+services.AddSingleton<IAppTrackWriter>(sp => sp.GetRequiredService<AppTrackWriter>());
+services.AddHostedService(sp => sp.GetRequiredService<AppTrackWriter>());
+```
+
+`POST /api/app/track/batch` 的生产者只调用 `IAppTrackWriter.Write()` 入队；`ConcurrentQueue` 缓冲（上限 1 万条，溢出静默丢弃），每 30 秒 `CopyToServer` 整批写入 `admin.t_app_track_event`。业务上新增日志类写入时照它写（见「非关键写入：异步批量落库」）。
+
+### App 用户活跃心跳（AppUserHeartbeatLogger）
+
+与 `OnlineUserHeartbeatLogger` 同构（三行注册）：`[AppUserActive]` 生产者入队，每 30 秒经 BulkCopy 临时表批量更新 `t_app_user.last_active_time`。
+
+### 统计预聚合（AppTrackAggregateJob）
+
+每小时（`SleepTime = 3600000`）把埋点明细汇总到日 / 月统计表，并按批（5000 行）归档 90 天前的数据。统计页只读汇总表，不在请求时现算——统计类需求照它做。
+
 ### 访问日志清理（VisitLogCleanupRunner）
 
-框架内置的访问日志定期清理任务（`ThirdNet.Vibe.WebAPI.Logging`），由 `AddThirdNetMvcWithPostgresql` 自动注册为 `IHostedService`，**不需要手动注册**。
+框架内置的访问日志定期清理任务（`ThirdNet.Vibe.WebAPI.Logging`），由 `AddThirdNetMvcWithPostgresql` 自动注册为 `IHostedService`，**不需要手动注册**。框架另有 `NpgsqlVisitLogRunner`（同样是 `BackgroundRunner`）负责批量写访问日志，同样自动注册。
 
 **执行条件**：
 - `CleanupEnabled` 为 `true`（默认）
@@ -205,16 +260,14 @@ services.AddHostedService(sp => sp.GetRequiredService<OnlineUserHeartbeatLogger>
 | `"Archive"` | 先归档到 `t_visitloghistory` 再删除（CTE: `DELETE ... RETURNING *` → `INSERT INTO t_visitloghistory`） |
 | `"None"` | 不执行清理（等同于禁用） |
 
-**配置**（`appsettings.json` → `"DefaultOptions"` → `"VisitLog"` 节）：
+**配置**（`appsettings.json` → 根级 `"VisitLog"` 节；`DefaultOptions` 从根级绑定，`VisitLog` 属性映射该节）：
 
 ```json
 {
-  "DefaultOptions": {
-    "VisitLog": {
-      "CleanupEnabled": true,
-      "CleanupStrategy": "Archive",
-      "CleanupRetentionDays": 30
-    }
+  "VisitLog": {
+    "CleanupEnabled": true, // 是否启用自动清理（生产环境建议开启）
+    "CleanupStrategy": "Archive", // 清理策略：Archive（归档后删除）或 Delete（直接删除）
+    "CleanupRetentionDays": 30 // 日志保留天数，超过此天数的记录将被清理
   }
 }
 ```
@@ -250,7 +303,7 @@ public class CacheRefreshTask : BackgroundRunner
     {
         using var scope = _scopeFactory.CreateScope();
         var configCache = scope.ServiceProvider.GetRequiredService<ConfigCache>();
-        await configCache.RemoveConfigDic(); // 删除缓存，下次读取时自动重新加载
+        await configCache.RemoveAllConfigs(); // 删除缓存，下次读取时自动重新加载
     }
 }
 ```
@@ -304,6 +357,7 @@ public class LogCleanupTask : BackgroundRunner
 ## 相关技能
 
 - **backend-workflow**：后端开发入口与文档驱动流程（→ 见该技能）
-- **net-efcore-developer**: 数据库实体（后台任务常操作数据库）
-- **net-cache-use**: 缓存功能（后台任务常刷新缓存）
+- **net-efcore-developer**: 数据库实体（后台任务常操作数据库；统计聚合用原生 SQL 下推）
+- **net-cache-use**: 缓存功能（后台任务常刷新缓存；缓存决策与聚合结果缓存）
+- **net-api-developer**: API 接口开发（请求路径内不做的事交到这里）
 - **net-api-developer**: API 接口开发

@@ -8,7 +8,7 @@ description: >
   "创建微服务"、"新建服务"、"AddThirdNetMvc"、"appsettings"、"中间件"时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.2.1"
+  version: "1.2.2"
   author: thirdnet
 ---
 
@@ -69,14 +69,15 @@ dotnet new thirdnet-service -n {ServiceName} --AdminName {ProjectName}
 cd backend
 
 # Admin 解决方案根在 backend/{ProjectName}.Admin/，slnx 在其内部；
-# Service 创建在 backend/{ServiceName}/（模板 sourceName 为 "ThirdNetVibe.Service"，
-# dotnet new 生成 {ServiceName}/ 包装层，下含 {ServiceName}.API 与 {ServiceName}.Database，无 Service/ 子层）
+# Service 创建在 backend/{ServiceName}/（模板包内容位于 content/ThirdNetVibe.Service/…，
+# sourceName 为 "ThirdNetVibe.Service"：dotnet new 生成 {ServiceName}/ 实例根，其下再套一层
+# {ServiceName}/，内含 {ServiceName}.API 与 {ServiceName}.Database，无字面 Service/ 子层）
 dotnet new thirdnet-service -n {ServiceName}
 # 加入 Admin 解决方案的 "Service" 文件夹：
 #   -s 用裸名字；--include-references:false 防止把 Service 引用的 Admin.Common/Admin.Cache 拖进 Service 文件夹
 dotnet sln {ProjectName}.Admin/{ProjectName}.Admin.slnx add \
-  {ServiceName}/{ServiceName}.API/{ServiceName}.API.csproj \
-  {ServiceName}/{ServiceName}.Database/{ServiceName}.Database.csproj \
+  {ServiceName}/{ServiceName}/{ServiceName}.API/{ServiceName}.API.csproj \
+  {ServiceName}/{ServiceName}/{ServiceName}.Database/{ServiceName}.Database.csproj \
   -s Service --include-references:false
 ```
 
@@ -92,8 +93,8 @@ dotnet new sln -n {ServiceName} -o .
 
 # 添加 Service 项目
 dotnet sln {ServiceName}.slnx add \
-  {ServiceName}/{ServiceName}.API/{ServiceName}.API.csproj \
-  {ServiceName}/{ServiceName}.Database/{ServiceName}.Database.csproj \
+  {ServiceName}/{ServiceName}/{ServiceName}.API/{ServiceName}.API.csproj \
+  {ServiceName}/{ServiceName}/{ServiceName}.Database/{ServiceName}.Database.csproj \
   -s Service --include-references:false
 ```
 
@@ -112,17 +113,18 @@ backend/
 │   └── Tools/
 │       ├── {ProjectName}.Common/
 │       └── {ProjectName}.Cache/
-└── {ServiceName}/              ← 新创建的 Service 项目（dotnet new 生成的包装层）
-    ├── {ServiceName}.API/       # API 宿主
-    │   ├── Controllers/Manager/
-    │   │   └── HealthManagerController.cs
-    │   ├── Program.cs
-    │   ├── Startup.cs
-    │   └── appsettings.json
-    └── {ServiceName}.Database/  # 数据层
-        ├── DbContext/
-        │   └── ServiceDbContext.cs
-        └── Models/                     # 空，待开发
+└── {ServiceName}/                  ← 新创建的 Service 实例根（dotnet new 输出目录）
+    └── {ServiceName}/              ← 模板包内容层（content/ThirdNetVibe.Service/，sourceName 替换后）
+        ├── {ServiceName}.API/       # API 宿主
+        │   ├── Controllers/Manager/
+        │   │   └── HealthManagerController.cs
+        │   ├── Program.cs
+        │   ├── Startup.cs
+        │   └── appsettings.json
+        └── {ServiceName}.Database/  # 数据层
+            ├── DbContext/
+            │   └── ServiceDbContext.cs
+            └── Models/                     # 空，待开发
 ```
 
 > 上树仅 seed 了 `Controllers/Manager/`（健康检查占位）。`Controllers/`、`DTOs/` 的**官方命名端子目录**（`Manager/`、`App/`、`Cockpit/`、`Third/`、`Shared/`；脚手架仅 seed Manager 占位，其余按需创建，其他端可扩展）由 net-api-developer「端类型分层组织」规定，**按需创建**；Service 不按端分目录、按业务域归档（同见该节）——不要把此处仅含 Manager 的脚手架误读为完整布局。
@@ -133,11 +135,11 @@ backend/
 
 ### 修复 A —— Tools 的 ProjectReference 路径
 
-模板在 `{ServiceName}.API.csproj` 写死 `..\..\Tools\{ProjectName}.*` 引用路径（`{ProjectName}` 替换正确，`..\..\Tools\` 前缀固定），假设 Service 在 Admin 解决方案根**内部**。但本技能把 Service 放在与 `{ProjectName}.Admin/` **平级**的 `backend/{ServiceName}/`，于是 `..\..\Tools\` 解析到不存在的 `backend/Tools/`（真实路径 `backend/{ProjectName}.Admin/Tools/`）。
+模板在 `{ServiceName}.API.csproj` 写死 `..\..\Tools\{ProjectName}.*` 引用路径（`{ProjectName}` 替换正确，`..\..\Tools\` 前缀固定），按 API 项目目录直接位于 Admin 解决方案根下的布局推算。但本技能把 Service 放在与 `{ProjectName}.Admin/` **平级**的 `backend/{ServiceName}/`，且 API 项目实际位于其下两层（`backend/{ServiceName}/{ServiceName}/{ServiceName}.API/`），于是 `..\..\Tools\` 解析到不存在的 `backend/{ServiceName}/Tools/`（真实路径 `backend/{ProjectName}.Admin/Tools/`）。
 
-文件：`{ServiceName}/{ServiceName}.API/{ServiceName}.API.csproj`
+文件：`{ServiceName}/{ServiceName}/{ServiceName}.API/{ServiceName}.API.csproj`
 
-把两条 ProjectReference 在 `..\..\` 之后插入 `{ProjectName}.Admin\`：
+把两条 ProjectReference 的 `..\..\` 改为 `..\..\..\{ProjectName}.Admin\`（API 项目在 `backend/{ServiceName}/{ServiceName}/{ServiceName}.API/`，上三级才到 `backend/`）：
 
 ```xml
 <!-- 生成出的（错误） -->
@@ -145,13 +147,13 @@ backend/
 <ProjectReference Include="..\..\Tools\{ProjectName}.Common\{ProjectName}.Common.csproj" />
 
 <!-- 改为 -->
-<ProjectReference Include="..\..\{ProjectName}.Admin\Tools\{ProjectName}.Cache\{ProjectName}.Cache.csproj" />
-<ProjectReference Include="..\..\{ProjectName}.Admin\Tools\{ProjectName}.Common\{ProjectName}.Common.csproj" />
+<ProjectReference Include="..\..\..\{ProjectName}.Admin\Tools\{ProjectName}.Cache\{ProjectName}.Cache.csproj" />
+<ProjectReference Include="..\..\..\{ProjectName}.Admin\Tools\{ProjectName}.Common\{ProjectName}.Common.csproj" />
 ```
 
 ### 修复 B —— 残留的 `ThirdNetVibe.` 命名空间字面量
 
-模板 `sourceName` 为 `ThirdNetVibe.Service`，`dotnet new` 只替换字面量 `ThirdNetVibe.Service`。模板里凡 bare `ThirdNetVibe.`（其后**不**紧跟 `Service`）的字面量都不在替换范围内，会原样残留。已知命中点：`{ServiceName}/{ServiceName}.API/MigrateHelper.cs` 的 `using ThirdNetVibe.Cache.Domain;`（引用 Admin 层的 Cache.Domain，本应为 `{ProjectName}.Cache.Domain`）。
+模板 `sourceName` 为 `ThirdNetVibe.Service`，`dotnet new` 只替换字面量 `ThirdNetVibe.Service`。模板里凡 bare `ThirdNetVibe.`（其后**不**紧跟 `Service`）的字面量都不在替换范围内，会原样残留。已知命中点：`{ServiceName}/{ServiceName}/{ServiceName}.API/MigrateHelper.cs` 的 `using ThirdNetVibe.Cache.Domain;`（引用 Admin 层的 Cache.Domain，本应为 `{ProjectName}.Cache.Domain`）。
 
 扫描 `{ServiceName}/` 下所有 `.cs`，把 bare `ThirdNetVibe.`（其后不紧跟 `Service`）替换为 `{ProjectName}.`：
 
@@ -167,7 +169,7 @@ using {ProjectName}.Cache.Domain;
 ### 验证
 
 ```bash
-cd {ServiceName}/{ServiceName}.API
+cd {ServiceName}/{ServiceName}/{ServiceName}.API
 dotnet build
 ```
 
@@ -234,6 +236,7 @@ public void ConfigureServices(IServiceCollection services)
     services.AddScoped<OperatorContext>();
     services.AddScoped<IOperatorContext>(sp => sp.GetRequiredService<OperatorContext>());  // IOperatorContext 接口来自 {ProjectName}.Common.Interfaces
     services.AddScoped<IPermissionProvider, CachePermissionProvider>();
+    services.AddSingleton<IGetAccountTokenKey, AccountTokenKeyProvider>();  // 必须注册：否则用框架默认 DefaultGetAccountTokenKey（按用户名取 key），与 Admin 写入的 token.time.{userType}.{userId} 对不上，强退/改密对 Service 不生效（类在 {ProjectName}.Common.Auth，接口在 ThirdNet.Vibe.WebAPI）
 
     // 6. 业务服务（按需添加）
     // services.AddScoped<OrderService>();
@@ -302,16 +305,26 @@ services.AddRedisExtensionService(Configuration);
 > **关于 `BuildAdminWebHost` 命名**：虽然方法名包含"Admin"，但它是框架提供的通用构建方法，Admin 和 Service 项目均使用此方法。名称中的"Admin"是框架历史命名，不影响 Service 项目的功能。
 
 ```csharp
-using {ProjectName}.Common.Hosting;
 using ThirdNet.Vibe.WebAPI;
+using {ProjectName}.Common.Hosting;
 
-var host = AdminHostBuilder.BuildAdminWebHost<Startup>(args);
+namespace {ServiceName}.API
+{
+    public class Program
+    {
+        public static async Task Main(string[] args)
+        {
+            var host = AdminHostBuilder.BuildAdminWebHost<Startup>(args);
 
-// Service 只调【同步】InitializeDatabases()（仅迁移 ServiceDbContext）——不像 Admin 还调
-// InitializeDatabasesAsync/InitializeFunctionTableAsync/InitializePermissionCatalogTableAsync（端点功能表/权限目录扫描，Service 不启用）。
-host.InitializeDatabases();
+            // Service 调 await host.InitializeDatabasesAsync()（MigrateHelper 的 IHost 扩展）：迁移 ServiceDbContext，
+            // 再由 ServiceMenuSync.SyncAsync 把本服务菜单直写 admin.t_sys_menu，有变更则 MenuCache.RemoveMenuTree() 清菜单树缓存；
+            // 不调 Admin 的 InitializeFunctionTableAsync/InitializePermissionCatalogTableAsync（端点功能表/权限目录扫描，Service 不启用）。
+            await host.InitializeDatabasesAsync();
 
-await host.RunAsync();
+            await host.RunAsync();
+        }
+    }
+}
 ```
 
 ## 添加业务模块
@@ -329,12 +342,12 @@ await host.RunAsync();
 
 ```bash
 dotnet ef migrations add AddOrderEntity \
-  --project {ServiceName}/{ServiceName}.Database \
-  --startup-project {ServiceName}/{ServiceName}.API
+  --project {ServiceName}/{ServiceName}/{ServiceName}.Database \
+  --startup-project {ServiceName}/{ServiceName}/{ServiceName}.API
 
 dotnet ef database update \
-  --project {ServiceName}/{ServiceName}.Database \
-  --startup-project {ServiceName}/{ServiceName}.API
+  --project {ServiceName}/{ServiceName}/{ServiceName}.Database \
+  --startup-project {ServiceName}/{ServiceName}/{ServiceName}.API
 ```
 
 ## 连接字符串配置

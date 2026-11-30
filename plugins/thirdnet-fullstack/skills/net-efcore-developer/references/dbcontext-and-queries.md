@@ -13,7 +13,7 @@
 
 ## AdminDbContext 模板
 
-AdminDbContext 使用 `HasDefaultSchema("admin")`，所有表自动归属 admin schema（含 timestamptz 全局约定，新实体零配置即合规——见主技能方法一）：
+AdminDbContext 使用 `HasDefaultSchema("admin")`，所有表自动归属 admin schema。`OnModelCreating` 与模板一致，**没有** timestamptz 全局循环——`DateTime` / `DateTime?` 由 Npgsql 10 默认映射为 `timestamptz`，新实体同样零配置即合规：
 
 ```csharp
 using Microsoft.EntityFrameworkCore;
@@ -42,14 +42,6 @@ namespace {ProjectName}.Admin.Database
             foreach (var entityType in modelBuilder.Model.GetEntityTypes())
                 modelBuilder.Entity(entityType.ClrType, b =>
                     b.Property<uint>("xmin").IsRowVersion().ValueGeneratedOnAddOrUpdate());
-
-            // timestamptz 全局约定（主技能方法一）— DateTime/DateTime? 属性统一映射为 timestamptz
-            foreach (var prop in modelBuilder.Model.GetEntityTypes()
-                .SelectMany(e => e.GetProperties())
-                .Where(p => p.ClrType == typeof(DateTime) || p.ClrType == typeof(DateTime?)))
-            {
-                prop.SetColumnType("timestamptz");
-            }
         }
     }
 }
@@ -97,20 +89,24 @@ namespace ContractService.Database
 // 注册主数据库
 services.AddPooledDbContextFactory<AdminDbContext>(options =>
 {
-    options.UseNpgsql(Configuration.GetConnectionString("ConnectionString"),
+    // ConnectionString 是 appsettings 的顶级键，用索引器读取；GetConnectionString("...") 读的是 ConnectionStrings 节，模板没有
+    var connectionString = Configuration["ConnectionString"]!.GetConnectionStringWithAppName();
+    options.UseNpgsql(connectionString,
         b => b.MigrationsAssembly("{ProjectName}.Admin.Database"));
 });
 
 // 注册缓存查询用 DbContext（共享连接字符串，无需迁移）
 services.AddPooledDbContextFactory<CacheDbContext>(options =>
 {
-    options.UseNpgsql(Configuration.GetConnectionString("ConnectionString"));
+    var connectionString = Configuration["ConnectionString"]!.GetConnectionStringWithAppName();
+    options.UseNpgsql(connectionString);
 });
 
 // 微服务项目注册（指定独立迁移程序集）
 services.AddPooledDbContextFactory<ContractDbContext>(options =>
 {
-    options.UseNpgsql(Configuration.GetConnectionString("ConnectionString"),
+    var connectionString = Configuration["ConnectionString"]!.GetConnectionStringWithAppName();
+    options.UseNpgsql(connectionString,
         b => b.MigrationsAssembly("ContractService.Database"));
 });
 ```
@@ -218,4 +214,68 @@ return list.ToDictionary(f => f.id, f => f);
 |------|------|----------|
 | 位置参数 `{0}` | `SqlQueryRaw<UserView>(sql, id)` | 单参数、简单查询 |
 | NpgsqlParameter | `SqlQueryRaw<UserView>(sql, new NpgsqlParameter("ids", ids))` | 数组参数（ANY）、需指定类型 |
-| 字符串插值 | `SqlQueryRaw<UserView>($@"... WHERE id = {id}")` | EF Core 会自动参数化，与位置参数等效 |
+| 位置参数 `{0}`（模板写法） | `var sql = $@"... WHERE id = {{0}}";` 然后 `SqlQueryRaw<UserView>(sql, id)` | `SqlQueryRaw` 只接收已拼好的字符串，值必须用 `{0}` 占位并作为参数传入（内插字符串里 `{{0}}` 是 `{0}` 的转义写法） |
+| 内插重载 `SqlQuery` / `ExecuteSql` | `SqlQuery<UserView>($"... WHERE id = {id}")`、`ExecuteSql($"...")` | 入参为 `FormattableString`，EF Core 自动参数化，与位置参数等效；`SqlQueryRaw<UserView>($@"... WHERE id = {id}")` 不会参数化，禁止这样写 |
+
+### 统计与复杂查询：选型与范例
+
+规则以 SKILL.md「统计与复杂查询：优先原生 SQL」为准。
+
+| 场景 | 写法 | 范本（模板源码） |
+|------|------|------------------|
+| 单表 CRUD、固定的少量条件、分页 | EF LINQ：`AsNoTracking` + `Select` 投影 + `ToPageListAsync` | `SysUserService.GetList` |
+| 单表简单聚合（`GroupBy` + `Count` / `Sum`，LINQ 能完整翻译成 SQL） | LINQ `GroupBy` 或原生 SQL | `AppAnalyticsManagerService.GetOverviewAsync` 的条件聚合 |
+| **统计类**：日期分桶、时区换算、`COUNT(DISTINCT)`、窗口函数、`FILTER`、多表 JOIN 聚合、递归 | **原生 SQL** `SqlQueryRaw<Row>` | `AppTrackSqlDialect`；`GetTrendAsync` / `GetHourlyActiveAsync`；`UserCache.QueryUsersByDept`（递归 CTE） |
+| 维度 / 筛选条件在运行时动态组合的多维报表 | 分组查询构建器（`ISqlGroupHandler`）生成片段与参数，再包成原生 SQL | SKILL.md「分组查询构建器」 |
+| 数据已在库的多步写入 | 单语句 CTE | [cte-batch-patterns](cte-batch-patterns.md) |
+| 缓存域里的统计回源 | `CacheDbContext` + `SqlQueryRaw` | `ConfigCache` / `UserCache` 的 Query 区 |
+
+**怎样算「应用层现算」**：被聚合的集合如果没有被分页 / 当页 id / 小表字典限定行数（例如整张表、整段时间窗），就不能先 `ToListAsync()` 再在 C# 里 `GroupBy` / `Sum` / `Count` / `Distinct`，也不能先拉全表再 `Where`。把这段逻辑写成一条 SQL。
+
+**写法约束**
+
+- 参数化：`{0}` 占位 + 参数，或内插的 `SqlQuery` / `ExecuteSql`；`SqlQueryRaw($@"… WHERE id = {id}")` 不会参数化，禁止（见上「参数绑定方式」）。
+- 表名带 schema 前缀（Admin 为 `admin.`）；枚举字面量用 `{(int)枚举}` 内插（见 net-enum-dict）。
+- PostgreSQL 要求 `FROM ( SELECT … )` 派生表必须带别名，缺失报 `42601`。
+- 结果行类型只含所需列，属性名与列别名 snake_case 逐一对齐；模板的写法是把行类型嵌在 SQL 类里（如 `AppTrackSqlDialect.HourlyUvRow`）。
+- 较长的 SQL 文本集中到一个方言 / SQL 常量类，调用方只取 SQL 文本并传参，不在 Service 里散落字符串。
+- 被统计的过滤列、连接列、时间列要有索引（见「索引策略」与 [postgres-best-practices](postgres-best-practices.md)）；上线的统计 SQL 经 `EXPLAIN (ANALYZE, BUFFERS)` 验证。
+- 统计结果按 net-cache-use「缓存决策」处理：预聚合表 + 短 TTL 缓存。
+
+**范例**（结构取自模板 `GetHourlyActiveAsync` 与 `AppTrackSqlDialect`，按北京小时统计今日活跃用户；此处从简）：
+
+```csharp
+// SQL 文本集中在一处；{0} 是参数化占位，绝不拼接值
+internal sealed class TrackSql
+{
+    /// <summary>
+    /// 分时活跃行：列别名与属性名 snake_case 精确一致
+    /// </summary>
+    public class HourlyUvRow
+    {
+        /// <summary>小时（0..23，北京时间）</summary>
+        public int hour { get; set; }
+
+        /// <summary>该小时的去重用户数</summary>
+        public long uv { get; set; }
+    }
+
+    /// <summary>
+    /// 今日分时活跃：按北京小时对 user_id 去重计数，时区换算显式写在 SQL 里
+    /// </summary>
+    /// <returns>SQL 文本，窗口起点经 {0} 占位传入</returns>
+    public string HourlyActiveSql() => $@"
+        SELECT CAST(EXTRACT(HOUR FROM created_time AT TIME ZONE 'Asia/Shanghai') AS int) AS hour,
+               COUNT(DISTINCT user_id) AS uv
+        FROM admin.t_app_track_event
+        WHERE created_time >= {{0}}
+        GROUP BY 1
+        ORDER BY hour";
+}
+
+// 调用方：只取 SQL 文本并传参。聚合在数据库内完成，应用层只收到至多 24 行
+await using var db = await _dbFactory.CreateDbContextAsync();
+var rows = await db.Database
+    .SqlQueryRaw<TrackSql.HourlyUvRow>(new TrackSql().HourlyActiveSql(), todayStart)
+    .ToListAsync();
+```

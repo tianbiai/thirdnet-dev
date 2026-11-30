@@ -9,7 +9,7 @@ description: >
   "Token"、"JWT"、"ApiKey"、"X-API-Key"、"permission"、"public-login"、"小程序认证"、"App 登录"、"AppUserPolicy"等时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.1.1"
+  version: "1.1.2"
   author: thirdnet
 ---
 
@@ -45,7 +45,7 @@ Authorization: Basic base64(application:)
 Authorization: Basic base64(application:base64(HMacSM3(url,key)))
 ```
 
-- `url` 为当前请求的相对路径（含查询参数）；`key` 为 `prekey + 从服务端获取的密钥`；必须包含 `timestamp` 参数，5 分钟内有效。
+- `url` 为当前请求的相对路径（含查询参数）；`key` 为应用密钥（框架应用配置的 `Key`）本身，直接用于 HMAC 签名，**不拼接 prekey**；`timestamp` 仅在启用时间戳校验（`DefaultOptions.Timestamp.Check`，默认 `false`）时必须携带，启用后须在 `ValidSeconds`（默认 300 秒，即 5 分钟）内有效。
 
 #### Bearer 认证
 
@@ -98,7 +98,7 @@ services.AddSingleton<IApiKeyValidator>(sp =>
     sp.GetRequiredService<CachedApiKeyValidator>());
 ```
 
-Service 微服务**不需要**单独注册，共享 Admin 的认证体系即可。
+Service 微服务的 Startup **没有**注册 `IApiKeyValidator`（只注册了 `IPermissionProvider`、`OperatorContext` 等），沿用框架默认的 `DefaultApiKeyValidator`（恒返回 null），带 `X-API-Key` 的请求会一律认证失败。因此接受 `X-API-Key` 的微服务**必须像 Admin 一样自行注册** `IApiKeyValidator`（上式写法）；不开放 API Key 的微服务无需注册。
 
 > API Key 的 scope Claims 与 JWT 的 scope Claim 使用相同的类型名称，因此 `[ProviderAuthorize("scope1")]`（见下「范围授权」）对 API Key 和 JWT 用户同样生效，无需区分。
 
@@ -282,7 +282,7 @@ public enum MenuTypeEnum
 
 | 级别 | 含义 | 示例 |
 |------|------|------|
-| module | 模块 | `sys`（系统管理）、`api`（API 管理）、`monitor`（监控） |
+| module | 模块 | `sys`（系统管理）、`api`（API 管理）、`app`（App 管理） |
 | entity | 实体 | `user`、`role`、`menu`、`dict` |
 | action | 操作 | `list`、`query`、`add`、`edit`、`remove` |
 
@@ -294,17 +294,17 @@ sys:user:query     — 用户详情
 sys:user:add       — 新增用户
 sys:user:edit      — 编辑用户
 sys:user:remove    — 删除用户
-sys:user:resetPwd  — 重置密码
+sys:user:resetpwd   — 重置密码
 sys:user:kick      — 踢下线
 sys:cache:info     — 缓存查看
 sys:cache:clear    — 缓存清理
-sys:apiservice:view-key — API 密钥查看
+api:service:view-key   — API 密钥查看
 sys:role:list      — 角色列表
 sys:menu:list      — 菜单列表
 api:service:list   — API 服务列表
 ```
 
-> `sys:user:kick`（踢下线）、`sys:cache:info` / `sys:cache:clear`（缓存查看/清理）、`sys:apiservice:view-key`（API 密钥查看）等为模块特例——以控制器实际 `[PermissionAuthorize]` 标注为准。module 前缀除 `sys` / `api` / `monitor` 外，业务模块可自定义前缀（如 `biz:notice`），以前缀实际使用为准。
+> `sys:user:kick`（踢下线）、`sys:cache:info` / `sys:cache:clear`（缓存查看/清理）、`api:service:view-key` / `api:application:view-key`（API 密钥查看）等为模块特例——以控制器实际 `[PermissionAuthorize]` 标注为准。module 前缀除 `sys` / `api` / `app` 外，业务模块可自定义前缀（如 `biz:notice`），以前缀实际使用为准。权限字符串恒为小写（`PermissionMatcher` 大小写敏感；模板以 `PermissionLowercaseConventionTests` 断言全部 `[PermissionAuthorize]` 权限串全小写，重置密码是 `sys:user:resetpwd` 而非 `resetPwd`）。
 
 ### 三层授权体系
 
@@ -313,10 +313,15 @@ Admin 项目使用三层授权机制：
 **第一层：角色授权**（较少使用）
 
 ```csharp
-[Authorize(Roles = "admin,editor")]
+// PermissionAuthorizationHandler（ThirdNet.Vibe.WebAPI）——角色 key 的实际检查方式
+var rolesClaim = context.User.FindFirst("admin_roles")?.Value;   // 角色标识（逗号分隔）
+var roleKeys = rolesClaim.Split(',');
+var permissions = await permissionProvider.GetPermissionsAsync(roleKeys);
+if (PermissionMatcher.Matches(permissions, requirement.Permission))
+    context.Succeed(requirement);   // OR 语义：命中任一权限即放行
 ```
 
-角色匹配基于 JWT 中的 `admin_roles` claim（登录时构造，逗号分隔多角色；框架已将 RoleClaimType 映射到 admin_roles）——角色名以该 claim 中的 key 为准。
+管理端的角色 key 由 JWT 的 `admin_roles` claim 承载（登录时构造，逗号分隔多角色；角色名以该 claim 中的 key 为准），但它**不是** ASP.NET Core 的角色声明：框架 `ThirdNetTokenHandler` 创建 `ClaimsIdentity` 时角色声明类型是 `ClaimTypes.Role`，而 Admin JWT 只有 user_id / user_type / dept_id / admin_roles / name 这几个声明，也没有任何 `RoleClaimType` → `admin_roles` 的映射。因此 `[Authorize(Roles = "admin,editor")]` 匹配不到 admin 的角色 key，模板中也没有这种用法，不要用它做角色级控制；角色 key 的检查统一走 `[PermissionAuthorize]`（上式，见第三层）：处理器读取 `admin_roles`、按逗号拆成角色 key，经 `IPermissionProvider` 查出这些角色的权限串后再与标注的权限串比对。
 
 **第二层：范围授权（`[ProviderAuthorize]`）**
 

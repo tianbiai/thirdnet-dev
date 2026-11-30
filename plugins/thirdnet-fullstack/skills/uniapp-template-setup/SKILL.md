@@ -9,7 +9,7 @@ description: >
   uni-app、create-thirdnet-uniapp、minigram、frontend/minigram、C 端、移动端、应用门户、mp-weixin、H5。
 license: MIT
 metadata:
-  version: "1.0.1"
+  version: "1.1.0"
   author: thirdnet
 ---
 
@@ -57,9 +57,9 @@ cd minigram && npm install && npm run dev:h5
 |---|---|---|
 | `.env.development` / `.env.prototype` | Mock 开启 + 演示凭据（`mock-appkey` / `mock-app-secret`） | 日常开发、原型演示 |
 | `.env` / `.env.production` | 共享默认值，凭据留空 | 生产由构建环境注入 `VITE_API_TARGET` / `VITE_APP_KEY` / `VITE_APP_SECRET` |
-| `.env.local`（不入库） | 连真实后端时写 | 覆盖上面两层 |
+| `.env.development.local` / `.env.production.local`（不入库） | 连真实后端时写 | 覆盖同 mode 的 `.env.development` / `.env.production`（`.env.local` 无效，见下） |
 
-连真实后端：在 `minigram/.env.local` 写 `VITE_MOCK_ENABLED=false` 与真实的 `VITE_API_TARGET`、`VITE_APP_KEY`、`VITE_APP_SECRET`（取自框架「API 应用管理」里关联应用的 application 与 Key）。**不要**把真实凭据写进 `.env`、`.env.development`、`.env.production`——它们随仓库提交。
+连真实后端：在 `minigram/.env.development.local`（`dev:*` 即 development 模式）写 `VITE_MOCK_ENABLED=false` 与真实的 `VITE_API_TARGET`、`VITE_APP_KEY`、`VITE_APP_SECRET`（取自框架「API 应用管理」里关联应用的 application 与 Key）；生产构建同理写 `.env.production.local`。**不要**写 `.env.local`：Vite 按 `.env` → `.env.local` → `.env.[mode]` → `.env.[mode].local` 的顺序加载、后者覆盖前者，而 `.env.development` / `.env.production` 都已定义这四个键，写在 `.env.local` 里的值会被 mode 文件盖掉（`dev:*` 下应用仍停留在 Mock 模式）。**不要**把真实凭据写进 `.env`、`.env.development`、`.env.production`——它们随仓库提交。
 
 ## 生成项目结构概览
 
@@ -97,7 +97,7 @@ frontend/minigram/
 |---|---|
 | `npm exec` 报 404 或连接超时 | registry 不可达：按 [internal-registry](../backend-workflow/references/internal-registry.md) 换外网地址重试 |
 | 登录 401 | appkey / Key 与后端「API 应用管理」不一致；或后端 `AppAuth:Enabled=false`（此时返回 503 `app_auth_disabled`） |
-| H5 能打开、请求被浏览器拦截（CORS） | 小程序工程没有 dev 代理，请求直连 `VITE_API_TARGET`。Admin 后端 appsettings 的 `Cors:AllowedOrigins` 为空时允许所有来源；一旦配置了来源列表，把 H5 开发地址（默认 `http://localhost:5173`）加进去 |
+| H5 能打开、请求被浏览器拦截（CORS） | 小程序工程没有 dev 代理，请求直连 `VITE_API_TARGET`。Admin 后端 appsettings 的 `Cors:AllowedOrigins`（字符串数组，支持 `*` 通配）为空时不放行任何来源（框架 `CorsOriginMatcher` 对空数组返回 false）——把 H5 开发地址（默认 `http://localhost:5173`）加进去 |
 | 微信端 web-view 不显示 | 业务域名未配：小程序后台配置业务域名，并把域名后缀加进 `src/config/webviewAllowlist.ts` |
 
 ## 开发指引入口

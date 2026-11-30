@@ -468,6 +468,7 @@ def analyze_claude(path):
     count_usage = 0
     first_ts = last_ts = None
     last_info = None
+    seen_ids = set()      # 已计入累计的 message.id（同一消息的多行 content block 只计一次）
     with open(path, "r", encoding="utf-8", errors="replace") as f:
         for line in f:
             line = line.strip()
@@ -484,11 +485,19 @@ def analyze_claude(path):
             msg = rec.get("message") or {}
             usage = msg.get("usage") or {}
             if usage:
-                count_usage += 1
-                totals["input"] += usage.get("input_tokens") or 0
-                totals["output"] += usage.get("output_tokens") or 0
-                totals["cache_read"] += usage.get("cache_read_input_tokens") or 0
-                totals["cache_write"] += usage.get("cache_creation_input_tokens") or 0
+                # Claude Code 对同一条 assistant 消息的每个 content block 各写一行，各行 message.id 与 usage 相同：
+                # 累计值与「含 usage 的响应条数」按 message.id 去重（否则被放大数倍）；无 id 时沿用逐行累加。
+                # last_info 仍取最后一行，当前窗口占用口径不变。
+                msg_id = msg.get("id")
+                msg_id = msg_id if isinstance(msg_id, str) and msg_id else None   # 仅非空字符串视为有效 id
+                if not msg_id or msg_id not in seen_ids:
+                    if msg_id:
+                        seen_ids.add(msg_id)
+                    count_usage += 1
+                    totals["input"] += usage.get("input_tokens") or 0
+                    totals["output"] += usage.get("output_tokens") or 0
+                    totals["cache_read"] += usage.get("cache_read_input_tokens") or 0
+                    totals["cache_write"] += usage.get("cache_creation_input_tokens") or 0
                 last_info = {
                     "input": usage.get("input_tokens") or 0,
                     "output": usage.get("output_tokens") or 0,

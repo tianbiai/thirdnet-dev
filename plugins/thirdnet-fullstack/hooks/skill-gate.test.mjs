@@ -14,6 +14,7 @@ import {
   newFileState,
   liveSkills,
   has,
+  requiredBackendSkills,
   requiredFrontendSkills,
   companionPaths,
   isFunctionalFrontendPath,
@@ -188,6 +189,65 @@ test('反斜杠与正斜杠路径得到相同的路由', () => {
     requiredFrontendSkills('D:\\x\\frontend\\web\\src\\stores\\a.ts', false),
     requiredFrontendSkills('D:/x/frontend/web/src/stores/a.ts', false),
   )
+})
+
+// ---- 后端路由：按模板真实布局（backend/src、backend/Library、backend/Template 下的 .cs）核对 ----
+const be = p => requiredBackendSkills('E:/x/backend/' + p)
+const ADMIN_API = 'src/Admin/ThirdNetVibe.Admin.APIService/'
+
+test('后端路由：模板真实文件——原先不命中任何关键字（可零技能写入）的落点各有必需技能', () => {
+  // 每条新增关键字一个正例
+  assert.deepEqual(be('Library/ThirdNet.Vibe.WebAPI/Filters/CustomExceptionFilter.cs'), ['net-api-developer']) // filters/
+  assert.deepEqual(be(ADMIN_API + 'Hosting/DisplayTimeZoneValidator.cs'), ['net-api-developer']) // hosting/
+  assert.deepEqual(be(ADMIN_API + 'Filters/AppAuthGateAttribute.cs'), ['net-api-developer', 'net-auth']) // appauthgate
+  assert.deepEqual(be(ADMIN_API + 'Filters/AppUserActiveAttribute.cs'), ['net-api-developer', 'net-auth']) // appuseractive
+  assert.deepEqual(be(ADMIN_API + 'Filters/ManagerUserTypeGuardAttribute.cs'), ['net-api-developer', 'net-auth']) // usertypeguard
+  assert.deepEqual(be(ADMIN_API + 'Data/MenuSync.cs'), ['net-auth']) // menusync
+  assert.deepEqual(be('src/Service/ThirdNetVibe.Service.API/Data/ServiceMenuSync.cs'), ['net-auth'])
+  assert.deepEqual(be('Template/ThirdNet.Service.Template/src/ThirdNetVibe.Service.API/Data/ServiceMenuSync.cs'), ['net-auth'])
+  assert.deepEqual(be(ADMIN_API + 'MigrateHelper.cs'), ['net-efcore-developer']) // migratehelper
+  assert.deepEqual(be('src/Service/ThirdNetVibe.Service.API/MigrateHelper.cs'), ['net-efcore-developer'])
+  assert.deepEqual(be('src/Admin/ThirdNetVibe.Admin.Database/SeedData.cs'), ['net-efcore-developer']) // seeddata
+  assert.deepEqual(be(ADMIN_API + 'Data/ConfigSync.cs'), ['net-efcore-developer']) // configsync
+  assert.deepEqual(be(ADMIN_API + 'Data/DeptNameUniquenessGuard.cs'), ['net-efcore-developer']) // deptnameuniquenessguard
+  assert.deepEqual(be(ADMIN_API + 'Data/SystemEnumDictSync.cs'), ['net-enum-dict']) // systemenumdict（原 systemdict 关键字覆盖不到）
+  // 反斜杠路径与正斜杠路径同路由
+  assert.deepEqual(requiredBackendSkills('E:\\x\\backend\\src\\Admin\\ThirdNetVibe.Admin.APIService\\Data\\MenuSync.cs'), ['net-auth'])
+})
+
+test('后端路由：新增关键字不改变既有路由（控制器 / DTO / Service / 迁移 / DbContext / Program.cs / 枚举字典 / 缓存）', () => {
+  assert.deepEqual(be(ADMIN_API + 'Controllers/Manager/MenuManagerController.cs'), ['net-api-developer'])
+  assert.deepEqual(be(ADMIN_API + 'Controllers/App/AppAuthController.cs'), ['net-api-developer']) // appauthgate 不误伤 AppAuth* 控制器
+  assert.deepEqual(be(ADMIN_API + 'DTOs/Manager/AppAuth/AppQueryManagerMap.cs'), ['net-api-developer', 'net-auth'])
+  assert.deepEqual(be(ADMIN_API + 'Services/AppAuth/AppAuthService.cs'), ['net-api-developer', 'net-auth'])
+  assert.deepEqual(be(ADMIN_API + 'Startup.cs'), ['net-api-developer'])
+  assert.deepEqual(be('src/Admin/ThirdNetVibe.Admin.Database/Migrations/Admin/20261120054059_AddAppAuthTables.cs'), ['net-efcore-developer'])
+  assert.deepEqual(be('src/Admin/ThirdNetVibe.Admin.Database/DbContext/AdminDbContext.cs'), ['net-efcore-developer'])
+  assert.deepEqual(be('src/Tools/ThirdNetVibe.Common/Enums/SystemDictAttribute.cs'), ['net-enum-dict'])
+  assert.deepEqual(be('src/Tools/ThirdNetVibe.Cache/View/RoleMenuIdsView.cs'), ['net-auth', 'net-cache-use'])
+  assert.deepEqual(be(ADMIN_API + 'Program.cs'), ['net-microservice-generator'])
+})
+
+test('--pre 端到端：模板真实后端文件（菜单对账 / 迁移助手 / 认证过滤器）未加载对应技能时阻断，加载后放行', (t) => {
+  const dir = slash(tempDir(t, 'gate-pre-be-'))
+  const transcript = path.join(dir, 'transcript.jsonl')
+  t.after(() => fs.rmSync(cacheFile(transcript), { force: true }))
+  const cases = [
+    ['backend/src/Admin/ThirdNetVibe.Admin.APIService/Data/MenuSync.cs', ['net-auth']],
+    ['backend/src/Admin/ThirdNetVibe.Admin.APIService/MigrateHelper.cs', ['net-efcore-developer']],
+    ['backend/src/Admin/ThirdNetVibe.Admin.APIService/Filters/AppAuthGateAttribute.cs', ['net-api-developer', 'net-auth']],
+  ]
+  for (const [file, skills] of cases) {
+    // transcript 可核验且没有任何 Skill 调用 → 阻断，原因点名全部必需技能
+    fs.writeFileSync(transcript, userLine('改后端文件'))
+    const blocked = runPre(dir, file, transcript, 'Edit')
+    assert.equal(blocked.status, 2, file + ' 应阻断')
+    for (const s of skills) assert.ok(blocked.reason.includes(s), file + ' 应点名 ' + s + '：' + blocked.reason)
+    // 加载全部必需技能后放行
+    fs.writeFileSync(transcript, userLine('改后端文件') + skills.map(s => skillCall(s)).join(''))
+    const passed = runPre(dir, file, transcript, 'Edit')
+    assert.equal(passed.status, 0, file + ' 应放行：' + passed.out)
+  }
 })
 
 test('小程序工程：新建页面与样式路由到 uniapp-template-setup，web 规则不变', () => {

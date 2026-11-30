@@ -7,7 +7,7 @@
 
 > **目录结构**：Admin 模板属管理后台工程，契约层照模板既有布局——Real + 工厂在 `api/modules/manager/`、Mock 在 `mock/api/manager/` 与 `mock/data/manager/`，接口契约与类型在 `api/interfaces/`、`api/types/`（对齐 `api-typescript-spec`「前端按工程分端」）。下文示例里的 `@/api/interfaces/blacklist`、`@/api/modules/manager/blacklist`、`@/api/types/blacklist`、`@/mock/data/manager/blacklist` 即此落点；URL 前缀固定 `/api/manager/...`（由工程所属端决定）。
 >
-> 富文本字段（运营文案、公告正文等 HTML）用 `RichTextEditor` 组件（参考 `src/views/app/application/index.vue`）；图表用 `useECharts`（参考 `src/views/app/analytics/index.vue`）。
+> 富文本字段（运营文案、公告正文等 HTML）用 `RichTextEditor` 组件（参考 `src/views/app/application/index.vue`）；图表用 `useECharts`（参考 `src/views/app/analytics/index.vue`）。**依赖提醒**：脚手架新生成的项目 `package.json` 不含这几个包——用 `RichTextEditor` 前先 `npm install @wangeditor-next/editor @wangeditor-next/editor-for-vue`，用 `useECharts` 前先 `npm install echarts`（版本对齐模板 `web/package.json`：`echarts ^6.1.0`、`@wangeditor-next/editor ^6.7.0`、`@wangeditor-next/editor-for-vue ^6.7.0`）。
 
 ---
 

@@ -9,7 +9,7 @@
 | 级别 | 含义 | 阻断 | 示例 |
 |------|------|------|------|
 | 🔴 **Critical** | 必须立即修，否则不可交付：安全漏洞、数据丢失、跨端契约断裂、编译错误、运行时必抛异常、SQL 注入 | **阻断**（Stop Hook 不放行） | `DateTime.Now` 写 `timestamptz`；`appsettings.json` 真实密钥；SQL 拼接；`View` 含 `password_hash` |
-| 🟠 **Major** | 应当修，违反明确规范或引入显著风险/性能问题 | **阻断** | 缺 `[PermissionAuthorize]`/`[OperLog]`；`Map` 后缀错；手写分页；漏 `dept_id` 索引；前后端权限串不一致；按钮无防抖 |
+| 🟠 **Major** | 应当修，违反明确规范或引入显著风险/性能问题 | **阻断** | 缺 `[PermissionAuthorize]`/`[OperLog]`；`Map` 后缀错；手写分页；漏 `dept_id` 索引；前后端权限串不一致；按钮无防抖；首页 / 仪表盘请求瀑布；拉明细后内存聚合 |
 | 🟡 **Minor** | 建议修，命名瑕疵、注释缺失、轻微不一致 | 不阻断 | 注释不全；命名小瑕疵；次要格式 |
 | 🔵 **Info** | 肯定优点 / 更优模式建议 | 不阻断 | 复用得当；可换某模式更优 |
 
@@ -156,12 +156,16 @@
 
 【必做】
 1. 先通过 Skill 工具调用 thirdnet-fullstack:net-api-developer 与 thirdnet-fullstack:net-cache-use
-   读取其「代码审查清单」；调用 thirdnet-fullstack:backend-workflow 读取「开发完成校验」。
+   读取其「代码审查清单」；调用 thirdnet-fullstack:backend-workflow 读取「开发完成校验」；
+   变更涉及统计 / 原生 SQL 时再读 thirdnet-fullstack:net-efcore-developer「统计与复杂查询」，
+   涉及后台任务 / 日志类写入时再读 thirdnet-fullstack:net-background-job「非关键写入：异步批量落库」。
 2. 按 references/review-rules.md 的 A1-A7、D、E、F、G 逐项检查。
 3. 高优先扫：DateTime.Now→timestamptz、[HttpPut/Delete/Patch]、匿名/实体返回、
    缺 [PermissionAuthorize]/[OperLog]、_tokenCache.SetTokenInvalidationTime、SQL 拼接、
-   View 含敏感字段、缺 dept_id 索引、批量后未删缓存。
-4. 已知例外（勿误报）：online-user 无独立 Controller；Sys 前缀不统一——读实际类名判定。
+   View 含敏感字段、缺 dept_id 索引、批量后未删缓存、引用数据在请求路径直接查库、
+   拉明细后内存聚合、请求内逐条写日志 / 循环写库 / 循环外部调用、并行取数共用同一 DbContext。
+4. 已知例外（勿误报）：online-user 无独立 Controller；Sys 前缀不统一——读实际类名判定；
+   模板内置模块的存量写法（数据分析页、AppHomeService 等）不按性能规则定级，记已知存量（Info）。
 
 【返回】按上述 schema 返回 findings 数组 + notes。每条必须含 violated_rule + source_skill + fix，
 无依据不要写。客观、可执行、抓大放小。
@@ -179,12 +183,13 @@
 0. 先确认 6 个外部前端技能（`vue-best-practices`、`vue-pinia-best-practices`、`vue-router-best-practices`、`vue-jsx-best-practices`、`create-adaptable-composable`、`frontend-design`）在可用技能列表里；**任一缺失：不得给出「通过」结论**，在报告开头写明哪些规则源无法核对并附安装命令（`/plugin install <技能名>@thirdnet-plugins`，清单见 `frontend-workflow`「外部技能依赖检查」）。
 1. 先通过 Skill 工具调用 thirdnet-fullstack:api-typescript-spec、vue-best-practices、
    thirdnet-fullstack:admin-template-setup、thirdnet-fullstack:vue-enum-dict 读取规范；
-   调用 thirdnet-fullstack:frontend-workflow 读取「开发完成校验」。
+   调用 thirdnet-fullstack:frontend-workflow 读取「开发完成校验」与「接口调用与加载」。
 2. 按 references/review-rules.md 的 B1-B4、D、E、F、G 逐项检查。
 3. 高优先扫：5 文件契约齐全性、策略工厂三件、useCrudTable/PaginationBar/useDialogFocus/validators、
    el-pagination 违禁、v-permission 数组与 action 混用、MOCK_ENABLED 守卫、按钮防抖、
-   字典 useDict/getDictDataByType 不混、表列 *_label、.js 违禁、Pinia 解构、Router next() 违禁。
-4. 已知例外：创建端点统一 /create（存量模块 /add 前后端一致视为历史遗留不判错，同项目混用报 Minor）；模板内置模块业务逻辑不应被改。
+   字典 useDict/getDictDataByType 不混、表列 *_label、.js 违禁、Pinia 解构、Router next() 违禁、
+   首页 / 仪表盘多请求与请求瀑布、重复请求 store 已有数据、轮询未停。
+4. 已知例外：创建端点统一 /create（存量模块 /add 前后端一致视为历史遗留不判错，同项目混用报 Minor）；模板内置模块业务逻辑不应被改；性能维度只对本次新写或改动的代码定级，模板内置模块的存量写法记已知存量（Info）；thirdnet-digital-twin 生成的场景页不查单一汇聚接口。
 
 【返回】按上述 schema 返回 findings 数组 + notes。客观、可执行、抓大放小。
 ```
