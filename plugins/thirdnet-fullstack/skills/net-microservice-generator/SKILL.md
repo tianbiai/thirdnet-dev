@@ -8,7 +8,7 @@ description: >
   "创建微服务"、"新建服务"、"AddThirdNetMvc"、"appsettings"、"中间件"时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.2.2"
+  version: "1.2.3"
   author: thirdnet
 ---
 
@@ -252,6 +252,8 @@ public void ConfigureServices(IServiceCollection services)
 - Service 不注册 `OperLogFilter`、其端点也不加 `[OperLog]` 特性（操作日志统一由 Admin 处理）
 - Service 使用 `ServiceDbContext` 而非 `AdminDbContext`
 - CacheDbContext 连接 Admin 业务库（`ConnectionString`，与 ServiceDbContext 共用），勿用框架库 `DefaultConnectionString`——缓存域回退查询 admin.* schema 表，须与 AdminDbContext 同库
+
+> **全局守卫不需要在 Service 里添加**：框架已随 `AddMvc` 默认注册 `ManagerUserTypeGuardAttribute` 与 `PasswordChangeRequiredAttribute`（`AddThirdNetDefaultMvc` 内；Service 经第 1 步 `AddAdminCommonInfrastructure` → `AddThirdNetMvcWithPostgresql` 间接调用），Service 的 Startup 保持上面的 `services.AddAdminCommonControllers();` 即可。行为影响：需改密的管理员令牌调 Service 端点返回 403 `password_change_required`；`*.Controllers.Manager` 下的控制器拒收 miniapp 令牌（403 `invalid_user_type`）。若有端点有意接受 miniapp 令牌，标 `[AllowMiniAppUser]`；登录后自服务端点须在强制改密期间可用的，标 `[AllowDuringPasswordChange]`；或在该 Service 的 appsettings 配 `ThirdNetGuard:EnableUserTypeGuard=false`（优先用特性豁免）。规则与白名单清单见 net-auth「需改密令牌服务端强制」。
 
 ## 框架管道与中间件
 

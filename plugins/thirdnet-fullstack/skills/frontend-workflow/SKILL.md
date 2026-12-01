@@ -7,7 +7,7 @@ description: >
   当执行前端开发任务时必须使用，尤其是新建前端项目、创建页面规格、生成 changelog/viewer、校验交付物。
 license: MIT
 metadata:
-  version: "2.10.0"
+  version: "2.10.1"
   author: thirdnet
 ---
 # 前端开发工作流
@@ -55,7 +55,7 @@ metadata:
 - **简单优先** —— 最少代码、无推测设计，不为假设的未来需求预留扩展
 - **精准修改** —— 只改必须改的，匹配现有风格，不做附带清理
 - **目标驱动执行** —— 定义成功标准，每步验证是否向目标推进
-- **模板功能代码保护** —— → 模板内置模块（`src/views/system/`、`src/views/api/`、`src/api/modules/`、`src/mock/data/`、`src/router/`、`src/stores/auth.ts`、`src/utils/token.ts`、`src/api/adapter.web.ts` 等）业务逻辑受保护、不可修改，仅允许 `<style scoped>` 视觉调整；扩展业务应新建独立模块。其中 `src/api/modules/`、`src/mock/data/`：目录内模板已有文件不可修改，新增业务模块文件时可在这些目录内新建文件（见 `admin-template-setup` CRUD 指南）。详见 `admin-template-setup`「核心原则」。小程序模板同理：受保护模块清单（8 个内置页面、5 个内置契约模块、`tracker/`、`bootstrap/`、`api/adapter.uni.ts`、`utils/`、`styles/tokens.ts`）见 `uniapp-template-setup`「核心原则」。
+- **模板功能代码保护** —— → 模板内置模块（`src/views/system/`、`src/views/api/`、`src/api/modules/`、`src/mock/data/`、`src/router/`、`src/stores/auth.ts`、`src/utils/token.ts`、`src/api/adapter.web.ts` 等）业务逻辑受保护、不可修改，仅允许 `<style scoped>` 视觉调整；扩展业务应新建独立模块。其中 `src/api/modules/`、`src/mock/data/`：目录内模板已有文件不可修改，新增业务模块文件时可在这些目录内新建文件（见 `admin-template-setup` CRUD 指南）。详见 `admin-template-setup`「核心原则」。小程序模板同理：受保护模块清单（9 个内置页面、5 个内置契约模块、`tracker/`、`bootstrap/`、`api/adapter.uni.ts`、`utils/`、`styles/tokens.ts`）见 `uniapp-template-setup`「核心原则」。
 
 ## 代码注释规范
 

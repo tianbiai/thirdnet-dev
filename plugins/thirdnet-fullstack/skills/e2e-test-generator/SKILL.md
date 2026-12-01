@@ -3,7 +3,7 @@ name: e2e-test-generator
 description: 为既有代码库生成可入库、**纯 UI 驱动**的 Playwright（Python）端到端（E2E）测试套件——覆盖 Web 后台、移动端（H5/小程序——移动端指 uni-app 编译到 H5 的形态，小程序原生容器不在 Playwright 范围内）、大屏/驾驶舱；打开真实弹窗按 label/placeholder 填表、断言 DOM 文本，多角色账号验证业务流（数据范围、跨端一致、越权负向用例），测试绝不直连后端；按项目框架（Element Plus/uni-app）适配。当用户想创建/生成/编写 E2E 测试套件、集成测试或 Playwright 测试时必须使用（"generate UI tests"）；勿用于一次性浏览器验证（`webapp-testing`）或单元/组件测试。
 license: MIT
 metadata:
-  version: "0.5.1"
+  version: "0.5.2"
   author: thirdnet
 ---
 

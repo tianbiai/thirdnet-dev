@@ -1,5 +1,29 @@
 # Changelog
 
+## 3.2.0 - 2026-12-01
+
+对齐模板源码仓库提交 `a8d93e3`（`feature/password-policy-and-review-fixes`）：`PasswordChangeRequiredAttribute` / `AllowDuringPasswordChangeAttribute` / `ManagerUserTypeGuardAttribute` 从 Admin 模板 `Filters/` 下沉到框架库 `ThirdNet.Vibe.WebAPI/Filters/` 并随 `AddMvc` 默认全局注册，新增 `ThirdNetGuardOptions`、`[AllowMiniAppUser]`、3 个密码策略配置键与小程序强制改密页。此前插件里 `ManagerUserTypeGuardAttribute` 仍归到 `{ProjectName}.Admin.APIService.Filters`（按旧文档写会编译失败），「需改密令牌服务端强制」在全部技能里零记载。依据是代码库同事的调整清单 `ThirdNet.AI/review/skill-doc-adjustments-2026-12-01.md`；名称、路径、键值均对照源码核过，与清单不一致处以代码为准（见下「与调整清单不同的裁决」）。**未实际运行**生成项目与脚手架。
+
+### Added
+
+- **需改密令牌服务端强制**（`net-auth` 1.1.2 → 1.2.0）：「App 用户认证体系」后新增一节，写清触发（`SecurityHelper.MustChangePassword`：`password_changed_time` 为 null 或超有效期天数，两端各自配置 `password_expiry_days` / `app_password_expiry_days`）、拦截（全局过滤器按端点特性 `[AllowDuringPasswordChange]` 判定白名单、匿名端点自动豁免，后台与小程序白名单清单）、解除（仅改密成功；声明签发在应用层、框架只拦不签）、同密码口径（`password_allow_reuse` / `app_password_allow_reuse`，400 `password_reused`）与 `ThirdNetGuardOptions` 六个属性。配套：description 加「需改密」「强制改密」`pwd_change_required` `password_change_required` 触发词；管理端 Token 端点表与 App 端点表各加「需改密令牌」列（白名单 / 403 / 匿名豁免）；App 端点表补 `POST /api/app/user/password`（字段、返回重签令牌对、5 个错误码）；`TokenMap` 说明重写（access + refresh 均带声明、刷新响应的 `must_change_password` 仍为 false）；HttpContext 表补 `pwd_change_required`；「双向隔离」补框架全局注册与 `[AllowMiniAppUser]`；`IApiKeyValidator` 段与 `BuildClaimsAsync` 条各补一句守卫 / 声明的归属。
+- **小程序强制改密页**（`uniapp-template-setup` 1.1.0 → 1.2.0、`frontend-workflow` 2.10.0 → 2.10.1）：内置页数 8 → 9，`pages/password`（`uni.reLaunch` 打开，只能改密或退出登录）进受保护清单、目录树、职责表与导出清单（`utils/navigation.ts` 的 `relaunchToPasswordPage`、`utils/password.ts` 的 `meetsComplexity`）；页面指南「防回归锚点」补 Review Focus #12（需改密会话绝不进首页，锚定测试清单照模板 `spec.md` §10）。
+- **审查规则**（`fullstack-review` 1.6.0 → 1.7.0）：A2 加一行（自服务端点须标 `[AllowDuringPasswordChange]`，有意接受 miniapp 令牌标 `[AllowMiniAppUser]`，不得改用 `[AllowAnonymous]` 规避）；A4 的守卫行补「框架级、Service 宿主同样生效、Startup 不重复注册」；「F 安全性」加「需改密令牌可访问的非白名单端点」；「速查」追加第 19 条（安全守卫只加在一个宿主 → Major）与第 20 条（配置键名以敏感后缀结尾 → Major）。`SKILL.md` 的 C / F 维度检查重点、`report-format.md` 后端审查者 prompt 的「高优先扫」同步。
+- **文档缺口补充**：`net-cache-use`（1.2.0 → 1.2.1）`admin-cache-domains.md` 加 `ConfigCache` 布尔语义；`api-typescript-spec`（2.7.2 → 2.7.3）`auth-module.md` 的 `changePassword` 行补参数 / 无返回 / `password_reused`，Web 要点补强制改密弹窗流程（「返回登录」先 `logout` 再清本地、改密后自动重登），小程序段补 `userApi.changePassword`；`admin-template-setup`（1.6.0 → 1.6.1）认证授权条补强制改密一句；`thirdnet-fullstack`「约定同步检查清单」加「需改密令牌白名单变更」，`admin-module-mapping.md` 的 `AppUserController` 行补 `userApi` 方法；`e2e-test-generator`（0.5.1 → 0.5.2）`web-element-plus.md` 加「登录后强制改密弹窗」正向 / 负向两条用例。
+
+### Changed
+
+- **守卫归属更正**：`net-api-developer`（1.6.0 → 1.6.1）「框架类型速查」把三个特性一行拆成两行——`AppAuthGateAttribute` / `AppUserActiveAttribute` 留在 Admin 模板 `Filters/`，两个守卫、两个标记特性与 `ThirdNetGuardOptions` 归 `ThirdNet.Vibe.WebAPI`，并注明不要在 Startup 重复注册；「代码审查清单 › 授权」加一项。`backend-workflow`（1.6.0 → 1.6.1）「框架过滤器」三个 → 五个，能力目录「过滤器」段加「全局守卫」表，`ManagerUserTypeGuardAttribute` 行从「App 认证（Admin 模板自带）」表移除。`net-microservice-generator`（1.2.2 → 1.2.3）`framework-pipeline.md` 注册清单补 `DefaultResultHeaderFilter` 与两个守卫、`ThirdNetGuardOptions` 三行，`SKILL.md`「与 Admin 的区别」后加守卫说明（Service 不需添加、两个 403 的行为影响、三个出口）。
+- **配置键表**（`backend-workflow` 能力目录）：补 `PasswordAllowReuse` / `AppPasswordExpiryDays` / `AppPasswordAllowReuse` 三行；`CaptchaEnabled` 默认值 true → false（`ConfigSync.Defaults` 种子是 `"false"`）；表下加两段注——默认值事实源 `ConfigSync.Defaults` 的同步规则，以及配置键命名约束（完整 9 个敏感后缀、`key` 的 4 个白名单、归一化规则、配置页掩码后果）。
+- **适配器兜底**（`api-typescript-spec` `adapter-implementation.md`）：Web 适配器改为正则兜底 `/\/auth\/(public-)?(login|refresh)(\?|$)/` 的表述（同时覆盖 `public-login` / `public-refresh`，点明 v0.3.19 回归成因）；uni 适配器要点表加「需改密 403 → `uni.reLaunch` 改密页」一行。
+- **与调整清单不同的裁决**（均以源码为准）：`MenuCollapseThreshold` 行已在配置键表里，未重复添加；敏感后缀按 `OperLogRedactor` 实际为 9 个（清单列 7 个，另有 `passwd` / `privatekey`，且 `key` 带白名单、匹配前归一化）；布尔配置没有服务端写入校验，「只认 true / false」写成种子与读取约定；`ReissueSelfTokenAsync` 在代码里按 DB 现值重算并追加需改密声明（模板 `spec.md` §7.2 写「不含它」），文档跟代码；`public-login` / `public-refresh` 标为匿名豁免而非白名单（守卫按端点特性判定）；后台 Web 的 `changePassword` 不返回令牌、靠改密后自动重登，只有小程序改密接口返回重签令牌对；小程序版本不写具体数字（0.0.61 是后台模板版本，uniapp 脚手架是 0.0.3）。
+- **约定同步清单项数更正**：清单实际 8 项（`端类型` 后来加入），5 处仍写「7 项」；加白名单一项后为 9 项，`thirdnet-fullstack` SKILL.md、`review-rules.md`、`fullstack-review` SKILL.md（两处）与 `report-format.md` 一并改准并列出名称。
+- **未在本次修改内**（需反馈模板仓库）：① 已发布的 `create-thirdnet-uniapp` 0.0.3 的 `overrides/src/pages.json` 与模板副本仍只有 8 页、未登记 `pages/password/index`，而模板目录里已有改密页组件——用它生成的项目 `uni.reLaunch('/pages/password/index')` 会失败；② `create-thirdnet-admin` 0.0.36 模板里的 `adapter.web.ts` 仍是旧的子串兜底，源码 `frontend/web/src/api/adapter.web.ts` 已是正则版；③ 框架库 `ThirdNet.Vibe.WebAPI` 的守卫尚未随版本发布。本插件的文档描述的是源码行为，以上三项同步 / 发版后才对生成项目生效。另：调整清单的验收 grep 第 4 条（`auth/login`、`/auth/refresh` 期望 0 行）在改后仍有 1 行——`adapter-implementation.md` 里 uni 适配器 `isBasicEndpoint` 的子串匹配描述，与 `adapter.uni.ts` 一致，有意保留；第 3 条的「内置 8」在 `thirdnet-digital-twin` 下有 5 处是园区 spec 用语，与页面数无关。
+
+### 版本同步
+
+`plugin.json` 与 `marketplace.json` 条目 3.1.0 → 3.2.0；marketplace `metadata.version` 0.92.0 → 0.93.0；协调技能 frontmatter → 3.2.0；`README.md` 版本行、仓库根 `README.md` 与根 `CLAUDE.md` 的版本引用同步。合规门路由、`hooks.json`、`scripts/`、`agents/` 未改。
+
 ## 3.1.0 - 2026-11-30
 
 补齐性能规范。此前插件里没有任何「页面请求数 / 汇聚接口」规则，缓存只写了怎么做、没写什么数据必须缓存，前端性能规则只有防抖、防重复点击、错误去重三条，统计查询与日志类写入在模板里有现成范式却没写成规则。本次把规则分散写进用到它的现有技能（不新增技能、不改钩子，技能数仍为 24），审查维度 E 重组并钉 5 条 Major。规则引用的名称、路径、行为均对照模板源码仓库（`feature/app-auth` 分支）核过，事实清单见 `docs/superpowers/specs/2026-11-29-performance-rules-design.md` §2.2；**未实际运行**安装验证。

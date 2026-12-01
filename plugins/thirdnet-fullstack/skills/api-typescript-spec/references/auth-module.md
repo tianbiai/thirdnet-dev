@@ -41,11 +41,11 @@ export interface IAuthApi {
 | `reissueSelf` | `POST /api/manager/auth/reissue` | 无密码重签自己的令牌（自改角色 / 资料后调用，再 `reloadUserInfo`） |
 | `getCurrentUser` | `GET /api/manager/auth/info` | 用户 + 权限 + 菜单树 |
 | `logout` | `POST /api/manager/auth/logout` | — |
-| `changePassword` | `POST /api/manager/user/password` | — |
+| `changePassword` | `POST /api/manager/user/password` | `ChangePasswordParams`：`old_password`、`new_password`；成功无返回（不带回令牌，强制改密场景由登录页用新密码自动重登）；系统配置 `password_allow_reuse=false` 时新密码与旧密码相同 → 400 `password_reused`（后端文案经适配器 toast） |
 | `updateProfile` | `POST /api/manager/user/profile` | — |
 | `getCaptchaStatus` / `getCaptcha` | `GET /api/manager/auth/captcha-status`、`GET /api/manager/auth/captcha` | 匿名端点 |
 
-`TokenResponse`：`access_token`、`refresh_token`、`must_change_password`（首次登录或密码过期时为 `true`）。
+`TokenResponse`：`access_token`、`refresh_token`、`must_change_password`（首次登录或密码过期时为 `true`）。需改密令牌（access / refresh 均签发 `pwd_change_required` 声明）除 `changePassword` / `logout` / `login` / `refresh` 外的端点一律 403 `password_change_required`（规则见 `net-auth`「需改密令牌服务端强制」）。
 
 **`api/modules/manager/auth.ts`** — Real 实现节选（工厂函数与模块单例同普通模块）：
 
@@ -93,6 +93,7 @@ export const authApi = createAuthApi()
 - `login` / `refreshToken` 必须设 `skipAuthRefresh: true`——否则 401 会触发「刷新 → 再 401 → 再刷新」死循环
 - `client_id` 来自 `.env` 的 `VITE_AUTH_CLIENT_ID`（`@/config` 的 `AUTH_CLIENT_ID`），是公开标识，可以进前端包
 - Mock 实现与 Real 同接口，不校验凭据，直接返回固定 token（开发阶段无需真实账号）
+- 强制改密：`must_change_password=true` 时登录页弹强制改密弹窗（`layouts/components/ChangePasswordDialog.vue` 的 `forceMode`，底部按钮为「返回登录」）；点「返回登录」**先调 `logout` 作废服务端令牌**再清本地（`logout` 正是后端为此设的白名单端点；登出失败也以本地清理为准，不提示）；提交 `changePassword` 成功后用新密码自动重登换得无声明令牌，再进入应用
 
 ## 小程序
 
@@ -124,6 +125,8 @@ export interface IAuthApi {
 | `bindPhone` | `POST /api/app/auth/bind_phone` | body `{ source, credential }`（`credential` 为手机号授权码字符串） |
 | `captcha` | `GET /api/app/auth/captcha` | 匿名端点，不在签名清单 |
 | `loginMethods` | `GET /api/app/auth/methods` | AppBasic 签名端点 |
+
+`userApi`（`api/modules/userApi.ts`，同为内置契约模块，接口 `IUserApi`，Bearer 端点 `/api/app/user/*`）：`profile()` / `logout()` / `changePassword(params): Promise<LoginResult>` → `POST /api/app/user/password`（`old_password` / `new_password` / 可选 `captcha_id` / `captcha_code`；`silent: true`，错误由强制改密页统一弹出）。成功响应为重签的令牌对（与登录同构，`must_change_password` 恒 `false`），覆盖本地令牌后继续使用；系统配置 `app_password_allow_reuse=false` 时新密码与旧密码相同 → 400 `password_reused`。这三个端点都是需改密令牌白名单；其余登录后端点在强制改密期间返回 403 `password_change_required`，由 `adapter.uni.ts` 统一 `reLaunch` 到强制改密页 `pages/password/index`。
 
 **要点**：
 - `login` / `refresh` / `loginMethods` 设 `skipAuthRefresh: true`：它们的 401 是凭据 / 应用认证错误，不触发刷新链

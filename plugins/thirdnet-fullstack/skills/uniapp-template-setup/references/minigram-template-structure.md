@@ -33,6 +33,7 @@ frontend/minigram/
 │   ├── pages/
 │   │   ├── index/index.vue             # 首页（tabBar）
 │   │   ├── login/index.vue             # 登录
+│   │   ├── password/index.vue          # 强制改密页（需改密令牌经 uni.reLaunch 打开；只能改密或退出登录）
 │   │   ├── mine/index.vue          # 我的（tabBar）
 │   │   ├── apps/index.vue              # 全部应用
 │   │   ├── webview/index.vue           # web-view 包装页
@@ -44,12 +45,12 @@ frontend/minigram/
 │   │   ├── interfaces/{entity}Api.ts   # 契约 I{Entity}Api
 │   │   ├── modules/{entity}Api.ts      # Real{Entity}Api + create{Entity}Api() + 单例
 │   │   ├── adapter.ts  request.ts
-│   │   └── adapter.uni.ts              # uni.request 实现（AppBasic 签名注入、401 单飞刷新）
+│   │   └── adapter.uni.ts              # uni.request 实现（AppBasic 签名注入、401 单飞刷新、需改密 403 跳改密页）
 │   ├── mock/
 │   │   ├── api/{entity}Api.ts          # Mock{Entity}Api
 │   │   └── data/{entity}.ts            # 纯数据夹具（home.ts 含 DEFAULT_HOME_APPS 演示应用）
 │   ├── stores/
-│   │   ├── user.ts                     # useUserStore：会话、静默登录、绑定、登出
+│   │   ├── user.ts                     # useUserStore：会话、静默登录、绑定、登出、mustChangePassword 标志
 │   │   ├── portal.ts                   # usePortalStore：home/init 聚合数据、loadFailed
 │   │   ├── appConfig.ts                # useAppConfigStore：应用名称 + 三段文案
 │   │   └── theme.ts                    # useThemeStore：双主题 + 适老化
@@ -65,11 +66,13 @@ frontend/minigram/
 │   │   └── webviewAllowlist.ts         # web-view 域名白名单
 │   ├── utils/
 │   │   ├── token.ts  basicAuth.ts  appJump.ts  platform.ts  datetime.ts  richText.ts
+│   │   ├── navigation.ts               # relaunchToPasswordPage：改密页收口导航（闩锁去重、已在改密页不重复跳）
+│   │   └── password.ts                 # 密码复杂度单一事实源（meetsComplexity / PASSWORD_COMPLEXITY_MSG，与后端同一规则）
 │   ├── styles/
 │   │   ├── tokens.ts                   # --tn-* 设计 token（双主题 / 适老缩放）
 │   │   └── themes.scss
 │   └── static/                         # changelog.md、viewer.html、marked.min.js（文档页渲染三件套）+ logo.png
-├── spec.md  specs/                     # 模板规格与页面级规格（index / login / apps / mine / webview / announcement / doc）
+├── spec.md  specs/                     # 模板规格与页面级规格（index / login / password / apps / mine / webview / announcement / doc）
 ├── vite.config.ts  vitest.config.ts  tsconfig.json
 ```
 
@@ -81,6 +84,7 @@ frontend/minigram/
 |---|---|---|
 | 页面 | `pages/index` | 首页（Banner / 公告条 / 金刚区），tabBar 页 |
 | 页面 | `pages/login` | 登录页（微信两种形态 + 账号密码 + 底部协议位） |
+| 页面 | `pages/password` | 强制改密页：密码登录响应 `must_change_password=true`、冷启动 `authBootstrap` 读到该标志、或任一请求 403 `password_change_required` 时，经 `utils/navigation.ts` 的 `relaunchToPasswordPage` 以 `uni.reLaunch` 打开（页面栈仅本页，不能跳过——只能改密或「退出登录」，退出后下次登录仍须改密）；提交调 `userApi.changePassword`，成功后新令牌落本地并 `reLaunch` 首页 |
 | 页面 | `pages/apps` | 全部应用页（金刚区第 9 格进入） |
 | 页面 | `pages/mine` | 我的（用户卡 / 绑定入口 / 主题 / 适老化 / 三段文档 / 退出），tabBar 页 |
 | 页面 | `pages/webview` | 通用 web-view 包装页（白名单校验） |
@@ -94,8 +98,8 @@ frontend/minigram/
 | 请求 | `api/*` | 策略工厂 + `adapter.uni.ts` 请求层 |
 | Mock | `mock/{api,data}/*` | Mock 实现与纯数据夹具 |
 | 埋点 | `tracker/tracker.ts` | 事件采集 → 队列 → 批量上报（`POST /api/app/track/batch`） |
-| 工具 | `utils/*` | token 双端存取 / Basic 签名 / 应用跳转 / 平台判定 / 日期格式化 / 富文本归一 |
-| 引导 | `bootstrap/authBootstrap.ts` | 启动认证时序（`App.onLaunch` → 静默登录 / 引导登录） |
+| 工具 | `utils/*` | token 双端存取 / Basic 签名 / 应用跳转 / 平台判定 / 日期格式化 / 富文本归一 / 改密页收口导航 / 密码复杂度 |
+| 引导 | `bootstrap/authBootstrap.ts` | 启动认证时序（`App.onLaunch` → 静默登录 / 引导登录；`mustChangePassword=true` → `reLaunch` 改密页） |
 
 ## 各模块导出清单
 
@@ -109,6 +113,8 @@ frontend/minigram/
 | `utils/richText.ts` | `normalizeRichTextContent`、`normalizeRichTextHtml`、`plainTextToHtml`、`isRichTextEmpty`、`isLegacyPlainText` |
 | `utils/datetime.ts` | `formatMonthDay`、`formatDateTime` |
 | `utils/token.ts` | `getToken`、`setToken`、`getRefreshToken`、`setRefreshToken`、`clearToken`（`uni.*StorageSync`） |
+| `utils/navigation.ts` | `relaunchToPasswordPage()`——`uni.reLaunch` 到强制改密页（闩锁去重、已在改密页不重复跳）；页面路径常量 `PASSWORD_PAGE_PATH`（`/pages/password/index`）在 `stores/user.ts` |
+| `utils/password.ts` | `meetsComplexity(password)`（≥ 8 位且含字母、数字、符号）、`PASSWORD_COMPLEXITY_MSG`——改密页预检与 Mock 共用，与后端 `ValidatePasswordComplexity` 同一规则 |
 | `config/webviewAllowlist.ts` | `WEBVIEW_ALLOWED_SUFFIXES`（域名后缀数组）、`isAllowedWebUrl(url)` |
 | `config/helpTexts.ts` | `INDEX_HELP`、`LOGIN_HELP`、`APPS_HELP`、`MINE_HELP`、`ANNOUNCEMENT_HELP`、`DOC_HELP`、`WEBVIEW_HELP` |
 | `config/version.ts` | `APP_VERSION`（与 `static/changelog.md` 最新条目同步） |

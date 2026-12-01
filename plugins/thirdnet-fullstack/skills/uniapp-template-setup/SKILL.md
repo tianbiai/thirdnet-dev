@@ -9,7 +9,7 @@ description: >
   uni-app、create-thirdnet-uniapp、minigram、frontend/minigram、C 端、移动端、应用门户、mp-weixin、H5。
 license: MIT
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
   author: thirdnet
 ---
 
@@ -19,11 +19,11 @@ metadata:
 
 ## 核心原则
 
-- **新项目必须用模板创建**。模板是已实现完整功能的可运行门户：登录（微信静默 / 手机号 / 账号密码）、首页门户、全部应用、我的、web-view 包装页、公告列表与详情、法务文档页，以及埋点 SDK、双主题（浅色 / 深色黑金）与适老化、App Basic + JWT 请求层、三模式 Mock。
+- **新项目必须用模板创建**。模板是已实现完整功能的可运行门户：登录（微信静默 / 手机号 / 账号密码）、强制改密页（需改密令牌 `uni.reLaunch` 打开，不可跳过）、首页门户、全部应用、我的、web-view 包装页、公告列表与详情、法务文档页，以及埋点 SDK、双主题（浅色 / 深色黑金）与适老化、App Basic + JWT 请求层、三模式 Mock。
 - **内置模块的业务逻辑受保护，安装后不可修改**，只允许样式微调；扩展靠新建业务模块。受保护清单：
-  - 8 个内置页面（`src/pages/` 下的 index、login、apps、mine、webview、announcement/list、announcement/detail、doc）
+  - 9 个内置页面（`src/pages/` 下的 index、login、password、apps、mine、webview、announcement/list、announcement/detail、doc）
   - 5 个内置契约模块：`authApi` / `userApi` / `homeApi` / `announcementApi` / `appConfigApi`
-  - `tracker/`（埋点 SDK 与 `pageTitles.ts`）、`bootstrap/authBootstrap.ts`（启动认证时序）、`api/adapter.uni.ts`（请求层：AppBasic 签名、401 单飞刷新）、`utils/`、`styles/tokens.ts`（设计 token）
+  - `tracker/`（埋点 SDK 与 `pageTitles.ts`）、`bootstrap/authBootstrap.ts`（启动认证时序，含需改密分流）、`api/adapter.uni.ts`（请求层：AppBasic 签名、401 单飞刷新、需改密 403 跳转）、`utils/`、`styles/tokens.ts`（设计 token）
 - **依赖 Admin 的 App 认证体系**：后端 `AppAuth:Enabled` 控制整个 `/api/app/*`，应用凭证在框架「API 应用管理」页维护（详见 `net-auth`「App 用户认证体系」）。
 
 ## 前置条件
@@ -68,7 +68,7 @@ frontend/minigram/
 ├── .template-version.json     # 模板标识 ThirdNet.Uniapp.Minigram + 版本 + 创建参数（升级依据）
 ├── src/
 │   ├── pages.json  manifest.json  theme.json   # 页面路由注册 / 应用配置 / 主题变量
-│   ├── pages/                 # 8 个内置页面 + 你的业务页面
+│   ├── pages/                 # 9 个内置页面 + 你的业务页面
 │   ├── api/                   # types / interfaces / modules（{entity}Api.ts）
 │   ├── mock/                  # api / data
 │   ├── stores/                # user / portal / theme / appConfig

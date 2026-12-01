@@ -7,7 +7,7 @@ description: >
   "backend"、"开发流程"时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.6.0"
+  version: "1.6.1"
   author: thirdnet
 ---
 
@@ -37,7 +37,7 @@ metadata:
 
 ### 框架过滤器（由 `AddThirdNetDefaultMvc` 自动注册）
 
-框架自动注册三个过滤器，开发者无需手动处理：`ValidateModelAttribute`（`ModelState` 无效抛 `WebApiException(400)`，**Controller 无需手查 `ModelState.IsValid`**）、`CustomExceptionFilter`（`WebApiException`→结构化 JSON，其它异常→500）、`DefaultResultHeaderFilter`（自动加 `nosniff`/`deny` 安全头）。详见 [能力目录](references/framework-and-template-catalog.md)「过滤器」。
+框架自动注册五个过滤器，开发者无需手动处理：`ValidateModelAttribute`（`ModelState` 无效抛 `WebApiException(400)`，**Controller 无需手查 `ModelState.IsValid`**）、`CustomExceptionFilter`（`WebApiException`→结构化 JSON，其它异常→500）、`DefaultResultHeaderFilter`（自动加 `nosniff`/`deny` 安全头）；以及两个全局守卫 `ManagerUserTypeGuardAttribute`（Manager 端拒收 miniapp 令牌，403 `invalid_user_type`）与 `PasswordChangeRequiredAttribute`（需改密令牌只放行标 `[AllowDuringPasswordChange]` 的端点，403 `password_change_required`）——Admin / Service 等全部宿主自动获得，**Startup 不要重复注册**；开关与错误码经 `ThirdNetGuardOptions`（配置节 `ThirdNetGuard`）调整。详见 [能力目录](references/framework-and-template-catalog.md)「过滤器」。
 
 ## 相关技能
 

@@ -23,9 +23,10 @@ interface RequestAdapter {
 | Basic 端点识别 | `isBasicEndpoint(url)` 命中 `/auth/login`、`/auth/refresh`、`/auth/methods`、`/api/app/config/info`：适配器自动加 `Authorization: Basic base64(appkey:Base64(HMAC-SM3(path+query)))` 与秒级 `timestamp`（appkey / 密钥取 `@/env` 的 `APP_KEY` / `APP_SECRET`）；新增此类端点要同步该函数 |
 | `ApiError.code` | 把后端 `{ message, error }` 转成 `ApiError { status, message, code }`，`code` 即后端 `WebApiException` 的 `error`（如 `captcha_required`），供页面按错误码分支 |
 | 失败后 `reLaunch` | 刷新失败 `clearToken()` + `uni.reLaunch` 回登录页（清空页面栈；小程序端无 window / router，不能用 `router.push`） |
+| 需改密 403 | 响应 403 且 `code === 'password_change_required'`（需改密令牌访问了非白名单端点）→ `uni.reLaunch` 到强制改密页 `pages/password/index`（页面栈仅本页、无返回路径，不弹 toast，错误继续抛出）；冷启动 `authBootstrap` 按 `store.mustChangePassword` 同样分流到该页。改密走 `userApi.changePassword`（白名单端点），成功后覆盖本地令牌 |
 | 平台差异 | `uni.request` 不自动处理 query string，GET 需手动拼接；错误用 `statusCode >= 400` 判断 |
 
-**`adapter.web.ts`（管理后台模板）要点**：`AxiosAdapter` 请求拦截加 `Authorization: bearer {token}`；401 同样单飞刷新（`isRefreshing` 标志，走 `public-refresh`）；`skipAuthRefresh: true` 的请求与 `/auth/login`、`/auth/refresh` 不进刷新链；刷新失败 `clearToken` + `router.push('/login')`。登录走 `public-login`，**不做 Basic 签名**。
+**`adapter.web.ts`（管理后台模板）要点**：`AxiosAdapter` 请求拦截加 `Authorization: bearer {token}`；401 同样单飞刷新（`isRefreshing` 标志，走 `public-refresh`）；凭据端点不注入本地令牌、其 401 不进刷新链：显式 `skipAuthRefresh: true`，或 URL 命中兜底正则 `/\/auth\/(public-)?(login|refresh)(\?|$)/`（`isAuthEndpoint`）——同时覆盖 Basic 版与 Web 实际使用的 `public-login` / `public-refresh`。只匹配旧名会让兜底对现行端点失效（v0.3.19 回归的成因：去 Basic 化后登录请求带上本地旧令牌）。刷新失败 `clearToken` + `router.push('/login')`。登录走 `public-login`，**不做 Basic 签名**。
 
 **统一导出** — `request.ts`（两个工程各一份，只差适配器类）：
 ```typescript

@@ -5,11 +5,13 @@ description: >
   API Key）、AddCrypto 加密套件（SM2/SM3/SM4、PasswordHasher 密码哈希、IAccountValidator/
   ICheckClient 客户端验证）、Token 登录/刷新/失效；App 用户认证体系（小程序 /api/app/*：AppBasic 应用签名 +
   AppUserPolicy 用户令牌）。授权：RBAC（角色权限/菜单权限/权限）、
-  PermissionAuthorize/PermissionCatalog/OperatorContext/Policy。当用户提到"认证"、"登录"、
-  "Token"、"JWT"、"ApiKey"、"X-API-Key"、"permission"、"public-login"、"小程序认证"、"App 登录"、"AppUserPolicy"等时，必须使用此技能。
+  PermissionAuthorize/PermissionCatalog/OperatorContext/Policy；需改密令牌服务端强制（pwd_change_required /
+  password_change_required）与框架全局守卫。当用户提到"认证"、"登录"、"Token"、"JWT"、"ApiKey"、"X-API-Key"、
+  "permission"、"public-login"、"小程序认证"、"App 登录"、"AppUserPolicy"、"需改密"、"强制改密"、
+  "pwd_change_required"、"password_change_required"等时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.1.2"
+  version: "1.2.0"
   author: thirdnet
 ---
 
@@ -100,6 +102,8 @@ services.AddSingleton<IApiKeyValidator>(sp =>
 
 Service 微服务的 Startup **没有**注册 `IApiKeyValidator`（只注册了 `IPermissionProvider`、`OperatorContext` 等），沿用框架默认的 `DefaultApiKeyValidator`（恒返回 null），带 `X-API-Key` 的请求会一律认证失败。因此接受 `X-API-Key` 的微服务**必须像 Admin 一样自行注册** `IApiKeyValidator`（上式写法）；不开放 API Key 的微服务无需注册。
 
+> 与 `IApiKeyValidator` 不同，两个全局守卫（`ManagerUserTypeGuardAttribute` / `PasswordChangeRequiredAttribute`）由框架 `AddThirdNetDefaultMvc` 随 `AddMvc` **默认注册**，Service 宿主自动获得同一份守卫——无需、也不能在 Startup 重复添加。
+
 > API Key 的 scope Claims 与 JWT 的 scope Claim 使用相同的类型名称，因此 `[ProviderAuthorize("scope1")]`（见下「范围授权」）对 API Key 和 JWT 用户同样生效，无需区分。
 
 ### 加密算法框架（AddCrypto）
@@ -133,7 +137,7 @@ Admin 项目中的 `AdminAccountValidator` 查询 `AdminDbContext`，用 PBKDF2 
 - 用 `IPasswordHasher.Verify` 校验密码；失败时**原子递增**失败次数（防并发竞态），达上限抛锁定错误；成功时**原子重置**
 - 从 `UserCache`/`RoleCache` 查用户关联的启用角色 key 集合
 - 构造 Claims：`user_id`、`dept_id`、`admin_roles`（逗号分隔）、`name`
-- `BuildClaimsAsync(long userId)`：不校验密码，按 userId 重建同一套 Claims——供 `POST /api/manager/auth/reissue` 无密码重签自己的令牌（用户自改角色后令牌立即反映新角色）；Admin 的 `AdminAccountValidator` 已覆写，框架默认实现抛 `NotSupportedException`
+- `BuildClaimsAsync(long userId)`：不校验密码，按 userId 重建同一套 Claims——供 `POST /api/manager/auth/reissue` 无密码重签自己的令牌（用户自改角色后令牌立即反映新角色）；Admin 的 `AdminAccountValidator` 已覆写，框架默认实现抛 `NotSupportedException`。需改密声明（`pwd_change_required`）**不在**其产物里——Admin 服务层的 `Login` 与 `ReissueSelfTokenAsync` 按 DB 现值（`SecurityHelper.MustChangePassword`）计算后追加（见下文「需改密令牌服务端强制」）
 
 > 完整源码（含 `AtomicIncrementFailedAttempts`/`AtomicResetFailedAttempts` 等原子 SQL）见生成项目 `Admin/{ProjectName}.Admin.APIService/Auth/AdminAccountValidator.cs`。上例用到的 `SystemConfigKeys`（`{ProjectName}.Common.Constants`）对应 `t_sys_config.config_key`，避免硬编码字符串；本处相关键：`MaxLoginAttempts`（默认 5）、`LockoutDurationHours`（默认 12）、`ShowLoginErrorDetail`，经 `ConfigCache.GetConfigInt/GetConfigBool` 读取，完整键清单见 [能力目录](../backend-workflow/references/framework-and-template-catalog.md)。
 
@@ -158,19 +162,19 @@ public interface ICheckClient
 
 Web 前端**只走** `public-login` / `public-refresh`（浏览器无法保密应用密钥，不做 Basic 签名）；`login` / `refresh` 保留给能保密密钥的机对机客户端。两条路径共用同一认证服务，签发的令牌结构一致。完整登录→授权流程见 [rbac-flow.md](references/rbac-flow.md)。
 
-| 端点 | 方法 | 权限 | 说明 |
-|------|------|------|------|
-| `/api/manager/auth/captcha-status` | GET | AllowAnonymous | 验证码启用状态 |
-| `/api/manager/auth/captcha` | GET | AllowAnonymous | 验证码图片 |
-| `/api/manager/auth/public-login` | POST | AllowAnonymous | **浏览器直登**（Web 前端唯一登录路径）：`client_id` 取请求体，缺省用 `PublicAuth:DefaultClientId`，须为框架已知应用，否则 400 `invalid_client` |
-| `/api/manager/auth/public-refresh` | POST | AllowAnonymous | 公开刷新令牌（令牌安全由 refresh_token 自身保证：签名校验 + jti 一次性消费 + 用户状态 / 失效时间检查） |
-| `/api/manager/auth/login` | POST | Basic（HMAC-SM3） | 机对机登录：请求头带 Basic Auth + HMAC-SM3 签名 |
-| `/api/manager/auth/refresh` | POST | Basic（HMAC-SM3） | 机对机刷新，行为与 `public-refresh` 一致 |
-| `/api/manager/auth/info` | GET | JWT | 当前用户 + 权限 + 菜单树 |
-| `/api/manager/auth/logout` | POST | JWT | 登出（写令牌失效时间） |
-| `/api/manager/auth/reissue` | POST | JWT | 无密码重签自己的令牌（自改角色后立即生效，前端随即重建动态路由） |
+| 端点 | 方法 | 权限 | 需改密令牌 | 说明 |
+|------|------|------|------|------|
+| `/api/manager/auth/captcha-status` | GET | AllowAnonymous | 匿名豁免 | 验证码启用状态 |
+| `/api/manager/auth/captcha` | GET | AllowAnonymous | 匿名豁免 | 验证码图片 |
+| `/api/manager/auth/public-login` | POST | AllowAnonymous | 匿名豁免 | **浏览器直登**（Web 前端唯一登录路径）：`client_id` 取请求体，缺省用 `PublicAuth:DefaultClientId`，须为框架已知应用，否则 400 `invalid_client` |
+| `/api/manager/auth/public-refresh` | POST | AllowAnonymous | 匿名豁免（声明随新令牌透传） | 公开刷新令牌（令牌安全由 refresh_token 自身保证：签名校验 + jti 一次性消费 + 用户状态 / 失效时间检查） |
+| `/api/manager/auth/login` | POST | Basic（HMAC-SM3） | 白名单 `[AllowDuringPasswordChange]` | 机对机登录：请求头带 Basic Auth + HMAC-SM3 签名 |
+| `/api/manager/auth/refresh` | POST | Basic（HMAC-SM3） | 白名单（声明自旧令牌透传） | 机对机刷新，行为与 `public-refresh` 一致 |
+| `/api/manager/auth/info` | GET | JWT | 403 `password_change_required` | 当前用户 + 权限 + 菜单树 |
+| `/api/manager/auth/logout` | POST | JWT | 白名单 `[AllowDuringPasswordChange]` | 登出（写令牌失效时间） |
+| `/api/manager/auth/reissue` | POST | JWT | 403 `password_change_required` | 无密码重签自己的令牌（自改角色后立即生效，前端随即重建动态路由） |
 
-登录 / 刷新响应（`TokenMap`）：`{ "access_token": "...", "refresh_token": "...", "must_change_password": false }`——首次登录或密码过期时登录响应的 `must_change_password` 为 `true`（刷新时恒为 `false`），没有 `expires_in` 字段；refresh_token 一次性，使用后失效。
+登录 / 刷新响应（`TokenMap`）：`{ "access_token": "...", "refresh_token": "...", "must_change_password": false }`——`password_changed_time` 为 null（首次登录 / 管理员重置后）或密码超过 `password_expiry_days` 天（0 = 不过期）时，登录响应的 `must_change_password` 为 `true`，此时 access + refresh 均携带 `pwd_change_required` 声明（常量 `UserClaimTypes.PasswordChangeRequired`），除白名单端点外一律 403 `password_change_required`（见下文「需改密令牌服务端强制」）；refresh 自旧令牌透传该声明，而刷新响应的 `must_change_password` 仍为 `false`——判断令牌是否受限不能只看这个字段，要按 403 错误码分流；仅改密成功后重新登录才解除。没有 `expires_in` 字段；refresh_token 一次性，使用后失效。登录后端点里另有白名单 `POST /api/manager/user/password`（自助改密）。
 
 > 操作日志口径：登录端点标 `[OperLog(RecordResponse = false, RecordFailure = true)]`——令牌不落日志载荷（持日志查看权限的账号不得取到他人有效令牌），登录失败也落审计（`status=Fail` + 失败原因）。签发令牌、密钥或返回敏感信息的端点一律 `RecordResponse = false`（详见 net-api-developer「权限 + 操作日志组合」）。
 
@@ -182,6 +186,7 @@ Web 前端**只走** `public-login` / `public-refresh`（浏览器无法保密�
 | `User.FindFirst("dept_id")?.Value` | 用户部门 ID |
 | `User.FindFirst("admin_roles")?.Value` | 角色标识（逗号分隔） |
 | `User.FindFirst("name")?.Value` | 用户名 |
+| `User.FindFirst("pwd_change_required")` | 需改密声明（`UserClaimTypes.PasswordChangeRequired`）：存在即表示令牌受限，取值不参与判定；拦截由框架守卫全局完成，业务代码一般无需读它 |
 | `HttpContext.GetCurrentClientId()` | 客户端应用 ID |
 | `HttpContext.User.Identity?.IsAuthenticated` | 是否已认证 |
 
@@ -211,23 +216,34 @@ Web 前端**只走** `public-login` / `public-refresh`（浏览器无法保密�
 - **应用凭证复用框架表**：appkey 即关联的框架应用标识（= `t_applicationinfo.application`），签名密钥为框架表的 `Key`；密钥维护（含重置）走框架「API 应用管理」页，`t_app` 不存密钥。appkey 不存在 / 应用禁用 / 框架 Key 缺失 → 401。与管理员 Basic scheme（框架 `BasicAuthenticationHandler`）相互独立。
 - **模块总开关**：appsettings `AppAuth:Enabled=false` → 所有 `/api/app/*` 返回 503 `app_auth_disabled`（`AppAuthGateAttribute`，类级标注在 App 端控制器）。
 - **令牌时长**：`AppAuth:access_ttl_minutes` 默认 120、`AppAuth:refresh_ttl_days` 默认 7（`AppAuthOptions`）；refresh_token 一次性轮换（使用即作废换新，跨应用拒收，`t_app.status` 现值复查——中途禁用在 refresh 时生效）。
-- **与管理员体系双向隔离**：miniapp 令牌打任意 `/api/manager/*` 由 `ManagerUserTypeGuardAttribute` 拒绝（403 `invalid_user_type`）；manager 令牌打 `/api/app/*` 拒收（refresh 链路校验 `user_type=miniapp` + `app_id` 归属）。
+- **与管理员体系双向隔离**：miniapp 令牌打任意 `/api/manager/*` 由 `ManagerUserTypeGuardAttribute` 拒绝（403 `invalid_user_type`）；manager 令牌打 `/api/app/*` 拒收（refresh 链路校验 `user_type=miniapp` + `app_id` 归属）。该守卫在框架库 `ThirdNet.Vibe.WebAPI/Filters/`，由 `AddThirdNetDefaultMvc` 默认全局注册——Service 宿主的 `*.Controllers.Manager` 同样生效；有意接受 miniapp 令牌的控制器 / 动作标 `[AllowMiniAppUser]`（优先用特性豁免），整体关闭才用 `ThirdNetGuard:EnableUserTypeGuard=false`。
 - **密码失败分层防护**（`AppPasswordThrottle`，按 login_name 计连续失败）：≥3 次下次登录必带有效验证码（缺失 400 `captcha_required`、错码 400 `captcha_invalid`）；≥5 次叠加退避 `1s × 2^(failures−5)`（上限 30s，只延迟不拒绝）；成功登录清零。
 - **登录方法扩展点**：`IAppAuthMethodHandler` 按 `method` 字典分发（`password` / `wechat_openid`，`sms` 预留；渠道未配置报 `channel_not_configured`）；处理器只负责「验证凭据、产出渠道用户标识」，匹配级联与令牌签发由 `AppAuthService` 统一处理。
 
 App 端认证与用户端点（`/api/app/auth`、`/api/app/user`）：
 
-| 端点 | 方法 | 凭证 | 说明 |
-|------|------|------|------|
-| `/api/app/auth/methods` | GET | AppBasic + AppAuthGate | 当前应用启用的登录方式（登录前渲染入口形态用） |
-| `/api/app/auth/captcha` | GET | 匿名 + AppAuthGate | 防暴破验证码（4 位、一次性 id，5 分钟 TTL） |
-| `/api/app/auth/login` | POST | AppBasic + AppAuthGate | 通用登录（`method` + `credential` 按处理器分发；返回令牌对 + `login_methods` + `phone_bound`；password 方式连续失败 ≥3 次后须带 `captcha_id` / `captcha_code`） |
-| `/api/app/auth/refresh` | POST | AppBasic + AppAuthGate | 刷新令牌（一次性轮换，响应与登录同构） |
-| `/api/app/auth/bind_phone` | POST | AppUserPolicy + AppAuthGate | 绑定手机号（`source=wechat_phone_code` + `credential=phone_code`；查重合并，统一重签） |
-| `/api/app/user/profile` | POST | AppUserPolicy + AppAuthGate | 用户信息（手机号密文 / 哈希 / unionid 不下发） |
-| `/api/app/user/logout` | POST | AppUserPolicy + AppAuthGate | 登出（当前用户全部 access + refresh 作废） |
+| 端点 | 方法 | 凭证 | 需改密令牌 | 说明 |
+|------|------|------|------|------|
+| `/api/app/auth/methods` | GET | AppBasic + AppAuthGate | 不涉及（无 Bearer 用户身份） | 当前应用启用的登录方式（登录前渲染入口形态用） |
+| `/api/app/auth/captcha` | GET | 匿名 + AppAuthGate | 匿名豁免 | 防暴破验证码（4 位、一次性 id，5 分钟 TTL） |
+| `/api/app/auth/login` | POST | AppBasic + AppAuthGate | 签发点 | 通用登录（`method` + `credential` 按处理器分发；返回令牌对 + `login_methods` + `phone_bound`；password 方式连续失败 ≥3 次后须带 `captcha_id` / `captcha_code`；password 方式且 `password_changed_time` 为 null **或超过 `app_password_expiry_days` 天** → `must_change_password=true` 且令牌带 `pwd_change_required`，微信静默登录不签入） |
+| `/api/app/auth/refresh` | POST | AppBasic + AppAuthGate | 不涉及（无 Bearer 用户身份） | 刷新令牌（一次性轮换，响应与登录同构；需改密声明自旧令牌透传） |
+| `/api/app/auth/bind_phone` | POST | AppUserPolicy + AppAuthGate | 403 `password_change_required` | 绑定手机号（`source=wechat_phone_code` + `credential=phone_code`；查重合并，统一重签） |
+| `/api/app/user/profile` | POST | AppUserPolicy + AppAuthGate | 白名单 `[AllowDuringPasswordChange]` | 用户信息（手机号密文 / 哈希 / unionid 不下发） |
+| `/api/app/user/password` | POST | AppUserPolicy + AppAuthGate | 白名单 `[AllowDuringPasswordChange]` | 自助改密（`old_password` / `new_password`（≥ 8 位）/ 可选 `captcha_id` / `captcha_code`）：旧密码错误与登录共用 `AppPasswordThrottle` 计数（≥3 次须带验证码）；成功先作废该用户其他会话，再直接返回重签的、不含需改密声明的令牌对（与登录同构，`must_change_password=false`），客户端覆盖本地令牌后继续使用；错误码 `password_not_set`（渠道静默注册、未设过密码的账号）/ `captcha_required` / `captcha_invalid` / `invalid_old_password` / `password_reused`（`app_password_allow_reuse=false` 时新密码与旧密码相同） |
+| `/api/app/user/logout` | POST | AppUserPolicy + AppAuthGate | 白名单 `[AllowDuringPasswordChange]` | 登出（当前用户全部 access + refresh 作废） |
 
 App 端控制器的完整写法（直接继承 `ControllerBase`、业务端点仅 POST、类级 `[AppAuthGate]` + `[AppUserActive]`）见 **net-api-developer** 的「App 端（用户端）端点模板」。
+
+### 需改密令牌服务端强制（后台与小程序同一套机制）
+
+事实源：模板 `backend/src/Admin/spec.md` §4.16.4、§7.2；守卫与选项在框架库 `ThirdNet.Vibe.WebAPI/Filters/`（库 README「全局守卫」）。
+
+- **触发**：登录时用同一判定函数 `SecurityHelper.MustChangePassword(password_changed_time, expiry_days)`——`password_changed_time` 为 null（首次登录 / 管理员重置后）或密码超过有效期天数 → 响应 `must_change_password=true`，access + refresh 均签入 `pwd_change_required` 声明。有效期两端各自配置：后台 `password_expiry_days`、小程序 `app_password_expiry_days`（0 = 不过期，默认 0）；只在登录时判定，已登录会话不受影响；小程序仅 password 登录方式签入。
+- **拦截**：全局 Action 过滤器 `PasswordChangeRequiredAttribute`——令牌含该声明且端点未标 `[AllowDuringPasswordChange]` → 403 `password_change_required`（「请先修改密码后再继续操作」）。白名单按**端点特性**判定、不按路径；匿名端点（`[AllowAnonymous]`）自动豁免——`public-login` / `public-refresh` 走的是匿名豁免，不是白名单。现白名单：后台 `POST /api/manager/user/password`、`auth/login`、`auth/refresh`、`auth/logout`；小程序 `user/password`、`user/logout`、`user/profile`（冷启动 `authBootstrap` 先拉 profile）。`auth/info`、`auth/reissue`、`auth/bind_phone` 等其余登录后端点一律拦截；新增自服务端点默认也在拦截之列。
+- **解除**：仅改密成功（`SysUserService.ChangePassword` / `AppPasswordService.ChangePasswordAsync` 写 `password_changed_time = now`）——小程序改密接口直接返回重签的无声明令牌对，后台沿用「改密后用新密码自动重登」；登出 / 取消不清声明，只作废会话。声明的**签发**在应用层（Admin 服务层 `Login` / `ReissueSelfTokenAsync` 按 DB 现值追加，`BuildClaimsAsync` 不含），框架只拦不签、不查用户表——取消强制改密的正形是停止签发该声明。
+- **同密码口径**：两端自助改密仅在对应配置为 `false` 时拒绝新密码与旧密码相同（400 `password_reused`）——后台 `password_allow_reuse`、小程序 `app_password_allow_reuse`（默认 true）；管理员重置他人密码不受该配置约束。
+- **选项 `ThirdNetGuardOptions`**（配置节 `ThirdNetGuard`，未配置的项取默认值）：`EnablePasswordChangeGuard` / `EnableUserTypeGuard`（均默认 true，关闭位只用于个别宿主的临时豁免）；错误码与文案 `PasswordChangeRequiredErrorCode`（`password_change_required`）/ `PasswordChangeRequiredMessage`（请先修改密码后再继续操作）/ `InvalidUserTypeErrorCode`（`invalid_user_type`）/ `InvalidUserTypeMessage`（小程序令牌无权访问管理端）。被拦抛 `WebApiException(403)`，由 `CustomExceptionFilter` 转为结构化错误，前端按 `error` 码分流。
 
 ---
 

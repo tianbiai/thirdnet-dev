@@ -41,7 +41,7 @@ ThirdNet Admin 模板内置 26 个 Manager 控制器 + 6 个 App 控制器（以
 | App 控制器 | 路由 | 小程序契约模块 |
 |-----------|------|---------------|
 | `AppAuthController` | `/api/app/auth` | `api/modules/authApi.ts`（`authApi`：login / refresh / bindPhone / captcha / loginMethods） |
-| `AppUserController` | `/api/app/user` | `api/modules/userApi.ts` |
+| `AppUserController` | `/api/app/user` | `api/modules/userApi.ts`（`userApi`：profile / logout / changePassword——三者均为需改密令牌白名单） |
 | `AppHomeController` | `/api/app/home` | `api/modules/homeApi.ts` |
 | `AppAnnouncementController` | `/api/app/announcement` | `api/modules/announcementApi.ts` |
 | `AppConfigController` | `/api/app/config` | `api/modules/appConfigApi.ts` |

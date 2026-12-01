@@ -10,6 +10,9 @@
 |------|---------|------|
 | MVC | `CustomExceptionFilter` | 全局异常，`WebApiException` 返回对应 HTTP 状态码 |
 | MVC | `ValidateModelAttribute` | 自动校验 ModelState |
+| MVC | `DefaultResultHeaderFilter` | 自动加 `X-Content-Type-Options: nosniff` / `X-Frame-Options: deny` 安全头 |
+| MVC | `ManagerUserTypeGuardAttribute` / `PasswordChangeRequiredAttribute` | **框架全局守卫**（`Filters/`）：`*.Controllers.Manager` 下的控制器拒收 miniapp 令牌（403 `invalid_user_type`，豁免 `[AllowMiniAppUser]`）；需改密令牌（`pwd_change_required` 声明）只放行标 `[AllowDuringPasswordChange]` 的端点（403 `password_change_required`，匿名端点自动豁免）。Admin / Service 等全部宿主自动获得，**Startup 不要重复注册** |
+| 选项 | `ThirdNetGuardOptions` | 自配置节 `ThirdNetGuard` 绑定（未配置项取默认）：`EnablePasswordChangeGuard` / `EnableUserTypeGuard`（默认 true）与两组错误码 / 文案 |
 | MVC | JSON 序列化 | 小写策略 + DateTime 转换器 |
 | 认证 | Basic + Bearer + API Key | 三层认证（ApiKey handler 由应用层注册 IApiKeyValidator 启用，见 net-auth） |
 | 授权 | 四个策略 | Default、Logon、Basic、Both |

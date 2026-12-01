@@ -7,7 +7,7 @@ description: >
   "HttpPost"、"App 端"、"AppUserPolicy"时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.6.0"
+  version: "1.6.1"
   author: thirdnet
 ---
 
@@ -427,6 +427,7 @@ queryable = queryable.Where(x => visibleDeptIds.Contains(x.dept_id));
 - [ ] 查询端点标注 `[PermissionAuthorize]`
 - [ ] App 端控制器直接继承 `ControllerBase`，类级 `[Authorize(Policy = AppAuthSchemes.AppUserPolicy)]` + `[AppAuthGate]` + `[AppUserActive]`；业务端点仅 POST + `[FromBody]`，不用 `[PermissionAuthorize]`（见「App 端（用户端）端点模板」）
 - [ ] 签发令牌 / 密钥或返回敏感信息的端点 `[OperLog]` 标 `RecordResponse = false`；需失败审计的登录类端点标 `RecordFailure = true`
+- [ ] 新增的登录后自服务端点若必须在强制改密期间可用，已标 `[AllowDuringPasswordChange]`（未标注的端点对需改密令牌一律 403 `password_change_required`；不要改用 `[AllowAnonymous]` 规避守卫）
 
 ### 查询性能
 
@@ -457,7 +458,8 @@ queryable = queryable.Where(x => visibleDeptIds.Contains(x.dept_id));
 | `IPasswordHasher` | `ThirdNet.Vibe.Common.Algorithm.Abstractions` | 密码哈希接口，`Hash(plainPassword)` / `Verify(...)`；经 `AddCrypto` 注册 |
 | `PermissionAuthorizeAttribute` | `ThirdNet.Vibe.WebAPI` | 权限授权特性，参数为权限字符串（如 `"sys:user:list"`）；App 端控制器不用 |
 | `AppAuthSchemes` | `{ProjectName}.Admin.APIService.Services.AppAuth` | App 认证常量：`AppBasic`（应用认证 scheme）、`AppUserPolicy`（App 用户授权策略名）；控制器与 Startup 一律引用常量，不写字面量 |
-| `AppAuthGateAttribute` / `AppUserActiveAttribute` / `ManagerUserTypeGuardAttribute` | `{ProjectName}.Admin.APIService.Filters` | App 认证配套过滤器（自包含 Attribute 过滤器，无需 ServiceFilter 注册）：模块总开关（关闭 503）/ 用户活跃标记 / Manager 端拒收 miniapp 令牌（403 `invalid_user_type`） |
+| `AppAuthGateAttribute` / `AppUserActiveAttribute` | `{ProjectName}.Admin.APIService.Filters` | App 认证配套过滤器（自包含 Attribute 过滤器，无需 ServiceFilter 注册）：模块总开关（关闭 503）/ 用户活跃标记 |
+| `ManagerUserTypeGuardAttribute` / `PasswordChangeRequiredAttribute` / `AllowDuringPasswordChangeAttribute` / `AllowMiniAppUserAttribute` / `ThirdNetGuardOptions` | `ThirdNet.Vibe.WebAPI`（`Filters/`） | 框架全局守卫，由 `AddThirdNetDefaultMvc` 随 `AddMvc` **默认注册**，Admin / Service 等全部宿主自动获得——**不要在 Startup 重复注册**：Manager 端拒收 miniapp 令牌（403 `invalid_user_type`，豁免标 `[AllowMiniAppUser]`）/ 需改密令牌只放行白名单端点（403 `password_change_required`，白名单标 `[AllowDuringPasswordChange]`，匿名端点自动豁免）；开关与错误码经配置节 `ThirdNetGuard` 调整。白名单清单见 net-auth「需改密令牌服务端强制」 |
 | `OperLogAttribute` | `{ProjectName}.Common.OperLog` | 操作日志特性，参数 `Title`、`BusinessType`、`RecordResponse`（默认 `true`；签发令牌 / 密钥或返回敏感信息的端点设 `false`）、`RecordFailure`（默认 `false`；需失败审计的登录类端点设 `true`） |
 | `IOperatorContext` / `OperatorContext` | `{ProjectName}.Common.Interfaces` / `{ProjectName}.Cache.Context` | 操作者上下文（Scoped）。`Initialize(operatorId)`（幂等）、`HasWildcardPermission()`、`GetUserInfo()`、`GetUserRoleIds()`、`GetVisibleDeptIds()`——同一请求内懒加载缓存，避免重复读 Redis |
 | `DeptFilterHelper` | `{ProjectName}.Common.Extensions` | 部门数据范围过滤，`GetVisibleDeptIds()` |

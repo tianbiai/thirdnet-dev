@@ -31,4 +31,6 @@ Admin 项目已提供一组缓存域（生成项目 `Tools/{ProjectName}.Cache/D
 | `AppItemCache` | `GetEnabledItems`/`RemoveEnabledItems` | 启用门户应用全集；key `admin.app.item.enabled`，TTL 30min；管理端写操作（门户应用 / 标签增改删启停）主动失效 |
 | `AppUserTagCache` | `GetUserTagCodes`/`RemoveUserTags` | 用户启用标签 code 集；key `admin.app.user.tags.{userId}`，TTL 2min；`set-tags` 写后失效 |
 
+> **`ConfigCache` 布尔语义**：`GetConfigBool(key, defaultValue)` **仅当值为 null 才回退默认值**，非 `"true"`（忽略大小写）一律读作 false。布尔配置的写入约定是 `"true"` / `"false"` 字面量（`config_type=2`，配置页开关只产生这两个值；服务端不做写入校验）——写 `"1"` / `"yes"` 会原样入库但读成 false。键清单、默认值的事实源（`ConfigSync.Defaults`）与配置键命名约束见能力目录「`SystemConfigKeys` 全部键」。
+
 > 新增业务实体才需要新建 `{Entity}Cache`；系统级数据优先复用上表。完整类清单见 [能力目录](../../backend-workflow/references/framework-and-template-catalog.md)「缓存域」。

@@ -5,7 +5,7 @@ description: >
   触发词：API、接口、Mock、请求、adapter、类型定义、DTO、策略模式、工厂模式、接口契约、IXxxApi、管理端、用户端、驾驶舱、第三方对接、管理后台、小程序、frontend/web、frontend/minigram、frontend/cockpit、按工程分端、URL 前缀、public-login、App 端接口。
 license: MIT
 metadata:
-  version: "2.7.2"
+  version: "2.7.3"
   author: thirdnet
 ---
 

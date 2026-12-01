@@ -83,7 +83,8 @@ types 与 mock-data 层用 `{e}.ts`、契约与实现层用 `{e}Api.ts` 是既�
 | #7 | 协议未勾选 → 确认框点「确定」自动勾选并放行本次登录；点「取消」不发登录请求 | `loginPage.test.ts` LP-027 / 028 / 032 / 033 / 036 |
 | #8 | 绑定手机号入口仅在应用启用 `wechat_phone` 时存在，且仅微信小程序端渲染（`getPhoneNumber` 为微信专属能力，其他平台不产生授权码） | `minePage.test.ts` MINE-004~008、`homePage.test.ts` HOME-008/009、`userStore.test.ts` US-006 |
 | B7 | web-view 白名单 host 提取排除反斜杠（`evil.com\.example.com` 的实际 host 是 evil.com） | `webviewAllowlist.test.ts` WV-004 / 005 |
+| #12 | 需改密会话**绝不进首页**：密码登录响应 `must_change_password=true`、冷启动 profile 同标志、业务端点 403 `password_change_required`（adapter 兜底、不 toast）三者都 `reLaunch` 改密页；改密成功新令牌落本地并回首页，「退出登录」后下次登录仍须改密 | `loginPage.test.ts` LP-050、`userStore.test.ts` US-020~022 / BS-011~012、`adapter.test.ts` AD-PWD-001~003、`passwordPage.test.ts` PW-001~008、`navigation.test.ts` NV-001~003 |
 
 ## 模板内置模块不要改
 
-8 个内置页面、5 个内置契约模块（`authApi` / `userApi` / `homeApi` / `announcementApi` / `appConfigApi`）、`tracker/`、`bootstrap/`、`api/adapter.uni.ts`、`utils/`、`styles/tokens.ts` 的业务逻辑受保护（见 `uniapp-template-setup`「核心原则」）；扩展一律新建业务模块与页面。
+9 个内置页面、5 个内置契约模块（`authApi` / `userApi` / `homeApi` / `announcementApi` / `appConfigApi`）、`tracker/`、`bootstrap/`、`api/adapter.uni.ts`、`utils/`、`styles/tokens.ts` 的业务逻辑受保护（见 `uniapp-template-setup`「核心原则」）；扩展一律新建业务模块与页面。

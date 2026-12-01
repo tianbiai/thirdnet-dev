@@ -9,7 +9,7 @@ description: >
   "缓存决策"时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.2.0"
+  version: "1.2.1"
   author: thirdnet
 ---
 

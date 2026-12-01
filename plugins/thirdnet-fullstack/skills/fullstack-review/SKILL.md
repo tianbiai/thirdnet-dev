@@ -9,7 +9,7 @@ description: >
   或功能开发收尾时，必须使用此技能。支持 SVN（未提交 / 最近提交）与 git 变更范围自动识别。
 license: MIT
 metadata:
-  version: "1.6.0"
+  version: "1.7.0"
   author: thirdnet
 ---
 
@@ -63,10 +63,10 @@ metadata:
 |------|------------------|-------------|
 | **A 后端规范遵守** | 命名（`Model`/`Map`/`*Controller`/`*Service`/`*Cache`）、API（GET/POST only、`AdminControllerBase`、`Map` DTO、`ProducesResponseType`、`WebApiException`、`ToPageListAsync`）、EF Core（Fluent API、`long id`、无外键、`timestamptz`+`DateTime.UtcNow`、`dept_id` 索引、批量后删缓存）、Auth、Cache、结构、字典、后台任务 | `net-api-developer`、`net-efcore-developer`、`net-auth`、`net-cache-use`、`net-background-job`、`net-enum-dict`、`net-microservice-generator`、`backend-workflow` |
 | **B 前端规范遵守** | 5 文件契约结构、策略工厂（`I{Entity}Api`+`Real/Mock`+工厂+单例）、CRUD 页（`useCrudTable`/`PaginationBar`/`useDialogFocus`/`validators`）、`v-permission` 数组、`MOCK_ENABLED` 守卫、按钮防抖、字典 `useDict`/`getDictDataByType` 不混、TS 强制、注释、Pinia/Router 陷阱 | `api-typescript-spec`、`vue-best-practices`、`admin-template-setup`、`vue-pinia-best-practices`、`vue-router-best-practices`、`design-apple`、`vue-enum-dict`、`frontend-workflow` |
-| **C 跨端契约一致性** | 类型映射逐字段对照（`{Entity}Item`↔`{Entity}ItemMap`）、`v-permission`↔`[PermissionAuthorize]` 串逐字比对、URL action≠权限 action、snake_case 全链路、`约定同步检查清单` 7 项 | `thirdnet-fullstack`（类型映射/RBAC 桥接/约定同步） |
+| **C 跨端契约一致性** | 类型映射逐字段对照（`{Entity}Item`↔`{Entity}ItemMap`）、`v-permission`↔`[PermissionAuthorize]` 串逐字比对、URL action≠权限 action、snake_case 全链路、`约定同步检查清单` 9 项 | `thirdnet-fullstack`（类型映射/RBAC 桥接/约定同步） |
 | **D 业务功能正确性** | 逻辑与 `spec.md`/`specs/{page}.md` 一致、边界/空值/并发、每个变更端点都有权限覆盖、事务完整、软删语义 | spec 文档 + 通用工程准则 |
 | **E 性能** | 接口调用与加载（首页 / 仪表盘单一汇聚接口、请求瀑布、重复请求 store 数据、轮询未停）、查询与缓存（N+1、`AsNoTracking`、先投影再分页、缺索引、缓存决策、聚合结果缓存、缓存穿透、拉明细后内存聚合）、请求路径（批量 vs 循环 `SaveChanges`、CTE 单语句、请求内大批量处理 / 逐条写日志、统计现算） | `frontend-workflow`、`uniapp-template-setup`、`net-efcore-developer`、`net-cache-use`、`net-api-developer`、`net-background-job` + 通用准则 |
-| **F 安全性** | 禁自实现加密、`appsettings.json` 无真实密钥、`View`/缓存无敏感字段、SQL 必参数化、权限全覆盖、PII 不外泄、refresh_token 单次失效 | `net-auth`、`net-cache-use`、appsettings 管理 + 通用准则 |
+| **F 安全性** | 禁自实现加密、`appsettings.json` 无真实密钥、`View`/缓存无敏感字段、SQL 必参数化、权限全覆盖、PII 不外泄、refresh_token 单次失效、需改密令牌只放行白名单端点、框架守卫在每个宿主生效 | `net-auth`、`net-cache-use`、appsettings 管理 + 通用准则 |
 | **G 文档与流程** | `plan/changelog/spec` 同步、`specs/{page}.md`、中文注释完整、`dotnet build` 0 警告、文档驱动流程合规 | `backend-workflow` / `frontend-workflow` 的「文档驱动开发」与「开发完成校验」 |
 
 ## 审查执行流程
@@ -107,7 +107,7 @@ metadata:
 - **权限串逐字比对**：前端 `v-permission="['sys:notice:add']"` 与后端 `[PermissionAuthorize("sys:notice:add")]` 必须逐字一致；遗漏任何一侧会导致按钮不显示或接口 403。
 - **URL 路由 ≠ 权限 action**：URL 详情用 `GET /{module}/{id}`（id 路径段）、删除用 `POST /{module}/delete/{id}`（与后端 `net-api-developer` 端点模板一致）；权限 action 常用 `list` / `query` / `add` / `edit` / `remove`（+模块特例，以 `[PermissionAuthorize]` 实际标注为准）。混用（如把详情权限写成 `sys:notice:detail`）是典型 bug。
 - **snake_case 全链路**：前端字段名、mock 数据、后端 DTO 属性、`[JsonPropertyName]`、DB 列名保持一致。
-- **`约定同步检查清单` 7 项**：HTTP 方法、字段命名、响应格式、DTO 后缀、认证流程、权限串格式、API 路由格式——任一改动必须两侧同步。
+- **`约定同步检查清单` 9 项**：HTTP 方法、字段命名、响应格式、DTO 后缀、认证流程、权限串格式、API 路由格式、端类型、需改密令牌白名单——任一改动必须两侧同步。
 
 ## 已知歧义与例外（避免误报）
 

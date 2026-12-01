@@ -42,6 +42,7 @@
 | 分页用 `.ToPageListAsync(page_index,page_size)`，QueryMap 继承 `PageQueryDto` | `net-api-developer` | 无手写 `Skip/Take` 分页 |
 | 不手动 `ModelState.IsValid`、不重复 `[ApiController]`/`[Authorize]`（基类已含） | `backend-workflow` / `net-api-developer` | grep `ModelState.IsValid` → 命中即多余 |
 | **App 端控制器**（`Controllers/App/`）类级 `[ApiController]` + `[Route("api/app/{module}")]` + `[Authorize(Policy = AppAuthSchemes.AppUserPolicy)]` + `[AppAuthGate]` + `[AppUserActive]`；不用 `[PermissionAuthorize]`；业务端点**仅 POST** + `[FromBody]`（列表、详情也是）；DTO 带 App 端段 `{Entity}{Action}AppMap` | `net-api-developer` / `net-auth` | App 控制器类级特性齐全；无 `[HttpGet]` 业务端点；无 `[PermissionAuthorize]` |
+| 登录后自服务端点须在强制改密期间可用的，标 `[AllowDuringPasswordChange]`（后台与小程序各自维护白名单，现清单见 `net-auth`）；有意接受 miniapp 令牌的 Manager 端控制器 / 动作标 `[AllowMiniAppUser]` | `net-api-developer` / `net-auth` | 对照 `net-auth` 白名单清单核端点特性；没有端点改用 `[AllowAnonymous]` 规避守卫 |
 
 ### A3. EF Core / 数据库规范
 
@@ -78,7 +79,7 @@
 | Service **不**注册 `OperLogFilter`、端点**不**加 `[OperLog]`（操作日志统一由 Admin 处理） | `net-microservice-generator` | Service 控制器无 `[OperLog]` |
 | 数据权限走应用层（`DeptFilterHelper` + `OperatorContext`），**禁** Postgres RLS | `net-auth` / `net-efcore-developer` | 用 `OperatorContext`，无 RLS |
 | 登录端点 `[OperLog]` 必须 `RecordResponse = false` + `RecordFailure = true`；签发令牌 / 密钥或返回敏感信息的端点必须 `RecordResponse = false` | `net-api-developer` / `net-auth` | `auth/login`、`public-login` 的 `[OperLog(...)]` 两标志齐全；`api-key/create`、`regenerate`、查看完整手机号等敏感端点 `RecordResponse = false` |
-| App 端两层认证：登录前端点 `[Authorize(AuthenticationSchemes = AppAuthSchemes.AppBasic)]`，用户态端点 `[Authorize(Policy = AppAuthSchemes.AppUserPolicy)]`；miniapp 令牌打 `/api/manager/*` 由 `ManagerUserTypeGuardAttribute` 拒绝（403 `invalid_user_type`） | `net-auth` | App 控制器只用 `AppAuthSchemes` 常量；Startup 注册 `AppBasic` scheme 与 `AppUserPolicy` |
+| App 端两层认证：登录前端点 `[Authorize(AuthenticationSchemes = AppAuthSchemes.AppBasic)]`，用户态端点 `[Authorize(Policy = AppAuthSchemes.AppUserPolicy)]`；miniapp 令牌打 `/api/manager/*` 由 `ManagerUserTypeGuardAttribute` 拒绝（403 `invalid_user_type`）。该守卫与 `PasswordChangeRequiredAttribute` 均为框架级（`AddThirdNetDefaultMvc` 随 `AddMvc` 默认注册），Service 宿主同样生效 | `net-auth` | App 控制器只用 `AppAuthSchemes` 常量；Startup 注册 `AppBasic` scheme 与 `AppUserPolicy`；Service 的 Startup 不应重复注册守卫 |
 
 ### A5. 缓存规范
 
@@ -194,7 +195,7 @@
 | Mock 专属文案（帮助入口、演示面板）有 `MOCK_ENABLED` 守卫，生产构建剥离 | `uniapp-template-setup` / mock-stripping | 帮助入口 / demo-panel 带 `v-if="MOCK_ENABLED"` |
 | `.env` 与 `.env.production` 不含演示凭据（演示凭据只在 `.env.development` / `.env.prototype`）；真实凭据写 `.env.development.local` / `.env.production.local`（`.env.local` 会被 mode 文件盖掉，不生效） | `uniapp-template-setup` | 两个文件的 `VITE_APP_KEY=` / `VITE_APP_SECRET=` 为空 |
 | 发布构建命令不带 `:proto`（`--mode prototype` 产出全 Mock 演示包） | `uniapp-template-setup` | 发布流水线用 `build:h5` / `build:mp-weixin` |
-| 新增页面首屏要多块数据时用一个聚合接口（门户 `home/init` 为范本），互不依赖的请求并行，不重复请求 store 已有数据 | `uniapp-template-setup` / `frontend-workflow` | 数 `onShow` / `onLoad` 里的业务请求（内置 8 页受保护，不查） |
+| 新增页面首屏要多块数据时用一个聚合接口（门户 `home/init` 为范本），互不依赖的请求并行，不重复请求 store 已有数据 | `uniapp-template-setup` / `frontend-workflow` | 数 `onShow` / `onLoad` 里的业务请求（内置 9 页受保护，不查） |
 
 ---
 
@@ -209,7 +210,7 @@
 | 分页结构：前端 `PaginatedResponse<T>` ↔ 后端 `PageListInfo<List<T>>`（`list`/`total`/`index`/`pages` 一致；页大小只在请求 `QueryMap.page_size`） | `thirdnet-fullstack` | 字段名一致 |
 | 权限串逐字比对：前端 `v-permission`/`usePermission` 串 ↔ 后端 `[PermissionAuthorize]` 串 | `thirdnet-fullstack` | 两侧串逐字一致，无遗漏 |
 | URL 路由 action（`/detail`/`/update`/`/delete`）≠ 权限 action（`query`/`edit`/`remove`），不混用 | `thirdnet-fullstack` | 详情权限非 `*:detail` |
-| `约定同步检查清单` 7 项：HTTP 方法、字段命名、响应格式、DTO 后缀、认证流程、权限串格式、API 路由格式 | `thirdnet-fullstack` | 7 项逐一核验 |
+| `约定同步检查清单` 9 项：HTTP 方法、字段命名、响应格式、DTO 后缀、认证流程、权限串格式、API 路由格式、端类型、需改密令牌白名单 | `thirdnet-fullstack` | 9 项逐一核验 |
 | 创建端点 URL 统一 `/create`：存量模块**自身前后端一致**即可不判错，同项目混用报 Minor（见已知歧义） | `api-typescript-spec` | 新代码 `/create`；存量模块内一致 |
 
 ---
@@ -244,7 +245,7 @@
 | 定时 / 轮询请求未在页面隐藏、失活、卸载时停止 | `frontend-workflow` | `setInterval` / 递归 `setTimeout` 的清理位置；spec 未记录的轮询 |
 | 一次性拉取并渲染大量行（模板无虚拟滚动） | `frontend-workflow` / `admin-template-setup` | 列表是否经 `useCrudTable` / 服务端分页；是否把 `page_size` 顶格取 1000 当全量用 |
 | 重型库静态进入口 / 布局；绕过 `useECharts` 整包引入 `echarts` | `frontend-workflow` | `main.ts` / `App.vue` / `layouts/` / `router/` 的静态 import；`from 'echarts'` |
-| 小程序新增页面首屏多块数据未用聚合接口、互不依赖的请求串行 | `uniapp-template-setup` | 同上两行，范围为 `src/pages/` 新增页面（内置 8 页受保护，不查） |
+| 小程序新增页面首屏多块数据未用聚合接口、互不依赖的请求串行 | `uniapp-template-setup` | 同上两行，范围为 `src/pages/` 新增页面（内置 9 页受保护，不查） |
 
 ### E2. 查询与缓存
 
@@ -285,6 +286,7 @@
 | SQL **必参数化**，**禁**字符串拼接（`$"{var}"` 拼进 SQL） | `net-efcore-developer` | 用 `NpgsqlParameter` 或安全插值 |
 | 权限全覆盖：所有变更端点带 `[PermissionAuthorize]`；公开端点（登录/刷新）例外且有理由 | `net-auth` | 端点权限覆盖核查 |
 | refresh_token 单次失效（刷新即作废旧 token） | `net-auth` | 刷新逻辑作废旧 token |
+| 需改密令牌可访问的非白名单端点（守卫未在该宿主生效 / 端点误标 `[AllowDuringPasswordChange]` / 改用 `[AllowAnonymous]` 规避） | `net-auth` | 对照 `net-auth` 白名单清单核端点特性；两个守卫为框架级，Service 宿主同样生效、Startup 未重复注册 |
 | 文件上传/下载的路径校验、类型白名单、大小限制 | 通用准则 | 检查上传/下载处理 |
 | 敏感操作有审计日志（`[OperLog]`） | `net-api-developer` | 变更端点有 OperLog |
 | 前端不硬编码权限列表、不存敏感信息到 localStorage（Admin Web 用 sessionStorage） | `thirdnet-fullstack` / `api-typescript-spec` | 权限动态获取；存储介质正确 |
@@ -328,5 +330,7 @@
 16. 引用数据（字典 / 配置 / 权限 / 菜单 / 部门等）在请求路径上直接查库，未走缓存域 → **Major**
 17. 请求路径内循环写库 / 循环调用外部接口 / 超过 1000 行的批量处理 / 日志·埋点·审计类数据在请求内逐条写库 → **Major**
 18. 对未限制行数的数据集 `ToListAsync()` 后在应用层聚合（`GroupBy` / `Sum` / `Distinct`）→ **Major**
+19. 安全守卫只加在一个宿主——JWT 信任域横跨 Admin / Service，守卫必须放框架层或每个宿主都注册（M-001 的教训：需改密令牌可直连 Service 绕过强制）→ **Major**
+20. 配置键名以 `password` / `key` / `token` / `secret` / `salt` / `credential` / `pepper` 等敏感后缀结尾 → **Major**（配置页掩码成 `******`，布尔开关失效；完整后缀清单见能力目录 `SystemConfigKeys` 表下注）
 
 > 14–18 只对本次新写或改动的代码定级；模板内置模块的存量写法记为已知存量（Info），见「E. 性能」前的定级口径。

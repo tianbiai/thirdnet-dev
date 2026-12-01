@@ -144,6 +144,16 @@
 
 `ValidateModelAttribute`（`ModelState` 无效抛 `WebApiException(BadRequest)`）、`CustomExceptionFilter`（捕获 `WebApiException`→结构化 JSON 错误；其它→500 `server_error`）、`DefaultResultHeaderFilter`（加 `X-Content-Type-Options:nosniff`/`X-Frame-Options:deny`）、`AdminSecretAuthorizeAttribute`（校验 `X-Admin-Secret` 头，常量时间比较）。
 
+**全局守卫**（`AddThirdNetDefaultMvc` 随 `AddMvc` 默认注册，Admin / Service 等全部宿主自动获得——**Startup 不要重复注册**；JWT 信任域横跨宿主，守卫放框架层才能保证各宿主行为一致）：
+
+| 类 | 行为 | 豁免 / 开关 |
+|----|------|------|
+| `PasswordChangeRequiredAttribute` | 令牌携带 `pwd_change_required` 声明（`UserClaimTypes.PasswordChangeRequired`，存在即生效）且端点未标 `[AllowDuringPasswordChange]` → 403 `password_change_required` | 匿名端点（`[AllowAnonymous]`）自动豁免；白名单端点标 `[AllowDuringPasswordChange]`（类 / 方法级） |
+| `ManagerUserTypeGuardAttribute` | 命名空间以 `.Controllers.Manager` 结尾的控制器拒收 `user_type=miniapp` 令牌 → 403 `invalid_user_type` | 端点或控制器标 `[AllowMiniAppUser]`（类 / 方法级）显式放行 |
+| `ThirdNetGuardOptions` | 配置节 `ThirdNetGuard`：`EnablePasswordChangeGuard` / `EnableUserTypeGuard`（默认 true）、`PasswordChangeRequiredErrorCode` / `PasswordChangeRequiredMessage`（`password_change_required` / 请先修改密码后再继续操作）、`InvalidUserTypeErrorCode` / `InvalidUserTypeMessage`（`invalid_user_type` / 小程序令牌无权访问管理端） | 未配置的项取默认值；被拦抛 `WebApiException`，由 `CustomExceptionFilter` 转结构化 JSON |
+
+- 白名单清单、触发与解除规则见 `net-auth` 技能「需改密令牌服务端强制」。
+
 #### 中间件（Middleware/）
 
 `AccountTokenCheckMiddleware`（Token `nbf` 与缓存失效时间比对，过期抛 `WebApiException(Unauthorized,"token_need_change")`）、`BlackIpMiddleware`（CIDR 黑名单，403）、`RequestLoggerMiddleware`（经 `IVisitLogger` 记访问日志）；配套 `IAccountTokenTimeCache`/`DefaultAccountTokenTimeCache`、`IGetAccountTokenKey`/`DefaultGetAccountTokenKey`。
@@ -204,13 +214,20 @@
 | `MaxLoginAttempts` | `max_login_attempts` | 5 |
 | `LockoutDurationHours` | `lockout_duration_hours` | 12 |
 | `SessionTimeoutMinutes` | `session_timeout_minutes` | 15 |
-| `PasswordExpiryDays` | `password_expiry_days` | 0（永不过期） |
+| `PasswordExpiryDays` | `password_expiry_days` | 0（永不过期；密码超过天数则登录时 `must_change_password=true`） |
+| `PasswordAllowReuse` | `password_allow_reuse` | true（后台自助改密允许新密码与旧密码相同；false 时 400 `password_reused`） |
+| `AppPasswordExpiryDays` | `app_password_expiry_days` | 0（永不过期；小程序独立配置） |
+| `AppPasswordAllowReuse` | `app_password_allow_reuse` | true（小程序自助改密同上，独立配置） |
 | `ShowLoginErrorDetail` | `show_login_error_detail` | false |
-| `CaptchaEnabled` | `captcha_enabled` | true |
+| `CaptchaEnabled` | `captcha_enabled` | false |
 | `UploadAllowedExtensions` | `upload_allowed_extensions` | 15 种 |
 | `UploadMaxFileSize` | `upload_max_file_size` | 10（MB） |
 | `HeartbeatIntervalSeconds` | `heartbeat_interval_seconds` | 180（在线阈值 3×） |
 | `MenuCollapseThreshold` | `menu_collapse_threshold` | 20（前端菜单总数超过时侧边栏目录默认收起） |
+
+> 默认值的事实源是 `ConfigSync.Defaults`（Admin 模板 `Data/ConfigSync.cs`）：启动时缺则插、不覆盖已有值、从不删除。布尔键种子为 `"true"` / `"false"` 字面量、`config_type=2`，经 `ConfigCache.GetConfigBool(key, defaultValue)` 读取——仅值为 null 才回退默认值，其余只有 `"true"` 为真（服务端不做写入校验，配置页开关只产生这两个值）。
+>
+> **键名不得以敏感后缀结尾**：`OperLogRedactor.IsSensitiveKey` 把键名去 `_` / `-` 转小写后按后缀匹配 `token` / `password` / `passwd` / `secret` / `privatekey` / `salt` / `credential` / `pepper` / `key`（`key` 有白名单 `configkey` / `rolekey` / `dictkey` / `appkey`；复数形式同样命中，`phone` / `configvalue` 为精确匹配的敏感键）。命中的键在系统配置页会被后端掩码成 `******`（`is_sensitive=true`，敏感行优先渲染为掩码串），布尔开关随之失效——所以同密码口径的两个键刻意命名为 `password_allow_reuse` / `app_password_allow_reuse`，而不是以 `password` 结尾。
 
 ### 操作日志（OperLog/）
 
@@ -220,7 +237,7 @@
 | `OperLogFilter` | 同上 | `IAsyncActionFilter`，拦截 `[OperLog]` 采集请求/响应。 |
 | `IOperLogLogger` / `OperLogEntry` | 同上 | 日志接口 / 日志 POCO。 |
 | `DatabaseOperLogLogger` | 同上 | `BackgroundRunner` + `IOperLogLogger`，每 30s 经 `IDbAsyncBulk` 批量写 `admin.t_sys_oper_log`。 |
-| `OperLogRedactor` | 同上 | 请求 / 响应载荷脱敏：`Redact(json)`、`IsSensitiveKey`、`AddSensitiveKeys`（项目追加业务密钥键）、`Truncate`。口径：签发令牌 / 密钥或返回敏感信息的端点 `RecordResponse = false`，需失败审计的登录类端点 `RecordFailure = true`——见模板 `docs/oper-log-security.md` 与 net-api-developer「权限 + 操作日志组合」。 |
+| `OperLogRedactor` | 同上 | 请求 / 响应载荷脱敏：`Redact(json)`、`IsSensitiveKey`、`AddSensitiveKeys`（项目追加业务密钥键）、`Truncate`。口径：签发令牌 / 密钥或返回敏感信息的端点 `RecordResponse = false`，需失败审计的登录类端点 `RecordFailure = true`——见模板 `docs/oper-log-security.md` 与 net-api-developer「权限 + 操作日志组合」。同一套 `IsSensitiveKey` 也用于系统配置页的敏感键掩码——后缀清单与配置键命名约束见上文「分页 / 常量」。 |
 
 ### 枚举字典（Enums/）
 
@@ -270,10 +287,10 @@
 | `IAppAuthMethodHandler` | 同上 | `.../Services/AppAuth/IAppAuthMethodHandler.cs` | 登录方法扩展点：一个 `Method` 一个实现（`WeChatOpenidHandler`、`PasswordHandler`）。 |
 | `AppAuthGateAttribute` | `{ProjectName}.Admin.APIService.Filters` | `.../Filters/AppAuthGateAttribute.cs` | 模块关闭时所有 `/api/app/*` 返回 503 `app_auth_disabled`。 |
 | `AppUserActiveAttribute` | 同上 | `.../Filters/AppUserActiveAttribute.cs` | App 业务端点进 Action 前记录用户活跃（`t_app_user.last_active_time`）。 |
-| `ManagerUserTypeGuardAttribute` | 同上 | `.../Filters/ManagerUserTypeGuardAttribute.cs` | Manager 端拒收 miniapp 令牌（403 `invalid_user_type`）。 |
 | `UploadThrottle` | `{ProjectName}.Admin.APIService.Services` | `.../Services/UploadThrottle.cs` | 文件上传限流：按用户限制每分钟上传次数与每日上传流量（Scoped，Redis 计数）。 |
 
-- 详见 `net-auth` 技能的「App 用户认证体系」与 `net-api-developer` 的「App 端（用户端）端点模板」。
+- Manager 端用户域守卫 `ManagerUserTypeGuardAttribute` 已从本表（Admin 模板 `Filters/`）下沉到框架库，见上文「过滤器」的「全局守卫」。
+- 详见 `net-auth` 技能的「App 用户认证体系」「需改密令牌服务端强制」与 `net-api-developer` 的「App 端（用户端）端点模板」。
 
 ### DI 扩展（{ProjectName}.Common 与 .Cache）
 

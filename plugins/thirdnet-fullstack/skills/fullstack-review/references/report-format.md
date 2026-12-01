@@ -163,7 +163,9 @@
 3. 高优先扫：DateTime.Now→timestamptz、[HttpPut/Delete/Patch]、匿名/实体返回、
    缺 [PermissionAuthorize]/[OperLog]、_tokenCache.SetTokenInvalidationTime、SQL 拼接、
    View 含敏感字段、缺 dept_id 索引、批量后未删缓存、引用数据在请求路径直接查库、
-   拉明细后内存聚合、请求内逐条写日志 / 循环写库 / 循环外部调用、并行取数共用同一 DbContext。
+   拉明细后内存聚合、请求内逐条写日志 / 循环写库 / 循环外部调用、并行取数共用同一 DbContext、
+   安全守卫只在单个宿主注册（框架守卫 Service 宿主同样生效，Startup 不重复注册）、
+   配置键名以 password/key/token/secret 等敏感后缀结尾、需改密令牌可访问的非白名单端点。
 4. 已知例外（勿误报）：online-user 无独立 Controller；Sys 前缀不统一——读实际类名判定；
    模板内置模块的存量写法（数据分析页、AppHomeService 等）不按性能规则定级，记已知存量（Info）。
 
@@ -209,7 +211,7 @@
    - 分页：PaginatedResponse<T>↔PageListInfo<List<T>>（list/total/index/pages）
    - 权限串逐字：前端 v-permission/usePermission 串 ↔ 后端 [PermissionAuthorize] 串
    - URL action(/detail 等) ≠ 权限 action(query 等)
-   - 约定同步 7 项
+   - 约定同步 9 项（含端类型、需改密令牌白名单：后端加 / 去 [AllowDuringPasswordChange] 时前端强制改密流程同步）
 3. 不一致即 Major（契约断裂 Critical）。
 
 【返回】按上述 schema 返回 findings（dimension=C）+ notes（含歧义）。

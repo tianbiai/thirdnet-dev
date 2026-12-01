@@ -4,7 +4,7 @@ ThirdNet 全栈 Admin 开发插件—— Claude Code 插件，为后端 .NET 10 
 
 是 ThirdNet 自有前后端开发技能的**唯一来源**：后端 .NET 微服务与 ThirdNet 前端工程规范收录于此，统一 `thirdnet-fullstack:` 命名空间；通用 Vue 规范与设计方向技能不内置，经插件市场引用 6 个外部技能（见下「外部技能（引用，6 个）」），安装本插件后需另行安装。
 
-- **版本**：3.1.0（目录清单 `thirdnet-plugins` v0.92.0）
+- **版本**：3.2.0（目录清单 `thirdnet-plugins` v0.93.0）
 - **许可**：MIT（仅指 ThirdNet 自有技能；外部技能沿用各自上游许可）
 
 ## 技术栈
@@ -22,7 +22,7 @@ ThirdNet 全栈 Admin 开发插件—— Claude Code 插件，为后端 .NET 10 
 | `net-microservice-generator` | `dotnet new thirdnet-service` 创建微服务 |
 | `net-api-developer` | Controller / Service / DTO / API 端点（含首页 / 仪表盘汇聚接口写法） |
 | `net-efcore-developer` | 实体 / DbContext / 迁移 / 批量操作（含 PostgreSQL 最佳实践、统计与复杂查询的选型） |
-| `net-auth` | 认证（JWT/Basic/ApiKey）与授权（RBAC / `[PermissionAuthorize]`） |
+| `net-auth` | 认证（JWT/Basic/ApiKey）与授权（RBAC / `[PermissionAuthorize]`）；需改密令牌服务端强制（`pwd_change_required`、白名单、`ThirdNetGuardOptions`）与框架全局守卫 |
 | `net-cache-use` | Redis 缓存域 / 缓存决策（什么数据必须缓存）/ 分布式锁 |
 | `net-background-job` | 后台任务（BackgroundRunner）/ 非关键写入异步批量落库 |
 | `net-enum-dict` | 枚举字典 / 自定义字典（`[SystemDict]`） |
