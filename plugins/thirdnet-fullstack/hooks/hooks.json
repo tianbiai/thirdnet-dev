@@ -1,5 +1,5 @@
 {
-  "description": "thirdnet-fullstack 钩子 — 自有技能的命名空间统一为 thirdnet-fullstack:。Write|Edit 合规门与软规范告警为 command 型（hooks/skill-gate.mjs：按会话 transcript（主记录 ∪ 同会话 subagents/ 子代理记录，带 is_error 结果的失败调用不计）核验 Skill 调用记录后放行/阻断 + 正则规范告警，零模型 token，transcript 不可读时 fail-open）；Read 拦截（工作区外 skills/*/SKILL.md 禁止 Read，改走 Skill 工具）；Skill 重复调用守卫（正文仍完整可见时阻断重复注入）；Stop 收尾门（prompt 型，文档门+注释门+审查门合一）；外部技能（vue-best-practices 等 6 个，见 marketplace.json 外部条目）接受任意 `插件名:` 前缀，不认已失效的 `thirdnet-fullstack:` 旧名。",
+  "description": "thirdnet-fullstack 钩子 — 自有技能的命名空间统一为 thirdnet-fullstack:。Write|Edit 合规门与软规范告警为 command 型（hooks/skill-gate.mjs：按会话 transcript（主记录 ∪ 同会话 subagents/ 子代理记录，带 is_error 结果的失败调用不计）核验 Skill 调用记录后放行/阻断 + 正则规范告警，零模型 token，transcript 不可读时 fail-open）；Read 拦截（`skill-gate.mjs --read`：工作区外的本插件自有技能与 6 个外部技能的 skills/<名>/SKILL.md 禁止 Read，改走 Skill 工具；阻断原因同时写 stdout JSON 与 stderr）；Skill 重复调用守卫（正文仍完整可见时阻断重复注入）；Stop 收尾门（prompt 型，文档门+注释门+审查门合一）；外部技能（vue-best-practices 等 6 个，见 marketplace.json 外部条目）接受任意 `插件名:` 前缀，不认已失效的 `thirdnet-fullstack:` 旧名。",
   "hooks": {
     "Stop": [
       {
@@ -39,7 +39,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node -e \"var s='';process.stdin.on('data',function(d){s+=d});process.stdin.on('end',function(){try{var j=JSON.parse(s);var p=(j.tool_input&&j.tool_input.file_path)||'';var BS=String.fromCharCode(92);var q=p.split(BS).join('/').toLowerCase().split('/');var hit=q.length>=3&&q[q.length-3]==='skills'&&q[q.length-2]!==''&&q[q.length-1]==='skill.md';if(!hit){return}var path=require('path');var rp=path.resolve(p).toLowerCase();var rc=path.resolve(j.cwd||process.cwd()).toLowerCase();if(rp===rc||(rp.indexOf(rc)===0&&(rp.charAt(rc.length)===BS||rp.charAt(rc.length)==='/'))){return}console.log(JSON.stringify({decision:'block',reason:'禁止用 Read 读取工作区外的技能入口正文（SKILL.md）。请改用 Skill 工具加载该技能（裸名或所属插件的 插件名:技能名 前缀名均可），其返回正文即该 SKILL.md 全文，并会激活写代码前的合规检查状态。技能目录下的 references/*.md 不受限制，仍可用 Read/Grep；若该技能确无法用 Skill 加载，请改用 Grep 定位所需段落并在会话中说明。'}));process.exit(2);}catch(e){}});\"",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/skill-gate.mjs\" --read",
             "timeout": 10
           }
         ]

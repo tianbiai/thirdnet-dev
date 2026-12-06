@@ -7,7 +7,7 @@ description: >
   全新项目创建路径，以及子代理调度（backend-developer / frontend-developer，Task 派发重型阶段）。
 license: MIT
 metadata:
-  version: "3.2.0"
+  version: "3.3.0"
   author: thirdnet
 ---
 
@@ -37,7 +37,7 @@ metadata:
 ## 技能加载纪律（强制）
 
 - 需要某技能的规则、命令、目录约定时，**唯一正确动作是调用 Skill 工具**（其返回正文即该技能 SKILL.md 全文，并会激活写代码前的合规检查状态）。裸名与 `thirdnet-fullstack:` 前缀名等价，任一形式均可。**外部技能不同**：用裸名或其所属插件的 `插件名:` 前缀名（如 `vue-best-practices:vue-best-practices`）；`thirdnet-fullstack:vue-best-practices` 这类旧前缀名已失效，按它调用会失败，也不会让合规门放行。
-- **禁止用 Read 读取任何技能入口正文（`skills/*/SKILL.md`）**——会以完全相同的内容重复占用上下文，且不会激活合规检查状态；工作区外（插件缓存/用户级技能目录）的技能正文还会被 Read 拦截钩子直接阻断。
+- **禁止用 Read 读取任何技能入口正文（`skills/*/SKILL.md`）**——会以完全相同的内容重复占用上下文，且不会激活合规检查状态；工作区外的本插件自有技能与 6 个外部技能的正文还会被 Read 拦截钩子直接阻断（钩子只拦这些，其他插件的技能不拦；上述纪律对任何技能入口正文都适用）。
 - 只有 `skills/*/references/*.md` 这类附属参考文档才用 Read / Grep 打开。
 - 本文件及其他技能中出现的「详见 X 技能」「完整命令见 X」「以 X 为权威源」等表述，一律理解为「调用 Skill 工具加载 X 技能」。
 

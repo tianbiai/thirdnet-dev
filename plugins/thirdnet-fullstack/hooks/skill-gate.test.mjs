@@ -19,6 +19,10 @@ import {
   companionPaths,
   isFunctionalFrontendPath,
   needsPermissionWarn,
+  skillEntryName,
+  readBlockReason,
+  ownSkillNames,
+  EXTERNAL_SKILLS,
 } from './skill-gate.mjs'
 
 const HOOK = fileURLToPath(new URL('./skill-gate.mjs', import.meta.url))
@@ -44,14 +48,23 @@ function runPost(input) {
   return r.stdout.trim() ? JSON.parse(r.stdout) : null
 }
 
-// 以钩子的真实调用方式跑一次 --pre，返回 { status, out, reason }（Edit 不触发新建页面的任一技能组）
+// 以钩子的真实调用方式跑一次 --pre，返回 { status, out, reason, err }（Edit 不触发新建页面的任一技能组）
 function runPre(cwd, file_path, transcript, tool_name = 'Write') {
   const r = spawnSync(process.execPath, [HOOK, '--pre'], {
     input: JSON.stringify({ tool_name, cwd, tool_input: { file_path }, transcript_path: transcript }),
     encoding: 'utf8',
   })
   const out = r.stdout.trim()
-  return { status: r.status, out, reason: out ? JSON.parse(out).reason : '' }
+  return { status: r.status, out, reason: out ? JSON.parse(out).reason : '', err: r.stderr.trim() }
+}
+
+// 以钩子的真实调用方式跑一次 --read，返回 { status, out, err }（out / err 为 stdout / stderr 去首尾空白）
+function runRead(cwd, file_path) {
+  const r = spawnSync(process.execPath, [HOOK, '--read'], {
+    input: JSON.stringify({ tool_name: 'Read', cwd, tool_input: { file_path } }),
+    encoding: 'utf8',
+  })
+  return { status: r.status, out: r.stdout.trim(), err: r.stderr.trim() }
 }
 
 // 一行可被钩子识别的 Skill 调用记录；传入 id 时带 tool_use_id（不传时输出与不带 id 时逐字节相同）
@@ -727,4 +740,129 @@ test('失败的调用不计：parseSkillCallsFromText 区分结果出错、正�
   assert.ok(live.has('net-enum-dict')) // 结果尚未返回：暂按已加载
   assert.ok(live.has('net-background-job')) // 正则兜底行拿不到 id，撤不回
   assert.deepEqual([...st.failed], ['t1'])
+})
+
+// ---- Read 拦截（--read）：工作区外的本插件自有技能 / 6 个外部技能的 skills/<名>/SKILL.md 禁止 Read ----
+// 钩子只看路径，不要求文件存在。CACHE 模仿 ZCode 插件缓存布局（<缓存根>/thirdnet-plugins/<插件名>/<版本>/skills/…），
+// WORKSPACE 是工作区外的一个假想 cwd；两者都在 os.tmpdir() 下，天然位于仓库目录之外
+const CACHE = slash(path.join(os.tmpdir(), 'gate-read-cache'))
+const WORKSPACE = slash(path.join(os.tmpdir(), 'gate-read-workspace'))
+const OWN = CACHE + '/thirdnet-plugins/thirdnet-fullstack/3.3.0/skills'
+const OTHER = CACHE + '/thirdnet-plugins/superpowers/7.0.2/skills/brainstorming/SKILL.md'
+const toBackslash = p => p.split('/').join('\\')
+const userSkill = name => slash(path.join(os.homedir(), '.agents', 'skills', name, 'SKILL.md'))
+
+test('Read 拦截：skillEntryName 只认 skills/<名>/SKILL.md（大小写不敏感、反斜杠归一）', () => {
+  assert.equal(skillEntryName(OWN + '/net-auth/SKILL.md'), 'net-auth')
+  assert.equal(skillEntryName(toBackslash(OWN) + '\\NET-Auth\\skill.md'), 'net-auth')
+  assert.equal(skillEntryName('skills/foo/SKILL.md'), 'foo') // 相对路径
+  assert.equal(skillEntryName('C:/x/.claude/skills/banner-design/SKILL.md'), 'banner-design')
+  // 非技能入口一律返回 ''
+  for (const p of [
+    OWN + '/net-auth/references/a.md', OWN + '/net-auth/README.md', OWN + '/net-auth/SKILL.md.bak',
+    OWN + '/net-auth/sub/SKILL.md', 'C:/x/myskills/foo/SKILL.md', 'README.md',
+  ]) assert.equal(skillEntryName(p), '', p)
+  assert.equal(skillEntryName(''), '')
+  assert.equal(skillEntryName(undefined), '')
+  assert.equal(skillEntryName(null), '')
+})
+
+test('Read 拦截：ownSkillNames 取自插件 skills/ 目录名——覆盖全部自有技能，不含外部技能', () => {
+  const own = ownSkillNames()
+  assert.ok(own instanceof Set)
+  for (const name of ['net-auth', 'frontend-workflow', 'thirdnet-fullstack', 'fullstack-review', 'token-usage-analysis']) {
+    assert.ok(own.has(name), name)
+  }
+  for (const name of EXTERNAL_SKILLS) assert.equal(own.has(name), false, name)
+})
+
+test('Read 拦截：readBlockReason——工作区内放行；工作区外只拦自有技能与 6 个外部技能', () => {
+  const own = ownSkillNames()
+  // 工作区外：自有技能与外部技能逐个都拦，文案是同一份
+  const reason = readBlockReason(OWN + '/net-auth/SKILL.md', WORKSPACE, own)
+  assert.ok(reason.includes('请改用 Skill 工具'))
+  for (const name of [...own, ...EXTERNAL_SKILLS]) {
+    assert.equal(readBlockReason(CACHE + '/x-plugin/1.0.0/skills/' + name + '/SKILL.md', WORKSPACE, own), reason, name)
+  }
+  // 工作区外：其他插件的技能、用户级技能目录（含与外部技能只差版本段的目录名）、非入口文件放行
+  assert.equal(readBlockReason(OTHER, WORKSPACE, own), '')
+  assert.equal(readBlockReason(userSkill('brainstorming-1.0.0'), WORKSPACE, own), '')
+  assert.equal(readBlockReason(userSkill('frontend-design-3-0.1.0'), WORKSPACE, own), '')
+  assert.equal(readBlockReason(OWN + '/net-auth/references/a.md', WORKSPACE, own), '')
+  // 工作区内：插件源码维护场景照常可读
+  const pluginRoot = OWN.slice(0, -'/skills'.length)
+  assert.equal(readBlockReason(OWN + '/net-auth/SKILL.md', pluginRoot, own), '')
+  // 前缀同级目录不算工作区内（/a/b 不得豁免 /a/bc/…）；cwd 是文件系统根时整个盘都算工作区内
+  assert.ok(readBlockReason(OWN + '/net-auth/SKILL.md', pluginRoot.slice(0, -1), own))
+  const root = path.parse(path.resolve(os.tmpdir())).root
+  assert.equal(readBlockReason(path.join(root, 'x', 'skills', 'net-auth', 'SKILL.md'), root, own), '')
+  // 名单取不到（null）或为空：退回宽口径「工作区外任意技能入口都拦」，不让守卫静默失效
+  assert.ok(readBlockReason(OTHER, WORKSPACE, null))
+  assert.ok(readBlockReason(userSkill('brainstorming-1.0.0'), WORKSPACE, new Set()))
+  // Windows 下 tool_input.file_path 的真实形态是反斜杠；大小写差异不影响判定
+  if (process.platform === 'win32') {
+    assert.equal(readBlockReason(toBackslash(OWN) + '\\net-auth\\SKILL.md', pluginRoot.toUpperCase(), own), '')
+    assert.ok(readBlockReason(toBackslash(OWN) + '\\net-auth\\SKILL.md', WORKSPACE, own))
+  }
+})
+
+test('--read 端到端：工作区外的自有技能与外部技能被拦，阻断原因同时出现在 stdout JSON 与 stderr', (t) => {
+  const dir = slash(tempDir(t, 'gate-read-block-')) // 工作区
+  const blocked = [
+    OWN + '/net-auth/SKILL.md', // 自有技能，缓存布局
+    CACHE + '/thirdnet-plugins/vue-best-practices/0.0.0/skills/vue-best-practices/SKILL.md', // 6 个外部技能之一
+    dir + '-backup/plugins/thirdnet-fullstack/skills/frontend-workflow/SKILL.md', // cwd 的前缀同级目录
+  ]
+  if (process.platform === 'win32') blocked.push(toBackslash(OWN) + '\\net-auth\\SKILL.md')
+  for (const file_path of blocked) {
+    const r = runRead(dir, file_path)
+    assert.equal(r.status, 2, file_path + ' 应阻断')
+    const parsed = JSON.parse(r.out)
+    assert.equal(parsed.decision, 'block')
+    // ZCode 在 exit 2 路径上只取 stderr：stderr 必须是同一份完整文案
+    assert.equal(r.err, parsed.reason)
+    assert.ok(r.err.includes('请改用 Skill 工具'), r.err)
+  }
+})
+
+test('--read 端到端：其他插件的技能、用户级技能、工作区内副本与非入口文件静默放行', (t) => {
+  const dir = slash(tempDir(t, 'gate-read-pass-'))
+  const allowed = [
+    OTHER, // 其他插件的技能
+    CACHE + '/zcode-plugins-official/browser-use/0.5.3/skills/control-browser/SKILL.md',
+    userSkill('brainstorming-1.0.0'), // 用户级技能目录
+    dir + '/plugins/thirdnet-fullstack/skills/net-auth/SKILL.md', // 工作区内副本（插件源码维护）
+    OWN + '/net-auth/references/x.md', // 附属参考文档
+    OWN + '/net-auth/README.md', // 技能目录下的非入口文件
+    dir + '/README.md',
+  ]
+  for (const file_path of allowed) {
+    const r = runRead(dir, file_path)
+    assert.equal(r.status, 0, file_path + ' 应放行：' + r.out + r.err)
+    assert.equal(r.out, '', file_path)
+    assert.equal(r.err, '', file_path)
+  }
+})
+
+test('--read 端到端：stdin 不是合法 JSON 时 fail-open（静默放行）', () => {
+  const r = spawnSync(process.execPath, [HOOK, '--read'], { input: 'not json', encoding: 'utf8' })
+  assert.equal(r.status, 0)
+  assert.equal(r.stdout, '')
+  assert.equal(r.stderr, '')
+})
+
+test('--pre 端到端：阻断原因同时写 stderr（与 stdout JSON 的 reason 逐字相同）', (t) => {
+  const file = tempTranscript(t, userLine())
+  const r = runPre(slash(path.dirname(file)), 'x/frontend/web/src/a.vue', file, 'Edit')
+  assert.equal(r.status, 2)
+  assert.equal(r.err, r.reason)
+  assert.ok(r.err.includes('请先调用对应 Skill 工具加载规则'))
+})
+
+test('hooks.json：Read 拦截指向 skill-gate.mjs --read，不再内联 node -e 脚本', () => {
+  const hooks = JSON.parse(fs.readFileSync(new URL('./hooks.json', import.meta.url), 'utf8'))
+  const read = hooks.hooks.PreToolUse.find(h => h.matcher === 'Read').hooks[0]
+  assert.equal(read.type, 'command')
+  assert.equal(read.command, 'node "${CLAUDE_PLUGIN_ROOT}/hooks/skill-gate.mjs" --read')
+  assert.equal(JSON.stringify(hooks).includes('node -e'), false)
 })

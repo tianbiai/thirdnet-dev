@@ -1,5 +1,33 @@
 # Changelog
 
+## 3.3.0 - 2026-12-06
+
+修复 `Read` 拦截钩子的两个缺陷并补上自动化测试。起因：在 ZCode 里直接 Read 插件缓存内的技能入口正文（`skills/<名>/SKILL.md`）被拦下后，模型只看到一条不透明的错误——`PreToolUse:Read hook error: [command hidden]: No stderr output`，既不知道为什么被拦，也不知道该改用 Skill 工具。拦截本身是 2.53.0 的有意设计（治理同一份 SKILL.md 经 Read 与 Skill 双份注入），缺陷在于阻断原因送不到模型，以及拦截范围比设计意图宽。
+
+### Fixed
+
+- **阻断原因在 ZCode 下丢失**：`Read` 拦截与 `Write|Edit` 合规门（`--pre`）此前都只把原因写进 stdout JSON 再 `exit 2`。ZCode 在 exit 2 路径上给模型的 `permissionDecisionReason` 只取 stderr，stdout JSON 不读（`zcode.cjs` 源码 + 实测），原因整段丢失。Claude Code 不受影响——官方文档写明 stdout 若是通过校验的阻断性 JSON 决定，取该决定的 reason 而不是 stderr；本机 Claude Code 2.1.208 可执行文件内的实现（只读核对）与之相符：`阻断 = exit 2 || JSON.decision === "block"`，原因在 JSON 阻断时取 JSON 的 `reason`，否则 exit 2 时取 stderr。修法对两端都成立：原因同时写 stdout JSON 与 stderr，`exit 2` 不变（`skill-gate.mjs` 新增 `block()`，`--pre` / `--read` 共用）。Claude Code 仍走 JSON reason，行为不变；只认退出码的 harness 也能从 stderr 拿到原因。顺带更正 2.55.3 的一处表述：按 `zcode.cjs` 源码，ZCode 对 exit 0 + `decision:"block"` 的 stdout JSON 同样阻断，「`decision:block` 被其 schema 丢弃」与源码不符——缺口只在 exit 2 路径的原因取自 stderr。
+- **拦截范围过宽**：此前工作区外任何 `skills/*/SKILL.md` 都拦，连带其他插件的技能（superpowers、browser-use 等）与用户级技能目录（`~/.agents/skills`）——这些技能的加载方式不归本插件管。现收窄为「本插件自有技能 + 合规门会要求加载的 6 个外部技能」：自有技能名单取自 `<插件根>/skills/` 的目录名；名单读取失败或为空时退回原来的宽口径，不让守卫因异常静默失效。
+
+### Changed
+
+- **内联脚本下沉**：`hooks.json` 的 `Read` 条目由一段内联 `node -e` 脚本改为 `node "${CLAUDE_PLUGIN_ROOT}/hooks/skill-gate.mjs" --read`，与 `--pre` / `--post` 同形。它是三个 command 钩子里唯一没有自动化测试的一个，本次补上（见下「测试」）。
+- **工作区判定的一个边界**：cwd 是文件系统根（如 `C:\`）时整盘都算工作区内——原内联脚本在这个情形下仍要求路径在根之后紧跟一个分隔符，实际会拦下盘内全部技能入口。「前缀同级目录不算工作区内」（`/a/b` 不豁免 `/a/bc/…`，2.55.1）的判定保持不变。
+- **范围表述改准**：`hooks.json` 的 `description`、插件 `README.md` 钩子一节、仓库根 `CLAUDE.md` 钩子一节、协调技能「技能加载纪律」里「工作区外的技能正文会被 Read 拦截钩子阻断」改为只说本插件自有技能与 6 个外部技能。纪律本身不变：仍禁止用 Read 读任何技能入口正文，唯一入口是 Skill 工具。
+- 钩子数量与类型不变（2 prompt + 3 command）；`--pre` 路由表与 `--post` 规则未改。
+
+### 测试
+
+`skill-gate.test.mjs` 新增 `--read` 端到端与纯函数用例：工作区外的自有技能（缓存布局，正斜杠 / 反斜杠两型）、6 个外部技能、cwd 的前缀同级目录被拦，且 stdout JSON 的 `reason` 与 stderr 逐字相同；其他插件的技能、用户级技能、工作区内副本、`references/*.md`、技能目录下的非入口文件静默放行（exit 0、无输出）；stdin 不是合法 JSON 时 fail-open；自有技能名单取不到或为空时退回宽口径；`--pre` 阻断时 stderr 与 stdout 的 reason 相同；`hooks.json` 的 `Read` 条目指向 `skill-gate.mjs --read` 且全文不再含 `node -e`。
+
+### 版本同步
+
+`plugin.json` 与 `marketplace.json` 条目 3.2.0 → 3.3.0；marketplace `metadata.version` 0.93.0 → 0.94.0；协调技能 frontmatter → 3.3.0；插件 `README.md` 版本行、仓库根 `README.md` 与根 `CLAUDE.md` 的版本引用同步。
+
+### 未验证
+
+ZCode 线上回归需等插件发布 / 更新并重启会话后进行（在非本仓库的工作区里 Read 缓存内的自有技能 `SKILL.md`，应被拦且能看到原因全文；Read 其他插件的 `SKILL.md` 应放行）。Claude Code 侧未跑真实会话回归（改动只是多写一行 stderr；其 2.1.208 的实现已只读核对，见「Fixed」）。
+
 ## 3.2.0 - 2026-12-01
 
 对齐模板源码仓库提交 `a8d93e3`（`feature/password-policy-and-review-fixes`）：`PasswordChangeRequiredAttribute` / `AllowDuringPasswordChangeAttribute` / `ManagerUserTypeGuardAttribute` 从 Admin 模板 `Filters/` 下沉到框架库 `ThirdNet.Vibe.WebAPI/Filters/` 并随 `AddMvc` 默认全局注册，新增 `ThirdNetGuardOptions`、`[AllowMiniAppUser]`、3 个密码策略配置键与小程序强制改密页。此前插件里 `ManagerUserTypeGuardAttribute` 仍归到 `{ProjectName}.Admin.APIService.Filters`（按旧文档写会编译失败），「需改密令牌服务端强制」在全部技能里零记载。依据是代码库同事的调整清单 `ThirdNet.AI/review/skill-doc-adjustments-2026-12-01.md`；名称、路径、键值均对照源码核过，与清单不一致处以代码为准（见下「与调整清单不同的裁决」）。**未实际运行**生成项目与脚手架。

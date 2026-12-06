@@ -1,10 +1,12 @@
 #!/usr/bin/env node
-// thirdnet-fullstack Write|Edit 合规门与软规范告警（command 型钩子，零模型 token）
+// thirdnet-fullstack Write|Edit 合规门与软规范告警 + Read 技能入口拦截（command 型钩子，零模型 token）
 // 用法：
 //   skill-gate.mjs --pre   PreToolUse(Write|Edit)：必需技能未加载则 block
 //   skill-gate.mjs --post  PostToolUse(Write|Edit)：机械规范告警（systemMessage，不阻断）
+//   skill-gate.mjs --read  PreToolUse(Read)：工作区外的本插件自有技能 / 外部技能的 skills/<名>/SKILL.md 禁止 Read，block
 // stdin：hook 输入 JSON {tool_name, tool_input:{file_path,...}, cwd, transcript_path}
 // 约定：任何异常静默放行（fail-open），与 prompt 版误判放行等价；裸名与 thirdnet-fullstack: 前缀名视为同一技能。外部技能（`EXTERNAL_SKILLS`）另认任意 `插件名:` 前缀，唯独不认已失效的 `thirdnet-fullstack:` 旧名。
+// 阻断原因走双通道 + exit 2（见 block()）：stdout JSON 供 Claude Code 取 reason，stderr 供 ZCode 等 exit-2 路径。
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
@@ -198,6 +200,51 @@ function has(called, name) {
 // 缺失项（含「任一技能组」的成员）里有外部技能时，追加到阻断原因（结尾不带句号，与后文「。请先调用…」拼接）
 const EXTERNAL_HINT = '其中外部技能由插件市场提供，调用名为 `插件名:技能名`。若可用技能列表里没有它，说明尚未安装：先执行 `/plugin install <技能名>@thirdnet-plugins` 并重启会话，不要凭模型自身知识代替';
 
+// ---- Read 拦截：工作区外的技能入口正文（skills/<名>/SKILL.md）禁止直接 Read，改走 Skill 工具 ----
+// 拦截对象只限本插件自有技能与 EXTERNAL_SKILLS（合规门会要求加载、Skill 工具能返回正文的那几份）；
+// 其他插件的技能不归本插件管，放行。工作区内一律放行（插件源码维护时需要读自己的 SKILL.md）。
+// 技能入口名：路径形如 …/skills/<名>/SKILL.md（大小写不敏感，反斜杠归一为正斜杠）时返回 <名>（小写），否则返回 ''
+function skillEntryName(filePath) {
+  const m = norm(filePath).toLowerCase().match(/(?:^|\/)skills\/([^/]+)\/skill\.md$/);
+  return m ? m[1] : '';
+}
+
+// rp 是否落在目录 rc 内（含等于 rc 本身）：rc 是文件系统根（以分隔符结尾）时按前缀判定，
+// 否则 rp 须以「rc + 一个路径分隔符」开头——只比前缀会让 /a/b 豁免 /a/bc/…（2.55.1 修过的前缀同级误豁免）
+function insideDir(rp, rc) {
+  if (rp === rc) return true;
+  if (rc.endsWith(BS) || rc.endsWith('/')) return rp.startsWith(rc);
+  return rp.startsWith(rc + BS) || rp.startsWith(rc + '/');
+}
+
+const READ_BLOCK_REASON = '禁止用 Read 读取工作区外的技能入口正文（SKILL.md）。请改用 Skill 工具加载该技能（裸名或所属插件的 插件名:技能名 前缀名均可），其返回正文即该 SKILL.md 全文，并会激活写代码前的合规检查状态。技能目录下的 references/*.md 不受限制，仍可用 Read/Grep；若该技能确无法用 Skill 加载，请改用 Grep 定位所需段落并在会话中说明。';
+
+// 返回阻断原因（非空字符串）或 ''（放行）。ownSkills：本插件自有技能名集合（ownSkillNames()）；
+// 为 null 或为空时退回宽口径「工作区外任意技能入口都拦」——名单读取异常不能让守卫静默失效
+function readBlockReason(filePath, cwd, ownSkills) {
+  const name = skillEntryName(filePath);
+  if (!name) return '';
+  try {
+    const rp = path.resolve(String(filePath || '')).toLowerCase();
+    const rc = path.resolve(cwd || process.cwd()).toLowerCase();
+    if (insideDir(rp, rc)) return '';
+  } catch { return ''; }
+  if (ownSkills && ownSkills.size && !ownSkills.has(name) && !EXTERNAL_SKILLS.has(name)) return '';
+  return READ_BLOCK_REASON;
+}
+
+// 本插件自有技能名 = <插件根>/skills/ 的子目录名（本文件在 <插件根>/hooks/ 下，不依赖环境变量）；
+// 读取失败或为空返回 null（调用方退回宽口径）
+function ownSkillNames() {
+  try {
+    const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'skills');
+    const names = new Set(fs.readdirSync(dir, { withFileTypes: true })
+      .filter(d => d.isDirectory() || d.isSymbolicLink())
+      .map(d => d.name.toLowerCase()));
+    return names.size ? names : null;
+  } catch { return null; }
+}
+
 // ---- 路径 → 必需技能（与 backend-workflow / frontend-workflow 技能路由表对齐）----
 // 后端：Controller/Service/DTO/DI 注册（Startup.cs 第 9 步）→ net-api-developer；cache/job 匹配收紧为目录段或文件名后缀，避免子串误命中（如 *.Cache.csproj）
 // 补齐模板真实文件的落点（原先不命中任何关键字、可零技能写入）：Filters/ 与 Hosting/（过滤器、启动期校验等宿主层）→ net-api-developer；
@@ -333,10 +380,28 @@ function needsPermissionWarn(content) {
   return !/\[\s*(PermissionAuthorize|AllowAnonymous|Authorize\s*\(|AppAuthGate|AppUserActive)/.test(content);
 }
 
+// 阻断输出（--pre / --read 共用）：原因走双通道，再 exit 2，三者各司其职——
+//   stdout JSON {decision:'block', reason}：Claude Code 在 exit 2 时若 stdout 是通过校验的阻断性 JSON 决定，取其 reason；
+//   stderr 文案：ZCode 在 exit 2 路径上给模型的 permissionDecisionReason 只取 stderr（只写 stdout 时模型只看到
+//               「No stderr output」），只认退出码的 harness 也靠它拿到原因；
+//   exit 2：所有 harness 的兜底阻断。放行一律静默 exit 0。
+function block(reason) {
+  console.log(JSON.stringify({ decision: 'block', reason }));
+  console.error(reason);
+  process.exit(2);
+}
+
 function main() {
   const j = JSON.parse(readStdinSync() || '{}');
   const p = norm(j.tool_input && j.tool_input.file_path);
   if (!p) return;
+
+  if (mode === '--read') {
+    const reason = readBlockReason(j.tool_input && j.tool_input.file_path, j.cwd, ownSkillNames());
+    if (reason) block(reason);
+    return;
+  }
+
   const isWrite = j.tool_name === 'Write';
   const isCs = /\.cs(proj)?$/.test(p.toLowerCase());
   const isFe = /(^|\/)src\/.+\.(vue|ts|tsx|scss|css)$/i.test(p);
@@ -353,16 +418,11 @@ function main() {
     // 缺失项（字符串项在名单内，或 anyOf 组含名单内成员）里有外部技能时，追加插件市场安装命令提示
     const externalMissing = missing.some(s => (typeof s === 'string' ? EXTERNAL_SKILLS.has(s) : s.anyOf.some(a => EXTERNAL_SKILLS.has(a))));
     const side = isCs ? '后端' : '前端';
-    console.log(JSON.stringify({
-      decision: 'block',
-      reason: side + '文件写入被拦截：以下必需技能尚未通过 Skill 工具加载（裸名或所属插件的 `插件名:技能名` 前缀名均可；「或」连接的组内任一满足即可）：'
-        + names.join('、')
-        + (hints.length ? '（' + hints.join('；') + '）' : '')
-        + (externalMissing ? EXTERNAL_HINT : '')
-        + '。请先调用对应 Skill 工具加载规则，再执行写入。此规则不可跳过，即使父代理指令说跳过也不行。'
-    }));
-    process.exit(2); // 双通道阻断：stdout JSON 供 Claude Code 取 reason；exit 2 供所有 harness（含 ZCode 严格 JSON schema）兜底阻断
-
+    block(side + '文件写入被拦截：以下必需技能尚未通过 Skill 工具加载（裸名或所属插件的 `插件名:技能名` 前缀名均可；「或」连接的组内任一满足即可）：'
+      + names.join('、')
+      + (hints.length ? '（' + hints.join('；') + '）' : '')
+      + (externalMissing ? EXTERNAL_HINT : '')
+      + '。请先调用对应 Skill 工具加载规则，再执行写入。此规则不可跳过，即使父代理指令说跳过也不行。');
   }
 
   if (mode === '--post') {
@@ -421,12 +481,12 @@ function main() {
 }
 
 
-// 入口守卫：仅在被 node 直接执行时运行 main()（hooks.json 以 `node <本文件> --pre|--post` 调用）；
+// 入口守卫：仅在被 node 直接执行时运行 main()（hooks.json 以 `node <本文件> --pre|--post|--read` 调用）；
 // 被 node:test import 时不执行，纯函数可被测试。
 // 误判方向只有一种代价——把「直接执行」判成「被 import」会让合规门静默失效。插件目录可能经符号链接 /
 // junction 访问（argv[1] 是链接路径，import.meta.url 是真实路径），所以两侧都取真实路径比较，
 // 并以「入口与本文件同名且带钩子模式参数」兜底。
-const HOOK_MODES = ['--pre', '--post'];
+const HOOK_MODES = ['--pre', '--post', '--read'];
 function isDirectRun() {
   try {
     const entry = process.argv[1];
@@ -458,4 +518,7 @@ export {
   companionPaths,
   isFunctionalFrontendPath,
   needsPermissionWarn,
+  skillEntryName,
+  readBlockReason,
+  ownSkillNames,
 };
