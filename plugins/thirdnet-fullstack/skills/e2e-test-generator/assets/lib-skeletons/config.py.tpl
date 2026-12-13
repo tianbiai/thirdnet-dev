@@ -18,10 +18,14 @@ BACKEND_BASES = [b for b in os.getenv("E2E_BACKEND_URLS", "").split(",") if b]  
 
 # ---------- 账号 ----------
 # 种子超管（首次 bootstrap/role-setup 用，也是阶段 4b 活校准的登录账号）。
-# {{ADAPT}} 账密必须取自阶段 0 用户的回答——绝不自行编造。下方 admin/admin@123 仅为兜底占位，
+# {{ADAPT}} 账密必须取自阶段 0 用户的回答——绝不自行编造。下方 admin/admin@2026 仅为兜底占位（ThirdNet 模板的种子密码），
 # 阶段 0 拿到真实账密后务必覆盖；编造的账密会让 4b 活校准连登录都过不去。
 ADMIN_USER = os.getenv("E2E_ADMIN_USER", "admin")
-ADMIN_PWD = os.getenv("E2E_ADMIN_PWD", "admin@123")
+ADMIN_PWD = os.getenv("E2E_ADMIN_PWD", "admin@2026")
+# ThirdNet 模板的种子账号首次登录强制改密：用种子账号做活校准前要先走完首登改密
+# （web_login._handle_forced_password_change 会处理），或直接改用已激活的账号。
+# 留空表示不自动改密——那就要保证 ADMIN_USER 不是首次登录的种子账号。
+FIRST_LOGIN_NEW_PWD = os.getenv("E2E_FIRST_LOGIN_NEW_PWD", "")
 
 # {{ADAPT}} 测试角色账号 —— 账密同样取自阶段 0 用户回答；密码须满足项目策略。
 ROLE_PWD = os.getenv("E2E_ROLE_PWD", "E2e@123")
@@ -50,6 +54,8 @@ REPORTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "reports"
 
 # ---------- 后端健康检查（仅探活，不测业务）----------
 # {{ADAPT}} 按项目健康检查端点**路径**填写（从代码里读到，不是真实地址）；BACKEND_HEALTH[(base,path)]，path 可空字符串跳过。真实 base 在运行时由执行者用环境变量提供。
+# 就绪判据统一是「返回 200」，4xx / 5xx 都不算就绪。ThirdNet 模板后端的就绪地址是 /health/ready，
+# 例如 {"http://localhost:5000": "/health/ready"}。
 BACKEND_HEALTH = {}
 HEALTH_TIMEOUT = int(os.getenv("E2E_HEALTH_TIMEOUT", "180"))
 

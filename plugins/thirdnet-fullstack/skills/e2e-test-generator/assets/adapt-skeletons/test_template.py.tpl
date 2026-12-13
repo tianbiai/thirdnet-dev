@@ -50,8 +50,8 @@ def run(h):
     crud.search(scoped, title)
     # 正向：在范围内 → 可见
     crud.assert_row_exists(h, scoped, title, msg="scoped 角色应可见其范围内数据")
-    # 负向：越权 → 按钮 DOM 不存在（不是 403）
-    expect(scoped.get_by_role("button", name=S.BTN_ADD, exact=True)).to_have_count(0)
+    # 负向：越权 → 按钮不可见（不是 403；权限指令可能是 display:none，元素仍在 DOM）
+    expect(scoped.get_by_role("button", name=S.BTN_ADD, exact=True).first).to_be_hidden()
 
     # ---- 4. 预期失败注册（若有冲突/校验子场景；原则 #5）----
     # h.findings.expect_response("/api/xxx", status=409)

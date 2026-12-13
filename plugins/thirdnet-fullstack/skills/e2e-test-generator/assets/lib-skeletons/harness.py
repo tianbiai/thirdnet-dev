@@ -164,7 +164,8 @@ class Harness:
                     r = conn.getresponse()
                     r.read()
                     conn.close()
-                    if 200 <= r.status < 500:
+                    # 就绪判据：返回 200 才算就绪。ThirdNet 模板的 /health/ready 未就绪时会回 4xx / 5xx，不能当就绪
+                    if r.status == 200:
                         break
                     last = f"status {r.status}"
                 except Exception as e:

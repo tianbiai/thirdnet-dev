@@ -6,6 +6,7 @@
 """
 import config as cfg
 from lib import selectors as S
+from playwright.sync_api import expect
 
 
 def login(h, page, user=None, pwd=None):
@@ -21,11 +22,33 @@ def login(h, page, user=None, pwd=None):
     if captcha.count() and captcha.first.is_visible():
         captcha.first.fill("abcd")
     page.get_by_role("button", name=S.LOGIN_BTN_TEXT).click()
+    page.wait_for_load_state("networkidle")               # 登录请求落地后再判断有没有强制改密弹窗
+    _handle_forced_password_change(page, old_pwd=pwd)   # 首次登录强制改密（种子账号必现）
     # 登录成功后离开 /login 并加载动态路由
     page.wait_for_url(lambda u: "/login" not in u, timeout=cfg.TIMEOUT)
     page.wait_for_load_state("networkidle")
     page.goto(f"{cfg.BASE_URL_WEB}/welcome")        # {{ADAPT}} 进工作台确保动态路由注册完成
     page.wait_for_load_state("networkidle")
+
+
+def _handle_forced_password_change(page, old_pwd):
+    """首次登录强制改密弹窗（ThirdNet 模板：种子账号第一次登录必现——标题「首次登录请修改密码」，
+    不可关闭，不改密就一直停在登录页）。弹窗出现就改密；不出现（账号已激活）则什么都不做。
+    新密码取 cfg.FIRST_LOGIN_NEW_PWD（须满足项目密码策略且不与旧密码相同），并回写 cfg.ADMIN_PWD，
+    让同一轮里的后续登录用新密码。"""
+    dialog = page.get_by_role("dialog")
+    confirm = dialog.get_by_role("button", name=S.BTN_CHANGE_PWD_OK)   # {{ADAPT}} 按真实文案
+    try:
+        expect(confirm).to_be_visible(timeout=min(3000, cfg.TIMEOUT // 4))
+    except AssertionError:
+        return                                          # 没有强制改密弹窗
+    new_pwd = cfg.FIRST_LOGIN_NEW_PWD
+    dialog.get_by_label(S.LBL_OLD_PWD).fill(old_pwd)            # {{ADAPT}} 按真实 label
+    dialog.get_by_label(S.LBL_NEW_PWD).fill(new_pwd)            # {{ADAPT}} 按真实 label
+    dialog.get_by_label(S.LBL_CONFIRM_PWD).fill(new_pwd)        # {{ADAPT}} 按真实 label
+    confirm.click()
+    dialog.wait_for(state="hidden", timeout=cfg.TIMEOUT)
+    cfg.ADMIN_PWD = new_pwd
 
 
 def logout(h, page):

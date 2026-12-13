@@ -96,7 +96,7 @@ python lib/calibrate.py
 ## 5. 原则合规自检
 
 宣布完成前，扫描每个生成的 test/lib 文件找原则违规：
-- 到处没有针对后端的 `requests` / `urllib` / `fetch` / `ApiClient`（P1）。`grep -rn "requests\.\|urllib\|ApiClient\|fetch(" testing/` 应当干净。
+- 到处没有针对后端的 `requests` / `urllib` / `fetch` / `ApiClient`（P1）。`grep -rn "requests\.\|urllib\|ApiClient\|fetch(" testing/` 应当干净。扫描范围只限本技能生成的 `testing/` 目录，不要扫全仓——ThirdNet 项目的 `e2e/` 底座本来就直调后端，不在本铁律范围内。
 - 每个 create/update/delete 都紧跟一个回验断言（P2）。
 - 跨端数据在两端都有断言（P3）。
 - 每个权限受限动作都有一条通过 DOM 不存在实现的「缺权限角色」负向断言（P4）。

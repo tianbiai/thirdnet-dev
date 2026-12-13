@@ -16,6 +16,11 @@ LOGIN_USER_PH = "请输入用户名"
 LOGIN_PWD_PH = "请输入密码"
 LOGIN_CAPTCHA_PH = "验证码"
 LOGIN_BTN_TEXT = "登录"            # {{ADAPT}} 按真实文案（注意可能有空格）
+# 首次登录强制改密弹窗（ThirdNet 模板：种子账号第一次登录必现，不处理会一直停在登录页）
+LBL_OLD_PWD = "旧密码"
+LBL_NEW_PWD = "新密码"
+LBL_CONFIRM_PWD = "确认密码"
+BTN_CHANGE_PWD_OK = "确定"          # {{ADAPT}} 按真实文案（注意可能有空格）
 
 # {{ADAPT}} 前端 token 存储键（sessionStorage/localStorage 都查一遍更稳）
 WEB_ACCESS_TOKEN_KEY = "admin_access_token"
