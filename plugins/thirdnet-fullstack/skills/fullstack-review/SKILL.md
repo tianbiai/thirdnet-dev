@@ -53,7 +53,7 @@ metadata:
 
 无 `.svn` 时回退到 git（`git status --porcelain` / `git diff` / `git log`）；二者皆无则全项目扫描。用户也可直接指定模块名（如 `notice`）或路径列表覆盖自动检测。
 
-**模块推断**：从改动文件路径反推 `{module}` / `{Entity}`，据此把「受影响文件」聚合到「受影响模块」，并定位该模块的完整产物——前端 5 类契约（类型、接口契约、Real + 工厂、Mock 实现、Mock 数据各一个文件；落点照所在工程的既有布局——web 在 `manager/` 子目录、小程序用 `{entity}Api.ts`，端由工程决定）+ 页面 `src/views/{module}/index.vue`（小程序为 `src/pages/{page}/index.vue`）；后端 8 件套（Model / EntityConfiguration / DTO(Map) / Service / Controller / 权限注解 / DI 注册 / 菜单数据）。审查对象是**模块**，不是孤立文件。
+**模块推断**：从改动文件路径反推 `{module}` / `{Entity}`，据此把「受影响文件」聚合到「受影响模块」，并定位该模块的完整产物——前端 5 类契约（类型、接口契约、Real + 工厂、Mock 实现、Mock 数据各一个文件；落点照所在工程的既有布局——web 在 `manager/` 子目录、小程序用 `{entity}Api.ts`，端由工程决定）+ 页面 `src/views/{module}/index.vue`（小程序为 `src/pages/{page}/index.vue`）；后端 8 件套（Model / EntityConfiguration / DTO(Map) / Service / Controller / 权限注解 / DI 注册 / 菜单数据）；测试产物按项目形态定——带 `e2e/` 的 ThirdNet 项目是 `e2e/business/{module}.spec.ts`，带 `testing/` 的 Python 通道项目是对应的 `test_*.py`，两者都没有则记「无测试底座」。审查对象是**模块**，不是孤立文件。
 
 ## 审查维度总览
 
@@ -78,7 +78,7 @@ metadata:
 3. **逐维度检查**——
    - 小范围（单模块）：内联逐维度跑，参照 [review-rules](references/review-rules.md) 的检查方法。
    - 大范围（多模块 / 全项目）：用 Task 工具并行派发审查子代理（后端审查者 / 前端审查者 / 跨端审查者），prompt 与返回 schema 见 [references/report-format](references/report-format.md) 的「子代理派发」。子代理隔离上下文，主上下文只汇总。
-4. **（可选）运行校验**——若环境允许，跑 `dotnet build`（应为 0 警告）、前端 `vue-tsc --noEmit` / `vite build`、相关单元测试；编译错误与失败测试一律 Critical。无法运行则跳过并在报告中注明“未做运行时校验”。
+4. **运行校验（必查）**——能跑就跑：`dotnet build`（应为 0 警告）、前端 `vue-tsc --noEmit` / `vite build`、相关单元测试；编译错误与失败测试一律 Critical。项目带 `e2e/` 时另查两件事：本次改动在 `e2e/business/` 有对应用例；交付说明里有最近一次全量结果（通过 / 失败 / 隔离）且没有未归因的失败——缺对应用例、或留着未归因的失败，按 Major 记。全量用例由「测试阶段」跑（4~7 分钟，后台执行），审查不重复跑，只核对用例与结果。确实无法运行（缺 Docker / .NET SDK 等）则跳过，在报告中注明「未做运行时校验」并写明缺什么。
 5. **汇总去重**——合并子代理/各维度 findings，同位置问题去重，按严重级别排序。
 6. **写报告 + 摘要**——按 [references/report-format](references/report-format.md) 模板写 `review-report.md`（默认放被审模块 docs 目录或仓库根），并在对话内给一段摘要（总数、各级别数、Top 问题、阻断结论）。
 

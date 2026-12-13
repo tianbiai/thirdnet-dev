@@ -207,4 +207,4 @@ CRUD 页面开发详细指南（Composable 使用、页面布局模板、工具�
 |------|------|------|
 | `code/frontend/create-thirdnet-admin/` | npm 模板包源码（`template/` + `overrides/`） | 了解模板生成逻辑、自定义模板内容 |
 | `code/frontend/web/` | 在线 Admin Web 应用（Vue 3 + Element Plus + Vite） | 参考真实页面实现、API 模块写法 |
-| `code/frontend/e2e-tests/` | Playwright E2E 测试套件（48 个测试文件） | 验证新页面功能、学习测试模式 |
+| `e2e/`（项目根，随 Admin 模板下发；不是参考仓库目录） | 测试底座：TypeScript + Playwright，接口与界面混合口径——框架内置模块的全栈回归用例、页面对象、夹具，加项目自维护的 `e2e/business/` | 给新页面补用例、学习既有页面的测试模式；写法与跑法见项目内 `e2e/README.md`，目录索引见 [e2e-test-index](../frontend-workflow/references/e2e-test-index.md) |

@@ -96,7 +96,8 @@ metadata:
 | 创建或修改路由配置（`router/**/*.ts`，**仅 Web 工程**） | `vue-router-best-practices`（外部）   |
 | 编写 CSS/SCSS 或落地 Apple 风格视觉系统（配色/排版/间距/组件规范；小程序工程的样式由 `uniapp-template-setup` 约束——只用 `--tn-*` token） | `thirdnet-fullstack:design-apple`（Web 工程；小程序工程改调 `uniapp-template-setup`）                |
 | 新建页面/组件时确定设计方向和创意风格               | `frontend-design`（外部）             |
-| 功能开发完成后 / 交付前全栈审查（编码后）            | `thirdnet-fullstack:fullstack-review`（Stop Hook 强制） |
+| 功能开发完成后、审查前补用例并跑绿（项目带 `e2e/` 时） | 按协调技能 `thirdnet-fullstack:thirdnet-fullstack` 的「测试阶段」执行——用的是项目内的测试底座 `e2e/`，不是技能；写法与跑法见 `e2e/README.md` |
+| 功能开发完成后 / 交付前全栈审查（编码后；项目带 `e2e/` 时先过「测试阶段」） | `thirdnet-fullstack:fullstack-review`（Stop Hook 强制） |
 
 > **小程序路由例外**：uniapp 工程（`frontend/minigram/`）**没有 `src/router/`，禁止使用 vue-router**——路由由 `src/pages.json` 声明，跳转用 `uni.navigateTo` / `uni.redirectTo` / `uni.reLaunch` 等 API。`vue-router-best-practices` 仅适用于 Web 工程（`frontend/web/` 等）。
 
@@ -355,10 +356,17 @@ metadata:
 - [ ] Mock 数据在 `src/mock/data/` 下与 API 模块一一对应
 - [ ] Store 在 `src/stores/`；路由在 `src/router/`（仅 Web 工程——uniapp 工程路由在 `src/pages.json`）
 
+### 测试同步（项目带 `e2e/` 时）
+
+- [ ] 本次新增 / 变更的页面在 `e2e/business/` 有对应用例：页面能打开并渲染，CRUD 主流程走通，按钮随权限显隐
+- [ ] 用例已跑通（写法与跑法见 `e2e/README.md`、`e2e/business/README.md`）；项目不带 `e2e/` 时跳过并在交付说明里写明，不要为此引入底座
+
 **发现不合规项时，先修正再交付，不要遗留问题。**
 
 > **交付前最后一步（全栈审查）**：完成上述自检后，调用 `thirdnet-fullstack:fullstack-review` 对本次变更做一次全栈代码审查——覆盖前端规范、后端规范、跨端契约一致性（类型映射 / 权限串 / URL 约定）、业务正确性、性能、安全、文档，产出 `review-report.md`（问题清单 + 严重级别 + 修改方案）。本插件 Stop Hook 会在存在未审查或仍有 Critical/Major 的功能性变更时强制阻断完成。
 
 ### E2E 测试参考
 
-参考仓库 `code/frontend/e2e-tests/` 包含 48 个 Playwright E2E 测试，覆盖 Admin 模板全部主要模块。新增业务页面后可参照其模式编写对应测试。完整 18 个测试目录索引见 [e2e-test-index](references/e2e-test-index.md)。
+ThirdNet Admin 模板生成的项目自带测试底座 `e2e/`（TypeScript + Playwright，接口与界面混合口径）：框架内置模块的全栈回归用例 + 页面对象 + 夹具，以及项目自维护的 `e2e/business/`。新增业务页面后，在 `e2e/business/` 里按底座既有模式补用例——写法与跑法以项目内 `e2e/README.md` 为准。84 个 spec、24 个目录的索引见 [e2e-test-index](references/e2e-test-index.md)。
+
+> 非 ThirdNet 项目没有这套底座，用 `thirdnet-fullstack:e2e-test-generator`（纯 UI 驱动的 Python 套件）。两条通道不要混用。

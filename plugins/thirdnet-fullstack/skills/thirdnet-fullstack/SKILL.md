@@ -29,7 +29,7 @@ metadata:
 - **前端技能（本插件自有）**：`frontend-workflow`、`api-typescript-spec`、`admin-template-setup`、`uniapp-template-setup`、`vue-enum-dict`、`design-apple`
 - **前端技能（外部插件提供，使用前须安装）**：`vue-best-practices`、`vue-pinia-best-practices`、`vue-router-best-practices`、`vue-jsx-best-practices`、`create-adaptable-composable`、`frontend-design`——来源、安装命令与缺失时的处理见 `frontend-workflow`「外部技能依赖检查」
 - **质量保障**：`fullstack-review`——功能开发完成后的全栈代码审查与验证（前后端规范、API、数据库、跨端契约、业务正确性、性能、安全、文档），产出审查报告与修改方案；由 Stop Hook 在收尾时强制
-- **E2E 测试生成**：`e2e-test-generator`——纯 UI 驱动的 Playwright（Python）E2E 测试套件生成；探索任意项目代码库后按真实选择器 / 业务流程生成测试（多角色 + 数据范围 + 跨端一致 + 越权负向「按钮 DOM 不存在」），测试不直连后端、仅驱动 DOM。项目无关，适用于任意 web / 移动代码库
+- **测试体系**（两条通道，按项目形态选）：① **ThirdNet Admin 模板生成的项目**（根目录有 `.template-version.json`）——项目自带随模板下发的测试底座 `e2e/`（TypeScript + Playwright，接口与界面混合口径：框架内置模块的全栈回归用例 + 页面对象 + 夹具，以及项目自维护的 `e2e/business/`）。功能开发完成后走本技能的「测试阶段」：补业务用例 → 起隔离环境（一次性 PostgreSQL / Redis）→ 后台执行并轮询 → 报告 → 修复闭环；② **非 ThirdNet 项目**——`e2e-test-generator`，纯 UI 驱动的 Playwright（Python）套件生成，探索任意项目代码库后按真实选择器 / 业务流程生成测试（多角色 + 数据范围 + 跨端一致 + 越权负向「按钮不可见」），测试不直连后端、仅驱动 DOM。两条通道不要混用
 - **文档交付**：`thirdnet-doc-generator`——功能开发完成后基于代码库功能模块生成项目交付文档（需求规格说明书、系统设计文档、用户手册、测试用例文档等，每类有专属模板），输出 Markdown 并可转 Word；与 `fullstack-review` 同级，属交付类技能
 - **原型分支同步编排**：`proto-workflow`——维护固定命名原型分支 `{Project}.Proto`，与 main 双向 `svn merge` 同步（main→.Proto 拉取基线 / .Proto→main 合并回）；支持派生原型功能分支 `{Project}.Proto.{Feature}` 并行开发、选择性合并到主干（一个合并、另一个留分支），六确认门；编码委托前后端工作流；属流程编排类技能
 - **工具与资产**：`thirdnet-template-upgrade`（前后端模板版本升级检测与同步）、`thirdnet-mcp-setup`（Postgres MCP 装配，Admin 创建时默认挂 `@bytebase/dbhub`）、`md-to-word`（Markdown 转 Word 文档转换）、`token-usage-analysis`（当前会话 Token 消耗统计分析：解析会话日志 / /context 报告，分类占比 + 子代理汇总 + 节省优化建议）、`thirdnet-digital-twin`（园区 3D 数字孪生模块生成，Vue 3 + Three.js 完整范式资产）
@@ -53,7 +53,8 @@ metadata:
 | **仅前端**（页面/组件/路由/类型） | 委派 `thirdnet-fullstack:frontend-workflow`，不必进本技能 |
 | **新建小程序门户 / 在小程序模板里加业务模块** | 委派 `thirdnet-fullstack:uniapp-template-setup`；若同时要改后端 App 端（`/api/app/*`），仍用本技能的「全栈功能开发流程」协调 |
 | **新建 Service 微服务** | 委派 `thirdnet-fullstack:net-microservice-generator`，不必进本技能 |
-| **功能开发完成 / 上线前检查** | 委派 `thirdnet-fullstack:fullstack-review` 做全栈审查 |
+| **功能开发完成（编码后、审查前）** | 项目带 `e2e/`（ThirdNet Admin 模板下发的测试底座）时，用本技能的「测试阶段」：补业务用例、起隔离环境跑到绿，再进审查；项目不带 `e2e/` 时跳过并在交付说明里写明，不要为此引入底座 |
+| **功能开发完成 / 上线前检查** | 项目带 `e2e/` 时先过「测试阶段」，再委派 `thirdnet-fullstack:fullstack-review` 做全栈审查 |
 | **生成项目交付文档**（需求规格说明书 / 系统设计文档 / 用户手册 / 测试用例文档等） | 委派 `thirdnet-fullstack:thirdnet-doc-generator` 基于代码库生成文档 |
 | **原型分支同步**（同步原型与 main、把 main 拉进原型分支做原型、原型合并回 main、基于原型分支创建原型功能分支、原型功能分支合并到主干、把原型分支同步到原型功能分支、并行原型、选择性合并、新建迭代原型） | 委派 `thirdnet-fullstack:proto-workflow` 驱动 SVN 原型分支双向同步与并行功能分支选择性合并，编码仍委托对应工作流 |
 | **排查前后端数据/格式/权限不一致** | 用本技能的「类型映射」「RBAC 桥接」「共享 API 约定」对照排查（或直接调 `fullstack-review` 跑维度 C） |
@@ -66,8 +67,8 @@ metadata:
 
 本插件提供两个子代理（定义在 `agents/`，分别专精本插件集成的后端/前端工作流）：
 
-- **`backend-developer`**：按前端契约实现后端模块，强制先调 `thirdnet-fullstack:backend-workflow` 等技能
-- **`frontend-developer`**：前端先行产出契约 + CRUD 页面，强制先调 `thirdnet-fullstack:frontend-workflow` 等技能
+- **`backend-developer`**：按前端契约实现后端模块，强制先调 `thirdnet-fullstack:backend-workflow` 等技能；返回摘要含「可测清单」（端点 + 权限串 + 有校验的字段），是「测试阶段」写用例的输入
+- **`frontend-developer`**：前端先行产出契约 + CRUD 页面，强制先调 `thirdnet-fullstack:frontend-workflow` 等技能；返回摘要同样含「可测清单」（页面按钮 + 权限串 + 表单校验）
 
 > 子代理上下文与主上下文隔离：它看不到父级的完整对话历史，**只看到你在 Task 派发 prompt 里给它的内容**，因此派发 prompt 必须自包含（见下）。本插件自带的 PreToolUse 钩子（强制编辑前先调对应技能）在子代理上下文里同样生效：合规门按「会话内合并」核验——主会话与同会话各子代理加载过的技能合并计算，带错误结果的失败调用不计——子代理自己加载技能后即可写入。
 
@@ -232,6 +233,19 @@ Task(
 
 后端 API 开发完成后，前端切换 `VITE_MOCK_ENABLED=false` 即可对接真实 API。
 
+### 测试阶段（后端对接后、审查前）
+
+项目根有 `e2e/`（随 Admin 模板下发的测试底座）才做这一阶段；没有就跳过，并在交付说明里写明「项目无测试底座，未补用例」——不要为了跑测试去引入底座，也不要改用 `e2e-test-generator`（那是非 ThirdNet 项目的通道）。
+
+1. **补业务用例**：输入是两个子代理返回的「可测清单」。按 `e2e/README.md`「写用例的约定」与 `e2e/business/README.md`，把本次改动写进 `e2e/business/`——每个新增 / 变更的端点至少一条正向用例；带权限串的端点加一条「不授该权限 → 403 且入口不可见」；有校验规则的字段加负向用例。造数与清理用底座的 `helpers/api-client.ts`、`helpers/test-data.ts`，界面断言用页面对象与夹具（`adminApi` / `adminPage` / `authenticatedPage`）。
+2. **装依赖**（首次）：`cd e2e && npm install && npx playwright install chromium`。前置：Node 22+、Docker、.NET 10 SDK、NuGet 源已配置（底座会 `dotnet publish` 被测后端）。
+3. **跑子集**：`npm run test:isolated -- --project=admin --project=minigram --grep <编号或关键字>`——一次性容器（PostgreSQL / Redis）、空库起环境、跑完自动清理。不要点名 `admin-config` / `minigram-config`：它们依赖前面两个项目，而依赖项目一律全量跑。全量一次 4~7 分钟，逼近单条命令的时限，**后台执行 + 轮询日志**，不要前台阻塞；会话被中断过就先 `npm run env:down` 清残留再重跑。要连 Service 微服务一起测时加 `--with-service`。
+4. **失败归因**：分三类——用例自身的写法（时序、选择器）→ 改用例；产品缺陷 → 不要改产品代码去迁就用例，也不要放宽断言，按套件惯例在用例体第一行写 `test.fixme(true, '<原因，日期>')` 隔离，记进 `e2e/README.md` 的缺陷记录并回报用户；模板升级带来的不兼容 → 回 `thirdnet-template-upgrade` 的「升级后回归」处理。
+5. **全量回归**：子集绿后跑一次全量 `npm run test:isolated`（同样后台执行）。项目要跳过个别框架用例，写 `e2e/target.json` 的 `exclude`，不要改框架用例——`e2e/` 下除 `business/` 与 `target.json` 外归模板所有，升级时整体覆盖。
+6. **交接给审查**：把「新增用例清单 + 最近一次全量结果（通过 / 失败 / 隔离数）」写进交付说明，`fullstack-review` 会核对。
+
+> 配套的编排技能（探测 → 起环境 → 后台执行 → 报告 → 修复闭环）尚在建设中。它落地之前，这一阶段由本技能在主上下文里按上述步骤执行。
+
 **关键原则**：前端先定义接口契约（`IXxxApi`）和数据类型，后端按契约实现。前端定义了"需要什么"，后端负责"如何提供"。
 
 ## 前后端类型映射规则
@@ -331,6 +345,7 @@ const canModify = computed(() => hasPermiOr(['sys:notice:edit', 'sys:notice:remo
 - [ ] 权限字符串格式变更 → 检查 `net-auth` 和前端权限组件
 - [ ] API 路由格式变更 → 检查 `net-api-developer` 和 `api-typescript-spec` URL 命名规范
 - [ ] 端类型（terminal）变更（新增/调整端） → 查 `api-typescript-spec`「前端按工程分端」+ `net-api-developer`「端类型分层组织」「前后端对照」：后端单库按端分目录（Service 按业务域归档）、前端按工程分端、契约层照各工程既有布局
+- [ ] 测试 → 项目带 `e2e/` 时，本次改动已在 `e2e/business/` 有对应用例且全量已跑绿（见「测试阶段」），结果写进交付说明；项目不带 `e2e/` 时在交付说明里写明「无测试底座，未补用例」
 - [ ] 审查 / 交付前校验 → 功能开发完成后调用 `fullstack-review` 做全栈审查（含本清单 9 项的跨端一致性复核）；发现跨端不一致时以本技能的「类型映射」「RBAC 桥接」为对照基准
 
 **原则**：前端先定义接口契约，后端按契约实现。当前端契约变更时，需同步检查后端实现是否匹配；当后端架构约束变更时（如网关规则），需同步检查前端约定是否需调整。

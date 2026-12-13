@@ -190,7 +190,7 @@
 | 新页面已注册到 `src/pages.json`，且 `src/tracker/pageTitles.ts` 的路由→名称映射同步 | `uniapp-template-setup` | `pages.json` 的每个 `path` 在 `pageTitles` 映射里都有 |
 | 埋点：PV 由全局 mixin 自动采集（`page_view` 经 `tracker/pageTitles.ts` 带 `page_title`）；业务点击用 `trackEvent('app_click', {...})`；业务代码**不**直接请求 `track/batch` | `uniapp-template-setup` | grep 业务代码无 `track/batch` 请求；新页面有对应 `trackEvent` |
 | 颜色只用 `--tn-*` 设计 token（`styles/tokens.ts` / `themes.scss`），**禁**硬编码色值——双主题与适老化靠 token 生效 | `uniapp-template-setup` | `<style>` 与行内样式无 `#hex` / `rgb(` 色值字面量 |
-| `phone_bound=true` 绝不渲染 `getPhoneNumber`（收费组件至多一次）；绑定入口仅在应用启用 `wechat_phone` 且仅微信小程序端渲染 | `uniapp-template-setup` | 登录页 / 我的页模板分支（模板源码仓库内有锚定测试 loginPage LP-001/002、minePage MINE-004~008；生成项目不分发这些测试，按行为描述核对） |
+| `phone_bound=true` 绝不渲染 `getPhoneNumber`（收费组件至多一次）；绑定入口仅在应用启用 `wechat_phone` 且仅微信小程序端渲染 | `uniapp-template-setup` | 登录页 / 我的页模板分支（模板源码仓库内有单元 / 组件锚定测试 loginPage LP-001/002、minePage MINE-004~008，这一层不随模板下发；生成项目可用的是随 Admin 模板下发的全栈 E2E 底座 `e2e/`，小程序登录与「我的」页的流程级用例在 `e2e/minigram/`。这两条本身是组件渲染分支，仍按行为描述核对） |
 | web-view 只放行 https 且命中 `config/webviewAllowlist.ts`（`isAllowedWebUrl`）；host 提取排除反斜杠 | `uniapp-template-setup` | webview 包装页渲染前校验（模板源码仓库内有锚定测试 webviewAllowlist WV-004/005；生成项目按行为描述核对） |
 | Mock 专属文案（帮助入口、演示面板）有 `MOCK_ENABLED` 守卫，生产构建剥离 | `uniapp-template-setup` / mock-stripping | 帮助入口 / demo-panel 带 `v-if="MOCK_ENABLED"` |
 | `.env` 与 `.env.production` 不含演示凭据（演示凭据只在 `.env.development` / `.env.prototype`）；真实凭据写 `.env.development.local` / `.env.production.local`（`.env.local` 会被 mode 文件盖掉，不生效） | `uniapp-template-setup` | 两个文件的 `VITE_APP_KEY=` / `VITE_APP_SECRET=` 为空 |
