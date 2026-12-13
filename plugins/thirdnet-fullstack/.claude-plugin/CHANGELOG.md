@@ -18,7 +18,9 @@
 - **`e2e-test-generator`（0.5.2 → 0.6.0，P2，`adf16ea`）**：定位收窄为「非 ThirdNet 项目的纯 UI 黑盒通道」，纯 UI 铁律加边界句（不约束项目自带的 `e2e/`），骨架与 `negative-testing.md` 按模板现状修正。
 - **`thirdnet-doc-generator`（1.7.2 → 1.7.3）**：description 补反向边界句——要的是可执行的用例而不是文档时，ThirdNet 项目走 `test-automation`，非 ThirdNet 项目走 `e2e-test-generator`。
 - **文档**：插件 `README.md`、仓库根 `README.md` / `CLAUDE.md` 的 Stop 门描述由三门改四门，技能清单加 `test-automation`，根 `CLAUDE.md` 的常用命令加编排器单测；`全栈开发手册.md` 升 V2.4——4.4 重写为两条测试通道并补测试门说明，3.4.3 补「先跑测试再审查」，手动调用示例改为 `test-automation`。
-- **契约侧的两处更正落在模板仓**（本技能的用例设计参考对照 `e2e/business/README.md` 时发现）：编号唯一性守护实际也扫 `business/` 与 `business/minigram/` 两处直接放的 spec（原文写「只扫框架用例」）；补「缺陷记录」一节——项目自己的缺陷记在 `business/README.md`，不往模板所有的 `e2e/README.md` 里写（提交 `b39c67a`、`7d9ecbd`）。两处都是纯文档；Admin 模板 0.0.71 尚未发布，发版时重新打包即随包带上（本条「测试」里的 smoke 跑在第二处更正之前）。
+- **契约侧的两处更正落在模板仓**（本技能的用例设计参考对照 `e2e/business/README.md` 时发现）：编号唯一性守护实际也扫 `business/` 与 `business/minigram/` 两处直接放的 spec（原文写「只扫框架用例」）；补「缺陷记录」一节——项目自己的缺陷记在 `business/README.md`，不往模板所有的 `e2e/README.md` 里写（提交 `b39c67a`、`7d9ecbd`）。两处都是纯文档；Admin 模板 0.0.71 尚未发布，发版时重新打包即随包带上（smoke 已在这两处与下一条的底座修复之后重跑，见「测试」节）。
+- **底座日志留存口径的变化（模板仓）**：底座的服务日志原是跨轮追加、后端日志归档目录不限量——框架仓 2026-12-13 的 `backend.log` 累积到 569 MB，超过 Node 单个字符串的上限，`test:ratelimit` 的 `LOG-LEAK-001` 因此误报失败（已复现并修复）。现在每次 `env:up` 把上一轮的 `<名称>.log` 改名成 `<名称>.prev.log`（只留一轮），归档目录只留最近 30 个。`fix-loop.md`「环境与负载」的取证一栏补了这一点；编排器不受影响（它的 `logTail` 读的是编排器自己的 `output.log`）。
+- **`fix-loop.md` 补两条实战经验（同日，都来自模板生成项目上的复验）**：① 两轮之间留出约 1 分钟——上一轮关掉容器后 PostgreSQL / Redis 的宿主机端口还在释放期，紧接着起下一轮会被底座预检拒绝（零间隔两遍被拒、间隔 75 秒通过），`--force` 管不到底座预检；② 「环境与负载」补一类信号与处置——失败集中在同一个页面的冷启动用例上、后端对应请求其实很快返回时，先把并发降到 4 重跑（与 `smoke` 口径一致）。编排器的默认并发没有改：实测默认并发是时好时坏而不是必红，改默认值是速度与稳定性的取舍。
 
 ### 测试
 
@@ -27,6 +29,7 @@
 - **模板生成的项目**（模板仓 `generated-env.mjs smoke` 保留的产物：Admin 0.0.71 + Service + 两个前端，项目模式；smoke 本身 506 通过、7.2 分钟，整条 17.3 分钟）：`detect` 识别出模板版本与布局（`smoke-web` / `minigram`）——依赖还没装时给出「先在对应目录 npm install」的阻断项，装完后无阻断无告警；`start`（全量，默认参数）→ `wait`（后台，7.4 分钟）→ `report`：**506 通过 / 0 失败 / 0 跳过 / 0 未执行**（`admin` 467、`admin-config` 6、`minigram` 29、`minigram-config` 4），P3，附录带项目模式的 `meta.json`（admin 0.0.71、service 0.0.62）；`cleanup` 无残留。
 - **按 `case-design.md` 写一条业务用例并在生成项目里跑通**：`e2e/business/` 下写 `BIZ-SMOKE-001`（对照组：管理员看得到「新增」按钮，`postRaw` 新增角色返回 200）与 `BIZ-SMOKE-002`（只挂「角色管理」页面菜单的角色：新增接口 403，进得了页面、表格可见、「新增」按钮不可见）。过静态检查（`tsc` 0 错误、编号守护通过、`playwright test --list` 两条都归 `admin` 项目）→ 编排器跑子集（`--grep BIZ-SMOKE --project=admin`）→ 2 通过 → `report` → `cleanup` 无残留。验收后该文件已删。
 - `skeleton-typecheck.mjs` 对框架仓套件与生成项目的 `e2e/` 各跑一次，`case-design.md` 的骨架 `tsc` 0 错误（第一次跑查出 2 处：清理钩子的返回类型、在非 async 回调里用了 `await`，已改）。
+- **底座修复之后的复验**（模板仓在上述验收之后又改了底座：日志留存、多实例用例的客户端）：在最终代码上重跑 `smoke`——全绿（生成项目内全量 506 通过 / 0 失败 / 0 跳过，7.8 分钟，整条 17.3 分钟）。在它保留的产物上用编排器跑子集 `--grep "ROLE-UI" --project=admin` 共 5 遍，`detect` → `start` → `wait` → `report` → `cleanup` 全程正常，`cleanup` 均无残留；结果：默认并发 3 遍里 2 遍红（各 3 条，角色管理页冷启动用例的等待超时），`--workers=4` 两遍全绿，归因见「Changed」里的②。这两遍红也让 `report` 的失败明细（编号、出错位置、耗时、现场文件）与风险分级（P0 阻断）实际跑了一遍。
 
 ### 版本同步
 
