@@ -23,3 +23,36 @@ function externalSourceError(entry) {
 }
 
 export { externalSourceError }
+
+// 自有技能计数：skills/ 下带 SKILL.md 的目录个数，须与各处文档里写的「N 个自有技能」一致。
+// 新增 / 删除技能时要改六处文字，此前没有任何脚本校验，漏改不会报错。
+//   SKILL_COUNT_PATTERNS：给定实际个数，返回该处文档必须出现的文本片段
+//   skillCountErrors(actual, sources)：sources 是 { 位置: 文本 }；全部一致返回 []，否则返回每处的原因
+const SKILL_COUNT_PATTERNS = {
+  'plugin.json description': n => [`等 ${n} 个自有技能`],
+  'marketplace 条目 description': n => [`等 ${n} 个自有技能`],
+  '插件 README.md': n => [`技能清单（${n} 个自有`],
+  '仓库根 README.md': n => [`自有技能 ${n} 个：`],
+  '仓库根 CLAUDE.md': n => [`：${n} 个自有技能`, `# ${n} 个自有技能（`, `技能体系（${n} 个自有技能`],
+  '全栈开发手册.md': n => [`插件内置 ${n} 个自有技能`, `插件内置 **${n} 个自有技能**`],
+}
+
+function skillCountErrors(actual, sources) {
+  const errors = []
+  for (const [where, fragmentsOf] of Object.entries(SKILL_COUNT_PATTERNS)) {
+    const text = sources[where]
+    if (typeof text !== 'string') { errors.push(`${where}: 读不到`); continue }
+    const missing = fragmentsOf(actual).filter(fragment => !text.includes(fragment))
+    if (missing.length > 0) errors.push(`${where}: 应含「${missing.join('」「')}」`)
+  }
+  // 根 README 的分类明细（8 后端 + 6 前端 + …）各项之和也要等于实际个数
+  const breakdown = typeof sources['仓库根 README.md'] === 'string' && sources['仓库根 README.md'].match(/自有技能 (\d+) 个：([^\n]*)/)
+  if (breakdown) {
+    const parts = breakdown[2].split('+').map(part => part.trim()).filter(Boolean)
+    const sum = parts.reduce((total, part) => total + (Number(/^(\d+)\s/.exec(part)?.[1]) || 0), 0)
+    if (sum !== actual) errors.push(`仓库根 README.md: 分类明细「${breakdown[2].trim()}」之和为 ${sum}，应为 ${actual}`)
+  }
+  return errors
+}
+
+export { skillCountErrors }

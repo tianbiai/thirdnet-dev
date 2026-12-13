@@ -8,7 +8,7 @@ description: >
   模板安装、品牌定制、初始化 admin 项目。
 license: MIT
 metadata:
-  version: "1.6.1"
+  version: "1.6.2"
   author: thirdnet
 ---
 # Admin 管理后台前端模板安装指南

@@ -4,9 +4,10 @@ description: >
   根据 thirdnet 代码库生成系统开发交付文档——可单类，也可一次生成「全部 4 类（交付套件）」；另可经 PostgreSQL MCP（dbhub）实时导出数据库表结构文档，输出 Markdown 可转 Word。
   用户提到"生成文档/写文档/项目文档/交付文档/交付套件/全套文档/四件套/一次性生成所有文档/需求规格说明书/系统设计文档/用户手册/测试用例/测试文档/数据库表结构/表结构文档/数据字典/数据库设计文档/导出表结构/表结构生成/database schema"，或功能开发完成后需交付/归档/验收文档时使用。
   未指明类型时用 AskUserQuestion 询问并推荐全部 4 类交付套件；表结构文档需 dbhub 已连接，未连接走 thirdnet-mcp-setup。
+  边界：本技能产出的是给人看的文档，不写可执行的测试、不起环境。用户要的是"补测试用例并跑起来 / 跑回归 / 测试报告"时——ThirdNet 模板生成的项目（根目录有 .template-version.json、自带 e2e/）走 thirdnet-fullstack:test-automation，非 ThirdNet 项目走 e2e-test-generator。
 license: MIT
 metadata:
-  version: "1.7.2"
+  version: "1.7.3"
   author: thirdnet
 ---
 > **定位**：本技能是功能开发完成后的**文档交付**技能，与 `fullstack-review` 同级——前者产出审查报告，本技能产出可交付的项目文档。属于质量/交付类技能，**不触发** PreToolUse 编码门禁，也不修改任何代码（扫描阶段只读）。本技能只依赖本插件自有技能，不涉及外部技能，直接可用。

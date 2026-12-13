@@ -3,7 +3,7 @@ name: thirdnet-template-upgrade
 description: 把用 ThirdNet 模板生成的旧项目（.NET Admin/Service 后端、Vue 前端、uni-app 小程序）升级到模板最新版本——工具只做 diff 对比，由 AI 全量判定并直接升级文件（Edit/Write，不走 apply/import-merge）。当用户说"升级/更新/同步模板""模板出新版了""迁移模板项目""thirdnet-migrate"、"升级小程序"、"create-thirdnet-uniapp"、"uniapp"，或要调和自己的改动与模板变更、新版 ThirdNet 包发布后想让老项目跟随时，使用本技能。覆盖后端 `thirdnet-migrate`（dotnet 工具）与前端 `create-thirdnet-admin` / `create-thirdnet-uniapp`（npx，后者对应小程序工程 `frontend/minigram/`）。默认前后端齐升 + 内网优先（连接失败自动转外网）+ AI 直接改文件，禁止就范围/网络询问用户。
 license: MIT
 metadata:
-  version: "0.12.1"
+  version: "0.13.0"
   author: thirdnet
 ---
 

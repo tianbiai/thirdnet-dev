@@ -46,7 +46,7 @@ ThirdNet Admin 模板生成的项目自带测试底座 `e2e/`：TypeScript + Pla
 ## 给新模块补用例
 
 1. 读项目内 `e2e/README.md`「写用例的约定」与 `e2e/business/README.md`。
-2. 在 `e2e/business/` 新建 `{module}.spec.ts`：每个新增 / 变更的端点至少一条正向用例；带权限串的端点加一条「不授该权限 → 403 且入口不可见」；有校验规则的字段加负向用例。
-3. 跑子集：`cd e2e && npm install && npx playwright install chromium && npm run test:isolated -- --project=admin --project=minigram --grep <编号或关键字>`；绿了再跑一次全量 `npm run test:isolated`。两者都后台执行并轮询日志。
+2. 在 `e2e/business/` 新建 `{module}.spec.ts`：每个新增 / 变更的端点至少一条正向用例；带权限串的端点加一条「不授该权限 → 403 且入口不可见」；有校验规则的字段加负向用例。从端点、权限标注、校验规则推导用例清单的方法、编号规则（`BIZ-<模块>-NNN`）与文件骨架见 `thirdnet-fullstack:test-automation` 的 `references/case-design.md`。
+3. 跑：由 `thirdnet-fullstack:test-automation` 的编排器执行——先跑子集（`--grep <编号或关键字>`，并点名 `--project=admin` / `--project=minigram`），绿了再跑全量；后台执行、结束后出报告并清理，不在主上下文里手跑 `npm run test:isolated`。只有反复排查单条用例时才直接用 `npm run test:isolated -- <文件> -g <编号>`（见 `e2e/README.md`「跑测试与反复调试单个用例」）。
 
 > 非 ThirdNet 项目没有这套底座，用 `thirdnet-fullstack:e2e-test-generator`（纯 UI 驱动的 Python 套件）。两条通道不要混用，也不要拿 Python 通道的「测试不直连后端」铁律去评判 `e2e/`。

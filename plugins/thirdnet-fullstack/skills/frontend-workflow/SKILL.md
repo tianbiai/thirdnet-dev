@@ -7,7 +7,7 @@ description: >
   当执行前端开发任务时必须使用，尤其是新建前端项目、创建页面规格、生成 changelog/viewer、校验交付物。
 license: MIT
 metadata:
-  version: "2.10.1"
+  version: "2.11.0"
   author: thirdnet
 ---
 # 前端开发工作流
@@ -96,7 +96,7 @@ metadata:
 | 创建或修改路由配置（`router/**/*.ts`，**仅 Web 工程**） | `vue-router-best-practices`（外部）   |
 | 编写 CSS/SCSS 或落地 Apple 风格视觉系统（配色/排版/间距/组件规范；小程序工程的样式由 `uniapp-template-setup` 约束——只用 `--tn-*` token） | `thirdnet-fullstack:design-apple`（Web 工程；小程序工程改调 `uniapp-template-setup`）                |
 | 新建页面/组件时确定设计方向和创意风格               | `frontend-design`（外部）             |
-| 功能开发完成后、审查前补用例并跑绿（项目带 `e2e/` 时） | 按协调技能 `thirdnet-fullstack:thirdnet-fullstack` 的「测试阶段」执行——用的是项目内的测试底座 `e2e/`，不是技能；写法与跑法见 `e2e/README.md` |
+| 功能开发完成后、审查前补用例并跑绿（项目带 `e2e/` 时） | 委派 `thirdnet-fullstack:test-automation`（协调技能「测试阶段」的执行者）：探测 → 往 `e2e/business/` 补用例 → 后台执行 → 报告 → 修复闭环。底座是项目内的 `e2e/`，技能只编排、不重写底座 |
 | 功能开发完成后 / 交付前全栈审查（编码后；项目带 `e2e/` 时先过「测试阶段」） | `thirdnet-fullstack:fullstack-review`（Stop Hook 强制） |
 
 > **小程序路由例外**：uniapp 工程（`frontend/minigram/`）**没有 `src/router/`，禁止使用 vue-router**——路由由 `src/pages.json` 声明，跳转用 `uni.navigateTo` / `uni.redirectTo` / `uni.reLaunch` 等 API。`vue-router-best-practices` 仅适用于 Web 工程（`frontend/web/` 等）。
@@ -359,7 +359,7 @@ metadata:
 ### 测试同步（项目带 `e2e/` 时）
 
 - [ ] 本次新增 / 变更的页面在 `e2e/business/` 有对应用例：页面能打开并渲染，CRUD 主流程走通，按钮随权限显隐
-- [ ] 用例已跑通（写法与跑法见 `e2e/README.md`、`e2e/business/README.md`）；项目不带 `e2e/` 时跳过并在交付说明里写明，不要为此引入底座
+- [ ] 用例已跑通（由 `thirdnet-fullstack:test-automation` 编排执行；写法见 `e2e/README.md`、`e2e/business/README.md`）；项目不带 `e2e/` 时跳过并在交付说明里写明，不要为此引入底座
 
 **发现不合规项时，先修正再交付，不要遗留问题。**
 
@@ -367,6 +367,6 @@ metadata:
 
 ### E2E 测试参考
 
-ThirdNet Admin 模板生成的项目自带测试底座 `e2e/`（TypeScript + Playwright，接口与界面混合口径）：框架内置模块的全栈回归用例 + 页面对象 + 夹具，以及项目自维护的 `e2e/business/`。新增业务页面后，在 `e2e/business/` 里按底座既有模式补用例——写法与跑法以项目内 `e2e/README.md` 为准。84 个 spec、24 个目录的索引见 [e2e-test-index](references/e2e-test-index.md)。
+ThirdNet Admin 模板生成的项目自带测试底座 `e2e/`（TypeScript + Playwright，接口与界面混合口径）：框架内置模块的全栈回归用例 + 页面对象 + 夹具，以及项目自维护的 `e2e/business/`。新增业务页面后，在 `e2e/business/` 里按底座既有模式补用例——写法以项目内 `e2e/README.md` 为准；用例怎么推导（端点 / 权限串 / 校验规则 → 用例清单）、怎么跑（探测 → 后台执行 → 报告 → 修复闭环）由 `thirdnet-fullstack:test-automation` 负责。84 个 spec、24 个目录的索引见 [e2e-test-index](references/e2e-test-index.md)。
 
 > 非 ThirdNet 项目没有这套底座，用 `thirdnet-fullstack:e2e-test-generator`（纯 UI 驱动的 Python 套件）。两条通道不要混用。

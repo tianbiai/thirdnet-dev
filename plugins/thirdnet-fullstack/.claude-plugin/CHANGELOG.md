@@ -1,5 +1,44 @@
 # Changelog
 
+## 3.4.0 - 2026-12-13
+
+把测试接进开发流程，并新增测试编排技能 `test-automation`。背景：模板仓从 Admin 模板 0.0.71 起随模板下发测试底座 `e2e/`（TypeScript + Playwright：框架内置模块的全栈回归用例 + 页面对象 + 夹具 + 隔离环境脚本，以及项目自维护的 `e2e/business/`），模板生成的项目可以一键跑全栈回归。插件此前只有面向非 ThirdNet 项目的 Python 套件生成器，全栈流程止于「前端切到真实 API」，审查规则还写着「生成项目不分发这些测试」，收尾门也不查测试。本版按两仓联合方案的 P1 ~ P6 补齐：插件只写编排与流程、不留底座副本，两仓靠随包下发的 `e2e/README.md` 对齐。P2、P3 的内容已随 `adf16ea`、`c78eb87` 提交，技能版本号在本条一并同步。
+
+### Added
+
+- **`test-automation`（新增，0.1.0）**：ThirdNet 模板生成的项目自带 `e2e/` 时的测试编排——探测 → 往 `e2e/business/` 补业务用例 → 起隔离环境 → 后台执行（先子集后全量）→ 报告与风险分级 → 修复闭环；只编排，不改底座。`SKILL.md` 写六条铁律（只编排不重写底座 / 后台执行 + 轮询 + 结束必清理 / 同机同一时间只跑一轮 / 被测项目零改动 / 失败不许消音 / 先归因再动手、每轮修复前过确认门）、五个阶段与编排器速查。深度内容在 `references/`：`case-design.md`（从端点、`[PermissionAuthorize]` 权限串、Service 校验分支推导用例的规则表；`BIZ-<模块>-NNN` 编号与平铺落点；业务接口封装、受限账号造法、页面对象的骨架；底座的写法约定）、`report-format.md`（结果附录与正式报告的分工、七节结构、四级风险 P0 ~ P3 的判定与归因后的调整、阻断结论的写法）、`fix-loop.md`（三类归因的判据与排除顺序、确认门、重跑顺序、什么时候停下来回报）。description 与四个测试相关技能划清边界（`e2e-test-generator` 非 ThirdNet 项目、`fullstack-review` 审查、`thirdnet-doc-generator` 交付用测试文档、`webapp-testing` 一次性验证）。
+- **编排器 `skills/test-automation/scripts/e2e-orchestrator.mjs`**（零依赖 Node 脚本，只对接底座契约层）：`detect`（只读：通道、底座完整性、项目布局、依赖、残留）/ `start`（预检后后台起一轮，立即返回 runId）/ `status` / `wait` / `report`（由 Playwright 的 JSON 报告生成结果附录 `results.md`：按项目统计、失败明细带出错处与现场文件、跳过与未执行逐条原因、自动风险分级）/ `cleanup`（`env:down` 后确认进程、端口、容器、轮次均无残留）。退出码 0 达成 / 1 非绿或有残留 / 2 用法或环境错误 / 3 仍在跑。残留检测按 `e2e.local.env` 解析实际端口（外部模式不查库与容器，没有小程序前端不查 5273），并确认 compose 项目下的容器；点名 `admin-config` / `minigram-config`、后台轮次带 `--debug` / `--ui` 都直接拒绝。给套件目录本身也行——框架仓的 `e2e-tests/`（测参考实现）同样可用。
+- **Stop 收尾门加「测试门」**（`hooks.json`，prompt 型，与文档门同级）：项目根有 `e2e/` 或 `testing/` 才查；以版本库工作副本的变更集为准（`git status --porcelain` / `svn status`），不凭对话记忆；功能性代码有变更时须有对应用例、有晚于最后一次功能性代码修改的测试报告且没有未归因的失败；用户明确要求跳过或延后则放行。步骤 0「仅测试修改」的既有豁免保持。
+- **协调技能路由**：任务路由表加「跑测试 / 回归 / 测试报告」一行（委派 `thirdnet-fullstack:test-automation`，不在主上下文里手跑）。
+- **发版断言加「自有技能计数」**（`scripts/check-layout.mjs`，规则在 `check-layout-rules.mjs`）：`skills/` 下带 `SKILL.md` 的目录数，须与六处文档里写的「N 个自有技能」一致（`plugin.json` 与 marketplace 条目的描述、插件 `README.md`、仓库根 `README.md`（含分类明细之和）、根 `CLAUDE.md`、`全栈开发手册.md`）。此前这六处没有任何脚本校验，新增技能时漏改不会报错。
+
+### Changed
+
+- **流程接入（P3，`c78eb87`）**：协调技能加「测试阶段」（后端对接后、审查前；整体委派 `test-automation`，写明交给它什么、它做什么、拿回什么）与收尾清单的测试项；`backend-workflow`（1.6.1 → 1.7.0）、`frontend-workflow`（2.10.1 → 2.11.0）路由表加测试行、开发完成校验加「用例已同步且跑通」、E2E 测试参考改指向 `e2e/`；`fullstack-review`（1.7.0 → 1.8.0）模块产物加测试产物、「运行校验」升为必查（核对用例、报告与交付说明的测试结论三者一致）；`thirdnet-template-upgrade`（0.12.1 → 0.13.0）加「升级后回归」两轮协议；`admin-template-setup`（1.6.1 → 1.6.2）认证授权条补 E2E 一行；`frontend-workflow/references/e2e-test-index.md` 按生成项目的 `e2e/` 重写（84 个 spec、24 个目录）。两个子代理定义（`agents/backend-developer.md`、`agents/frontend-developer.md`）加「测试底座（不是技能）」与返回摘要的「可测清单」。
+- **`e2e-test-generator`（0.5.2 → 0.6.0，P2，`adf16ea`）**：定位收窄为「非 ThirdNet 项目的纯 UI 黑盒通道」，纯 UI 铁律加边界句（不约束项目自带的 `e2e/`），骨架与 `negative-testing.md` 按模板现状修正。
+- **`thirdnet-doc-generator`（1.7.2 → 1.7.3）**：description 补反向边界句——要的是可执行的用例而不是文档时，ThirdNet 项目走 `test-automation`，非 ThirdNet 项目走 `e2e-test-generator`。
+- **文档**：插件 `README.md`、仓库根 `README.md` / `CLAUDE.md` 的 Stop 门描述由三门改四门，技能清单加 `test-automation`，根 `CLAUDE.md` 的常用命令加编排器单测；`全栈开发手册.md` 升 V2.4——4.4 重写为两条测试通道并补测试门说明，3.4.3 补「先跑测试再审查」，手动调用示例改为 `test-automation`。
+- **契约侧的两处更正落在模板仓**（本技能的用例设计参考对照 `e2e/business/README.md` 时发现）：编号唯一性守护实际也扫 `business/` 与 `business/minigram/` 两处直接放的 spec（原文写「只扫框架用例」）；补「缺陷记录」一节——项目自己的缺陷记在 `business/README.md`，不往模板所有的 `e2e/README.md` 里写（提交 `b39c67a`、`7d9ecbd`）。两处都是纯文档；Admin 模板 0.0.71 尚未发布，发版时重新打包即随包带上（本条「测试」里的 smoke 跑在第二处更正之前）。
+
+### 测试
+
+- **单元测试**：新增 `skills/test-automation/scripts/e2e-orchestrator.test.mjs`（node:test，14 条）——输出解析（带控制序列的汇总行；环境脚本没走到 Playwright 时退出码为 null）、编号提取（与底座的编号守护同一正则、同一拼法）、`e2e.local.env` 解析与端口推导（外部模式、没有小程序两种情况）、JSON 报告归集（按项目统计、从 1 起的行号、出错处、现场文件、未执行与跳过的区分、报告缺失不抛错）、风险分级与结论判定、Markdown 附录（五节、竖线与换行转义）、参数解析（选项、透传、用法错误、后台轮次拒绝 `--debug` / `--ui`）。`skill-gate.test.mjs` 加 1 条（Stop 收尾门含测试门：前置条件、以变更集为准、核验项、既有豁免、放行条件）；`check-layout.test.mjs` 加 4 条（计数规则的纯函数 3 条 + 仓库副本变异 1 条：改错一处、删掉一个技能目录都应 FAIL）。三个文件共 84 条全过；`node scripts/check-layout.mjs` 通过（3.4.0 五处一致、自有技能计数 25）。
+- **框架仓的真实套件**（`e2e-tests/`，参考实现模式）：`detect` → `start --grep "ROLE-UI" --project=admin` → `wait`（后台，85 秒）→ `report`（21 通过，P3）→ `cleanup`（进程 / 端口 / 容器 / 轮次均无残留）。轮次在跑时第二次 `start` 被残留检查拒绝，并列出了容器名与占用的端口；`wait --timeout` 与 `status` 退出码 3、`report` 退出码 2，都带下一步怎么办的提示。
+- **模板生成的项目**（模板仓 `generated-env.mjs smoke` 保留的产物：Admin 0.0.71 + Service + 两个前端，项目模式；smoke 本身 506 通过、7.2 分钟，整条 17.3 分钟）：`detect` 识别出模板版本与布局（`smoke-web` / `minigram`）——依赖还没装时给出「先在对应目录 npm install」的阻断项，装完后无阻断无告警；`start`（全量，默认参数）→ `wait`（后台，7.4 分钟）→ `report`：**506 通过 / 0 失败 / 0 跳过 / 0 未执行**（`admin` 467、`admin-config` 6、`minigram` 29、`minigram-config` 4），P3，附录带项目模式的 `meta.json`（admin 0.0.71、service 0.0.62）；`cleanup` 无残留。
+- **按 `case-design.md` 写一条业务用例并在生成项目里跑通**：`e2e/business/` 下写 `BIZ-SMOKE-001`（对照组：管理员看得到「新增」按钮，`postRaw` 新增角色返回 200）与 `BIZ-SMOKE-002`（只挂「角色管理」页面菜单的角色：新增接口 403，进得了页面、表格可见、「新增」按钮不可见）。过静态检查（`tsc` 0 错误、编号守护通过、`playwright test --list` 两条都归 `admin` 项目）→ 编排器跑子集（`--grep BIZ-SMOKE --project=admin`）→ 2 通过 → `report` → `cleanup` 无残留。验收后该文件已删。
+- `skeleton-typecheck.mjs` 对框架仓套件与生成项目的 `e2e/` 各跑一次，`case-design.md` 的骨架 `tsc` 0 错误（第一次跑查出 2 处：清理钩子的返回类型、在非 async 回调里用了 `await`，已改）。
+
+### 版本同步
+
+`plugin.json` 与 `marketplace.json` 条目 3.3.0 → 3.4.0；marketplace `metadata.version` 0.94.0 → 0.95.0；协调技能 frontmatter → 3.4.0；插件 `README.md` 版本行、仓库根 `README.md`（含目录树里的清单版本）与根 `CLAUDE.md` 的版本引用同步；插件描述里的技能数 24 → 25。`hooks.json` 的钩子数量与类型不变（2 prompt + 3 command），`--pre` 路由表与 `--post` 规则未改。
+
+### 未验证
+
+- **没有在真实会话里按 `SKILL.md` 走过完整的流程**（由模型执行五个阶段，或协调技能把「可测清单」委派给本技能再交给审查）。上面验证的是编排器脚本本身与用例造法，不是技能提示词的执行效果。
+- **业务用例只实跑了权限负向一类**。界面正向（提示条的等待在动作前创建、用页面自身请求的响应体断言）、PUT / DELETE 走 `request` 夹具的写法，只在骨架里过了类型检查。
+- **修复闭环没有真实触发过**（验收各轮都是全绿）：归因、确认门、回工作流修、重跑子集与全量的流程未经实战。
+- **Stop 测试门只在 Claude Code 生效**（prompt 型钩子，ZCode 不加载），且没有跑真实会话回归——只验证了 `hooks.json` 的提示词内容与 `skill-gate.test.mjs` 的断言。它的可信度与既有三门同级：模型自述 + 文件存在性 + 修改时间比较，不是机器验证的「跑测门」。
+
 ## 3.3.0 - 2026-12-06
 
 修复 `Read` 拦截钩子的两个缺陷并补上自动化测试。起因：在 ZCode 里直接 Read 插件缓存内的技能入口正文（`skills/<名>/SKILL.md`）被拦下后，模型只看到一条不透明的错误——`PreToolUse:Read hook error: [command hidden]: No stderr output`，既不知道为什么被拦，也不知道该改用 Skill 工具。拦截本身是 2.53.0 的有意设计（治理同一份 SKILL.md 经 Read 与 Skill 双份注入），缺陷在于阻断原因送不到模型，以及拦截范围比设计意图宽。

@@ -7,7 +7,7 @@ description: >
   "backend"、"开发流程"时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.6.1"
+  version: "1.7.0"
   author: thirdnet
 ---
 
@@ -145,7 +145,7 @@ Admin 项目的 Program.cs 和 Startup.cs 遵循固定的启动模式和 10 步 
 | 认证（IAccountValidator/Token/JWT）与授权（权限/角色/菜单 RBAC） | `thirdnet-fullstack:net-auth` |
 | 后台任务（BackgroundRunner）：定时 / 批量工作，以及日志、埋点等非关键写入的异步批量落库 | `thirdnet-fullstack:net-background-job` |
 | 新增下拉选项枚举、[SystemDict] 字典 | `thirdnet-fullstack:net-enum-dict` |
-| 功能开发完成后、审查前补用例并跑绿（项目带 `e2e/` 时） | 按协调技能 `thirdnet-fullstack:thirdnet-fullstack` 的「测试阶段」执行——用的是项目内的测试底座 `e2e/`，不是技能；写法与跑法见 `e2e/README.md` |
+| 功能开发完成后、审查前补用例并跑绿（项目带 `e2e/` 时） | 委派 `thirdnet-fullstack:test-automation`（协调技能「测试阶段」的执行者）：探测 → 往 `e2e/business/` 补用例 → 后台执行 → 报告 → 修复闭环。底座是项目内的 `e2e/`，技能只编排、不重写底座 |
 | 功能开发完成后 / 交付前全栈审查（编码后；项目带 `e2e/` 时先过「测试阶段」） | `thirdnet-fullstack:fullstack-review`（Stop Hook 强制） |
 
 ### 编码前检查清单
@@ -268,7 +268,7 @@ Admin 项目的 Program.cs 和 Startup.cs 遵循固定的启动模式和 10 步 
 - [ ] 项目可编译且无警告
 - [ ] 服务可正常启动
 - [ ] 所有 API 接口可通过 Swagger 正常调用
-- [ ] 项目带 `e2e/`（ThirdNet Admin 模板下发的测试底座）时：本次新增 / 变更的端点在 `e2e/business/` 有对应用例且已跑通（跑法见 `e2e/README.md`；全量 `npm run test:isolated` 要 4~7 分钟，后台执行）；项目不带 `e2e/` 时不做，也不要为此引入底座
+- [ ] 项目带 `e2e/`（ThirdNet Admin 模板下发的测试底座）时：本次新增 / 变更的端点在 `e2e/business/` 有对应用例且已跑通（由 `thirdnet-fullstack:test-automation` 编排执行：先子集、后全量，后台执行并清理）；项目不带 `e2e/` 时不做，也不要为此引入底座
 
 ### 文档一致性
 

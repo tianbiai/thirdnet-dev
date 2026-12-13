@@ -6,12 +6,13 @@
 // README.md / 仓库根 CLAUDE.md 五处一致（2.55.3 曾出现 CLAUDE.md 版本引用滞后）。
 // 另断言清单里对象形 source 的条目结构合法（规则见 check-layout-rules.mjs，带测试 check-layout.test.mjs），
 // 以及合规门放行的外部技能名单 ↔ marketplace 外部条目 ↔ 插件内无残留副本。
+// 另断言自有技能计数：skills/ 目录数 ↔ 六处文档里的「N 个自有技能」（新增技能时漏改此前不会报错）。
 // 用法：在仓库根运行 node scripts/check-layout.mjs；失败时退出码 1。
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { EXTERNAL_SKILLS } from '../plugins/thirdnet-fullstack/hooks/skill-gate.mjs';
-import { externalSourceError } from './check-layout-rules.mjs';
+import { externalSourceError, skillCountErrors } from './check-layout-rules.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const marketplace = JSON.parse(fs.readFileSync(path.join(repoRoot, '.claude-plugin/marketplace.json'), 'utf8'));
@@ -68,6 +69,34 @@ if (tf) {
     }
   } catch (e) {
     console.error(`FAIL 版本同步: 读取失败 ${e.message}`);
+    fail++;
+  }
+}
+// ---- 自有技能计数断言：skills/ 下带 SKILL.md 的目录数 = 六处文档里写的「N 个自有技能」----
+if (tf) {
+  const dir = path.resolve(repoRoot, tf.source);
+  try {
+    const skillsDir = path.join(dir, 'skills');
+    const actual = fs.readdirSync(skillsDir, { withFileTypes: true })
+      .filter(e => e.isDirectory() && fs.existsSync(path.join(skillsDir, e.name, 'SKILL.md'))).length;
+    const manifest = JSON.parse(fs.readFileSync(path.join(dir, '.claude-plugin/plugin.json'), 'utf8'));
+    const readRepo = file => fs.readFileSync(path.join(repoRoot, file), 'utf8');
+    const errors = skillCountErrors(actual, {
+      'plugin.json description': manifest.description,
+      'marketplace 条目 description': tf.description,
+      '插件 README.md': fs.readFileSync(path.join(dir, 'README.md'), 'utf8'),
+      '仓库根 README.md': readRepo('README.md'),
+      '仓库根 CLAUDE.md': readRepo('CLAUDE.md'),
+      '全栈开发手册.md': readRepo('全栈开发手册.md'),
+    });
+    if (errors.length) {
+      for (const e of errors) console.error(`FAIL 自有技能计数: ${e}（skills/ 下带 SKILL.md 的目录共 ${actual} 个）`);
+      fail++;
+    } else {
+      console.log(`OK   自有技能计数: ${actual}（skills/ 目录数 = plugin.json / marketplace 条目 / 插件 README / 仓库根 README / 仓库根 CLAUDE.md / 全栈开发手册）`);
+    }
+  } catch (e) {
+    console.error(`FAIL 自有技能计数: 读取失败 ${e.message}`);
     fail++;
   }
 }

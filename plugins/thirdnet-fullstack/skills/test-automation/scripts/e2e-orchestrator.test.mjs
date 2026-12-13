@@ -1,0 +1,355 @@
+// e2e-orchestrator.mjs 纯函数的单测：node --test skills/test-automation/scripts/e2e-orchestrator.test.mjs
+// 起环境、派生进程这类有副作用的入口不在单测里跑，由技能的验收在真实项目上走通。
+// 报告样例的形状对着 Playwright 1.60 的 JSON 报告器写：spec.line 从 1 起；没执行的用例 status 是 skipped 且没有运行记录。
+import assert from 'node:assert/strict'
+import path from 'node:path'
+import test from 'node:test'
+import {
+  buildBaseArgs,
+  classifyRisk,
+  extractTestId,
+  judgeVerdict,
+  parseArgs,
+  parseLocalEnv,
+  parseRunOutput,
+  renderResultsMarkdown,
+  resolvePorts,
+  stripAnsi,
+  summarizeResults,
+} from './e2e-orchestrator.mjs'
+
+const E2E = path.resolve('D:/proj/e2e')
+const artifact = name => path.join(E2E, 'test-results', 'a', name)
+
+const SAMPLE_LOG = [
+  '\u001b[1A\u001b[2K[505/506] [admin] › 09-permission-matrix\\x.spec.ts:88:3 › 组 › FLOW-X-001: 用例',
+  '\u001b[2m  1 failed\u001b[22m',
+  '    [admin] › 02\\a.spec.ts:10:3 › 组 › FLOW-X-002: 失败用例',
+  '  \u001b[2m1 skipped\u001b[22m',
+  '  \u001b[2m10 did not run\u001b[22m',
+  '  \u001b[2m494 passed\u001b[22m (8.5m)',
+  '[test:isolated] Playwright 退出码：1',
+].join('\r\n')
+
+const SAMPLE_REPORT = {
+  stats: { startTime: '2026-12-13T12:00:00.000Z', duration: 360000, expected: 2, skipped: 3, unexpected: 1, flaky: 1 },
+  suites: [
+    {
+      title: '02/a.spec.ts',
+      file: '02/a.spec.ts',
+      column: 0,
+      line: 0,
+      suites: [
+        {
+          title: '组',
+          file: '02/a.spec.ts',
+          column: 1,
+          line: 1,
+          specs: [
+            {
+              title: 'FLOW-X-001: 通过的用例',
+              ok: true,
+              line: 9,
+              column: 3,
+              tests: [{ projectName: 'admin', status: 'expected', results: [{ status: 'passed', duration: 5, attachments: [] }] }],
+            },
+            {
+              title: 'FLOW-X-002: 失败的用例',
+              ok: false,
+              line: 19,
+              column: 3,
+              tests: [
+                {
+                  projectName: 'admin',
+                  status: 'unexpected',
+                  results: [
+                    {
+                      status: 'failed',
+                      duration: 9000,
+                      errors: [{ message: 'Error: expect 失败\n第二行' }],
+                      errorLocation: { file: 'pages/system/RoleManagementPage.ts', line: '372', column: '16' },
+                      attachments: [
+                        { name: 'screenshot', path: artifact('test-failed-1.png'), contentType: 'image/png' },
+                        { name: 'error-context', path: artifact('error-context.md'), contentType: 'text/markdown' },
+                        { name: 'trace', path: artifact('trace.zip'), contentType: 'application/zip' },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+            {
+              title: '没有编号的业务用例',
+              ok: true,
+              line: 29,
+              column: 3,
+              tests: [
+                {
+                  projectName: 'admin',
+                  status: 'flaky',
+                  results: [
+                    { status: 'passed', duration: 9, attachments: [] },
+                    { status: 'passed', duration: 4, attachments: [] },
+                  ],
+                },
+              ],
+            },
+            {
+              title: 'FLOW-X-003: 隔离的用例',
+              ok: true,
+              line: 39,
+              column: 3,
+              tests: [
+                {
+                  projectName: 'admin',
+                  status: 'skipped',
+                  annotations: [{ type: 'fixme', description: '产品缺陷 D14' }],
+                  results: [{ status: 'skipped', duration: 1, attachments: [] }],
+                },
+              ],
+            },
+            {
+              title: 'FLOW-X-004: 跑了但没写原因的跳过',
+              ok: true,
+              line: 49,
+              column: 3,
+              tests: [{ projectName: 'admin', status: 'skipped', annotations: [], results: [{ status: 'skipped', duration: 0 }] }],
+            },
+          ],
+        },
+      ],
+    },
+    {
+      title: '01/config.spec.ts',
+      file: '01/config.spec.ts',
+      column: 0,
+      line: 0,
+      specs: [
+        {
+          title: 'FLOW-C-001: 没跑的用例',
+          ok: true,
+          line: 3,
+          column: 3,
+          tests: [{ projectName: 'admin-config', status: 'skipped', annotations: [], results: [] }],
+        },
+      ],
+    },
+  ],
+}
+
+test('stripAnsi：去掉颜色码与光标码', () => {
+  assert.equal(stripAnsi('\u001b[2m  1 failed\u001b[22m'), '  1 failed')
+  assert.equal(stripAnsi('\u001b[1A\u001b[2K[1/2]'), '[1/2]')
+  assert.equal(stripAnsi(null), '')
+})
+
+test('parseRunOutput：从带控制序列的日志里取汇总与退出码', () => {
+  const { summary, envExitCode } = parseRunOutput(SAMPLE_LOG)
+  assert.deepEqual(summary, { passed: 494, failed: 1, skipped: 1, flaky: 0, didNotRun: 10 })
+  assert.equal(envExitCode, 1)
+})
+
+test('parseRunOutput：环境脚本没走到 Playwright 时退出码为 null', () => {
+  const { summary, envExitCode } = parseRunOutput('[预检] 服务端口被占用：5100\n[env:up] 失败')
+  assert.deepEqual(summary, { passed: 0, failed: 0, skipped: 0, flaky: 0, didNotRun: 0 })
+  assert.equal(envExitCode, null)
+})
+
+test('extractTestId：按底座的编号规范取标题开头的完整编号', () => {
+  assert.equal(extractTestId('FLOW-GW-003-CIDR: 外链菜单'), 'FLOW-GW-003-CIDR')
+  assert.equal(extractTestId('APP-001-a: 子用例'), 'APP-001-a')
+  assert.equal(extractTestId('FLOW-VLOG-001d: 字母后缀'), 'FLOW-VLOG-001d')
+  assert.equal(extractTestId('  MP-SESS-001: 前面有空格'), 'MP-SESS-001')
+  assert.equal(extractTestId('BIZ-SAMPLE-001: 夹具可用'), 'BIZ-SAMPLE-001')
+  assert.equal(extractTestId('没有编号的用例'), null)
+  assert.equal(extractTestId('x FLOW-X-001 不在开头'), null)
+})
+
+test('parseLocalEnv：每行 KEY=VALUE，忽略注释与空行，去掉成对引号', () => {
+  const env = parseLocalEnv([
+    '# 测试服务器的库',
+    'E2E_PG_HOST=10.0.0.9',
+    '  E2E_PG_PORT = 15432 ',
+    `E2E_REDIS_PASSWORD="p@ss=word"`,
+    "E2E_REDIS_KEY_PREFIX='proj.e2e'",
+    '',
+    '没有等号的行',
+  ].join('\r\n'))
+  assert.deepEqual(env, {
+    E2E_PG_HOST: '10.0.0.9',
+    E2E_PG_PORT: '15432',
+    E2E_REDIS_PASSWORD: 'p@ss=word',
+    E2E_REDIS_KEY_PREFIX: 'proj.e2e',
+  })
+  assert.deepEqual(parseLocalEnv(''), {})
+  assert.deepEqual(parseLocalEnv(null), {})
+})
+
+test('resolvePorts：默认端口；e2e.local.env 覆盖；没有小程序不查 5273；外部模式不查库与 Redis', () => {
+  const names = ports => ports.map(item => `${item.name}:${item.port}`)
+  assert.deepEqual(names(resolvePorts({})), ['后端:5100', '管理后台:3100', '小程序 H5:5273', 'PostgreSQL:55432', 'Redis:56379'])
+  assert.deepEqual(names(resolvePorts({ E2E_WEB_PORT: '13100', E2E_REDIS_PORT: 'abc' })), ['后端:5100', '管理后台:13100', '小程序 H5:5273', 'PostgreSQL:55432', 'Redis:56379'])
+  assert.deepEqual(names(resolvePorts({}, { withMinigram: false })), ['后端:5100', '管理后台:3100', 'PostgreSQL:55432', 'Redis:56379'])
+  assert.deepEqual(names(resolvePorts({ E2E_REDIS_HOST: '10.0.0.9' })), ['后端:5100', '管理后台:3100', '小程序 H5:5273'])
+})
+
+test('summarizeResults：按项目统计，失败带 1 起的行号 / 出错处 / 现场文件，跳过区分原因与是否执行过', () => {
+  const results = summarizeResults(SAMPLE_REPORT, { rootDir: E2E })
+  assert.equal(results.total, 6)
+  assert.deepEqual(results.projects, {
+    admin: { passed: 1, failed: 1, skipped: 2, flaky: 1 },
+    'admin-config': { passed: 0, failed: 0, skipped: 1, flaky: 0 },
+  })
+  assert.equal(results.failures.length, 1)
+  assert.deepEqual(results.failures[0], {
+    id: 'FLOW-X-002',
+    title: 'FLOW-X-002: 失败的用例',
+    project: 'admin',
+    location: '02/a.spec.ts:19',
+    error: 'Error: expect 失败',
+    at: 'pages/system/RoleManagementPage.ts:372',
+    duration: 9000,
+    // trace 不算现场文件；e2e/ 下的绝对路径转成相对路径
+    artifacts: ['screenshot: test-results/a/test-failed-1.png', 'error-context: test-results/a/error-context.md'],
+  })
+  assert.deepEqual(
+    results.skipped.map(item => [item.id, item.reason, item.ran, item.location]),
+    [
+      ['FLOW-X-003', '产品缺陷 D14', true, '02/a.spec.ts:39'],
+      ['FLOW-X-004', '', true, '02/a.spec.ts:49'],
+      ['FLOW-C-001', '', false, '01/config.spec.ts:3'],
+    ],
+  )
+})
+
+test('summarizeResults：报告缺失或结构不对时给空结构，不抛错', () => {
+  for (const report of [null, undefined, 'x', {}, { suites: 'nope' }]) {
+    const results = summarizeResults(report)
+    assert.equal(results.total, 0)
+    assert.deepEqual(results.projects, {})
+  }
+})
+
+test('classifyRisk：四级只看客观结果', () => {
+  assert.equal(classifyRisk({ failures: 2 }).level, 'P0')
+  assert.equal(classifyRisk({ didNotRun: 10 }).level, 'P1')
+  assert.equal(classifyRisk({ unexplainedSkips: 1 }).level, 'P1')
+  // 没写原因的跳过优先于带说明的跳过：只要有一条说不清就是 P1
+  assert.equal(classifyRisk({ unexplainedSkips: 1, explainedSkips: 2 }).level, 'P1')
+  assert.equal(classifyRisk({ explainedSkips: 2 }).level, 'P2')
+  assert.equal(classifyRisk({}).level, 'P3')
+  // 有失败时别的数字不改变级别
+  assert.equal(classifyRisk({ failures: 1, didNotRun: 10 }).level, 'P0')
+})
+
+test('judgeVerdict：退出码与汇总得出结论', () => {
+  const zero = { passed: 0, failed: 0, skipped: 0, flaky: 0, didNotRun: 0 }
+  assert.equal(judgeVerdict({ envExitCode: 0, summary: { ...zero, passed: 506 } }), 'green')
+  assert.equal(judgeVerdict({ envExitCode: 0, summary: { ...zero, skipped: 1 } }), 'amber')
+  assert.equal(judgeVerdict({ envExitCode: 0, summary: { ...zero, flaky: 1 } }), 'amber')
+  assert.equal(judgeVerdict({ envExitCode: 1, summary: { ...zero, failed: 2, didNotRun: 10 } }), 'red')
+  // 退出码是 1 却没有任何失败：不当作全绿
+  assert.equal(judgeVerdict({ envExitCode: 1, summary: zero }), 'red')
+  // 环境脚本自己失败（非 0 / 1）或没打印退出码
+  assert.equal(judgeVerdict({ envExitCode: 2, summary: zero }), 'error')
+  assert.equal(judgeVerdict({ envExitCode: null, summary: zero }), 'error')
+})
+
+test('renderResultsMarkdown：五节齐全，表格里的竖线与换行被转义', () => {
+  const { summary, envExitCode } = parseRunOutput(SAMPLE_LOG)
+  const results = summarizeResults(SAMPLE_REPORT, { rootDir: E2E })
+  const risk = classifyRisk({ failures: summary.failed })
+  const markdown = renderResultsMarkdown({
+    run: { runId: '20261213-200000', startedAt: '2026-12-13T12:00:00.000Z', finishedAt: '2026-12-13T12:06:00.000Z', args: ['--grep=FLOW-X'] },
+    output: { summary, envExitCode },
+    results,
+    risk,
+    meta: {
+      mode: 'project',
+      templates: { admin: '0.0.71', service: null, web: null, minigram: null },
+      os: 'win32 x64',
+      node: 'v24.13.0',
+      excluded: ['90-env-specific'],
+    },
+  })
+  for (const heading of ['## 1 概览', '## 2 环境', '## 3 按项目', '## 4 失败明细', '## 5 跳过与未执行']) {
+    assert.ok(markdown.includes(heading), `缺 ${heading}`)
+  }
+  assert.ok(markdown.includes('| 结论 | 有失败或有未执行 |'))
+  assert.ok(markdown.includes('| 结束 | 2026-12-13T12:06:00.000Z |'))
+  assert.ok(markdown.includes('`--grep=FLOW-X`'))
+  assert.ok(markdown.includes('admin 0.0.71'))
+  assert.ok(markdown.includes('| admin | 1 | 1 | 2 | 1 |'))
+  assert.ok(markdown.includes(
+    '| FLOW-X-002 | FLOW-X-002: 失败的用例 | admin | 02/a.spec.ts:19 | pages/system/RoleManagementPage.ts:372 | Error: expect 失败 |'
+    + ' screenshot: test-results/a/test-failed-1.png；error-context: test-results/a/error-context.md |',
+  ))
+  assert.ok(markdown.includes('| 产品缺陷 D14 |'))
+  assert.ok(markdown.includes('没有写原因的跳过'))
+  assert.ok(markdown.includes('未执行（没有运行记录）'))
+  // 汇总说 10 条未执行，报告里只有 FLOW-C-001 一条没有运行记录、对得上
+  assert.ok(markdown.includes('另有 9 条未执行'))
+
+  const allGreen = renderResultsMarkdown({
+    run: { runId: 'g', startedAt: 's', args: [] },
+    output: { summary: { passed: 506, failed: 0, skipped: 0, flaky: 0, didNotRun: 0 }, envExitCode: 0 },
+    results: { projects: { admin: { passed: 506, failed: 0, skipped: 0, flaky: 0 } }, failures: [], skipped: [] },
+    risk: classifyRisk({}),
+    meta: null,
+  })
+  assert.ok(allGreen.includes('| 结论 | 全绿 |'))
+  assert.ok(allGreen.includes('| 运行参数 | `（全量）` |'))
+  assert.ok(allGreen.includes('| - | （无） | | |'))
+
+  const escaped = renderResultsMarkdown({
+    run: { runId: 'r', startedAt: 's', args: [] },
+    output: { summary: { ...summary, failed: 1 }, envExitCode: 1 },
+    results: {
+      projects: {},
+      failures: [{ id: null, title: '标题带|竖线\n换行', project: 'p', location: 'f:1', error: 'a|b' }],
+      skipped: [],
+    },
+    risk: classifyRisk({ failures: 1 }),
+    meta: null,
+  })
+  assert.ok(escaped.includes('| 标题带\\|竖线 换行 |'))
+  assert.ok(escaped.includes('| a\\|b |'))
+  assert.ok(escaped.includes('这一轮没有写出 meta.json'))
+})
+
+test('parseArgs：子命令、选项与透传', () => {
+  const options = parseArgs(['start', 'D:/proj', '--grep', 'PERM-DYN', '--grep=FLOW-X', '--project', 'admin', '--workers=4', '--with-service', '--', '--trace', 'on'])
+  assert.equal(options.command, 'start')
+  assert.equal(options.projectRoot, 'D:/proj')
+  assert.deepEqual(options.grep, ['PERM-DYN', 'FLOW-X'])
+  assert.deepEqual(options.project, ['admin'])
+  assert.equal(options.workers, 4)
+  assert.equal(options.withService, true)
+  assert.deepEqual(options.passthrough, ['--trace', 'on'])
+  assert.deepEqual(buildBaseArgs(options), ['--grep=PERM-DYN|FLOW-X', '--project=admin', '--workers=4', '--with-service', '--trace', 'on'])
+  assert.deepEqual(buildBaseArgs(parseArgs(['start', 'D:/proj'])), [])
+  assert.equal(parseArgs(['wait', 'D:/proj', '--timeout', '540']).timeoutSec, 540)
+})
+
+test('parseArgs：用法错误都说清楚怎么办', () => {
+  const bad = args => assert.throws(() => parseArgs(args), error => error.code !== 'ERR_ASSERTION' && typeof error.message === 'string')
+  bad([])
+  bad(['run', 'D:/proj'])
+  bad(['start'])
+  bad(['start', 'D:/proj', '--grep'])
+  bad(['start', 'D:/proj', '--workers', 'abc'])
+  bad(['start', 'D:/proj', 'D:/other'])
+  bad(['start', 'D:/proj', '--unknown'])
+  // -- 之后的任何参数都透传，不报错
+  assert.deepEqual(parseArgs(['start', 'D:/proj', '--', '--unknown']).passthrough, ['--unknown'])
+})
+
+test('parseArgs：后台轮次拒绝要人盯着的调试参数', () => {
+  for (const flag of ['--debug', '--ui']) {
+    assert.throws(
+      () => parseArgs(['start', 'D:/proj', '--', flag]),
+      error => error.message.includes('后台轮次不能带') && error.message.includes('--trace on'),
+      flag,
+    )
+  }
+})

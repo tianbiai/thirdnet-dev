@@ -4,7 +4,7 @@ Claude Code 全栈开发插件集合，为 .NET 后端和 Vue 前端提供专业
 
 ## 插件列表
 
-### thirdnet-fullstack (v3.3.0)
+### thirdnet-fullstack (v3.4.0)
 
 ThirdNet 全栈 Admin 开发插件，是 ThirdNet 自有前后端开发技能的**唯一来源**——后端 .NET 10 微服务、前端 Vue 3 工程规范与全栈协调技能一体，统一 `thirdnet-fullstack:` 命名空间；通用 Vue 规范与设计方向技能（`vue-best-practices` 等 6 个）不内置，经插件市场引用外部插件，须另行安装。
 
@@ -32,7 +32,7 @@ ThirdNet 全栈 Admin 开发插件，是 ThirdNet 自有前后端开发技能的
 
 **全栈协调：** 前端先行开发顺序、Admin 模板 CRUD 页面模式、前后端类型映射、RBAC 权限桥接、共享 API 约定同步、全栈项目目录布局、子代理调度（`backend-developer` / `frontend-developer`，隔离重型阶段）。
 
-**文档驱动：** 所有功能变更强制同步 `plan.md → changelog.md → spec.md`，Stop Hook 在文档未更新时阻断完成；PreToolUse 钩子按编辑文件类型强制调用对应技能。
+**文档驱动：** 所有功能变更强制同步 `plan.md → changelog.md → spec.md`，Stop Hook 在文档未更新时阻断完成；PreToolUse 钩子按编辑文件类型强制调用对应技能；项目自带测试底座（`e2e/`）时，Stop Hook 还要求功能变更有对应用例与测试报告（测试门）。
 
 **使用方式**：全栈场景由 `thirdnet-fullstack` 协调技能进入（可派发 `backend-developer` / `frontend-developer` 子代理）；纯后端/纯前端单侧任务直接用对应 `backend-workflow` / `frontend-workflow` 技能。技能可被 PreToolUse 钩子按文件类型自动触发，或用 Skill 工具手动调用。
 
@@ -61,13 +61,13 @@ git clone https://github.com/tianbiai/thirdnet-dev.git
 ```
 thirdnet-dev/
 ├── .claude-plugin/
-│   └── marketplace.json              # 插件集合注册清单 (v0.94.0)
+│   └── marketplace.json              # 插件集合注册清单 (v0.95.0)
 ├── plugins/
-│   └── thirdnet-fullstack/           # 全栈开发插件（v3.3.0）
+│   └── thirdnet-fullstack/           # 全栈开发插件（v3.4.0）
 │       ├── .claude-plugin/           # 只放清单与变更记录：plugin.json、CHANGELOG.md
 │       ├── hooks/                    # 钩子注册与脚本（5 个：2 prompt + 3 command），必须在插件根
 │       ├── agents/                   # 子代理：backend-developer / frontend-developer
-│       ├── skills/                   # 自有技能 24 个：8 后端 + 6 前端 + 1 协调 + 1 审查 + 8 专项与工具
+│       ├── skills/                   # 自有技能 25 个：8 后端 + 6 前端 + 1 协调 + 1 审查 + 2 测试 + 7 专项与工具
 │       └── README.md
 ├── scripts/                          # 发版断言 check-layout.mjs（纯规则与测试同目录）
 ├── docs/superpowers/                 # 设计文档与实施计划
@@ -83,7 +83,7 @@ thirdnet-dev/
 需求分析 → 生成 plan.md → 生成 changelog.md → 生成 spec.md → 开发代码 → 同步更新文档
 ```
 
-所有功能变更必须同步更新文档，Stop Hook 会在文档未更新时阻断完成。
+所有功能变更必须同步更新文档，Stop Hook 会在文档未更新时阻断完成。项目自带测试底座（`e2e/`）时，功能变更还要有对应用例与晚于它的测试报告，否则同样阻断（测试门）。
 
 ## 许可证
 

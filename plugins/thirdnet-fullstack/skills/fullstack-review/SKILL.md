@@ -9,7 +9,7 @@ description: >
   或功能开发收尾时，必须使用此技能。支持 SVN（未提交 / 最近提交）与 git 变更范围自动识别。
 license: MIT
 metadata:
-  version: "1.7.0"
+  version: "1.8.0"
   author: thirdnet
 ---
 
@@ -78,7 +78,7 @@ metadata:
 3. **逐维度检查**——
    - 小范围（单模块）：内联逐维度跑，参照 [review-rules](references/review-rules.md) 的检查方法。
    - 大范围（多模块 / 全项目）：用 Task 工具并行派发审查子代理（后端审查者 / 前端审查者 / 跨端审查者），prompt 与返回 schema 见 [references/report-format](references/report-format.md) 的「子代理派发」。子代理隔离上下文，主上下文只汇总。
-4. **运行校验（必查）**——能跑就跑：`dotnet build`（应为 0 警告）、前端 `vue-tsc --noEmit` / `vite build`、相关单元测试；编译错误与失败测试一律 Critical。项目带 `e2e/` 时另查两件事：本次改动在 `e2e/business/` 有对应用例；交付说明里有最近一次全量结果（通过 / 失败 / 隔离）且没有未归因的失败——缺对应用例、或留着未归因的失败，按 Major 记。全量用例由「测试阶段」跑（4~7 分钟，后台执行），审查不重复跑，只核对用例与结果。确实无法运行（缺 Docker / .NET SDK 等）则跳过，在报告中注明「未做运行时校验」并写明缺什么。
+4. **运行校验（必查）**——能跑就跑：`dotnet build`（应为 0 警告）、前端 `vue-tsc --noEmit` / `vite build`、相关单元测试；编译错误与失败测试一律 Critical。项目带 `e2e/` 时另查两件事：本次改动在 `e2e/business/` 有对应用例；交付说明里有最近一次全量结果（通过 / 失败 / 隔离）且没有未归因的失败——缺对应用例、或留着未归因的失败，按 Major 记。全量用例由 `thirdnet-fullstack:test-automation` 在「测试阶段」跑（后台执行；报告在 `e2e/.e2e-runtime/orchestrator/<轮次>/report.md`），审查不重复跑，只核对用例、报告与交付说明里的测试结论三者一致。确实无法运行（缺 Docker / .NET SDK 等）则跳过，在报告中注明「未做运行时校验」并写明缺什么。
 5. **汇总去重**——合并子代理/各维度 findings，同位置问题去重，按严重级别排序。
 6. **写报告 + 摘要**——按 [references/report-format](references/report-format.md) 模板写 `review-report.md`（默认放被审模块 docs 目录或仓库根），并在对话内给一段摘要（总数、各级别数、Top 问题、阻断结论）。
 
