@@ -298,7 +298,7 @@
 
 | 检查点 | 来源 | 检查方法 |
 |--------|------|----------|
-| `backend/plan.md` / `changelog.md` / `spec.md` 存在且与代码一致 | `backend-workflow` | 文档存在且 changelog 有本次条目 |
+| `backend/changelog.md` / `backend/src/Admin/spec.md` 存在且与代码一致 | `backend-workflow` | 文档存在且 changelog 有本次条目 |
 | 前端 `frontend/{子系统}/spec.md` + `specs/{页面}.md` 存在且与代码一致 | `frontend-workflow` | 文档存在且反映变更 |
 | changelog 渲染文件齐全（Web: `public/changelog.md`+`viewer.html`+`marked.min.js`；小程序: `static/` 同款） | `frontend-workflow` | 三件齐全 |
 | 中文注释完整（后端 XML `///`/前端 JSDoc + 行内） | `backend-workflow` / `frontend-workflow` | 关键位置有注释（Stop Hook 也会查） |
