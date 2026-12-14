@@ -106,8 +106,9 @@
 | `ThirdNetWebApiExtensions` | `Library/ThirdNet.Vibe.WebAPI/ThirdNetWebApiExtensions.cs` | **`ToPageListAsync<T>(this IQueryable<T> query, int page_index, int page_size, int? count=null)` → `Task<PageListInfo<List<T>>>`**（分页，框架提供，无需手写）。另有 `GetAllFunctions`/`GetAllPermissionCatalogs`（反射扫描端点与权限目录）。 |
 | `PageListInfo<T>` | `.../PageListInfo.cs` | 分页结果 POCO：`List`/`Total`/`Index`/`Pages`。 |
 | `WebApiException` | `.../WebApiException.cs` | 业务异常：`HttpStatusCode` + `Error`。 |
-| `SaveChangesWithUniqueGuardAsync` | （`DbContext` 扩展方法，本库内） | 保存变更并在唯一约束冲突时转译为 `WebApiException`：`db.SaveChangesWithUniqueGuardAsync(HttpStatusCode, string)`。兜底 `AnyAsync` 查重与落库之间的 TOCTOU 竞态，避免裸 `DbUpdateException` 冒泡成 500。详见 `net-efcore-developer`「保存变更 / 唯一冲突兜底」。 |
 | `ErrorInfo` | `.../ErrorInfo.cs` | `error`/`error_description`/`code`。 |
+
+> `SaveChangesWithUniqueGuardAsync` / `ConfigureAuditFields()` **不在**本库——它们是 Admin 模板自带的扩展，见下文第 2 层「业务层失效助手与模板扩展」。
 | `DefaultOptions` | `.../DefaultOptions.cs` | 根配置：`DefaultConnectionString`/`VisitLog`/`Timestamp`/`SwaggerAuth`/`AdminSecret`。 |
 
 #### 框架数据库与实体（model/）
@@ -248,7 +249,34 @@
 | `SystemEnumRegistry` | 同上 | 反射扫描带 `[SystemDict]` 的枚举。 |
 | `SystemEnumDictSync` | `{ProjectName}.Admin.APIService.Data` | `SyncAsync(AdminDbContext)`，幂等同步代码枚举到库。 |
 
-> 同步触发点：`Program.cs` 调 `host.InitializeDatabasesAsync()`（即 `MigrateHelper.InitializeDatabasesAsync(this IHost)` 扩展），迁移 `AdminDbContext` 时调用 `SystemEnumDictSync.SyncAsync(db)`。
+> 同步触发点：`Program.cs` 调 `host.InitializeDatabasesAsync()`（即 `MigrateHelper.InitializeDatabasesAsync(this IHost)` 扩展，`Admin/{ProjectName}.Admin.APIService/MigrateHelper.cs`），迁移 `AdminDbContext` 后依次执行：`MenuSync.SyncAsync`（菜单对账，见下节；有变更则 `MenuCache.RemoveMenuTree()`）→ `ConfigSync.SyncAsync(db)`（默认配置：缺则补、不覆盖、不删）→ `SeedData.EnsureAdminSeedData`（首次种子）→ `SystemEnumDictSync.SyncAsync(db)`（本节）。
+
+### 菜单对账（Data/）——菜单是代码定义，启动自动入库
+
+菜单**不是手插的数据**：Admin 与每个微服务各自在代码里持有菜单定义，每次启动幂等对账进 `admin.t_sys_menu`。新增模块的目录 / 页面 / 按钮要写进定义列表——直接往表里 INSERT 的行换库即丢，对账也不认。
+
+| 类 | 命名空间 | 参考文件 | 用途 |
+|----|---------|---------|------|
+| `MenuDef` | `{ProjectName}.Common.Data` | `Tools/{ProjectName}.Common/Data/MenuDef.cs` | 菜单定义记录，位置参数依次为 `Key / ParentKey / MenuName / MenuType / Permission / PermissionPrefix / Path / Component / Icon / OrderNum / Visible / Status / IsExternal / Remark`。`Key` 是**合成键**（与 `MenuSyncHelper.DeriveKey` 对库内既有行的推导一致）：通配 → `*`；按钮 → 权限串；目录 → `dir:` + `permission_prefix`；页面 → `page:` + `permission_prefix`；`ParentKey` 填父级的合成键（顶级为 `null`）。 |
+| `MenuSyncHelper` | 同上 | `Tools/{ProjectName}.Common/Data/MenuSyncHelper.cs` | 唯一的 upsert 实现：`UpsertAsync(DbConnection, table, IReadOnlyList<MenuDef>)` → `MenuSyncResult`。策略：**缺则插、结构字段变则更、`menu_name` 永不覆盖（保住客户在菜单管理里的改名）、从不硬删**；raw SQL，微服务不引用 `AdminDbContext`，Admin 与各微服务的菜单同表共存。 |
+| `MenuSyncResult` | 同上 | `Tools/{ProjectName}.Common/Data/MenuSyncResult.cs` | `WildcardMenuId`（通配菜单 id，供首次 bootstrap 建角色-菜单关联）+ `Changed`（本次是否产生写入，供调用方清菜单树缓存）。 |
+| `MenuSync` | `{ProjectName}.Admin.APIService.Data` | `Admin/{ProjectName}.Admin.APIService/Data/MenuSync.cs` | Admin 的菜单定义：`Definitions`（由私有 `BuildDefinitions()` 返回）是 **Admin 菜单的唯一事实源**；`SyncAsync(connectionString)` 对账到 `admin.t_sys_menu`。私有构造辅助：`Page(dirPrefix, name, path, component, prefix, icon, order, remark = "")`（合成 `page:`+prefix，父为 `dir:`+dirPrefix）与 `Buttons(pagePrefix, pageName, names, keys)`（按页面权限前缀批量生成按钮，权限串 = `{pagePrefix}:{key}`）。 |
+| `ServiceMenuSync` | `{ServiceName}.API.Data` | `{ServiceName}.API/Data/ServiceMenuSync.cs` | 微服务的菜单定义：私有 `BuildDefinitions()` 默认空列表（空则不触库，不要求 Admin 先在线）。挂菜单时在此追加 `MenuDef`，**用服务专属权限前缀**（如 `order:*`），避免与 Admin 的 `sys:*` / `api:*` 碰撞。 |
+
+- **页面与前端的关系**：页面 `Component` 填相对 `src/views/` 的路径（不带 `views/` 前缀与 `.vue` 后缀，如 `system/user/index` ↔ `src/views/system/user/index.vue`），管理后台登录后按菜单树动态注册路由——没有页面定义的新模块在后台里进不去。按钮级定义的 `Permission` 就是 `[PermissionAuthorize]` 用的权限串，角色在「角色管理」里关联后才拥有。
+- **新增模块怎么写**（Admin）：在 `MenuSync.BuildDefinitions()` 追加。挂到已有目录下（示例：挂到「系统管理」`dir:sys`）：
+
+  ```csharp
+  // 页面：父目录前缀 sys；路由段 notice；组件 src/views/notice/index.vue；权限前缀 sys:notice
+  list.Add(Page("sys", "通知管理", "notice", "notice/index", "sys:notice", "list", 6));
+  // 按钮：名称与权限 action 一一对应，权限串 = {权限前缀}:{action}
+  list.AddRange(Buttons("sys:notice", "通知管理",
+      ["列表", "查询", "新增", "修改", "删除"], ["list", "query", "add", "edit", "remove"]));
+  ```
+
+  需要新目录时再加一行 `new("dir:biz", null, "业务管理", MenuTypeEnum.Directory, "", "biz", "", "", "tools", 5, VisibleEnum.Show, StatusEnum.Normal, false, "")`（图标名取前端 `utils/iconMap.ts` 里已有的，如 `tools` / `list` / `bell`），随后页面的首参改填 `biz`、权限前缀换成 `biz:notice`。
+- **目录的 `permission_prefix` 不只是 Key 的一部分**：角色管理里把整个目录勾满时，后端（`SysRoleService`）会把这条关联压缩成一条 `{目录前缀}:*` 的通配权限（如 `sys:*`），前缀对不上的后代按钮另由兜底逻辑逐条补记。所以页面的权限前缀首段要跟所在目录的前缀一致（`dir:sys` 下用 `sys:notice`，新目录 `dir:biz` 下用 `biz:notice`），整目录授权才干净。存量有例外——「系统运维」`dir:maint` 下的页面用的是 `sys:*`，靠兜底逻辑覆盖，新模块不要照这个例外写。
+- `PermissionCatalog` 同步的是**权限目录**（只读的「权限查看」页），与菜单对账是两件事；操作步骤见 `net-auth`「新增权限保护模块的步骤」。
 
 ### 缓存域（{ProjectName}.Cache.Domain）
 
@@ -268,7 +296,7 @@
 | `AppItemCache` | AppItemCache.cs | 启用门户应用全集（`GetEnabledItems`）；key `admin.app.item.enabled`，TTL 30min；管理端写操作（门户应用 / 标签增改删启停）主动 `RemoveEnabledItems`。 |
 | `AppUserTagCache` | AppUserTagCache.cs | 用户启用标签 code 集（`GetUserTagCodes`）；key `admin.app.user.tags.{userId}`，TTL 2min；`set-tags` 写后 `RemoveUserTags`。 |
 
-### 业务层失效助手
+### 业务层失效助手与模板扩展
 
 | 类 | 命名空间 | 参考文件 | 用途 |
 |----|---------|---------|------|
@@ -276,6 +304,8 @@
 | `AdminAccountValidator` | `{ProjectName}.Admin.APIService.Auth` | `.../Auth/AdminAccountValidator.cs` | `IAccountValidator` 实现：校验账密、查锁定（用 `SystemConfigKeys`）、产出 JWT claims。 |
 | `CachePermissionProvider` | `{ProjectName}.Cache.Auth` | `Tools/{ProjectName}.Cache/Auth/CachePermissionProvider.cs` | `IPermissionProvider` 实现：经 `RoleCache` 解析角色权限。 |
 | `CachedApiKeyValidator` | `{ProjectName}.Cache.Auth` | `Tools/{ProjectName}.Cache/Auth/CachedApiKeyValidator.cs` | `IApiKeyValidator` 实现：SHA256 哈希 → `ApiKeyCache` 查找 → 状态/过期检查。 |
+| `SaveChangesWithUniqueGuardAsync` / `IsUniqueViolation`（`DbConcurrencyExtensions`） | `{ProjectName}.Admin.APIService.Services` | `Admin/{ProjectName}.Admin.APIService/Services/DbConcurrencyExtensions.cs` | **模板层扩展**（不在框架库 `ThirdNet.Vibe.WebAPI`）：`db.SaveChangesWithUniqueGuardAsync(HttpStatusCode, string)`——保存变更，唯一约束冲突（PostgreSQL SQLSTATE 23505）时转译为 `WebApiException`，兜底 `AnyAsync` 查重与落库之间的 TOCTOU 竞态，避免裸 `DbUpdateException` 冒泡成 500。Admin 模板自带；**Service 微服务模板不带**，需要时照此文件移植一份。详见 `net-efcore-developer`「保存变更 / 唯一冲突兜底」。 |
+| `ConfigureAuditFields()`（`AuditPropertyExtensions`） | `{ProjectName}.Admin.Database.EntityConfigurations` | `Admin/{ProjectName}.Admin.Database/EntityConfigurations/AuditPropertyExtensions.cs` | **模板层扩展**：一行配置 `IAuditableEntity` 的 5 个审计字段（仅 `created_time` 带 `HasDefaultValueSql("now()")`，`updated_time` 无默认值）。同样只有 Admin 模板带；Service 微服务需要时移植或手写。 |
 
 ### App 认证（Admin 模板自带，`/api/app/*` 小程序 / App 用户体系）
 
@@ -342,7 +372,9 @@ thirdnet-migrate init-config    # 按自动识别结果写出 .thirdnet-migrate.
 | 控制器/Service/DTO/分页 | `net-api-developer` | 1.2 分页、2 控制器基类 |
 | 实体/DbContext/迁移/分组查询/批量增改同步 | `net-efcore-developer` | 1.1 query、1.1 database、1.2 model |
 | 缓存域/RedisCacheManager/锁 | `net-cache-use` | 1.1 redis、2 缓存域 |
-| 认证/授权/加密/Token/角色/菜单/scope | `net-auth` | 1.1 algorithm、1.2 认证、1.2 授权、2 OperatorContext |
+| 认证/授权/加密/Token/角色/scope | `net-auth` | 1.1 algorithm、1.2 认证、1.2 授权、2 OperatorContext |
+| 新增模块的菜单（目录/页面/按钮）定义与启动对账 | `net-auth`、`backend-workflow` | 2 菜单对账 |
+| 唯一冲突兜底 / 审计字段配置（模板扩展） | `net-efcore-developer` | 2 业务层失效助手与模板扩展 |
 | App 认证（小程序 / App 用户体系：AppBasic、AppUserPolicy） | `net-auth` | 2 App 认证 |
 | 日志脱敏（操作日志 / 访问日志 Authorization 掩码） | `net-api-developer` | 2 操作日志、1.2 访问日志 |
 | 后台任务 | `net-background-job` | 1.1 async |

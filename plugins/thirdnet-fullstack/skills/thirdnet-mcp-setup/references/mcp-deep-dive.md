@@ -51,7 +51,7 @@ Claude Code 的 MCP 配置有三个作用域，决定「存哪、谁能看见」
 ## 3. `claude mcp` 命令全量
 
 ```bash
-# 加 server（--scope project 写入工程根 .mcp.json；-- 把后面当 server 命令/参数）
+# 加 server（--scope project 写入当前工作目录的 .mcp.json，即工程根——先 cd 到要放的那一层；-- 把后面当 server 命令/参数）
 claude mcp add postgres --scope project -- npx -y @bytebase/dbhub --dsn "<连接串>"
 
 # 用 JSON 串加（连接串含特殊字符时更稳）
@@ -107,10 +107,10 @@ postgresql://<Username>:<Password>@<Host>:<Port>/<Database>
 
 | appsettings 键 | DbContext | schema | 典型内容 | 何时暴露给 Claude |
 |----------------|-----------|--------|---------|------------------|
-| `DefaultConnectionString` | `ThirdNetDbContext` | public | 用户/角色/菜单/部门/字典/配置/操作日志/访问日志/IP 黑白名单 | 排查权限、配置、登录、日志问题时 |
-| `ConnectionString` | `AdminDbContext` | admin | 你的业务实体表 | 看业务数据时（**通常最常用**） |
+| `DefaultConnectionString` | `ThirdNetDbContext` | public | 框架自身的表：应用信息与应用授权、框架应用角色、IP 黑白名单、访问日志及其历史、权限目录、功能表、后台任务日志 | 排查应用授权、IP 黑白名单、访问日志问题时 |
+| `ConnectionString` | `AdminDbContext` | admin | `t_sys_*` 系统表（用户 / 角色 / 菜单 / 部门 / 字典 / 配置 / 操作日志）、API 管理（API 服务与 API Key）、应用接入（App / App 用户 / 门户 / 公告 / 埋点）、你的业务实体表 | 排查用户、角色、菜单、字典、配置、操作日志，或看业务数据时（**通常最常用**） |
 
-技能用 `AskUserQuestion` 让用户选——**不要替用户决定**，两个库用途不同。
+技能用 `AskUserQuestion` 让用户选——**不要替用户决定**，两个库用途不同。注意 `t_sys_*` 系统表在 admin schema（`ConnectionString`），不在框架库；默认开发配置里两个连接串指向同一个数据库、只是 schema 不同。
 
 **占位值识别**：模板生成的 `appsettings.json` 里这两个键常是中文说明串，如 `"框架配置库连接字符串（Host=localhost;Port=5432;Username=xxx;Password=xxx;Database=xxx）"`。识别信号：值含中文、或含 `xxx`、或以「…连接字符串」结尾。读到占位值时：
 

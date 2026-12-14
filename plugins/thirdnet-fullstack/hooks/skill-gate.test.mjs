@@ -873,9 +873,12 @@ test('hooks.json：Stop 收尾门含测试门——有底座才查、以工作�
   assert.equal(stop.type, 'prompt')
   const prompt = stop.prompt
   assert.ok(prompt.includes('文档门 + 注释门 + 审查门 + 测试门'))
-  // 前置条件：项目有测试底座才查，无底座的老项目不被卡死（C10）
-  assert.ok(prompt.includes('项目根下有 e2e/'))
-  assert.ok(prompt.includes('或 testing/'))
+  // 前置条件：有测试底座才查，无底座的老项目不被卡死（C10）；e2e/ 在 Admin 解决方案根（.slnx 所在目录），
+  // 用本插件建项的嵌套布局下它不在项目最外层——不能再写成「项目根下有 e2e/」
+  assert.ok(prompt.includes('.slnx 所在目录'))
+  assert.ok(prompt.includes('不在项目最外层'))
+  assert.equal(prompt.includes('项目根下有 e2e/'), false)
+  assert.ok(prompt.includes('或项目里有 testing/'))
   assert.ok(prompt.includes('没有就跳过本门'))
   // 以版本库工作副本的变更集为准，不基于会话 transcript
   assert.ok(prompt.includes('git status --porcelain'))

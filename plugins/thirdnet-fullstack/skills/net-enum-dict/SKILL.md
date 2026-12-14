@@ -9,7 +9,7 @@ description: >
   "*_label"、"魔法数字"、"枚举判断"时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.2.0"
+  version: "1.2.1"
   author: thirdnet
 ---
 
@@ -286,10 +286,10 @@ foreach (var m in list)
 | 3 | 实体 + EF 配置 | 业务实体类 + `EntityConfigurations/*` | 加 `priority` 字段（建议裸 `int` 兼容 bulk copy，参考 `SysOperLogModel.business_type`） |
 | 4 | 响应 DTO Map | `DTOs/{Endpoint}/<模块>/XxxItem{Endpoint}Map.cs` | 加 `priority`(int) + `priority_label`(string)，`FromEntity` 里用 `EnumHelper.GetLabel(typeof(PriorityEnum), entity.priority)` |
 | 5 | 创建/更新 DTO | `DTOs/{Endpoint}/<模块>/XxxCreate{Endpoint}Map.cs` 等 | 加 `int priority` 字段 |
-| 6 | 查询 DTO + Service | `XxxQuery{Endpoint}Map.cs` + `Services/{Endpoint}/Xxx{Endpoint}Service.cs` | 加 `int? priority`，Service 按 int 精确匹配 |
+| 6 | 查询 DTO + Service | `XxxQuery{Endpoint}Map.cs` + `Services/{Domain}/Xxx{Endpoint}Service.cs` | 加 `int? priority`，Service 按 int 精确匹配 |
 | 7 | 前端页面 | `views/**/*.vue` | `useDict('priority')` 取下拉；表格列用 `priority_label`；表单提交 number；业务判断用镜像 TS enum（`vue-enum-dict` 场景 E，详见 **`vue-enum-dict`** 技能） |
 
-> 行 4–6 的 `{Endpoint}` ∈ `Manager` / `App` / `Cockpit`（按需）/ `Third`，跨端共用的枚举放 Common 无端段（见 net-api-developer「端类型分层组织」）；该模块归属哪个端，DTO/Service 就放哪个端目录、类名带对应端段。枚举字典本身（`[SystemDict]` 定义、`EnumHelper`、`DictCache`）属**端无关基础设施**，不按端划分。
+> 行 4–6 的 `{Endpoint}` ∈ `Manager` / `App` / `Cockpit`（按需）/ `Third`，跨端共用的枚举放 Common 无端段（见 net-api-developer「端类型分层组织」）；该模块归属哪个端，DTO 就放哪个端目录，Service 按业务域归档到 `Services/{Domain}/`（系统模块存量扁平在 `Services/`），类名都带对应端段。枚举字典本身（`[SystemDict]` 定义、`EnumHelper`、`DictCache`）属**端无关基础设施**，不按端划分。
 
 ## §8 禁止事项（后端相关）
 

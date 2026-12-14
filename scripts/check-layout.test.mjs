@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { externalSourceError, skillCountErrors } from './check-layout-rules.mjs'
+import { externalSourceError, skillCountErrors, duplicateJsonKeys, frontmatterNameError, markdownDocLinks, readmeSkillVersionErrors, staleClaimErrors } from './check-layout-rules.mjs'
 
 const SCRIPT = fileURLToPath(new URL('./check-layout.mjs', import.meta.url))
 const repoRoot = path.resolve(path.dirname(SCRIPT), '..')
@@ -151,4 +151,182 @@ test('自有技能计数有一处漏改 → FAIL 且退出码 1；删掉一个�
   const r2 = run(dir2)
   assert.equal(r2.status, 1, r2.out + r2.err)
   assert.match(r2.err, /FAIL 自有技能计数: plugin\.json description: 应含「等 24 个自有技能」.*共 24 个/)
+})
+
+// ---- 纯规则：JSON 重复键 ----
+
+test('JSON 重复键：无重复返回空；不同对象里的同名键不算重复', () => {
+  assert.deepEqual(duplicateJsonKeys('{"a":1,"b":{"c":1},"d":[{"e":1},{"e":2}]}'), [])
+  assert.deepEqual(duplicateJsonKeys(''), [])
+  assert.deepEqual(duplicateJsonKeys(null), [])
+})
+
+test('JSON 重复键：同一对象里写重的键带路径报出，数组元素与嵌套都认得出', () => {
+  assert.deepEqual(duplicateJsonKeys('{"a":1,"b":{"x":1,"x":2},"a":3}').sort(), ['a', 'b.x'])
+  assert.deepEqual(duplicateJsonKeys('{"plugins":[{"strict":false,"category":"development","strict":false}]}'), ['plugins[].strict'])
+})
+
+test('JSON 重复键：字符串里的花括号、转义引号与冒号不会被当成结构', () => {
+  assert.deepEqual(duplicateJsonKeys('{"p":"{\\"a\\":1} {\\"a\\":2}","q":"x","q":"y"}'), ['q'])
+  assert.deepEqual(duplicateJsonKeys('{"prompt":"步骤 → {\\"decision\\":\\"approve\\"}","n":1}'), [])
+})
+
+// ---- 纯规则：技能入口 frontmatter ----
+
+test('技能入口 name：与目录名一致返回 null，不一致或找不到时返回原因', () => {
+  const ok = '---\nname: net-auth\ndescription: x\nmetadata:\n  version: "1.2.0"\n---\n# 正文\n'
+  assert.equal(frontmatterNameError('net-auth', ok), null)
+  assert.match(frontmatterNameError('net-auth', ok.replace('name: net-auth', 'name: net-authx')), /name 为「net-authx」，目录名为「net-auth」/)
+  assert.match(frontmatterNameError('net-auth', ok.replace('name: net-auth\n', '')), /找不到 name/)
+})
+
+test('Markdown 链接：只取指向 .md 的相对链接，代码块、外部地址、锚点与模板占位都不算', () => {
+  const text = [
+    '正文 [a](references/a.md) 与 [b](../b/SKILL.md#用法) 与 ![图](images/x.md)。',
+    '外部 [c](https://example.com/x.md)、锚点 [d](#节)、占位 [e](images/...)、[f](url)、非文档 [g](scripts/x.mjs)。',
+    '```md',
+    '[h](references/does-not-exist.md)',
+    '```',
+    '围栏之后 [i](references/i.md "标题")。',
+    '~~~',
+    '[j](references/j.md)',
+    '~~~',
+  ].join('\n')
+  assert.deepEqual(markdownDocLinks(text), ['references/a.md', '../b/SKILL.md#用法', 'images/x.md', 'references/i.md'])
+})
+
+test('根 README 技能版本行：与技能版本不一致才报，不是技能的标题跳过', () => {
+  const versions = { 'md-to-word': '0.1.1', 'thirdnet-fullstack': '3.5.0' }
+  const readme = [
+    '### thirdnet-fullstack (v3.5.0)',
+    '### md-to-word (v0.1.0)',
+    '### 不是技能的名字 (v9.9.9)',
+    '#### md-to-word (v0.1.1)',
+  ].join('\n')
+  assert.deepEqual(readmeSkillVersionErrors(readme, versions), ['仓库根 README.md: 「### md-to-word (v0.1.0)」与技能 md-to-word 的版本 0.1.1 不一致'])
+  assert.deepEqual(readmeSkillVersionErrors('### md-to-word (v0.1.1)', versions), [])
+})
+
+// ---- 纯规则：过期说法 ----
+
+test('过期说法：已纠正的旧口径各自命中，带路径与行号报出', () => {
+  const errors = staleClaimErrors({
+    'a.md': "正文\nINSERT INTO admin.t_sys_menu (menu_name) VALUES ('x')\n",
+    'b.md': '菜单/路由为**数据配置**（非技能）\n',
+    'c.md': 'created_time:string(ISO 8601)',
+    'd.md': '前端 `vue-tsc --noEmit` / `vite build` 通过',
+    'e.md': "target: env.VITE_API_TARGET || '__API_PROXY_TARGET__'",
+    'f.md': 'Services/{Endpoint}/Xxx{Endpoint}Service.cs',
+    'g.md': '项目根有 `e2e/` 时先过测试阶段\n项目根下有 e2e/（ThirdNet 测试底座）才查',
+    'h.md': '根目录有 `e2e/` 目录',
+  })
+  assert.deepEqual(errors.map(e => e.split(' ')[0]), ['a.md:2', 'b.md:1', 'c.md:1', 'd.md:1', 'e.md:1', 'f.md:1', 'g.md:1', 'g.md:2', 'h.md:1'])
+  assert.match(errors[0], /菜单是代码定义/)
+  assert.match(errors[2], /yyyy-MM-dd HH:mm:ss，不是 ISO 8601/)
+  assert.match(errors[3], /npm run type-check/)
+  assert.match(errors[6], /Admin 解决方案根/)
+  // 大小写不敏感的写法也算（insert into ADMIN.T_SYS_MENU）
+  assert.equal(staleClaimErrors({ 'x.md': 'insert into ADMIN.T_SYS_MENU values (1)' }).length, 1)
+})
+
+test('过期说法：同一行写明否定、小程序语境或独立脚手架的不算；读不到的来源跳过', () => {
+  const ok = [
+    '框架输出进程本地时间 `yyyy-MM-dd HH:mm:ss`（不是 ISO 8601，没有时区后缀）',
+    '序列化为 `yyyy-MM-dd HH:mm:ss` 本地时间，非 ISO 8601',
+    '直接跑 `vue-tsc --noEmit` 对方案式 tsconfig 是空跑，只适用于小程序工程',
+    '小程序工程的 `npm run type-check` 是 vue-tsc --noEmit，0 错误',
+    '脚本：`build`（`vue-tsc --noEmit && vite build`）——独立脚手架默认',
+    '用本插件建项时 e2e/ 在 Admin 解决方案根，不是项目根有 e2e/',
+    '**不要**往 admin.t_sys_menu 手插数据（不写 INSERT 语句）',
+    '菜单是代码定义：目录 / 页面 / 按钮写在 BuildDefinitions() 里',
+  ].join('\n')
+  assert.deepEqual(staleClaimErrors({ 'x.md': ok }), [])
+  assert.deepEqual(staleClaimErrors({}), [])
+  assert.deepEqual(staleClaimErrors({ 'x.md': null, 'y.md': 42 }), [])
+})
+
+// ---- 脚本行为：新断言对仓库副本做变异后运行 ----
+
+test('JSON 重复键：清单里写重一个键 → FAIL 且退出码 1', (t) => {
+  const dir = copyRepo(t)
+  const file = path.join(dir, '.claude-plugin', 'marketplace.json')
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('"strict": false,', '"strict": false,\n      "strict": false,'))
+  const r = run(dir)
+  assert.equal(r.status, 1, r.out + r.err)
+  assert.match(r.err, /FAIL JSON 重复键: marketplace\.json 里「plugins\[\]\.strict」出现了两次/)
+  assert.equal(r.out.includes('OK   JSON 重复键'), false)
+})
+
+test('技能入口 name 与目录名不一致 → FAIL 且退出码 1', (t) => {
+  const dir = copyRepo(t)
+  const file = path.join(dir, 'plugins/thirdnet-fullstack/skills/net-auth/SKILL.md')
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('name: net-auth\n', 'name: net-authx\n'))
+  const r = run(dir)
+  assert.equal(r.status, 1, r.out + r.err)
+  assert.match(r.err, /FAIL 自有技能入口: skills\/net-auth\/SKILL\.md frontmatter name 为「net-authx」，目录名为「net-auth」/)
+  assert.equal(r.out.includes('OK   自有技能入口与引用'), false)
+})
+
+test('删掉一个被链接的参考文件 → 引用它的链接全部报 FAIL 且退出码 1', (t) => {
+  const dir = copyRepo(t)
+  fs.rmSync(path.join(dir, 'plugins/thirdnet-fullstack/skills/backend-workflow/references/project-creation.md'))
+  const r = run(dir)
+  assert.equal(r.status, 1, r.out + r.err)
+  const lines = r.err.split(/\r?\n/).filter(l => l.startsWith('FAIL 技能引用:'))
+  // 同技能内的引用与跨技能的引用（../backend-workflow/references/…）都要报出来
+  assert.equal(lines.length, 3, r.err)
+  assert.ok(lines.every(l => /的链接（[^）]*project-creation\.md）目标不存在$/.test(l)), r.err)
+  assert.ok(lines.some(l => l.includes('backend-workflow/SKILL.md')), r.err)
+  assert.ok(lines.some(l => l.includes('（../backend-workflow/references/project-creation.md）')), r.err)
+  assert.equal(r.out.includes('OK   自有技能入口与引用'), false)
+})
+
+test('根 README 的技能版本行写错 → FAIL 且退出码 1', (t) => {
+  const dir = copyRepo(t)
+  const file = path.join(dir, 'README.md')
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('### md-to-word (v0.1.1)', '### md-to-word (v0.1.0)'))
+  const r = run(dir)
+  assert.equal(r.status, 1, r.out + r.err)
+  assert.match(r.err, /FAIL 仓库根 README 技能版本行: 仓库根 README\.md: 「### md-to-word \(v0\.1\.0\)」与技能 md-to-word 的版本 0\.1\.1 不一致/)
+  assert.equal(r.out.includes('OK   仓库根 README 技能版本行'), false)
+})
+
+test('过期说法：往副本的参考文档写回「INSERT INTO admin.t_sys_menu」 → FAIL 且退出码 1，报出路径与行号', (t) => {
+  const dir = copyRepo(t)
+  const file = path.join(dir, 'plugins/thirdnet-fullstack/skills/net-auth/references/rbac-flow.md')
+  fs.appendFileSync(file, "\n旧做法：\n```sql\nINSERT INTO admin.t_sys_menu (menu_name) VALUES ('x');\n```\n")
+  const r = run(dir)
+  assert.equal(r.status, 1, r.out + r.err)
+  assert.match(r.err, /FAIL 过期说法: plugins\/thirdnet-fullstack\/skills\/net-auth\/references\/rbac-flow\.md:\d+ 菜单是代码定义/)
+  assert.equal(r.out.includes('OK   过期说法'), false)
+})
+
+test('过期说法：Stop 提示词写回「项目根下有 e2e/」 → FAIL；子代理与仓库级文档同样在扫描范围内', (t) => {
+  // ① hooks.json 的 Stop 提示词（JSON 字符串，按解码后的段落逐行查）
+  const dir = copyRepo(t)
+  const hooksFile = path.join(dir, 'plugins/thirdnet-fullstack/hooks/hooks.json')
+  const hooks = JSON.parse(fs.readFileSync(hooksFile, 'utf8'))
+  hooks.hooks.Stop[0].hooks[0].prompt = hooks.hooks.Stop[0].hooks[0].prompt
+    .replace('Admin 解决方案根（.slnx 所在目录，如 backend/{ProjectName}.Admin/；用本插件建项时 e2e/ 在这一层，不在项目最外层）下有 e2e/', '项目根下有 e2e/')
+  fs.writeFileSync(hooksFile, JSON.stringify(hooks, null, 2) + '\n')
+  let r = run(dir)
+  assert.equal(r.status, 1, r.out + r.err)
+  assert.match(r.err, /FAIL 过期说法: plugins\/thirdnet-fullstack\/hooks\/hooks\.json（Stop 提示词）:\d+ 测试底座 e2e\/ 在 Admin 解决方案根/)
+  assert.equal(r.out.includes('OK   过期说法'), false)
+
+  // ② 子代理文档
+  const dir2 = copyRepo(t)
+  const agent = path.join(dir2, 'plugins/thirdnet-fullstack/agents/backend-developer.md')
+  fs.appendFileSync(agent, '\n- 审查时跑 `vue-tsc --noEmit` 确认类型无误\n')
+  r = run(dir2)
+  assert.equal(r.status, 1, r.out + r.err)
+  assert.match(r.err, /FAIL 过期说法: plugins\/thirdnet-fullstack\/agents\/backend-developer\.md:\d+ Web 工程的 tsconfig 是方案式/)
+
+  // ③ 仓库级文档（根 CLAUDE.md）
+  const dir3 = copyRepo(t)
+  const claude = path.join(dir3, 'CLAUDE.md')
+  fs.appendFileSync(claude, '\n- 项目根有 `e2e/` 时先过测试阶段\n')
+  r = run(dir3)
+  assert.equal(r.status, 1, r.out + r.err)
+  assert.match(r.err, /FAIL 过期说法: CLAUDE\.md:\d+ 测试底座 e2e\/ 在 Admin 解决方案根/)
 })

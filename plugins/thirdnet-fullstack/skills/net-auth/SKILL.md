@@ -11,7 +11,7 @@ description: >
   "pwd_change_required"、"password_change_required"等时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.2.0"
+  version: "1.2.1"
   author: thirdnet
 ---
 
@@ -436,16 +436,17 @@ var visibleDeptIds = await _operatorContext.GetVisibleDeptIds();
    }
    ```
 
-3. **添加菜单树条目**（目录/页面/按钮三级）：
+3. **定义菜单树**（目录/页面/按钮三级）——写**代码**，不手改库：菜单由代码定义、启动时幂等对账进 `admin.t_sys_menu`（缺则插、结构变则更、`menu_name` 不覆盖、从不硬删）。Admin 的菜单全部在 `Admin/{ProjectName}.Admin.APIService/Data/MenuSync.cs` 的 `BuildDefinitions()` 里，手插的行换库即丢。把上一步的权限串登记为页面 + 按钮定义（示例：挂到已有目录「系统管理」`dir:sys` 下）：
 
-   ```sql
-   INSERT INTO admin.t_sys_menu (menu_name, parent_id, menu_type, ...)
-   VALUES ('通知管理', {系统管理ID}, 0, ...);            -- 目录级
-   INSERT INTO admin.t_sys_menu (menu_name, parent_id, menu_type, path, ...)
-   VALUES ('通知列表', {通知管理ID}, 1, '/system/notice', ...);  -- 页面级
-   INSERT INTO admin.t_sys_menu (menu_name, parent_id, menu_type, permission, ...)
-   VALUES ('通知新增', {通知列表ID}, 2, 'sys:notice:add', ...);  -- 按钮级（每个操作一个）
+   ```csharp
+   // 页面：父目录前缀 sys；路由段 notice；组件对应前端 src/views/notice/index.vue；权限前缀 sys:notice
+   list.Add(Page("sys", "通知管理", "notice", "notice/index", "sys:notice", "list", 6));
+   // 按钮：名称与权限 action 一一对应，权限串 = {权限前缀}:{action}
+   list.AddRange(Buttons("sys:notice", "通知管理",
+       ["列表", "查询", "新增", "修改", "删除"], ["list", "query", "add", "edit", "remove"]));
    ```
+
+   需要新目录时先加一行目录定义（`new("dir:biz", null, "业务管理", MenuTypeEnum.Directory, "", "biz", "", "", "tools", 5, VisibleEnum.Show, StatusEnum.Normal, false, "")`），页面再挂到它下面。页面权限前缀的首段要跟所在目录的 `permission_prefix` 一致（`dir:sys` → `sys:notice`，新目录 `dir:biz` → `biz:notice`）——角色管理里整目录授权会压缩成 `{目录前缀}:*`。写法、合成键约定与对账策略见 [能力目录](../backend-workflow/references/framework-and-template-catalog.md)「菜单对账（Data/）」。微服务的菜单写进 `{ServiceName}.API/Data/ServiceMenuSync.cs` 的 `BuildDefinitions()`，用服务专属权限前缀。下次启动服务时自动入库，不执行手工 SQL。
 
 4. **分配权限给角色**：通过管理后台的角色管理界面，将菜单/按钮权限分配给角色。
 

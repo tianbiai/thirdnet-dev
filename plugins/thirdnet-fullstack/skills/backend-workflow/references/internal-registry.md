@@ -9,7 +9,7 @@ ThirdNet 模板与脚手架依赖内部 NuGet / npm 源。本文件是**唯一�
 | 内网（默认） | `http://192.168.1.156:8088/nuget` | 模板安装、包还原 |
 | 外网（内网不可达时） | `http://61.164.57.61:8088/nuget` | 同上 |
 
-一次性配置：`dotnet nuget add source http://192.168.1.156:8088/nuget -n ThirdNet`（外网同理）。
+一次性配置：`dotnet nuget add source http://192.168.1.156:8088/nuget -n ThirdNet --allow-insecure-connections`（外网同理）。源是 HTTP：.NET 10 SDK 下不带 `--allow-insecure-connections` 直接报「NuGet 需要 HTTPS 源」，加上后会在 NuGet.Config 里写入 `allowInsecureConnections="True"`（2026-12-14 在 SDK 10.0.301 上实测）。模板仓安装指南另注明：没有这一项，后续还原依赖还会报 NU1302。
 
 ## npm 源（前端脚手架 `create-thirdnet-admin` / `create-thirdnet-uniapp`）
 

@@ -1,5 +1,149 @@
 # Changelog
 
+## 3.5.1 - 2026-12-14
+
+对照框架仓源码把各技能整体校准了一遍。起因是一轮整体审查：逐个技能核对「规范、流程与框架代码是否一致」，确认 12 项不一致，其中两项会让流程走不通（新模块的菜单登记方式过时；测试底座认不出插件强制的嵌套布局），六项会让模型给出错误做法，四项是文档卫生。根因是同一个事实在多个技能里各写一份，框架侧改了、插件没跟上——所以这次除了逐条改正，把易漂移的事实收敛到单一出处，并加了一组发版断言防止复发。
+
+依据全部是框架仓（`D:\Vibe\ThirdNet.AI`）的源码与配置文件，逐条写在下面。没有编译、没有起环境、没有跑真实会话（见「未验证」）。
+
+### Fixed
+
+- **菜单是代码定义，不是手插的数据**（高）。`net-auth`「新增权限保护模块的步骤」第 3 步还是 `INSERT INTO admin.t_sys_menu`，协调技能、后端子代理、`net-api-developer` 的示例、`backend-workflow` 的流程里也都写「菜单数据配置」。框架实际是：Admin 的菜单全部在 `Admin/{ProjectName}.Admin.APIService/Data/MenuSync.cs` 的 `BuildDefinitions()` 里，每次启动由 `MigrateHelper.InitializeDatabasesAsync` 幂等对账进库（缺则插、结构变则更、`menu_name` 不覆盖、从不硬删），手插的行换库即丢。依据：`backend/src/Admin/ThirdNetVibe.Admin.APIService/Data/MenuSync.cs`、`MigrateHelper.cs`、`backend/src/Tools/ThirdNetVibe.Common/Data/MenuDef.cs`、`MenuSyncHelper.cs`、`MenuSyncResult.cs`、`backend/src/Service/ThirdNetVibe.Service.API/Data/ServiceMenuSync.cs`。
+  - **单一出处**：`backend-workflow/references/framework-and-template-catalog.md` 第 2 层新增小节「菜单对账（Data/）」——`MenuDef` 的位置参数与合成键约定（`*` / 权限串 / `dir:`+前缀 / `page:`+前缀）、`MenuSyncHelper.UpsertAsync` 的对账策略、Admin 的 `MenuSync` 与私有辅助 `Page(...)` / `Buttons(...)`、微服务的 `ServiceMenuSync.BuildDefinitions()`、启动时的执行顺序、页面 `Component` 与前端动态路由的关系，附一段可直接照写的代码示例。目录的 `permission_prefix` 有两个用途也写清了：除合成目录的 Key 外，角色管理里整目录授权会压缩成一条 `{目录前缀}:*`（依据 `Admin/ThirdNetVibe.Admin.APIService/Services/SysRoleService.cs`），所以页面权限前缀的首段要与所在目录一致。反向索引加两行。
+  - **各处改写并指向该出处**：`net-auth` 第 3 步换成代码示例（挂到已有目录 `dir:sys` 下的页面 + 按钮，另给新目录的写法），`references/rbac-flow.md` 同步；协调技能的后端阶段要点、派发示例（顺带把 `notice_id` 改成主键 `id`、日期改对）与「RBAC 桥接」的说明；`agents/backend-developer.md` 的硬约束、TodoWrite 步骤与返回约定；`net-api-developer/references/controller-service-examples.md` 的权限串登记说明。
+  - **流程补步**：`backend-workflow`「功能开发流程」加第 9 步「菜单定义」，「开发完成校验 → 流程合规」加一条勾选项，「代码规范速查」加一行；`references/di-pipeline-and-startup.md` 的 `InitializeDatabasesAsync` 说明补全启动顺序（迁移 → 菜单对账 → 默认配置对账 → 首次种子 → 枚举字典同步），`Program.cs` 示例补上模板自带的 `DisplayTimeZoneValidator.Validate`（依据 `Admin/ThirdNetVibe.Admin.APIService/Program.cs`，2026-11-30 起在模板源码里）；同一份 DI 参考另注明「10 步」是文档的编号约定，模板 `Startup.cs` 在心跳与业务服务之间还有三组内置后台任务、业务服务之后还有 App 认证相关的注册，新模块的 Service 加在 `// 业务服务层` 注释块里（依据 `Admin/ThirdNetVibe.Admin.APIService/Startup.cs`）；`references/project-spec-template.md`「授权策略」下补「菜单定义」小节（页面 + 列表 / 查询 / 新增 / 修改 / 删除五个按钮），API 清单示例的删除路由改为 `delete/{id}`。
+  - **审查规则**：`fullstack-review` 的「后端 8 件套」把「菜单数据」改为「菜单定义」，`references/scope-and-vcs.md` 的产物清单、`references/review-rules.md` 的 A4 加一条规则（菜单在 `BuildDefinitions()` 有定义、未手插库），「速查」加第 21 条（只插库没进定义 → Major）。
+- **测试底座与嵌套布局**（高）。`e2e/` 随 Admin 模板落在解决方案根（`backend/{ProjectName}.Admin/`，`.slnx` 所在目录），而插件十几处文档把它说成「项目根有 `e2e/`」；更实质的是底座在解决方案根下两层内自动识别前端工程，插件建项时前端在外面（`../../frontend/web`），`test-automation` 的 `detect` 直接阻断。依据：框架仓 `e2e-tests/env/target.mjs` 的 `resolveTarget()` 与 `target.json` 覆盖规则，插件 `skills/test-automation/scripts/e2e-orchestrator.mjs` 的 `findFrontendDirs`。
+  - **建项即接线**：`backend-workflow/references/project-creation.md` 由 7 步改为 8 步，新增第 8 步新建 `e2e/target.json`：只建管理后台写 `{ "webDir": "../../frontend/web" }`，另建了小程序再加 `"minigramDir": "../../frontend/minigram"`（仅在该目录存在时写——指向不存在的目录，`detect` 不拦、底座起环境时才报错）；模板本身不带这个文件；结构树补 `target.json`，并说明全栈布局下 `.mcp.json`、`.gitignore` 与两个前端工程不在解决方案根这棵树里。协调技能「创建步骤」加第 5 步，「目标目录布局」下用一段定义清楚「带测试底座」指什么。
+  - **术语统一**：协调技能、`backend-workflow`、`frontend-workflow`、`fullstack-review`、`thirdnet-template-upgrade`、`test-automation`、`e2e-test-index.md`、两个子代理、根 `CLAUDE.md`、`全栈开发手册.md`，一律说「Admin 解决方案根带测试底座」。`test-automation` 开头加「术语与位置」（命令里的 `<项目根>` 就是 Admin 解决方案根），排障表加两行（找不到前端目录 → 写 `target.json`；`E2E_*_DIR 指向的目录不存在` → 删掉指向不存在目录的项）。`thirdnet-template-upgrade`「升级后回归」加第 0 步：升级第一次把 `e2e/` 带进项目时先接线。
+  - **Stop 收尾门**：`hooks/hooks.json` 的测试门前置由「项目根下有 `e2e/`」改为「Admin 解决方案根（`.slnx` 所在目录）下有 `e2e/`，或项目里有 `testing/`」，`hooks.json` 的 description 与 `hooks/skill-gate.test.mjs` 的断言同步（断言同时钉住「不再出现旧说法」）。
+- **MCP 技能把两个库的内容写反**（中）。原文说框架库（`DefaultConnectionString`）里是用户 / 角色 / 菜单 / 部门 / 字典 / 配置 / 操作日志，业务库（`ConnectionString`）里「只有你自己的业务实体表」——实际相反。依据：`Admin/ThirdNetVibe.Admin.Database/DbContext/AdminDbContext.cs`（admin schema，`SysUsers` / `SysRoles` / `SysMenus` / `SysDepts` / `SysConfigs` / `SysDictTypes` / `SysOperLogs` / `ApiKeys` / `ApiServices` / 一组 App 表）、`Data/Migrations/ThirdNetDb/ThirdNetDbContextModelSnapshot.cs`（public schema 的 11 张表：应用信息、应用授权、框架应用角色、IP 黑白名单、访问日志及历史、权限目录、功能表、后台任务日志）、`Admin/ThirdNetVibe.Admin.APIService/appsettings.Development.json`（两个连接串指向同一个库，只是 schema 不同）。`thirdnet-mcp-setup/SKILL.md` 与 `references/mcp-deep-dive.md` 的两张表对调，选项说明与「何时暴露给 Claude」同步，并注明默认开发配置下两个连接串是同一个数据库。
+- **`.mcp.json` 的落点**（中）。原文固定写在解决方案根，理由是「也就是用户用 Claude Code 打开的那一层」——用协调技能建的全栈项目里，用户打开的是最外层，放解决方案根不会被加载。改为「写到用户打开 IDE 的那一层」（全栈布局是 `{项目根}/.mcp.json`，只做后端才是解决方案根），`.gitignore` 跟着放版本库根；`project-creation.md` 第 7 步、结构树与「忽略规则」同步。
+- **`vue-tsc --noEmit` 对 Web 工程是空跑**（中）。`fullstack-review` 的运行校验、`review-rules.md` 的 G 段与 `thirdnet-template-upgrade` 的验证命令都把它当类型检查。Web 工程的 `tsconfig.json` 是方案式（`files: []` + `references`），类型检查脚本是 `vue-tsc -b`；`--noEmit` 只适用于小程序工程。依据：框架仓 `frontend/web/package.json`、`frontend/web/tsconfig.json`、`frontend/minigram/package.json`。三处改为 `npm run type-check`，并写明两者的区别。
+- **日期时间格式**（中）。协调技能的派发示例与 `fullstack-review` 的类型对照把 `DateTime` 写成 ISO 8601，`api-typescript-spec` 的 Mock 示例用 ISO 串与 `toISOString()`。框架的 `DateTimeConverter` 输出本地时间 `yyyy-MM-dd HH:mm:ss`（`api-typescript-spec` 自己的类型规则一节早已写对）。三处改正；`review-rules.md` 的类型对照行补上日期格式。
+- **`--api-target` 的行为描述过期**（中）。原文说它「只替换 `vite.config.ts` 的兜底值、不会改变开发代理、重新安装并指定它无效」。脚手架 0.0.44 起占位符挪到了 override 的 `.env`，`--api-target` 的值写进生成项目的 `VITE_API_TARGET`，`vite.config.ts` 读它、自身不含占位符。依据：框架仓 `frontend/create-thirdnet-admin/overrides/.env`、`overrides/vite.config.ts`、`__tests__/override-env.test.js`、`bin/create.js`。`admin-template-setup/SKILL.md` 四处与 `references/frontend-template-structure.md` 的根目录树、占位符对照表、override 清单改正（5 个 override 文件：4 个带占位符，`vite.config.ts` 不带）。
+- **受保护视图清单漏了 `src/views/app/`**（中）。应用接入的 7 个页面是模板内置模块，`frontend-workflow` 的「模板功能代码保护」与校验清单、`review-rules.md` 的 B4 都只列了 `system/`、`api/`。依据：框架仓 `frontend/web/src/views/app/`（analytics / announcement / appitem / application / tag / track / user）。三处补上；`frontend-template-structure.md` 的页面清单补「应用接入页面」一表。
+- **`SaveChangesWithUniqueGuardAsync` 的归属矛盾**（低）。能力目录把它列在框架库 `ThirdNet.Vibe.WebAPI` 一节，`net-api-developer` 又正确地标为模板层。它是 Admin 模板自带的扩展，不在框架 NuGet 包里。依据：`Admin/ThirdNetVibe.Admin.APIService/Services/DbConcurrencyExtensions.cs`、`Admin/ThirdNetVibe.Admin.Database/EntityConfigurations/AuditPropertyExtensions.cs`、`backend/Template/ThirdNet.Admin.Template/ThirdNet.Admin.Template.csproj`（打包 `src/Admin/**` 与 `src/Tools/**`）、Service 模板包里没有这两个文件。能力目录把它移到第 2 层「业务层失效助手与模板扩展」，同层补 `ConfigureAuditFields()`；`net-efcore-developer` 三处与 `net-api-developer` 一处改归属，并注明 Service 微服务模板不带这两样、需要时拷贝文件并改命名空间。
+- **DTO 目录树与实际不符**（低）。`net-api-developer` 的目录树漏了 `DTOs/` 根下的 `ApiKey*Map.cs` / `ApiService*Map.cs`（12 个文件）、`DTOs/Auth/`、`DTOs/Framework/`，却列了并不存在的 `DTOs/Shared/`，还把 `UserItemMap.cs` 同时写在两个目录下；`Controllers/Cockpit|Third|Shared` 没标「按需新建」；一处注释说工具型 DTO 放 `DTOs/Shared/`，实际在 `DTOs/System/`。依据：框架仓 `Admin/ThirdNetVibe.Admin.APIService/DTOs/`、`Controllers/`、`Services/` 的实际目录。目录树按实际重写，存量位置说明改正。
+- **其余小项**（低）：
+  - 删除 `admin-template-setup` 的「依赖缺失提醒」——`echarts` 与 wangEditor 已在脚手架模板的 `package.json` 里（依据 `frontend/create-thirdnet-admin/template/package.json`）。
+  - `net-enum-dict` 的 Service 落点 `Services/{Endpoint}/` 改为 `Services/{Domain}/`，与 `net-api-developer` 的「Service 按业务域归档」一致。
+  - `api-typescript-spec` 构建模式表的 `build:proto` 行注明：只有参考工程带这个脚本，脚手架生成的项目没有（依据 `frontend/web/package.json` 与 `frontend/create-thirdnet-admin/template/package.json`）。
+  - `thirdnet-template-upgrade` 的验证命令：Web 的 `npm run build` 只做 `vite build`，不含类型检查，补一行 `npm run type-check`。
+  - `fullstack-review/references/review-rules.md`：DTO 与 Service 的命名规则带端段；「迁移仅在用户明确要求时创建」改为「迁移文件随实体变更创建，大表走 expand/contract」；URL 路由对照里详情是 `GET /{module}/{id}`、删除带 `/{id}`；后端文档路径改为生成项目的 `backend/{ProjectName}.Admin/`。
+  - `admin-template-setup` 参考代码表里 `e2e/` 的位置；`frontend-template-structure.md` 把只读的「权限查看」页从「查看与管理」改正。
+  - `admin-template-setup/references/frontend-template-structure.md` 的目录树补齐漏列的文件：`components/` 的 4 个组件（FileUpload、ModuleHelp、ResetPwdResultDialog、RichTextEditorCore）、`utils/` 的 5 个工具（download、image、password、passwordGen、redirect）、`router/constants.ts` 与 5 个页面级样式文件（依据框架仓 `frontend/web/src/` 各目录的实际文件）。
+
+### Added
+
+- **发版断言加一组「过期说法」**（`scripts/check-layout.mjs`，纯规则 `staleClaimErrors` 在 `check-layout-rules.mjs`，规则表 `STALE_CLAIM_RULES`）：七类这次纠正过的旧口径再写回去就 FAIL——手写 `INSERT INTO admin.t_sys_menu`、把菜单说成「数据配置」、不带否定地写 ISO 8601、不带否定也不带小程序 / 独立脚手架语境地写 `vue-tsc --noEmit`、`vite.config.ts` 里的代理占位符字面量、`Services/{Endpoint}/`、把 `e2e/` 说成在项目根。范围：`skills/` 下全部 `.md`（各级 `CHANGELOG.md` 与 `evals/` 除外）、`agents/*.md`、仓库根 `CLAUDE.md` / `README.md` / `全栈开发手册.md`、插件 `README.md`，以及 `hooks.json` 的 Stop 提示词（按解码后的段落逐行查）。同一行写明否定的可以提旧说法（豁免词逐条列在规则里），每条规则附带现行口径，改的人不用再翻别处。
+- **适用域声明**：`frontend-workflow` 与 `api-typescript-spec` 的 description 与正文开头各加一句「仅适用于 ThirdNet 模板生成的项目（工程根目录有 `.template-version.json`）或使用 ThirdNet.Vibe 框架的项目」——两者的描述原先没有 ThirdNet 限定，`当执行前端开发任务时必须使用` 这类触发语会在非 ThirdNet 项目里套用「仅 GET/POST」「必须用模板创建」等强制约定。
+
+### Changed
+
+- **框架仓文档**（`D:\Vibe\ThirdNet.AI\CLAUDE.md`，只动「插件系统」一章）：原内容还是 `thirdnet-backend`（10 个技能，含已合并的 `net-authentication` / `net-rbac` / `net-database-bulkcopy`）与 `thirdnet-frontend`（把 6 个外部技能算作内置）。重写为现行结构：`thirdnet-fullstack`（`tianbiai/thirdnet-dev`，25 个自有 + 6 个外部）、本仓模块与技能的对应表、钩子分 command 型与 prompt 型（后者仅 Claude Code 加载）、「框架侧改动时要同步的事」。
+- **插件仓文档**：根 `CLAUDE.md` 的断言范围与常用命令注释、三处「带测试底座」的说法；插件 `README.md` 的开发约定；`全栈开发手册.md` 3.4.3 对 `e2e/` 位置的说明；路线图 `docs/superpowers/plans/2026-12-14-followup-roadmap.md` 加 1.5「整体审查」一节、状态行、1.3 的 G / H 两项，批次 2 加「嵌套布局 + `target.json` 实跑」与两条修复的走查；交接文档 `docs/superpowers/specs/2026-12-12-e2e-handoff-plugin-and-template.md` 的模板仓改造清单登记 T8「测试底座直接识别嵌套布局」。
+
+### 测试
+
+- **提交前复核**（对照框架仓工作副本，把这轮写进技能的具体数字与几处没改过的说法再核一遍）：26 个 Manager 控制器（另 1 个基类 `AppManagerControllerBase`）+ 6 个 App 控制器；27 个 API 模块、5 个 store、13 个 composable；小程序 5 个契约模块、9 个页面；测试底座 84 个 spec、24 个测试目录，各目录的 spec 数与 `e2e-test-index.md` 逐项一致；脚手架 `create-thirdnet-admin` 0.0.44、`create-thirdnet-uniapp` 0.0.6，模板 0.0.71 / 0.0.62；`DateTimeConverter` 输出本地时间 `yyyy-MM-dd HH:mm:ss`（`backend/Library/ThirdNet.Vibe.Common/json/`）；权限目录表写的是框架库（`ThirdNetDatabaseHelper.InitializePermissionCatalogTableAsync`）；启动扩展方法名、`/health/ready`、开发端口 5000、compose 端口 15432 / 16379、种子账号 `admin / admin@2026`；底座本身不带 `target.json`，新建不会覆盖模板内容。复核改掉三处：① 我自己写错的一句——目录的 `permission_prefix` 并非「只用于合成 Key、与权限串无关」，整目录授权时会压缩成 `{目录前缀}:*`（能力目录、`net-auth`、spec 模板三处已更正）；② 建项第 8 步原先给的是一条带 `minigramDir` 的现成命令，容易被照抄进没有小程序的项目，改成按两种情形给文件内容；③ 前端结构参考的目录树漏了 10 个文件，已补齐。
+- **单元测试**：`skill-gate.test.mjs` 60 条、`check-layout.test.mjs` 20 → 24 条、`e2e-orchestrator.test.mjs` 21 条，共 105 条全过。新增的 4 条：过期说法的纯规则两条（七类各自命中并带行号；写明否定 / 小程序语境 / 独立脚手架的不算，读不到的来源跳过）、变异两条（往参考文档写回菜单的 INSERT 语句；另一次调用里对 Stop 提示词、子代理文档、根 `CLAUDE.md` 各做一处变异），变异用例均退出码 1 且报出路径与行号。Stop 收尾门那条既有用例的断言已随提示词同步。
+- **`node scripts/check-layout.mjs` 通过**：3.5.1 五处一致、自有技能计数 25、167 条 `.md` 链接目标均存在、「过期说法」扫 114 份文档 0 命中。
+- **过期说法规则对修复前的文本有效**：规则写好后先拿当前仓库试扫，报出两处没改到的 `vue-tsc --noEmit`——`thirdnet-digital-twin/SKILL.md`（独立脚手架的脚本，单一 tsconfig，`--noEmit` 在那里有效，给规则加了「独立脚手架」豁免）与一份带日期的评审记录（`evals/` 整体排除）。
+- **嵌套布局在临时骨架上验到「探测通过」**（系统临时目录，按插件布局搭：`Demo/backend/Demo.Admin/` 带空 csproj、`.template-version.json` 与一份 `e2e/`，`Demo/frontend/web/package.json` 依赖 `element-plus`；事后已删除）：
+  - 不写 `target.json`：`detect` 退出码 2，阻断项「没找到管理后台前端目录」。
+  - 写 `{ "webDir": "../../frontend/web" }`：`layout.web` 为 `../../frontend/web`，布局阻断消失（只剩「还没 npm install」）；底座的 `resolveTarget()` 把 `web.dir` 解析到解决方案根外面的 `Demo\frontend\web`，`minigram` 为 null。
+  - 加上指向不存在目录的 `minigramDir`：`detect` 不拦，`resolveTarget()` 抛 `E2E_MINIGRAM_DIR 指向的目录不存在`——所以文档写的是「目录存在才写」。
+  - 补上 `Demo/frontend/minigram/package.json`（依赖 `@dcloudio/uni-app`）后两项都写：两个目录都被识别。
+
+### 版本同步
+
+`plugin.json` 与 `marketplace.json` 条目 3.5.0 → 3.5.1；marketplace `metadata.version` 0.96.0 → 0.97.0；协调技能 frontmatter → 3.5.1；插件 `README.md` 版本行、仓库根 `README.md`（两处 + 清单版本 + `thirdnet-template-upgrade` 版本行）与根 `CLAUDE.md` 的版本引用同步。技能版本：`backend-workflow` 1.8.1、`net-api-developer` 1.6.2、`net-efcore-developer` 1.3.1、`net-auth` 1.2.1、`net-enum-dict` 1.2.1、`api-typescript-spec` 2.7.4、`admin-template-setup` 1.6.3、`frontend-workflow` 2.11.1、`fullstack-review` 1.8.2、`test-automation` 0.1.1、`thirdnet-mcp-setup` 0.1.2、`thirdnet-template-upgrade` 0.13.1。钩子数量与类型不变（2 prompt + 3 command），`--pre` 路由表与 `--post` 规则未改；Stop 提示词只改了测试门的前置一句。
+
+### 未验证
+
+- **两条高风险修复没有在真实会话里走查**：新会话里用「给通知管理加个模块」「跑一下 e2e」各走一遍，看菜单是否写进 `Data/MenuSync.cs` 的 `BuildDefinitions()`、建项时是否写了 `target.json`。记入路线图批次 2。
+- **`e2e/target.json` 只验到探测与目录解析**，没有真正起环境、跑用例。
+- **菜单代码示例没有编译**：`Page(...)` / `Buttons(...)` / 目录定义的参数按框架源码的签名逐个核对过，图标名取自前端 `utils/iconMap.ts`。
+- **`.mcp.json` 落点**依据的是 Claude Code 对项目级 `.mcp.json` 的既定行为（在打开的工程根加载），没有在真实项目里对比两个落点。
+- **Stop 收尾门**是 prompt 型钩子，ZCode 不加载；改后的提示词本版没有在 Claude Code 的真实会话里跑过。
+- **Admin 模板 0.0.71 尚未发布**（框架仓提交 `562a3ab`，2026-12-14 的说明；3.5.0 起挂账），`e2e/` 相关说明依据模板仓源码，发布后首次生成时才能端到端验证。
+- **框架仓只改了 `CLAUDE.md` 的「插件系统」一章**，其余文档没动；该文件「关键文件速查」里「5 个带占位符的品牌定制文件」现已不准（`vite.config.ts` 不带占位符），留给框架仓处理。
+- **3.5.0 的「未验证」本版没有推进**，仍见 3.5.0 条目。
+
+## 3.5.0 - 2026-12-14
+
+把建项流程对齐到现行模板，并补上发版护栏。起因是一轮只读排查（结论与后续批次见 `docs/superpowers/plans/2026-12-14-followup-roadmap.md`）：两仓交接文档里列的「插件相对模板的滞后点」还剩两条没修，对照模板仓源码确认它们现在是错的；动手时又发现同一处滞后还牵出了几条没人记录过的（重复的解决方案文件、微服务的生成位置与工程数、一条同源的审查规则、NuGet 源命令在 .NET 10 上直接失败）。这些都在用户第一次建项时就会碰到：向用户索要数据库凭据、跑多余的命令、目录里多出一份解决方案。
+
+依据是**实际生成**：把本机已发布的 Admin 0.0.70 与 Service 0.0.62 模板包装进隔离的模板 hive，在临时目录里按新旧流程各生成了一遍，下面的目录树、引用关系与命令结果都核过。没有编译、没有起容器、没有启动服务（见「未验证」）。
+
+### Fixed
+
+- **Admin 建项流程**（`backend-workflow` 1.7.0 → 1.8.0；协调技能 3.5.0）：`references/project-creation.md` 由 8 步改为 7 步。
+  - 不再让用户手填连接串、不再执行 `dotnet ef database update`。Admin 模板 0.0.68 起随包带可用的开发配置，启动时自动迁移、对账、播种——现在是 `docker compose up -d` → `dotnet run`，就绪标志 `GET http://localhost:5000/health/ready` 返回 200，种子账号 `admin / admin@2026` 首次登录强制改密。
+  - 不再手动建解决方案。Admin 模板 0.0.60 起自带 `{ProjectName}.slnx`（Admin / Tools 两个文件夹共 4 个工程）；原步骤 4 的 `dotnet new sln -n {ProjectName}.Admin` 实际生成后目录里会有两份解决方案（已复现）。改为进入解决方案根后 `dotnet sln list` 核对。
+  - 新增「配置口径」：`appsettings.json` 的占位串原样列出并说明**本地开发不用改**，只有连自己的数据库或生产部署时才动配置；生产占位串未替换会被拒绝启动（`PhoneCipher.Configure`、`HelpPage.Url`）。`backend-workflow/SKILL.md` 的两处警示与协调技能「创建步骤」第 2 步同步改写。
+  - 新增「忽略规则」：模板不带解决方案根的 `.gitignore`，工程里没有就建一份，至少忽略 `appsettings.Development.json` 与 `.mcp.json`。
+  - 模板版本低于 0.0.68 时写明先把模板升到最新，不退回旧做法。
+  - 生成结果的结构树按 0.0.70 实际产物重写（含 `.template-version.json`、`docker-compose.yml`、`README.md`、`.vscode/`、`e2e/`）。
+- **NuGet 源命令**（`backend-workflow/references/internal-registry.md`）：`dotnet nuget add source` 补上 `--allow-insecure-connections`。源是 HTTP，.NET 10 SDK 下不带这个开关直接报「NuGet 需要 HTTPS 源」（SDK 10.0.301 实测：不带开关失败，带上成功并在 NuGet.Config 里写入 `allowInsecureConnections="True"`）。
+- **微服务创建**（`net-microservice-generator` 1.2.3 → 1.3.0）：按 Service 模板 0.0.62 实际生成结果重写「创建微服务」到「生成后校验」四节。
+  - **生成位置**：在 Admin 解决方案根内（`backend/{ProjectName}.Admin/`，与 `.slnx`、`Admin/` 同级），不是在 `backend/` 下；前提补上「Admin 已启动过一次」。
+  - **目录层级与工程数**：实例根下是两层（`{ServiceName}/{ServiceName}.API`、`.Database`），原写法多了一层；微服务自带 Common / Cache 副本（`Tools/{ServiceName}.Common|Cache`，命名空间仍是 `{ProjectName}.Common.*`、`{ProjectName}.Cache.*`），共 4 个工程，全部加进 Admin 的解决方案，加完 `dotnet sln list` 是 8 个工程。概述图与结构树重写，说明 API 工程引用的是自带副本而不是 Admin 工程的 Common / Cache。
+  - **删掉「生成后校验与修复」里的修复 A / B**。它们来自 11 月的模板缺陷（API 工程把 Tools 引用写死成 Admin 的、残留 bare `ThirdNetVibe.`）；现行模板已修——实际生成的 csproj 引用 `..\..\Tools\{ServiceName}.Cache` 与 `{ServiceName}.Common`，在标准布局下路径正确，生成文件里没有残留字面量。替换为一段 `dotnet build` 校验与一段「旧缺陷已不存在，不要再做手工修补」的说明。
+  - **迁移命令**：路径按两层改准；`database update` 只保留显式回滚一种用法，与 `net-efcore-developer` 一致（启动时自动应用）。
+  - **连接字符串配置**：补「开发配置随模板就绪」——与 Admin 同库、同 Redis db、同一对 JWT 密钥，监听 `:5001`；容器只在共享根起。
+  - `references/appsettings-management.md`：「`appsettings.Development.json` 已加入 .gitignore」不成立，改为「模板不带 `.gitignore`，忽略规则要自己加」；「克隆后需手动创建开发配置」改为模板随包下发（附生成项目的实际取值口径）；「新成员入职」第 3–5 步相应改写。
+- **审查规则**（`fullstack-review` 1.8.0 → 1.8.1）：`review-rules.md` A6 那条「Service 微服务引用 Admin.Common + Admin.Cache，`.csproj` 有两条 ProjectReference」与现行模板相反，照它审查会把正确结构判成问题。改为：生成在 Admin 解决方案根内、两层、引用自带的两个 Tools 副本与 Database（三条 ProjectReference）、4 个工程都在解决方案里。
+- **`thirdnet-mcp-setup`（0.1.0 → 0.1.1）**：「由 `backend-workflow` 脚手架步骤 8 默认调用」改为不依赖步骤编号的说法并链接到 `project-creation.md`；「占位值识别」补上「Admin 模板 0.0.68 起随包下发开发配置，先读的 `appsettings.Development.json` 才是拿连接串的地方」；`gitignored` 的说法改为「不入库」。
+- **三处发版断言没拦住的现存问题**：`marketplace.json` 的 thirdnet-fullstack 条目里 `category` 与 `strict` 各重复一次（`JSON.parse` 只保留最后一个，不报错也看不出来）；仓库根 `README.md` 把 `thirdnet-template-upgrade` 写成 v0.12.1（实际 0.13.0）；根 `README.md` 仍写「Redis 三层缓存（CacheManager、RedisHandler、View）」，改为缓存域按 Reader / Remove / Query 三区域组织（2.55.4 已在 `CLAUDE.md` 更正过这个术语）。
+
+### Added
+
+- **发版断言加四组**（`scripts/check-layout.mjs`，纯规则在 `check-layout-rules.mjs`）：
+  - **JSON 无重复键**：`marketplace.json`、各本地插件的 `plugin.json` 与 `hooks/hooks.json`。自己做词法扫描，不依赖解析器；字符串里的花括号、转义引号不会被当成结构。
+  - **技能入口的 `name` 等于目录名**：两端都按目录名登记技能，不一致时钩子路由、Read 拦截名单与文档里的调用名会对不上。
+  - **指向 `.md` 的相对链接目标存在**：范围是各技能的 `SKILL.md` 与 `references/`，代码块围栏内不算。只查 `.md`——文档模板里给生成文档用的占位写法（`[截图](images/...)`、`[链接](url)`）不是插件内的引用。扫出现存的 10 条「失效」全是这类占位，没有真坏链。
+  - **仓库根 `README.md` 的「### 技能名 (vX.Y.Z)」与该技能版本一致**。
+- **Token 分析的 GLM-5.4 窗口映射**（`token-usage-analysis` 1.4.1 → 1.4.2）：`MODEL_WINDOWS` 加 `glm-5.4`（1,000,000，按官方模型卡 `docs.z.ai/guides/llm/glm-5.4`）。此前未映射，窗口类五项检查全部降级为「不可得」。报告的「上下文窗口」一行加来源说明：取自模型映射表的标称上限、客户端实际的自动压缩阈值可能更低、可用 `--window N` 覆盖；`--window` 指定时注明。`SKILL.md` 注意事项补一条。
+- **后续开发路线图** `docs/superpowers/plans/2026-12-14-followup-roadmap.md`：排查结论、五个批次、待定夺的旧遗留，作为插件仓后续工作的进度表。
+
+### Changed
+
+- 文档：根 `CLAUDE.md` 的发版断言范围与常用命令注释同步；插件 `README.md` 的前置条件补 Docker（模板自带的本地环境靠它起）与 HTTP 源的开关；`docs/superpowers/specs/2026-11-28-external-skill-reference-design.md` 与 `2026-12-12-e2e-handoff-plugin-and-template.md` 更新状态行（见下）。
+
+### 旧事项闭环
+
+- **3.2.0 留给模板仓的三项**：① uniapp 脚手架登记改密页——模板仓 `create-thirdnet-uniapp` 0.0.6 的 `overrides/src/pages.json` 已登记 `pages/password/index`；② admin 脚手架适配器改正则版——模板仓 `create-thirdnet-admin` 0.0.44 的 `template/src/api/adapter.web.ts` 已是正则版。两项核的是模板仓源码工作副本，不是已发布的 npm 包。③ 框架库守卫是否已随版本发布——未核对，记入路线图。
+- **3.3.0 的 ZCode 线上回归**：通过。2026-12-14 在 ZCode 会话里 Read 插件缓存内的自有技能 `SKILL.md`，被拦截且原因全文可见；Read 其他插件的技能放行（验证时本机缓存正是 3.3.0）。
+- **3.0.0 设计文档的 Task 8（外部技能安装验证）**：关闭。本机 ZCode 与 Claude Code 的插件缓存里都已有 6 个外部技能条目，ZCode 会话的技能列表里也能调到；没有另做「编辑前端代码、合规门放行」的端到端实测。
+- **多 `--grep` 拼接的疑虑**（排查时怀疑编排器用 `|` 拼接会被 cmd 吃掉）：排除。底座改为不经 shell 启动 Playwright 的提交早于套件随模板下发，带 `e2e/` 的模板都含这处修复。
+
+### 测试
+
+- **单元测试**：`skill-gate.test.mjs` 60 条、`check-layout.test.mjs` 10 → 20 条、`e2e-orchestrator.test.mjs` 21 条，共 101 条全过。新增的 10 条：JSON 重复键（无重复、同名键在不同对象、数组与嵌套、字符串里的结构）与脚本变异（清单里写重一个键）；技能入口 `name` 与目录名不一致；Markdown 链接的取值范围（`.md`、围栏、外部地址、锚点、占位）；删掉一个被链接的参考文件（同技能内与跨技能的引用都报出）；根 README 技能版本行（纯规则 + 变异）。`node scripts/check-layout.mjs` 通过（3.5.0 五处一致、自有技能计数 25、165 条 `.md` 链接目标均存在）。
+- **重复键检测对真实缺陷有效**：拿修复前的 `marketplace.json` 文本喂给 `duplicateJsonKeys`，报出 `plugins[].category` 与 `plugins[].strict`。
+- **实际生成**（隔离 hive + 临时目录，没有动平时用的模板安装，事后已删除）：
+  - Admin 0.0.70，`dotnet new thirdnet-admin -n Smoke -o Smoke.Admin`：根目录是 `.template-version.json`（0.0.70）、`.vscode/`、`Admin/`、`README.md`、`Smoke.slnx`、`Tools/`、`docker-compose.yml`；`Smoke.slnx` 含 Admin / Tools 两个文件夹共 4 个工程。没有 `e2e/`（0.0.71 起才有）、没有 `.gitignore`。
+  - 按旧步骤 4 再执行 `dotnet new sln -n Smoke.Admin`：目录里出现 `Smoke.Admin.slnx` 与 `Smoke.slnx` 两份。
+  - Service 0.0.62，在 Admin 解决方案根内 `dotnet new thirdnet-service -n Smoke.OrderService`：`Smoke.OrderService/` 下是 `.template-version.json`、`.vscode/`、`README.md`、`Smoke.OrderService.API/`、`Smoke.OrderService.Database/`；`Tools/` 下多出 `Smoke.OrderService.Common/`、`Smoke.OrderService.Cache/`。`dotnet sln add` 四个工程后 `dotnet sln list` 是 8 个。API 工程三条 ProjectReference：`..\..\Tools\Smoke.OrderService.Cache`、`..\..\Tools\Smoke.OrderService.Common`、`..\Smoke.OrderService.Database`。生成文件里没有 bare `ThirdNetVibe.`。开发配置监听 `:5001`，连接串指向 15432 的本地库。
+  - 同一个 Service 模板在 `backend/` 下（插件原来的做法）也生成了一次：`Tools/` 落到 Admin 工程根之外。
+  - 两个包的条目清单（`unzip -l`）与上述一致。
+- **NuGet 源命令**：在临时配置文件上（`--configfile`）实测两种情形，见「Fixed」。
+- **Token 脚本**：`py_compile` 通过；本机 GLM-5.4 会话实跑，窗口显示 1,000,000 并带来源说明，窗口类检查有判定；`--window 200000` 时来源说明为「`--window` 指定」；`--source claude` 路径同样。
+
+### 版本同步
+
+`plugin.json` 与 `marketplace.json` 条目 3.4.0 → 3.5.0；marketplace `metadata.version` 0.95.0 → 0.96.0；协调技能 frontmatter → 3.5.0；插件 `README.md` 版本行、仓库根 `README.md`（两处）与根 `CLAUDE.md` 的版本引用同步。技能版本：`backend-workflow` 1.8.0、`net-microservice-generator` 1.3.0、`fullstack-review` 1.8.1、`thirdnet-mcp-setup` 0.1.1、`token-usage-analysis` 1.4.2。钩子数量与类型不变（2 prompt + 3 command），`--pre` 路由表与 `--post` 规则未改。
+
+### 未验证
+
+- **新的建项流程没有端到端实跑**：没有执行 `docker compose up -d`、没有 `dotnet run`、没有看 `health/ready`。依据是模板仓文档、已发布包的内容与实际生成的文件。首次端到端实跑排在线路图的批次 2。
+- **微服务创建后没有编译、没有启动**：`dotnet build` 与「8 个工程」之外的结论（如 `:5001/health/ready`）来自模板 README。
+- **Admin 0.0.71 的包没有核**：本机只有 0.0.70，结构树里 `e2e/` 一行依据模板仓源码（打包清单）与 3.4.0 的记录。
+- **GLM-5.4 的 1M 是官方模型卡的标称上限**，没有核对客户端实际的自动压缩阈值；GLM-5.3 没查到可靠的官方数值，未收录。
+- **3.4.0 的四条「未验证」本版没有推进**（本机两端的插件缓存仍是 3.3.0），仍见 3.4.0 条目。
+
 ## 3.4.0 - 2026-12-13
 
 把测试接进开发流程，并新增测试编排技能 `test-automation`。背景：模板仓从 Admin 模板 0.0.71 起随模板下发测试底座 `e2e/`（TypeScript + Playwright：框架内置模块的全栈回归用例 + 页面对象 + 夹具 + 隔离环境脚本，以及项目自维护的 `e2e/business/`），模板生成的项目可以一键跑全栈回归。插件此前只有面向非 ThirdNet 项目的 Python 套件生成器，全栈流程止于「前端切到真实 API」，审查规则还写着「生成项目不分发这些测试」，收尾门也不查测试。本版按两仓联合方案的 P1 ~ P6 补齐：插件只写编排与流程、不留底座副本，两仓靠随包下发的 `e2e/README.md` 对齐。P2、P3 的内容已随 `adf16ea`、`c78eb87` 提交，技能版本号在本条一并同步。

@@ -53,7 +53,7 @@
 |------|------|------------|------|--------|------|
 | POST | `/api/manager/[module]/[resource]/create` | `[Resource]ManagerController` | 创建资源 | P0 | ✅ |
 | POST | `/api/manager/[module]/[resource]/update` | `[Resource]ManagerController` | 更新资源 | P0 | ✅ |
-| POST | `/api/manager/[module]/[resource]/delete` | `[Resource]ManagerController` | 删除资源 | P0 | ✅ |
+| POST | `/api/manager/[module]/[resource]/delete/{id}` | `[Resource]ManagerController` | 删除资源 | P0 | ✅ |
 | GET | `/api/manager/[module]/[resource]/{id}` | `[Resource]ManagerController` | 获取资源 | P0 | ✅ |
 
 ### 数据模型
@@ -77,6 +77,21 @@
 ### 授权策略
 
 使用 ThirdNet 框架自定义授权（`[PermissionAuthorize]`）。
+
+### 菜单定义
+
+菜单是代码定义、启动时自动对账入库（不手插 `t_sys_menu`）。新模块的菜单在 spec 里列清，实现时写进 `Admin/{ProjectName}.Admin.APIService/Data/MenuSync.cs` 的 `BuildDefinitions()`（页面 `Page(...)`、按钮 `Buttons(...)`，写法见 `net-auth`「新增权限保护模块的步骤」）：
+
+| 层级 | 名称 | 父级 | 路由 / 组件 | 权限串 |
+|------|------|------|-------------|--------|
+| 页面 | [资源管理] | [系统管理（`dir:sys`）] | `[resource]` / `[resource]/index` | （页面自身不设权限串，列表权限由下方「列表」按钮承载） |
+| 按钮 | 列表 | [资源管理] | — | `sys:[resource]:list` |
+| 按钮 | 查询 | [资源管理] | — | `sys:[resource]:query` |
+| 按钮 | 新增 | [资源管理] | — | `sys:[resource]:add` |
+| 按钮 | 修改 | [资源管理] | — | `sys:[resource]:edit` |
+| 按钮 | 删除 | [资源管理] | — | `sys:[resource]:remove` |
+
+> 页面权限前缀的首段跟所在目录走：挂「系统管理」（`dir:sys`）下是 `sys:[resource]:*`；另起业务目录（如 `dir:biz`）才是 `biz:[resource]:*`——整目录授权会压缩成 `{目录前缀}:*`，首段对不上要靠兜底逻辑补。
 
 ### 安全防护
 

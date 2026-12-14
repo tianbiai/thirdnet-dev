@@ -2,6 +2,7 @@
 
 - 日期：2026-12-12
 - 状态：阶段性成果交接，供两个仓库**同时**改造升级使用
+- 2026-12-14 更新：插件侧的 P1–P6 已随 thirdnet-fullstack 3.4.0 实施（见插件 CHANGELOG 3.4.0），第 1 节需求表里的「待做」与第 3.3 节的滞后点不再反映现状。本文档之后只作决策依据与证据索引，进度看 [后续开发路线图](../plans/2026-12-14-followup-roadmap.md)。
 - 涉及仓库：`D:\Vibe\thirdnet-dev`（插件仓 thirdnet-fullstack）、`D:\Vibe\ThirdNet.AI`（模板仓）
 - 基线：模板仓 `main@7198c96`（2026-12-11，工作区干净）；插件仓 `main@275384a`（thirdnet-fullstack 3.3.0）
 - 本文档性质：需求、已定决策、已核验事实、实测数据、两仓各自的改造清单与接口契约
@@ -210,6 +211,12 @@ node env/generated-env.mjs run --project-root <生成项目根> [--with-service]
 - `azure-pipelines.yml` 新增 job `e2e-generated`：checkout → .NET 10 + Node 22 → `npm ci` → `npx playwright install --with-deps chromium` → 临时目录生成项目（本地 pack 的模板 + nuget.config 双源）→ `generated-env.mjs run` → 发布 HTML 报告 + results.json + meta.json + 环境日志（成败都发）。
 - **第 0 步是连通性 spike**：微软托管 ubuntu-latest 能否直连外网 NuGet 源 `61.164.57.61:8088`（HTTP）与 npm 源 `61.164.57.61:14873`，先发试验 branch 手工触发验证；不通则回退自托管代理。
 - 观察期 → 阻塞的切换条件沿用 12-02 设计的既定策略（连续 5 次结果一致）。
+
+### T8. 测试底座直接识别嵌套布局（2026-12-14 登记）
+
+- **现状**：底座（`e2e/env/target.mjs` 的 `resolveTarget()` 与插件编排器的 `detect`）在项目模式下只在解决方案根下两层内自动识别前端工程。插件强制全栈用嵌套布局——后端在 `backend/{ProjectName}.Admin/`，前端在 `frontend/web/` 与 `frontend/minigram/`，落在解决方案根**外面**两层，自动识别够不着，`detect` 报「没找到管理后台前端目录」。
+- **插件侧权宜（thirdnet-fullstack 3.5.1 已做）**：建项时在 `e2e/target.json` 写 `{ "webDir": "../../frontend/web", "minigramDir": "../../frontend/minigram" }`（后者仅在该目录存在时写，否则起环境时报目录不存在）。已在临时骨架上验到 `detect` 通过、`resolveTarget` 能解析到根外目录；没有真正起环境跑用例。
+- **模板侧建议**：让底座直接认得这种布局，插件就不必写 `target.json`。两种做法择一——① `resolveTarget()` 的自动识别增加一条回退：解决方案根往上两层有 `frontend/web`（依赖 `element-plus`）、`frontend/minigram`（依赖 `@dcloudio/uni-app`）时自动采用；② 模板随包直接下发一份 `e2e/target.json`。做法 ① 要同步改插件的 `skills/test-automation/scripts/e2e-orchestrator.mjs`（`findFrontendDirs`）。模板侧做完任一种后，把插件里的 `target.json` 指引降级为「布局特殊时才写」。
 
 ---
 

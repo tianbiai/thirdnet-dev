@@ -19,9 +19,9 @@
 ```
 frontend/web/
 ├── index.html              # SPA 入口 HTML（品牌名称已替换）
-├── package.json            # 项目名称已替换为实际品牌名
-├── vite.config.ts          # API 代理目标已替换；生产构建经 mockDataStripPlugin 剥离 Mock 数据
-├── .env                    # 共享默认值：VITE_MOCK_ENABLED（默认 false 连真实 API；设 true 走 Mock）/ VITE_API_BASE_URL / VITE_AUTH_CLIENT_ID / VITE_API_TARGET / VITE_LOGIN_SCOPE
+├── package.json            # override 文件：项目名称已替换
+├── vite.config.ts          # override 文件：开发端口 3000，代理 target 读 .env 的 VITE_API_TARGET；生产构建经 mockDataStripPlugin 剥离 Mock 数据
+├── .env                    # override 文件，共享默认值：VITE_MOCK_ENABLED（默认 false 连真实 API；设 true 走 Mock）/ VITE_API_BASE_URL / VITE_AUTH_CLIENT_ID / VITE_API_TARGET（--api-target 写入）/ VITE_LOGIN_SCOPE
 ├── .env.production         # 生产构建覆盖项
 ├── .env.local              # 本地覆盖（不入库），如 VITE_MOCK_ENABLED
 ├── tsconfig.json
@@ -70,11 +70,15 @@ src/
 │   ├── TagsView.vue        # 标签页导航
 │   └── components/         # 布局子组件（修改密码/个人资料/设置面板）
 │
-├── components/             # 公共组件
-│   ├── HelpBubble.vue      # 帮助气泡（演示模式专用）
+├── components/             # 公共组件（10 个，以模板实际为准）
+│   ├── HelpBubble.vue      # 帮助气泡（演示模式专用，给开发人员看）
+│   ├── ModuleHelp.vue      # 模块帮助气泡（非 Mock 模式渲染，给后台使用者讲模块用途与场景）
 │   ├── IconSelect.vue      # 图标选择器
 │   ├── PaginationBar.vue   # 统一分页栏（CRUD 列表必用，禁用 el-pagination）
-│   ├── RichTextEditor.vue  # 富文本编辑器（wangEditor-next 封装；运营文案等 HTML 字段用）
+│   ├── RichTextEditor.vue  # 富文本编辑器（wangEditor-next 封装；运营文案等 HTML 字段用；内部异步加载 RichTextEditorCore）
+│   ├── RichTextEditorCore.vue  # 富文本核心（只经 RichTextEditor 加载，不要直接引用）
+│   ├── FileUpload.vue      # 文件 / 图片上传（封装 el-upload，经 fileApi 上传，v-model 绑定返回的 url）
+│   ├── ResetPwdResultDialog.vue  # 重置密码结果弹层（新密码一次性展示 + 一键复制，关闭即焚毁）
 │   ├── TableEmpty.vue      # 表格空状态
 │   └── TableSkeleton.vue   # 表格骨架屏
 │
@@ -102,7 +106,8 @@ src/
 │
 ├── router/                 # 路由配置
 │   ├── index.ts            # 路由实例 + 导航守卫
-│   └── dynamic.ts          # 动态路由生成（菜单树 → 路由）
+│   ├── dynamic.ts          # 动态路由生成（菜单树 → 路由）
+│   └── constants.ts        # 路由路径常量（不 import vue-router，供登录页等与守卫共用落点路径）
 │
 ├── config/                 # 配置文件
 │   ├── index.ts            # 应用配置（MOCK_ENABLED、API_BASE_URL、AUTH_CLIENT_ID、LOGIN_SCOPE）
@@ -118,6 +123,7 @@ src/
 ├── styles/                 # 样式文件
 │   ├── index.scss           # 主样式表（Element Plus 主题覆盖 + 布局）
 │   ├── _mixins.scss         # SCSS 混入
+│   ├── login.scss / navbar.scss / sidebar.scss / tags-view.scss / welcome.scss   # 登录页、顶栏、侧边栏、标签栏、首页的页面级样式
 │   ├── themes.ts            # 主题配置
 │   └── variables.css        # CSS 自定义属性
 │
@@ -132,15 +138,20 @@ src/
 │   ├── richText.ts          # 富文本工具（运营文案纯文本 ↔ HTML 转换与规整）
 │   ├── confirm.ts           # 确认对话框封装
 │   ├── debounce.ts          # 防抖
-│   ├── format.ts            # 格式化（日期、数字）
-│   ├── iconMap.ts           # 图标名称映射
+│   ├── format.ts            # 格式化（日期、数字；后端时间串是 yyyy-MM-dd HH:mm:ss，formatDateTime 直接截取前 16 位）
+│   ├── iconMap.ts           # 图标名称映射（后端菜单定义里的 icon 取这里的键名）
 │   ├── menuPath.ts          # 菜单路径工具
 │   ├── permission.ts        # 权限匹配（通配符支持）
 │   ├── sensitiveMask.ts     # 敏感载荷展示前掩码（令牌 / 密钥 / Authorization 头）
 │   ├── token.ts             # Token 存储（sessionStorage，降低 XSS 跨标签页窃取风险）
 │   ├── tree.ts              # 树形数据工具
 │   ├── validators.ts        # 表单验证规则
-│   └── componentModules.ts  # 动态组件加载
+│   ├── componentModules.ts  # 动态组件加载
+│   ├── download.ts          # 文件下载（Blob 落盘，纯原生 <a download>）
+│   ├── image.ts             # imgproxy 图片变体 URL 构造（?type=thumb/medium/large）
+│   ├── password.ts          # 随机密码生成（App 用户页口径）
+│   ├── passwordGen.ts       # 随机默认密码生成（用户管理页口径；与 password.ts 字母表不同，不可互相替换）
+│   └── redirect.ts          # 重定向路径安全校验（防开放重定向）
 │
 └── types/                  # 全局类型定义
 ```
@@ -159,7 +170,7 @@ src/
 | 配置管理 | `system/config/` | 系统参数配置 CRUD |
 | 操作日志 | `system/oper-log/` | 操作日志查询（只读） |
 | 缓存管理 | `system/cache/` | 缓存查看与清理 |
-| 权限管理 | `system/permission/` | 权限码查看与管理 |
+| 权限查看 | `system/permission/` | 权限码查看（只读；由服务启动时自动同步到权限目录） |
 | API Key | `system/api-key/` | API 密钥 CRUD、查看密钥 |
 
 ### API 管理页面（views/api/）
@@ -173,6 +184,20 @@ src/
 | IP 白名单 | `api/whitelist/` | IP 白名单管理 |
 | 角色权限 | `api/role/` | API 角色权限分配 |
 | 访问日志 | `api/visit-log/` | API 访问日志查询 |
+
+### 应用接入页面（views/app/）
+
+模板内置模块，与 `system/`、`api/` 同样受保护（业务逻辑不可改）。页面路由由后端菜单定义（`dir:app`「应用接入」）生成。
+
+| 页面 | 路径 | 功能 |
+|------|------|------|
+| 客户端应用 | `app/application/` | App 应用管理（含富文本字段用法，是「应用接入类页面」的标准参考实现） |
+| App 用户 | `app/user/` | App 用户管理、标签与部门设置 |
+| 身份标签 | `app/tag/` | 应用标签管理 |
+| 门户应用 | `app/appitem/` | 门户应用管理 |
+| 公告 | `app/announcement/` | 运营文案 / 公告管理 |
+| 数据分析 | `app/analytics/` | 埋点数据分析（图表） |
+| 埋点明细 | `app/track/` | 埋点事件明细查询 |
 
 ### 其他页面
 
@@ -246,7 +271,7 @@ src/
 
 ## Override 文件机制
 
-模板安装时，以下 4 个文件包含品牌占位符，由 `create.js` 在创建项目时替换为用户指定的实际值。
+脚手架（`create-thirdnet-admin`，0.0.44 起）用 5 个 override 文件覆盖模板里的同名文件；其中 4 个含占位符，由 `create.js` 在创建项目时替换为用户指定的实际值。
 
 ### 占位符对照表
 
@@ -255,17 +280,18 @@ src/
 | `__BRAND_NAME__` | `--brand` | `ThirdNet` | 品牌名称，出现在登录页、侧边栏、导航栏、欢迎页、HTML 标题 |
 | `__BRAND_INITIAL__` | `--initial` | `T` | 品牌首字母，显示在 Logo 图标方块内（导航栏和侧边栏） |
 | `__BRAND_ABBR__` | `--abbr` | `TN` | 品牌缩写，侧边栏折叠时显示 |
-| `__API_PROXY_TARGET__` | `--api-target` | `http://localhost:5000` | Vite 开发服务器 API 代理的兜底目标地址（`.env` 的 `VITE_API_TARGET` 优先） |
+| `__API_PROXY_TARGET__` | `--api-target` | `http://localhost:5000` | 开发代理目标地址，写入 `.env` 的 `VITE_API_TARGET`；`vite.config.ts` 的代理 target 读这个环境变量（为空才回退 `http://localhost:5000`） |
 | `__PROJECT_NAME__` | 位置参数（项目名） | — | npm 包名，写入 package.json |
 
 ### Override 文件清单
 
-| 模板中的 Override 文件 | 替换的原始文件 | 包含的占位符 |
+| Override 文件 | 覆盖的模板文件 | 包含的占位符 / 作用 |
 |------------------------|---------------|-------------|
 | `overrides/package.json.tmpl` | `web/package.json` | `__PROJECT_NAME__` |
 | `overrides/index.html` | `web/index.html` | `__BRAND_NAME__` |
-| `overrides/vite.config.ts` | `web/vite.config.ts` | `__API_PROXY_TARGET__` |
 | `overrides/src/config/brand.ts` | `web/src/config/brand.ts` | `__BRAND_NAME__`、`__BRAND_INITIAL__`、`__BRAND_ABBR__` |
+| `overrides/.env` | `web/.env` | `__API_PROXY_TARGET__`（0.0.44 起占位符从 `vite.config.ts` 挪到这里——原先 `.env` 里的值非空，代理占位符永远轮不到，`--api-target` 静默失效） |
+| `overrides/vite.config.ts` | `web/vite.config.ts` | 不含占位符：开发端口改为 3000，代理 target 读 `env.VITE_API_TARGET` |
 
 ### 品牌常量在应用中的使用
 

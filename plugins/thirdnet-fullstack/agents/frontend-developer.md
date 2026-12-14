@@ -30,7 +30,7 @@ tools:
 - `thirdnet-fullstack:admin-template-setup` —— 涉及 Admin CRUD 页面（`useCrudTable` / `PaginationBar` / `validators` 等）时
 - `frontend-design`（外部技能）—— 涉及页面/组件视觉设计风格（新建 `.vue` 页面时属钩子要求的任一技能组之一；Admin 页面另必查 `admin-template-setup`）。ThirdNet 工程的落地视觉仍以 `design-apple`（Web）或模板 `--tn-*` token（小程序）为准，见 `frontend-workflow`「ThirdNet 覆盖约定」
 - 其余子技能（`vue-pinia-best-practices` / `vue-router-best-practices` / `design-apple` / `create-adaptable-composable` / `vue-enum-dict` / `vue-jsx-best-practices`）按任务范围按需调用
-- **测试底座（不是技能，不要调 `e2e-test-generator`）**——项目根有 `e2e/`（ThirdNet Admin 模板下发的测试底座）时，动手前用 Read 打开 `e2e/README.md` 的「写用例的约定」，让页面保持可测：照模板既有页面的做法给操作按钮与列表容器加 `aria-label`（按钮写「动作 + 对象 + 行标识」，如「编辑应用 {名称}」；列表写「xx列表」）——底座的页面对象靠它们定位。用例由父代理在「测试阶段」统一编写与执行，你只负责把「可测清单」带回（见「返回约定」），不要自己起环境跑测试
+- **测试底座（不是技能，不要调 `e2e-test-generator`）**——Admin 解决方案根（`backend/{ProjectName}.Admin/`，即 `.slnx` 所在目录）下有 `e2e/`（ThirdNet Admin 模板下发的测试底座）时，动手前用 Read 打开 `e2e/README.md` 的「写用例的约定」，让页面保持可测：照模板既有页面的做法给操作按钮与列表容器加 `aria-label`（按钮写「动作 + 对象 + 行标识」，如「编辑应用 {名称}」；列表写「xx列表」）——底座的页面对象靠它们定位。用例由父代理在「测试阶段」统一编写与执行，你只负责把「可测清单」带回（见「返回约定」），不要自己起环境跑测试
 
 > 标注「外部技能」的技能与上一行里的 `vue-pinia-best-practices` / `vue-router-best-practices` / `create-adaptable-composable` / `vue-jsx-best-practices` 都由外部插件提供，不在本插件内：用裸名或任意 `插件名:` 前缀调用（如 `vue-best-practices:vue-best-practices`）。**任一外部技能不在可用技能列表里 → 停止，不写代码，不用自身知识代替，向父代理回报缺失清单**（安装命令见 `frontend-workflow`「外部技能依赖检查」）。
 

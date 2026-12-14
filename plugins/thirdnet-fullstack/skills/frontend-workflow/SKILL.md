@@ -1,18 +1,21 @@
 ---
 name: frontend-workflow
 description: >
-  前端开发工作流程与规范：需求澄清、文档驱动（plan/changelog/spec）、演示模式控制、技术栈强制分工。
+  ThirdNet 前端开发工作流程与规范：需求澄清、文档驱动（plan/changelog/spec）、演示模式控制、技术栈强制分工。
   微信小程序/C 端移动应用一律 ThirdNet 小程序模板（uni-app：create-thirdnet-uniapp + uniapp-template-setup，禁止原生小程序、Taro）；管理后台（Admin）与用户 Web 一律
   thirdnet Vue 栈（create-thirdnet-admin + Element Plus）；后端 .NET 由 backend-workflow 负责。
-  当执行前端开发任务时必须使用，尤其是新建前端项目、创建页面规格、生成 changelog/viewer、校验交付物。
+  当在 ThirdNet 项目里执行前端开发任务时必须使用，尤其是新建前端项目、创建页面规格、生成 changelog/viewer、校验交付物。
+  仅适用于 ThirdNet 模板生成的项目（工程根目录有 .template-version.json）或使用 ThirdNet.Vibe 框架的项目。
 license: MIT
 metadata:
-  version: "2.11.0"
+  version: "2.11.1"
   author: thirdnet
 ---
 # 前端开发工作流
 
 本技能定义了前端开发的完整工作流程、技术规范和交付标准。
+
+> **适用范围**：本技能仅适用于 ThirdNet 模板生成的项目（工程根目录有 `.template-version.json`）或使用 ThirdNet.Vibe 框架的项目。非 ThirdNet 项目不套用本文的强制约定（「仅 GET/POST」「必须用模板创建」「外部技能缺失即停」等），按项目自身既定约定执行。
 
 ## 相关技能
 
@@ -55,7 +58,7 @@ metadata:
 - **简单优先** —— 最少代码、无推测设计，不为假设的未来需求预留扩展
 - **精准修改** —— 只改必须改的，匹配现有风格，不做附带清理
 - **目标驱动执行** —— 定义成功标准，每步验证是否向目标推进
-- **模板功能代码保护** —— → 模板内置模块（`src/views/system/`、`src/views/api/`、`src/api/modules/`、`src/mock/data/`、`src/router/`、`src/stores/auth.ts`、`src/utils/token.ts`、`src/api/adapter.web.ts` 等）业务逻辑受保护、不可修改，仅允许 `<style scoped>` 视觉调整；扩展业务应新建独立模块。其中 `src/api/modules/`、`src/mock/data/`：目录内模板已有文件不可修改，新增业务模块文件时可在这些目录内新建文件（见 `admin-template-setup` CRUD 指南）。详见 `admin-template-setup`「核心原则」。小程序模板同理：受保护模块清单（9 个内置页面、5 个内置契约模块、`tracker/`、`bootstrap/`、`api/adapter.uni.ts`、`utils/`、`styles/tokens.ts`）见 `uniapp-template-setup`「核心原则」。
+- **模板功能代码保护** —— → 模板内置模块（`src/views/system/`、`src/views/api/`、`src/views/app/`、`src/api/modules/`、`src/mock/data/`、`src/router/`、`src/stores/auth.ts`、`src/utils/token.ts`、`src/api/adapter.web.ts` 等）业务逻辑受保护、不可修改，仅允许 `<style scoped>` 视觉调整；扩展业务应新建独立模块。其中 `src/api/modules/`、`src/mock/data/`：目录内模板已有文件不可修改，新增业务模块文件时可在这些目录内新建文件（见 `admin-template-setup` CRUD 指南）。详见 `admin-template-setup`「核心原则」。小程序模板同理：受保护模块清单（9 个内置页面、5 个内置契约模块、`tracker/`、`bootstrap/`、`api/adapter.uni.ts`、`utils/`、`styles/tokens.ts`）见 `uniapp-template-setup`「核心原则」。
 
 ## 代码注释规范
 
@@ -96,8 +99,8 @@ metadata:
 | 创建或修改路由配置（`router/**/*.ts`，**仅 Web 工程**） | `vue-router-best-practices`（外部）   |
 | 编写 CSS/SCSS 或落地 Apple 风格视觉系统（配色/排版/间距/组件规范；小程序工程的样式由 `uniapp-template-setup` 约束——只用 `--tn-*` token） | `thirdnet-fullstack:design-apple`（Web 工程；小程序工程改调 `uniapp-template-setup`）                |
 | 新建页面/组件时确定设计方向和创意风格               | `frontend-design`（外部）             |
-| 功能开发完成后、审查前补用例并跑绿（项目带 `e2e/` 时） | 委派 `thirdnet-fullstack:test-automation`（协调技能「测试阶段」的执行者）：探测 → 往 `e2e/business/` 补用例 → 后台执行 → 报告 → 修复闭环。底座是项目内的 `e2e/`，技能只编排、不重写底座 |
-| 功能开发完成后 / 交付前全栈审查（编码后；项目带 `e2e/` 时先过「测试阶段」） | `thirdnet-fullstack:fullstack-review`（Stop Hook 强制） |
+| 功能开发完成后、审查前补用例并跑绿（带测试底座时——Admin 解决方案根 `backend/{ProjectName}.Admin/` 下有 `e2e/`） | 委派 `thirdnet-fullstack:test-automation`（协调技能「测试阶段」的执行者）：探测 → 往 `e2e/business/` 补用例 → 后台执行 → 报告 → 修复闭环。技能只编排、不重写底座 |
+| 功能开发完成后 / 交付前全栈审查（编码后；带测试底座时先过「测试阶段」） | `thirdnet-fullstack:fullstack-review`（Stop Hook 强制） |
 
 > **小程序路由例外**：uniapp 工程（`frontend/minigram/`）**没有 `src/router/`，禁止使用 vue-router**——路由由 `src/pages.json` 声明，跳转用 `uni.navigateTo` / `uni.redirectTo` / `uni.reLaunch` 等 API。`vue-router-best-practices` 仅适用于 Web 工程（`frontend/web/` 等）。
 
@@ -315,7 +318,7 @@ metadata:
 - [ ] changelog.md 已记录本次变更
 - [ ] 涉及的页面均有对应的 `specs/{页面名}.md`
 - [ ] 编码前已调用所有相关技能
-- [ ] 未修改模板内置模块的业务逻辑代码（admin 模板项目：system/、api/ 视图的 script 逻辑及对应 API/Mock 文件保持原样；小程序模板项目：内置页面与 `tracker/`、`bootstrap/`、`adapter.uni.ts`、`utils/` 等受保护模块保持原样，清单见 `uniapp-template-setup`）
+- [ ] 未修改模板内置模块的业务逻辑代码（admin 模板项目：system/、api/、app/ 视图的 script 逻辑及对应 API/Mock 文件保持原样；小程序模板项目：内置页面与 `tracker/`、`bootstrap/`、`adapter.uni.ts`、`utils/` 等受保护模块保持原样，清单见 `uniapp-template-setup`）
 
 ### 代码规范
 
@@ -356,10 +359,10 @@ metadata:
 - [ ] Mock 数据在 `src/mock/data/` 下与 API 模块一一对应
 - [ ] Store 在 `src/stores/`；路由在 `src/router/`（仅 Web 工程——uniapp 工程路由在 `src/pages.json`）
 
-### 测试同步（项目带 `e2e/` 时）
+### 测试同步（带测试底座时——Admin 解决方案根 `backend/{ProjectName}.Admin/e2e/`）
 
 - [ ] 本次新增 / 变更的页面在 `e2e/business/` 有对应用例：页面能打开并渲染，CRUD 主流程走通，按钮随权限显隐
-- [ ] 用例已跑通（由 `thirdnet-fullstack:test-automation` 编排执行；写法见 `e2e/README.md`、`e2e/business/README.md`）；项目不带 `e2e/` 时跳过并在交付说明里写明，不要为此引入底座
+- [ ] 用例已跑通（由 `thirdnet-fullstack:test-automation` 编排执行；写法见 `e2e/README.md`、`e2e/business/README.md`）；不带测试底座时跳过并在交付说明里写明，不要为此引入底座
 
 **发现不合规项时，先修正再交付，不要遗留问题。**
 
@@ -367,6 +370,6 @@ metadata:
 
 ### E2E 测试参考
 
-ThirdNet Admin 模板生成的项目自带测试底座 `e2e/`（TypeScript + Playwright，接口与界面混合口径）：框架内置模块的全栈回归用例 + 页面对象 + 夹具，以及项目自维护的 `e2e/business/`。新增业务页面后，在 `e2e/business/` 里按底座既有模式补用例——写法以项目内 `e2e/README.md` 为准；用例怎么推导（端点 / 权限串 / 校验规则 → 用例清单）、怎么跑（探测 → 后台执行 → 报告 → 修复闭环）由 `thirdnet-fullstack:test-automation` 负责。84 个 spec、24 个目录的索引见 [e2e-test-index](references/e2e-test-index.md)。
+ThirdNet Admin 模板生成的项目自带测试底座 `e2e/`（位于 Admin 解决方案根 `backend/{ProjectName}.Admin/`，TypeScript + Playwright，接口与界面混合口径）：框架内置模块的全栈回归用例 + 页面对象 + 夹具，以及项目自维护的 `e2e/business/`。新增业务页面后，在 `e2e/business/` 里按底座既有模式补用例——写法以项目内 `e2e/README.md` 为准；用例怎么推导（端点 / 权限串 / 校验规则 → 用例清单）、怎么跑（探测 → 后台执行 → 报告 → 修复闭环）由 `thirdnet-fullstack:test-automation` 负责。84 个 spec、24 个目录的索引见 [e2e-test-index](references/e2e-test-index.md)。
 
 > 非 ThirdNet 项目没有这套底座，用 `thirdnet-fullstack:e2e-test-generator`（纯 UI 驱动的 Python 套件）。两条通道不要混用。

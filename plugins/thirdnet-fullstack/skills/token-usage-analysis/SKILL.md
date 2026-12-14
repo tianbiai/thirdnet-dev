@@ -4,7 +4,7 @@ description: >
   当前会话 Token 消耗统计分析：自动解析本地会话日志（ZCode rollout / Claude Code 与 WorkBuddy·CodeBuddy CLI transcript）或基于 /context 等命令输出的占用报告，先给出「消耗是否正常」体检总评与异常（消耗过大）项识别，再给整个上下文窗口分类占比、子代理消耗汇总、消耗原因诊断与节省 Token 的优化建议。当用户提到 token 统计、token 占用、token 消耗、token 用量、token 消耗是否正常、消耗过大、异常消耗、上下文分析、上下文占用、上下文空间不足、省 token、优化 token 使用、分析 context 报告时，使用此技能。
 license: MIT
 metadata:
-  version: "1.4.1"
+  version: "1.4.2"
   author: thirdnet
 ---
 
@@ -172,6 +172,7 @@ Messages: 33,319 tokens (27.6%)
 - **估算口径**：脚本分类数值为字符启发式估算（CJK ÷1.5、其他 ÷4），已按精确 usage 等比校准——绝对数值近似、占比结构可信，报告中如实标注；
 - **体检判定以统一阈值为准**：ZCode 路径照抄脚本判定，非脚本来源按 `references/optimization-guide.md` §1 判定（阈值与脚本 `THRESHOLDS` 同步）；可补上下文注记，但不得无数据依据翻转 ❌/⚠️；
 - **体检数据不足时**（无窗口总量 / 无分类明细）：对应项标「不可得」（ℹ️）不判级，建议用户补 `/context` 或 `--window N`，不臆造阈值结论；
+- **窗口数值是模型的标称上限**：取自脚本的模型映射表（GLM-5.4 为 1M，按官方模型卡核对；GLM-5.3 没查到可靠数值，未收录），客户端实际的自动压缩阈值可能更低；映射取不到的模型用 `--window N` 指定。续写时照脚本输出的来源说明转述，不要把标称上限说成客户端的可用空间；
 - **WorkBuddy/CodeBuddy 版本差异**：CLI（CodeBuddy Code）支持 `/context`、`/cost`、`/stats`，本地日志在 `~/.codebuddy/projects/`（Claude 兼容）；IDE 版**无** `/context`（上下文压缩用 `/summarize`，用量看账号「用量」页）——只能走 e 档手动提供数字。Trae 等 IDE 类工具同理走 e 档；
 - **Claude/WorkBuddy transcript 估算口径**（`--source claude`）：当前窗口占用由末次 usage **精确**推算（含缓存读写，勿与 ZCode 的 inputTokens 口径混算）；消息占比为 transcript 历史**估算**（脚本按 /compact「会话延续」标记截断，未检出标记但实际压缩过会偏高，报告已如实标注）；System prompt / 内置工具 / MCP 无请求体可查，以**残差合计**呈现、不逐项判级——用户粘贴 `/context` 后以精确值替换估算判定；
 - **ZCode 与 Claude 的缓存口径不同**：ZCode `inputTokens` 已含缓存读；Claude `input_tokens` 不含（缓存读/写单列）。脚本已分别处理，续写分析时不要交叉换算；

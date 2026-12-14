@@ -498,7 +498,7 @@ namespace {ProjectName}.Admin.APIService.Controllers.Manager
 }
 ```
 
-权限串 `biz:dashboard:list` 要登记到 `t_sys_menu` 的按钮级条目，否则 `[PermissionAuthorize]` 会拒绝（菜单数据配置见 backend-workflow）。
+权限串 `biz:dashboard:list` 要在 `Data/MenuSync.cs` 的 `BuildDefinitions()` 里登记为页面下的按钮定义（`Buttons(...)`），启动时自动对账入库、再由角色管理分配给角色，否则 `[PermissionAuthorize]` 会拒绝。**不要往 `admin.t_sys_menu` 手插数据**——写法见 `net-auth`「新增权限保护模块的步骤」，对账机制见 backend-workflow 能力目录「菜单对账（Data/）」。
 
 **3. Service**：`Services/Dashboard/DashboardManagerService.cs`（Scoped）
 

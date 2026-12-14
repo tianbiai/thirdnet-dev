@@ -4,7 +4,7 @@ ThirdNet 全栈 Admin 开发插件—— Claude Code 插件，为后端 .NET 10 
 
 是 ThirdNet 自有前后端开发技能的**唯一来源**：后端 .NET 微服务与 ThirdNet 前端工程规范收录于此，统一 `thirdnet-fullstack:` 命名空间；通用 Vue 规范与设计方向技能不内置，经插件市场引用 6 个外部技能（见下「外部技能（引用，6 个）」），安装本插件后需另行安装。
 
-- **版本**：3.4.0（目录清单 `thirdnet-plugins` v0.95.0）
+- **版本**：3.5.1（目录清单 `thirdnet-plugins` v0.97.0）
 - **许可**：MIT（仅指 ThirdNet 自有技能；外部技能沿用各自上游许可）
 
 ## 技术栈
@@ -132,7 +132,7 @@ claude --plugin-dir /path/to/thirdnet-dev/plugins/thirdnet-fullstack
 
 ## 前置条件
 
-- **后端**：.NET 10 SDK（`net10.0`）、EF Core CLI（`dotnet ef`）；可访问内部 NuGet 源（地址见 `backend-workflow/references/internal-registry.md`）
+- **后端**：.NET 10 SDK（`net10.0`）、EF Core CLI（`dotnet ef`）；Docker（`docker compose` 插件或独立版 `docker-compose`）——模板自带的本地环境（PostgreSQL 16 + Redis 7）靠它起；可访问内部 NuGet 源（地址见 `backend-workflow/references/internal-registry.md`，HTTP 源在 .NET 10 SDK 下添加时要带 `--allow-insecure-connections`）
 - **前端**：Node.js（Vite 8 / Vue 3.5）；可访问内部 npm 源（同上）
 - **md-to-word**：Python 3 + `python-docx` / `markdown` / `Pillow`（`pip install python-docx markdown Pillow`）
 - **token-usage-analysis**：Python 3（仅标准库，无需安装依赖）
@@ -147,5 +147,5 @@ claude --plugin-dir /path/to/thirdnet-dev/plugins/thirdnet-fullstack
 ## 开发约定
 
 - 所有文档与 commit message 使用中文。
-- 修改插件内容后，**同步更新版本号于五处**并保持一致：`plugin.json`、协调技能 `SKILL.md` 的 `metadata.version`、`marketplace.json` 中 `thirdnet-fullstack` 条目 `version`、本 `README.md` 版本行、仓库根 `CLAUDE.md` 的版本引用；每次改动在 `CHANGELOG.md` 记录条目，marketplace 顶层 `metadata.version` 与之锁步。发版前运行 `node scripts/check-layout.mjs` 断言钩子位置、版本号五处一致与外部技能条目。
+- 修改插件内容后，**同步更新版本号于五处**并保持一致：`plugin.json`、协调技能 `SKILL.md` 的 `metadata.version`、`marketplace.json` 中 `thirdnet-fullstack` 条目 `version`、本 `README.md` 版本行、仓库根 `CLAUDE.md` 的版本引用；每次改动在 `CHANGELOG.md` 记录条目，marketplace 顶层 `metadata.version` 与之锁步。发版前在仓库根运行 `node scripts/check-layout.mjs`，断言钩子位置、版本号五处一致、自有技能计数、外部技能条目与「过期说法」——框架 / 模板侧已改掉、技能里却照旧口径写回去的说法（菜单对账方式、日期时间格式、类型检查命令、代理占位符位置、Service 目录组织、`e2e/` 所在目录等）会直接 FAIL，命中式、豁免词与现行口径逐条列在 `scripts/check-layout-rules.mjs` 的 `STALE_CLAIM_RULES`。
 - 变更历史见 [`.claude-plugin/CHANGELOG.md`](.claude-plugin/CHANGELOG.md)。

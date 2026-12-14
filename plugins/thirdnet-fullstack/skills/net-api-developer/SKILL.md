@@ -7,7 +7,7 @@ description: >
   "HttpPost"、"App 端"、"AppUserPolicy"时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.6.1"
+  version: "1.6.2"
   author: thirdnet
 ---
 
@@ -52,27 +52,26 @@ AdminControllerBase 提供：
 ```
 {ProjectName}.Admin.APIService/   （Service 微服务项目同理，根为 {ServiceName}.API/）
 ├── Controllers/
-│   ├── Manager/              # 管理端（管理后台）
-│   │   └── UserManagerController.cs
-│   ├── App/                  # 用户端（C 端 / 移动端用户：小程序、H5）
-│   │   └── AppAnnouncementController.cs
-│   ├── Cockpit/              # 驾驶舱（按需：数据可视化 / 大屏）
-│   │   └── ParkCockpitController.cs
-│   ├── Third/                # 第三方端（开放 API）
-│   │   └── CallbackThirdController.cs
-│   └── Shared/               # 跨端共用 Controller（少见，如多端复用的健康检查）
+│   ├── Manager/              # 管理端（管理后台）：UserManagerController.cs
+│   ├── App/                  # 用户端（C 端 / 移动端用户：小程序、H5）：AppAnnouncementController.cs
+│   ├── Cockpit/              # 驾驶舱（按需新建：数据可视化 / 大屏）：ParkCockpitController.cs
+│   ├── Third/                # 第三方端（按需新建：开放 API）：CallbackThirdController.cs
+│   └── Shared/               # 跨端共用 Controller（少见，按需新建，如多端复用的健康检查）
 ├── Services/                 # 按业务域归档（不按端分目录，没有 Services/Manager 这类端目录）
 │   ├── XxxService.cs         # 系统模块存量：扁平（SysUserService.cs、SysRoleService.cs …）
 │   └── {Domain}/             # 业务域子目录（模板现有 AppAuth/、AppPortal/、AppTrack/）
 │       ├── XxxManagerService.cs   # 管理端用（AppAnnouncementManagerService.cs）
 │       └── AppXxxService.cs       # 用户端用（AppAnnouncementService.cs）
-└── DTOs/                     # 端类型优先，再按业务模块
-    ├── Manager/{Module}/     # 应用接入类模块：AppPortal/AppAnnouncementRowManagerMap.cs
-    ├── App/{Module}/         # 应用接入类模块：Portal/AnnouncementItemAppMap.cs
-    ├── System/               # 系统模块存量 Map（UserItemMap.cs），文件名不带端段
-    ├── Cockpit/System/       # ParkItemCockpitMap.cs（驾驶舱出入参，按需）
-    ├── Third/System/         # UserItemThirdMap.cs（第三方出入参，同样带模块子层）
-    └── Shared/System/        # 跨端通用 Map，类名无端后缀（如 UserItemMap.cs）
+└── DTOs/                     # 端类型优先（Manager / App），再按业务模块；存量 Map 按来源分目录
+    ├── Manager/{Module}/     # 管理端（模板现有 AppAuth/、AppPortal/、AppTrack/）：AppAnnouncementRowManagerMap.cs
+    ├── App/{Module}/         # 用户端（模板现有 Auth/、Portal/、Track/、User/）：AnnouncementItemAppMap.cs
+    ├── Auth/                 # 存量：登录 / 验证码 / 令牌（LoginMap.cs、TokenMap.cs）
+    ├── Framework/            # 存量：API 管理域（VisitLogQueryMap.cs、WhitelistItemMap.cs）
+    ├── System/               # 存量：系统模块 Map（UserItemMap.cs、DeptCreateMap.cs），文件名不带端段
+    ├── ApiKey*Map.cs、ApiService*Map.cs   # 存量：API Key / API 服务的 Map 留在 DTOs 根（与 Framework/ 同属 API 管理域，分放两处）
+    ├── Cockpit/System/       # 驾驶舱出入参（按需新建）：ParkItemCockpitMap.cs
+    ├── Third/System/         # 第三方出入参（按需新建）：UserItemThirdMap.cs
+    └── Shared/               # 跨端通用 Map，类名无端后缀——模板当前没有此目录，出现共用需求时按需新建
 ```
 
 > **端无关的层不参与此划分**：Models / EntityConfigurations / Cache 域 / Jobs / Auth 基础设施等是数据层或全局设施，不随端点变化，保持原有目录（如 `Models/`、`...Cache/Domain/`）。只有 Controller / DTO 两层按端分；Service 按业务域归档。
@@ -311,7 +310,7 @@ Controller 层**禁止直接返回 EF Core 实体**。Entity → DTO 转换必�
 | 详情响应 | `{Entity}Detail{Endpoint}Map` | `NoticeDetailManagerMap` | `NoticeDetailMap` |
 | 通用响应 | `{Entity}{Endpoint}Map` | `UserManagerMap`、`TokenManagerMap` | `UserMap`、`TokenMap` |
 
-> **注**：少量简单场景的响应 DTO 也使用 `Item` 或 `Detail` 后缀（如 `CacheKeyItem`、`OnlineUserItem`），但同样禁止 `Request/Response/Dto` 后缀。这些全局工具型 DTO（无明确端归属）放 `DTOs/Shared/`，不带端段。
+> **注**：少量简单场景的响应 DTO 也使用 `Item` 或 `Detail` 后缀（如 `CacheKeyItem`、`OnlineUserItem`），但同样禁止 `Request/Response/Dto` 后缀。这些全局工具型 DTO（无明确端归属）不带端段，随所属模块放存量目录（模板里在 `DTOs/System/`，如 `CacheKeyItem.cs`）；新写的跨端共用 DTO 才放 `DTOs/Shared/`（按需新建）。
 
 所有字段使用 snake_case，与前端 JSON 格式一致。每个 Map DTO 类独立一个 .cs 文件。文件按「端类型优先、模块次之」存放：`DTOs/Manager/{Module}/NoticeItemManagerMap.cs`。
 
@@ -375,7 +374,7 @@ public class XxxManagerService
 
 **3. 查询模式**：`AsNoTracking()` + 条件筛选 + 部门数据过滤 + `Select` 投影 + `ToPageListAsync` 分页（`ThirdNet.Vibe.WebAPI.ThirdNetWebApiExtensions` 扩展，框架提供，勿自写分页）。先投影再分页；存在性判断用 `AnyAsync`，不用 `FirstOrDefaultAsync` / `CountAsync`；列表的补充字段按当页 id 批量取。绝不返回实体。统计 / 聚合 / 复杂多表查询下推为原生 SQL（`SqlQueryRaw`），禁止拉明细后在内存聚合——选型见 net-efcore-developer「统计与复杂查询」。
 
-**4. 变更模式**：验证（`AnyAsync` 预检唯一性）→ 创建实体 → 保存 → 缓存失效。**写入唯一键字段的保存必须用框架扩展 `SaveChangesWithUniqueGuardAsync(db, code, message)`，而非裸 `SaveChangesAsync`**——它捕获唯一约束冲突并转译为与预检一致的 `WebApiException`，兜底 `AnyAsync` 与落库之间的 TOCTOU 竞态（否则裸 `DbUpdateException` 冒泡成 500）。`code`/`message` 与预检命中时保持一致。完整示例见 [controller-service-examples](references/controller-service-examples.md) 的 Add 方法，方法语义见 net-efcore-developer「保存变更 / 唯一冲突兜底」。日志、埋点、审计等非关键数据的写入不走这里的同步保存：请求内只向后台批量写入器入队，由它定时整批落库（见 net-background-job「非关键写入：异步批量落库」）。
+**4. 变更模式**：验证（`AnyAsync` 预检唯一性）→ 创建实体 → 保存 → 缓存失效。**写入唯一键字段的保存必须用模板扩展 `SaveChangesWithUniqueGuardAsync(db, code, message)`，而非裸 `SaveChangesAsync`**——它捕获唯一约束冲突并转译为与预检一致的 `WebApiException`，兜底 `AnyAsync` 与落库之间的 TOCTOU 竞态（否则裸 `DbUpdateException` 冒泡成 500）。`code`/`message` 与预检命中时保持一致。完整示例见 [controller-service-examples](references/controller-service-examples.md) 的 Add 方法，方法语义见 net-efcore-developer「保存变更 / 唯一冲突兜底」。日志、埋点、审计等非关键数据的写入不走这里的同步保存：请求内只向后台批量写入器入队，由它定时整批落库（见 net-background-job「非关键写入：异步批量落库」）。
 
 **5. 事务（安全关键操作）**：使用 `Serializable` 隔离级别。
 

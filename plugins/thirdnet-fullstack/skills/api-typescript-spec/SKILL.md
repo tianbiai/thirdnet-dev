@@ -1,15 +1,18 @@
 ---
 name: api-typescript-spec
 description: >
-  前端 API 接口 TypeScript 规范（Interface Contract/Strategy Factory）：RealXxxApi/Mock、createXxxApi，Real/Mock 互换；涉及 api/、mock/ 或 API 层架构时必须使用。
+  ThirdNet 前端 API 接口 TypeScript 规范（Interface Contract/Strategy Factory）：RealXxxApi/Mock、createXxxApi，Real/Mock 互换；在 ThirdNet 项目里涉及 api/、mock/ 或 API 层架构时必须使用。
   触发词：API、接口、Mock、请求、adapter、类型定义、DTO、策略模式、工厂模式、接口契约、IXxxApi、管理端、用户端、驾驶舱、第三方对接、管理后台、小程序、frontend/web、frontend/minigram、frontend/cockpit、按工程分端、URL 前缀、public-login、App 端接口。
+  仅适用于 ThirdNet 模板生成的项目（工程根目录有 .template-version.json）或使用 ThirdNet.Vibe 框架的项目。
 license: MIT
 metadata:
-  version: "2.7.3"
+  version: "2.7.4"
   author: thirdnet
 ---
 
 > **兼容性**：Vue 3 + TypeScript + Vite 项目，支持 Web（Element Plus）和小程序（ThirdNet 小程序模板 uni-app，发布为微信小程序 mp-weixin 与 H5）。**前端按工程分端**（`frontend/web/` 管理后台、`frontend/minigram/` 小程序是独立工程），每个工程的契约层照自己的既有布局落点（web 在 `manager/` 子目录，小程序用 `{entity}Api.ts` 命名）——详见「前端按工程分端」。
+
+> **适用范围**：本规范仅适用于 ThirdNet 模板生成的项目（工程根目录有 `.template-version.json`）或使用 ThirdNet.Vibe 框架的项目。非 ThirdNet 项目不套用「仅 GET/POST」「必须策略工厂 + 五件套」等强制约定，按项目自身既定约定执行。
 
 # 前端 API 接口 TypeScript 规范（策略工厂模式）
 
@@ -327,12 +330,12 @@ export const mockOrderList: OrderItem[] = [
   {
     order_id: 1, order_no: 'ORD202401001', product_id: 101,
     quantity: 2, amount: 598.00, status: OrderStatusEnum.Paid,
-    created_at: '2024-01-15T10:30:00',
+    created_at: '2024-01-15 10:30:00',   // 口径同后端输出：yyyy-MM-dd HH:mm:ss（本地时间，不是 ISO 串）
   },
   {
     order_id: 2, order_no: 'ORD202401002', product_id: 205,
     quantity: 1, amount: 299.00, status: OrderStatusEnum.Pending,
-    created_at: '2024-01-16T14:20:00',
+    created_at: '2024-01-16 14:20:00',
   },
 ]
 ```
@@ -366,7 +369,7 @@ export class MockOrderApi implements IOrderApi {
   async createOrder(data: OrderCreateParams): Promise<OrderItem> {
     return {
       order_id: Date.now(), order_no: `ORD${Date.now()}`, ...data,
-      amount: 0, status: OrderStatusEnum.Pending, created_at: new Date().toISOString(),
+      amount: 0, status: OrderStatusEnum.Pending, created_at: '2024-06-01 09:30:00', // yyyy-MM-dd HH:mm:ss，不用 toISOString()
     }
   }
 }
@@ -424,7 +427,7 @@ export const MOCK_ENABLED: boolean = import.meta.env.VITE_MOCK_ENABLED === 'true
 | 工程 | 命令 | mode | Mock 行为 | 构建优化 |
 |------|------|------|-----------|---------|
 | web | `dev` | development | 取决于 `.env` / `.env.local` 的 `VITE_MOCK_ENABLED` | 无 |
-| web | `build:proto` | prototype | 正常加载，使用 MockApi | 有 |
+| web | `build:proto` | prototype | 正常加载，使用 MockApi | 有（只有参考工程 `web/` 带这个脚本；`create-thirdnet-admin` 生成的项目 `package.json` 暂未带，没有就不要调用。生成项目的 Mock 剥离去留只看 `VITE_MOCK_ENABLED`，要出 Mock 演示包就在构建时把它置为 `true`，如写进不入库的 `.env.production.local`） |
 | web | `build` | production | 排除 mock 代码，使用 RealApi | 有 |
 | 小程序 | `dev:h5` / `dev:mp-weixin` | development | 走 Mock（`.env.development` 置 `VITE_MOCK_ENABLED=true`） | 无 |
 | 小程序 | `build:h5:proto` / `build:mp-weixin:proto` | prototype | 正常加载，使用 MockApi | 有 |

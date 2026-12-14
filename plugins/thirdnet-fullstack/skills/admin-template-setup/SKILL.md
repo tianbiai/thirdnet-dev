@@ -8,7 +8,7 @@ description: >
   模板安装、品牌定制、初始化 admin 项目。
 license: MIT
 metadata:
-  version: "1.6.2"
+  version: "1.6.3"
   author: thirdnet
 ---
 # Admin 管理后台前端模板安装指南
@@ -63,7 +63,7 @@ npm exec --registry <NPM_REGISTRY> -- create-thirdnet-admin web \
 - `--brand` — 品牌名称，出现在登录页、侧边栏、导航栏、HTML 标题
 - `--initial` — 品牌首字母，显示在 Logo 图标方块内
 - `--abbr` — 品牌缩写，侧边栏折叠时显示
-- `--api-target` — 后端 API 服务地址；仅替换 `vite.config.ts` 中 proxy target 的兜底值（`env.VITE_API_TARGET || '<此值>'`）。生成的项目 `.env` 固定写了 `VITE_API_TARGET=http://localhost:5000`，代理实际以它为准，所以该参数不会改变开发代理；后端不在本机时直接改 `.env` 的 `VITE_API_TARGET`，无需带此参数重装
+- `--api-target` — 后端 API 服务地址（开发代理目标），默认 `http://localhost:5000`。脚手架 0.0.44 起该值写入生成项目 `.env` 的 `VITE_API_TARGET`，`vite.config.ts` 的代理 target 读它（为空才回退默认地址）。后端不在本机时，带这个参数创建、或装完后直接改 `.env` 的 `VITE_API_TARGET`，两种做法等效
 
 ### 品牌定制参数详解
 
@@ -72,7 +72,7 @@ npm exec --registry <NPM_REGISTRY> -- create-thirdnet-admin web \
 | `--brand`      | `__BRAND_NAME__`       | `ThirdNet`              | 品牌名称     | 登录页标题、侧边栏、导航栏、欢迎页、HTML `<title>` |
 | `--initial`    | `__BRAND_INITIAL__`    | `T`                     | 品牌首字母   | Logo 图标方块（导航栏 + 侧边栏）                     |
 | `--abbr`       | `__BRAND_ABBR__`       | `TN`                    | 品牌缩写     | 侧边栏折叠状态的 Logo                                |
-| `--api-target` | `__API_PROXY_TARGET__` | `http://localhost:5000` | 代理兜底地址 | 仅替换 `vite.config.ts` 中 proxy target 的兜底值（`env.VITE_API_TARGET \|\| '__API_PROXY_TARGET__'`）；`.env` 的 `VITE_API_TARGET` 不受影响，实际代理仍指向它                   |
+| `--api-target` | `__API_PROXY_TARGET__` | `http://localhost:5000` | 开发代理目标 | 写入 `.env` 的 `VITE_API_TARGET`（占位符只出现在 override 的 `.env` 里；`vite.config.ts` 不含占位符，代理 target 读 `env.VITE_API_TARGET`，为空才回退默认地址）                   |
 | （项目名）       | `__PROJECT_NAME__`     | —                        | npm 包名     | `package.json` 的 name 字段                        |
 
 > **注意**：所有品牌参数可独立使用，未指定的参数保持默认值。`--brand`、`--initial`、`--abbr` 三者独立替换，不会联动推导（例如仅传 `--brand MyApp` 不会自动将 `--initial` 改为 `M`）。
@@ -107,14 +107,12 @@ frontend/web/
 │   ├── components/       # 公共组件（HelpBubble、IconSelect、PaginationBar、RichTextEditor 等）
 │   └── utils/            # 工具函数（token、tree、permission、richText、sensitiveMask 等）
 ├── public/               # changelog.md + viewer.html + marked.min.js
-├── .env                  # 共享默认值：VITE_MOCK_ENABLED（默认 false 连真实 API；设 true 走 Mock）、VITE_API_BASE_URL、VITE_AUTH_CLIENT_ID、VITE_API_TARGET、VITE_LOGIN_SCOPE
+├── .env                  # 共享默认值：VITE_MOCK_ENABLED（默认 false 连真实 API；设 true 走 Mock）、VITE_API_BASE_URL、VITE_AUTH_CLIENT_ID、VITE_API_TARGET（--api-target 写入）、VITE_LOGIN_SCOPE
 ├── .env.production       # 生产构建覆盖项
 ├── .env.local            # 本地覆盖（不入库），如 VITE_MOCK_ENABLED
-├── vite.config.ts        # API 代理目标取 .env 的 VITE_API_TARGET（--api-target 仅为兜底值）；生产构建经 mockDataStripPlugin 剥离 Mock 数据
+├── vite.config.ts        # override 文件：API 代理 target 取 .env 的 VITE_API_TARGET（为空才回退默认地址）；生产构建经 mockDataStripPlugin 剥离 Mock 数据
 └── package.json          # 项目名称已替换
 ```
-
-> **依赖缺失提醒**：脚手架生成的 `package.json` 不含 `echarts` 与 `@wangeditor-next/editor` / `@wangeditor-next/editor-for-vue`（依赖不随模板合并），而源码里的 `useECharts.ts`、`RichTextEditorCore.vue` 引用了它们。新装项目用 `useECharts` 或 `RichTextEditor` 前先 `npm install echarts @wangeditor-next/editor @wangeditor-next/editor-for-vue`（版本对齐模板 `web/package.json`：`echarts ^6.1.0`、`@wangeditor-next/editor ^6.7.0`、`@wangeditor-next/editor-for-vue ^6.7.0`）。
 
 详细的项目结构、页面清单、API 模块列表和 Composable 列表参见 [frontend-template-structure](references/frontend-template-structure.md)。
 
@@ -130,7 +128,7 @@ CRUD 页面开发详细指南（Composable 使用、页面布局模板、工具�
 - [ ] 品牌名称在登录页标题正确显示（非默认 `ThirdNet`）
 - [ ] 品牌首字母在 Logo 图标方块内正确显示
 - [ ] 浏览器访问 `/viewer.html` 与 `/marked.min.js` 确认可访问（changelog 渲染依赖）
-- [ ] API 代理指向正确的后端地址（检查项目 `.env` 的 `VITE_API_TARGET`，默认 `http://localhost:5000`；`vite.config.ts` 的 proxy target 取该值，`--api-target` 只是它为空时的兜底）
+- [ ] API 代理指向正确的后端地址（检查项目 `.env` 的 `VITE_API_TARGET`，默认 `http://localhost:5000`，创建时的 `--api-target` 就写在这里；`vite.config.ts` 的 proxy target 读它）
 - [ ] Mock 模式：在 `.env` 中将 `VITE_MOCK_ENABLED` 设为 `true`，重启 `npm run dev`，可无后端独立运行全部管理功能
 - [ ] 切换为真实 API：在 `.env` 中将 `VITE_MOCK_ENABLED` 设为 `false`（脚手架默认值），需后端服务已启动且 `.env` 的 `VITE_API_TARGET` 指向它
 
@@ -161,8 +159,8 @@ CRUD 页面开发详细指南（Composable 使用、页面布局模板、工具�
 **解决**：
 
 1. 确认后端 API 服务已启动（默认 `http://localhost:5000`）
-2. 检查项目 `.env` 的 `VITE_API_TARGET` 是否指向正确的后端地址（`vite.config.ts` 的 proxy target 取 `env.VITE_API_TARGET`，它不为空时 `--api-target` 不生效）
-3. 若后端不在本机，把 `.env` 的 `VITE_API_TARGET` 改为后端地址后重启 `npm run dev`；重新安装并指定 `--api-target` 无效——它只替换 `vite.config.ts` 的兜底值，不会改 `.env`
+2. 检查项目 `.env` 的 `VITE_API_TARGET` 是否指向正确的后端地址（`vite.config.ts` 的 proxy target 读它，为空才回退默认地址）
+3. 若后端不在本机，把 `.env` 的 `VITE_API_TARGET` 改为后端地址后重启 `npm run dev`；也可以在创建时用 `--api-target <地址>` 直接写进 `.env`，两种做法等效
 
 ### 登录页品牌名称仍显示 ThirdNet
 
@@ -207,4 +205,4 @@ CRUD 页面开发详细指南（Composable 使用、页面布局模板、工具�
 |------|------|------|
 | `code/frontend/create-thirdnet-admin/` | npm 模板包源码（`template/` + `overrides/`） | 了解模板生成逻辑、自定义模板内容 |
 | `code/frontend/web/` | 在线 Admin Web 应用（Vue 3 + Element Plus + Vite） | 参考真实页面实现、API 模块写法 |
-| `e2e/`（项目根，随 Admin 模板下发；不是参考仓库目录） | 测试底座：TypeScript + Playwright，接口与界面混合口径——框架内置模块的全栈回归用例、页面对象、夹具，加项目自维护的 `e2e/business/` | 给新页面补用例、学习既有页面的测试模式；写法与跑法见项目内 `e2e/README.md`，目录索引见 [e2e-test-index](../frontend-workflow/references/e2e-test-index.md) |
+| `e2e/`（在后端解决方案根 `backend/{ProjectName}.Admin/`，随 Admin 模板 ≥ 0.0.71 下发；不是参考仓库目录，也不在前端工程里） | 测试底座：TypeScript + Playwright，接口与界面混合口径——框架内置模块的全栈回归用例、页面对象、夹具，加项目自维护的 `e2e/business/` | 给新页面补用例、学习既有页面的测试模式；写法与跑法见项目内 `e2e/README.md`，目录索引见 [e2e-test-index](../frontend-workflow/references/e2e-test-index.md) |

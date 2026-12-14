@@ -1,14 +1,14 @@
 ---
 name: net-microservice-generator
 description: >
-  ThirdNet Service 微服务模板开发指南：dotnet new thirdnet-service 创建微服务、跨项目引用
-  （Admin.Common/Admin.Cache）、ServiceDbContext、共享认证、Startup.cs 与中间件顺序、
+  ThirdNet Service 微服务模板开发指南：在 Admin 解决方案根内用 dotnet new thirdnet-service 创建微服务
+  （自带 Common/Cache 副本，共 4 个工程）、ServiceDbContext、共享认证、Startup.cs 与中间件顺序、
   appsettings 管理、健康检查、按 Admin 模式添加业务模块。
   当用户提到"new service"、"微服务"、"thirdnet-service"、"ServiceDbContext"、
   "创建微服务"、"新建服务"、"AddThirdNetMvc"、"appsettings"、"中间件"时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.2.3"
+  version: "1.3.0"
   author: thirdnet
 ---
 
@@ -16,24 +16,32 @@ metadata:
 
 ## 概述
 
-Service 模板用于创建独立微服务，它与 Admin 项目共享认证和权限体系，但拥有独立的业务数据库。
+Service 模板用于创建独立微服务：它与 Admin 项目共享认证、权限体系与本地环境，但拥有独立的业务数据库。微服务生成在 **Admin 解决方案根内**（与 `Admin/` 同级），并自带一份 Common / Cache 副本——目录名带服务名（`Tools/{ServiceName}.Common`、`Tools/{ServiceName}.Cache`），命名空间仍是 `{ProjectName}.Common.*`、`{ProjectName}.Cache.*`。API 工程引用的是这份副本，不是 Admin 工程的 Common / Cache。
 
 > 创建/维护微服务时，可复用的框架与模板类清单见 [能力目录](../backend-workflow/references/framework-and-template-catalog.md)。
 
 ```
-Admin 项目                    Service 项目
-├── Admin.Common ──────────→ 引用（ProjectReference）
-├── Admin.Cache ───────────→ 引用（ProjectReference）
-├── Admin.Database              ├── Service.Database（独立 schema）
-└── Admin.APIService            └── Service.API（独立 Controllers/Services）
+Admin 解决方案根（backend/{ProjectName}.Admin/）
+├── Admin/
+│   ├── {ProjectName}.Admin.APIService
+│   └── {ProjectName}.Admin.Database
+├── Tools/
+│   ├── {ProjectName}.Common/              ← Admin 的
+│   ├── {ProjectName}.Cache/               ← Admin 的
+│   ├── {ServiceName}.Common/              ← Service 自带的副本（API 工程引用它）
+│   └── {ServiceName}.Cache/               ← Service 自带的副本
+└── {ServiceName}/
+    ├── {ServiceName}.API                  ← 独立的 Controllers / Services
+    └── {ServiceName}.Database             ← ServiceDbContext（独立 schema）
 ```
 
 ## 创建微服务
 
 ### 前提条件
 
-- 已安装 ThirdNet.Service.Template 模板
-- 已创建 Admin 项目（Service 需要引用 Admin.Common 和 Admin.Cache）
+- 已按强制流程装好最新的 `ThirdNet.Service.Template`（清 http-cache → 卸载 → `--force` 安装 → `list` 核对）。
+- Admin 项目已创建，并且**启动过一次**：框架库（`admin` schema）由 Admin 迁移，微服务只迁移自己的 schema。
+- 微服务生成在 **Admin 解决方案根内**（`backend/{ProjectName}.Admin/`，`{ProjectName}.slnx` 所在目录，与 `Admin/` 同级）。模板按「与 Admin 同根」设计——不要在 `backend/` 或别的目录下生成，也不要另建独立的解决方案。
 
 ### 创建命令
 
@@ -44,9 +52,8 @@ dotnet new uninstall ThirdNet.Service.Template 2>/dev/null || true
 dotnet new install ThirdNet.Service.Template --force
 dotnet new list thirdnet-service
 
-# 创建微服务（在 backend/ 目录内）
-mkdir -p backend
-cd backend
+# 创建微服务（cwd = Admin 解决方案根）
+cd backend/{ProjectName}.Admin
 dotnet new thirdnet-service -n {ServiceName}
 
 # --AdminName 可选：指定所引用 Admin 项目的公司前缀（裸 {ProjectName}）。
@@ -59,121 +66,65 @@ dotnet new thirdnet-service -n {ServiceName} --AdminName {ProjectName}
 
 ### 解决方案文件管理
 
-创建微服务后，**必须**将生成的项目添加到解决方案文件中。
-
-#### 场景 A：添加到已有 Admin 解决方案（推荐）
-
-当 `backend/` 目录下已存在 Admin 的 `.slnx` 文件时，将 Service 项目添加进去：
+创建微服务后，把它带出来的 4 个工程加进 Admin 的解决方案。解决方案文件是 `{ProjectName}.slnx`（模板自带），命令在 Admin 解决方案根执行：
 
 ```bash
-cd backend
-
-# Admin 解决方案根在 backend/{ProjectName}.Admin/，slnx 在其内部；
-# Service 创建在 backend/{ServiceName}/（模板包内容位于 content/ThirdNetVibe.Service/…，
-# sourceName 为 "ThirdNetVibe.Service"：dotnet new 生成 {ServiceName}/ 实例根，其下再套一层
-# {ServiceName}/，内含 {ServiceName}.API 与 {ServiceName}.Database，无字面 Service/ 子层）
-dotnet new thirdnet-service -n {ServiceName}
-# 加入 Admin 解决方案的 "Service" 文件夹：
-#   -s 用裸名字；--include-references:false 防止把 Service 引用的 Admin.Common/Admin.Cache 拖进 Service 文件夹
-dotnet sln {ProjectName}.Admin/{ProjectName}.Admin.slnx add \
-  {ServiceName}/{ServiceName}/{ServiceName}.API/{ServiceName}.API.csproj \
-  {ServiceName}/{ServiceName}/{ServiceName}.Database/{ServiceName}.Database.csproj \
-  -s Service --include-references:false
+dotnet sln {ProjectName}.slnx add \
+  {ServiceName}/{ServiceName}.API/{ServiceName}.API.csproj \
+  {ServiceName}/{ServiceName}.Database/{ServiceName}.Database.csproj \
+  Tools/{ServiceName}.Common/{ServiceName}.Common.csproj \
+  Tools/{ServiceName}.Cache/{ServiceName}.Cache.csproj
 ```
 
-#### 场景 B：创建独立解决方案
-
-当没有已有的 `.slnx` 文件时（独立 Service 项目），创建新的解决方案：
-
-```bash
-cd backend
-
-# 创建解决方案文件
-dotnet new sln -n {ServiceName} -o .
-
-# 添加 Service 项目
-dotnet sln {ServiceName}.slnx add \
-  {ServiceName}/{ServiceName}/{ServiceName}.API/{ServiceName}.API.csproj \
-  {ServiceName}/{ServiceName}/{ServiceName}.Database/{ServiceName}.Database.csproj \
-  -s Service --include-references:false
-```
+不用传 `-s`：`dotnet sln add` 会把 API 与 Database 归进解决方案文件夹 `/{ServiceName}/`，两个 Tools 副本归进 `/Tools/`。加完 `dotnet sln {ProjectName}.slnx list` 应看到 8 个工程（Admin 的 4 个加微服务的 4 个）。
 
 ### 生成的项目结构
 
+Service 模板 0.0.62 实际生成的结果（`dotnet new thirdnet-service -n {ServiceName}`，cwd 为 Admin 解决方案根）：
+
 ```
-backend/
-├── {ProjectName}.Admin/                  ← 已有 Admin 解决方案根
-│   ├── {ProjectName}.Admin.slnx
-│   ├── plan.md
-│   ├── changelog.md
-│   ├── spec.md                           # 项目级规格说明书（全局唯一）
-│   ├── Admin/
-│   │   ├── {ProjectName}.Admin.APIService/
-│   │   └── {ProjectName}.Admin.Database/
-│   └── Tools/
-│       ├── {ProjectName}.Common/
-│       └── {ProjectName}.Cache/
-└── {ServiceName}/                  ← 新创建的 Service 实例根（dotnet new 输出目录）
-    └── {ServiceName}/              ← 模板包内容层（content/ThirdNetVibe.Service/，sourceName 替换后）
-        ├── {ServiceName}.API/       # API 宿主
-        │   ├── Controllers/Manager/
-        │   │   └── HealthManagerController.cs
-        │   ├── Program.cs
-        │   ├── Startup.cs
-        │   └── appsettings.json
-        └── {ServiceName}.Database/  # 数据层
-            ├── DbContext/
-            │   └── ServiceDbContext.cs
-            └── Models/                     # 空，待开发
+backend/{ProjectName}.Admin/                    # Admin 解决方案根（共享根）
+├── {ProjectName}.slnx                          # 加入微服务后共 8 个工程
+├── .template-version.json                      # Admin 的版本标记
+├── docker-compose.yml                          # 两个服务共用的本地环境（微服务不自带 compose）
+├── plan.md / changelog.md / spec.md            # 非模板产物，由「文档先行」生成
+├── Admin/
+│   ├── {ProjectName}.Admin.APIService/
+│   └── {ProjectName}.Admin.Database/
+├── Tools/
+│   ├── {ProjectName}.Common/                   # Admin 的
+│   ├── {ProjectName}.Cache/                    # Admin 的
+│   ├── {ServiceName}.Common/                   # 微服务自带的副本，命名空间仍是 {ProjectName}.Common.*
+│   └── {ServiceName}.Cache/                    # 微服务自带的副本，命名空间仍是 {ProjectName}.Cache.*
+└── {ServiceName}/                              # 微服务实例根（dotnet new 生成）
+    ├── .template-version.json                  # 微服务自己的版本标记
+    ├── .vscode/
+    ├── README.md                               # 模板自带的启动说明
+    ├── {ServiceName}.API/                      # API 宿主
+    │   ├── Controllers/Manager/HealthManagerController.cs
+    │   ├── DTOs/Shared/HealthStatusMap.cs
+    │   ├── Data/ServiceMenuSync.cs
+    │   ├── MigrateHelper.cs
+    │   ├── Program.cs / Startup.cs
+    │   ├── appsettings.json                    # 入库；说明性占位串
+    │   └── appsettings.Development.json        # 随包的开发配置；不入库
+    └── {ServiceName}.Database/                 # 数据层
+        ├── DbContext/ServiceDbContext.cs
+        └── EntityConfigurations/               # 生成时没有，首次构建由模板补建；实体放 Models/，按需创建
 ```
 
 > 上树仅 seed 了 `Controllers/Manager/`（健康检查占位）。`Controllers/`、`DTOs/` 的**官方命名端子目录**（`Manager/`、`App/`、`Cockpit/`、`Third/`、`Shared/`；脚手架仅 seed Manager 占位，其余按需创建，其他端可扩展）由 net-api-developer「端类型分层组织」规定，**按需创建**；Service 不按端分目录、按业务域归档（同见该节）——不要把此处仅含 Manager 的脚手架误读为完整布局。
 
-## 生成后校验与修复（已知模板缺陷）
-
-> 以下两处源自 `ThirdNet.Service.Template` 的已知缺陷（当前模板版本仍存在，2026-11-28 复核）。执行 `dotnet new thirdnet-service` 后**必须立即修补**，否则 Service 项目无法编译。待模板包发布修复版后本节可移除。
-
-### 修复 A —— Tools 的 ProjectReference 路径
-
-模板在 `{ServiceName}.API.csproj` 写死 `..\..\Tools\{ProjectName}.*` 引用路径（`{ProjectName}` 替换正确，`..\..\Tools\` 前缀固定），按 API 项目目录直接位于 Admin 解决方案根下的布局推算。但本技能把 Service 放在与 `{ProjectName}.Admin/` **平级**的 `backend/{ServiceName}/`，且 API 项目实际位于其下两层（`backend/{ServiceName}/{ServiceName}/{ServiceName}.API/`），于是 `..\..\Tools\` 解析到不存在的 `backend/{ServiceName}/Tools/`（真实路径 `backend/{ProjectName}.Admin/Tools/`）。
-
-文件：`{ServiceName}/{ServiceName}/{ServiceName}.API/{ServiceName}.API.csproj`
-
-把两条 ProjectReference 的 `..\..\` 改为 `..\..\..\{ProjectName}.Admin\`（API 项目在 `backend/{ServiceName}/{ServiceName}/{ServiceName}.API/`，上三级才到 `backend/`）：
-
-```xml
-<!-- 生成出的（错误） -->
-<ProjectReference Include="..\..\Tools\{ProjectName}.Cache\{ProjectName}.Cache.csproj" />
-<ProjectReference Include="..\..\Tools\{ProjectName}.Common\{ProjectName}.Common.csproj" />
-
-<!-- 改为 -->
-<ProjectReference Include="..\..\..\{ProjectName}.Admin\Tools\{ProjectName}.Cache\{ProjectName}.Cache.csproj" />
-<ProjectReference Include="..\..\..\{ProjectName}.Admin\Tools\{ProjectName}.Common\{ProjectName}.Common.csproj" />
-```
-
-### 修复 B —— 残留的 `ThirdNetVibe.` 命名空间字面量
-
-模板 `sourceName` 为 `ThirdNetVibe.Service`，`dotnet new` 只替换字面量 `ThirdNetVibe.Service`。模板里凡 bare `ThirdNetVibe.`（其后**不**紧跟 `Service`）的字面量都不在替换范围内，会原样残留。已知命中点：`{ServiceName}/{ServiceName}/{ServiceName}.API/MigrateHelper.cs` 的 `using ThirdNetVibe.Cache.Domain;`（引用 Admin 层的 Cache.Domain，本应为 `{ProjectName}.Cache.Domain`）。
-
-扫描 `{ServiceName}/` 下所有 `.cs`，把 bare `ThirdNetVibe.`（其后不紧跟 `Service`）替换为 `{ProjectName}.`：
-
-```csharp
-// 生成出的（错误）
-using ThirdNetVibe.Cache.Domain;
-// 改为
-using {ProjectName}.Cache.Domain;
-```
-
-**红线**：`ThirdNet.Vibe.*`（带点，框架 NuGet 命名空间，如 `ThirdNet.Vibe.WebAPI` / `ThirdNet.Vibe.Common`）**不可**替换，必须原样保留。只有 bare `ThirdNetVibe.`（不带点，模板 sourceName 前缀）才是缺陷。
-
-### 验证
+## 生成后校验
 
 ```bash
-cd {ServiceName}/{ServiceName}/{ServiceName}.API
+# 在 Admin 解决方案根执行，编译整个解决方案
 dotnet build
 ```
 
-通过即修复完成。同时确认 csproj 两条 ProjectReference 指向真实存在的 `backend/{ProjectName}.Admin/Tools/...` 文件、`MigrateHelper.cs` 无残留 bare `ThirdNetVibe.`（且 `ThirdNet.Vibe.*` 仍在）。
+编译通过、`dotnet sln {ProjectName}.slnx list` 有 8 个工程，创建就完成了。
+
+> 旧模板的两处缺陷已不存在，不要再做手工修补。2026-11-28 复核时，Service 模板的 API 工程把 Tools 引用写死成 `..\..\Tools\{ProjectName}.*`，并残留 bare `ThirdNetVibe.` 命名空间字面量，需要改 ProjectReference 路径、替换残留字面量。2026-12-14 用已发布的 Service 模板 0.0.62 实际生成核对：API 工程引用的是 `..\..\Tools\{ServiceName}.Cache` 与 `..\..\Tools\{ServiceName}.Common`，在标准布局下路径正确；生成文件里没有 bare `ThirdNetVibe.`。`dotnet new list thirdnet-service` 显示的版本更低时，先按强制流程升级模板再判断。
 
 ## 模板升级
 
@@ -292,7 +243,7 @@ services.AddRedisExtensionService(Configuration);
 | 文件 | 提交 Git | 内容 |
 |------|---------|------|
 | `appsettings.json` | ✅ | 配置模板，使用说明性字符串标识字段用途 |
-| `appsettings.Development.json` | ❌ | 本地开发真实值，覆盖模板中的对应项 |
+| `appsettings.Development.json` | ❌ | 本地开发真实值，覆盖模板中的对应项（Service 模板随包下发一份，指向共享根 compose 的库与 Redis） |
 | 生产环境配置 | ❌ | CI/CD 部署时直接替换 JSON 属性值 |
 
 **核心规则**：
@@ -340,20 +291,24 @@ namespace {ServiceName}.API
 
 ### 迁移命令
 
-在 `backend/` 目录下执行（路径相对 `backend/`）：
+`dotnet ef migrations add` 需要手动执行以生成迁移文件；`dotnet ef database update` **不需要**——Service 启动时 `InitializeDatabasesAsync()` 自动应用迁移（见上文 Program.cs），只有本地调试要显式回滚到某个迁移时才用。在 Admin 解决方案根执行（路径相对解决方案根）：
 
 ```bash
 dotnet ef migrations add AddOrderEntity \
-  --project {ServiceName}/{ServiceName}/{ServiceName}.Database \
-  --startup-project {ServiceName}/{ServiceName}/{ServiceName}.API
+  --project {ServiceName}/{ServiceName}.Database \
+  --startup-project {ServiceName}/{ServiceName}.API
 
-dotnet ef database update \
-  --project {ServiceName}/{ServiceName}/{ServiceName}.Database \
-  --startup-project {ServiceName}/{ServiceName}/{ServiceName}.API
+# 仅显式回滚时使用
+dotnet ef database update <MigrationName> \
+  --project {ServiceName}/{ServiceName}.Database \
+  --startup-project {ServiceName}/{ServiceName}.API
 ```
 
 ## 连接字符串配置
 
+开发配置随模板就绪，不需要手填：`{ServiceName}.API/appsettings.Development.json` 与 Admin 指向同一个库、同一个 Redis db、同一对 JWT 密钥，监听 `http://localhost:5001`。在微服务实例根运行 `dotnet run --project {ServiceName}.API`，`GET http://localhost:5001/health/ready` 返回 200 即就绪。要连自己的库时改这个文件。
+
+容器只在共享根起（`docker-compose.yml` 在 Admin 解决方案根），微服务目录里不要再起一套——会撞端口。端口冲突时要改共享根的 `docker-compose.yml`，并同步根目录下每一份 `appsettings.Development.json`（Admin 一份，每个微服务各一份）。
 | 连接字符串 | 用途 |
 |-----------|------|
 | ConnectionString | Service 业务数据库（ServiceDbContext）+ 缓存回退查询目标（指向 Admin 业务库，CacheDbContext 据此读取 admin.* schema 表） |

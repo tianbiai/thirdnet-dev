@@ -109,12 +109,12 @@ else → 无 VCS，全项目扫描 backend/ + frontend/*/src/
 
 **后端 8 件套**：
 - `Models/{Entity}Model.cs` + `EntityConfigurations/{Entity}Configuration.cs`
-- `DTOs/` 下的 `{Entity}*Map.cs`（Query/Create/Update/Item/Detail）
-- `Services/{Entity}Service.cs`
+- `DTOs/` 下按端分目录的 `{Entity}*Map.cs`（Query/Create/Update/Item/Detail，如 `DTOs/Manager/{Module}/`）
+- `Services/{Domain}/` 下带端段的 Service（如 `{Entity}ManagerService.cs`；系统模块存量扁平，如 `Services/SysUserService.cs`）
 - `Controllers/{Manager,App,Cockpit,Third}/{Entity}*Controller.cs`
 - 权限注解（`[PermissionAuthorize("...:{entity}:...")]`）
-- `Startup.cs` 中 `{Entity}Service` 的 DI 注册（第 9 步）
-- 菜单数据（`t_sys_menu` 中该模块的目录/页面/按钮条目，若可查）
+- `Startup.cs` 中 Service 的 DI 注册（第 9 步）
+- 菜单定义（`Data/MenuSync.cs` 的 `BuildDefinitions()` 中该模块的页面 / 按钮定义——菜单是代码定义、启动自动对账入库；往 `t_sys_menu` 手插的行不算数，改了权限串而这里没同步本身就是 finding）
 
 > 若某产物缺失（如改了 Controller 却无对应 DTO），本身即一个 finding（维度 A 或 C）。
 
@@ -139,7 +139,7 @@ else → 无 VCS，全项目扫描 backend/ + frontend/*/src/
 - VCS：SVN（未提交）
 - 受影响模块：notice（后端 6 文件 + 前端 5 文件）、order（后端 3 文件）
 - 模式：未提交内容（svn status + svn diff）
-- 运行时校验：将跑 dotnet build + vue-tsc
+- 运行时校验：将跑 dotnet build + npm run type-check
 是否继续？或指定其他范围。
 ```
 

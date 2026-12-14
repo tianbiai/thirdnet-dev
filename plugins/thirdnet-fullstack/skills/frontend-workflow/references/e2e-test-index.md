@@ -1,6 +1,6 @@
 # E2E 测试目录索引
 
-> 何时需要读：项目根有 `e2e/`（ThirdNet Admin 模板下发的测试底座），要给新增业务模块补用例、或要弄清某条框架行为由哪条用例守护时再读。
+> 何时需要读：Admin 解决方案根（`backend/{ProjectName}.Admin/`，`.slnx` 所在目录）带测试底座 `e2e/`（ThirdNet Admin 模板下发），要给新增业务模块补用例、或要弄清某条框架行为由哪条用例守护时再读。
 
 ThirdNet Admin 模板生成的项目自带测试底座 `e2e/`：TypeScript + Playwright，接口与界面混合口径——框架内置模块的全栈回归用例、页面对象、夹具、环境编排脚本，加上项目自维护的 `e2e/business/`。下表的数字按 2026-12-13 的模板快照统计（84 个 spec、506 条用例、24 个目录），以项目内实际文件为准。写法与跑法以项目内 `e2e/README.md` 为准，它是底座与技能之间的契约。
 
@@ -39,7 +39,7 @@ ThirdNet Admin 模板生成的项目自带测试底座 `e2e/`：TypeScript + Pla
 | 位置 | 内容 |
 |------|------|
 | `e2e/business/` | 项目自己的业务用例。模板只放一个占位示例 `sample-business.spec.ts`，写法见 `e2e/business/README.md`。`business/` 下的 spec 归 `admin` 项目，`business/minigram/**` 归 `minigram` 项目 |
-| `e2e/target.json` | 可选：非常规布局的目录覆盖，以及 `exclude`——项目要跳过的框架用例 glob 列表 |
+| `e2e/target.json` | 可选：非常规布局的目录覆盖——协调技能建项的嵌套布局（前端在 `frontend/web/`、`frontend/minigram/`）**必写** `{ "webDir": "../../frontend/web", "minigramDir": "../../frontend/minigram" }`（路径相对 Admin 解决方案根；`minigramDir` 仅在该目录存在时写），否则底座找不到前端工程；以及 `exclude`——项目要跳过的框架用例 glob 列表 |
 
 除这两处外，`e2e/` 下全部归模板所有：升级时没改的按模板整体覆盖，改了的按 Conflict 流程合并。`package.json` / `package-lock.json` 可以为业务用例追加 devDependency，升级时按 Conflict 合并。
 

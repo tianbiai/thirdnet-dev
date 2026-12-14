@@ -8,7 +8,7 @@ description: >
   timestamp with time zone/DateTime.UtcNow/UtcNow/统计/聚合/原生 SQL/SqlQueryRaw/分组统计"等时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.3.0"
+  version: "1.3.1"
   author: thirdnet
 ---
 
@@ -92,7 +92,7 @@ builder.Property(x => x.last_active_time).HasColumnType("timestamptz");
 - 常量谓词过滤场景用部分索引 `HasFilter(...)`。
 - 复合索引遵循左前缀原则（等值列在前、范围列在后）。
 - 覆盖索引（INCLUDE）、表达式索引等高级模式 EF Core 不直接支持，在迁移中手写。
-- **唯一索引的保存兜底**：声明了 `IsUnique()` 的列，写入时必须用框架扩展 `SaveChangesWithUniqueGuardAsync` 兜底唯一冲突（见下文「保存变更 / 唯一冲突兜底」）。
+- **唯一索引的保存兜底**：声明了 `IsUnique()` 的列，写入时必须用模板扩展 `SaveChangesWithUniqueGuardAsync` 兜底唯一冲突（Admin 模板 `Services/DbConcurrencyExtensions.cs`，不在框架 NuGet 包里；见下文「保存变更 / 唯一冲突兜底」）。
 
 完整指引见 [postgres-best-practices.md](references/postgres-best-practices.md)「一、索引策略」。
 
@@ -159,10 +159,13 @@ await using var db = await _dbFactory.CreateDbContextAsync();
 
 ## 保存变更 / 唯一冲突兜底
 
-写入受唯一索引保护（见上文「索引策略」、下文 `HasIndex(...).IsUnique()`）或前置了 `AnyAsync` 查重的实体时，**必须用框架扩展 `SaveChangesWithUniqueGuardAsync` 替代裸 `SaveChangesAsync`**：`AnyAsync` 查重与 `SaveChanges` 落库之间存在 **TOCTOU 竞态**——查重放行后、落库前，另一个并发请求可能写入相同键值使落库撞唯一约束，裸 `SaveChangesAsync` 抛 `DbUpdateException` 冒泡成 500。扩展在内部捕获该冲突并转译为 `WebApiException`，使错误响应与查重命中时完全一致。
+写入受唯一索引保护（见上文「索引策略」、下文 `HasIndex(...).IsUnique()`）或前置了 `AnyAsync` 查重的实体时，**必须用 `SaveChangesWithUniqueGuardAsync` 替代裸 `SaveChangesAsync`**：`AnyAsync` 查重与 `SaveChanges` 落库之间存在 **TOCTOU 竞态**——查重放行后、落库前，另一个并发请求可能写入相同键值使落库撞唯一约束，裸 `SaveChangesAsync` 抛 `DbUpdateException` 冒泡成 500。扩展在内部捕获该冲突并转译为 `WebApiException`，使错误响应与查重命中时完全一致。
 
 ```csharp
-// ThirdNet.Vibe.WebAPI（DbContext 扩展）：code/message 应与该接口查重命中时一致
+// Admin 模板层扩展（不在框架 NuGet 包里）：
+//   Admin/{ProjectName}.Admin.APIService/Services/DbConcurrencyExtensions.cs
+//   命名空间 {ProjectName}.Admin.APIService.Services；配套 IsUniqueViolation(this DbUpdateException) 判定 SQLSTATE 23505
+// code/message 应与该接口查重命中时一致
 public static async Task SaveChangesWithUniqueGuardAsync(
     this DbContext db, HttpStatusCode code, string message);
 
@@ -172,6 +175,8 @@ if (exists) throw new WebApiException(HttpStatusCode.BadRequest, "xxx 已存在"
 // …
 await db.SaveChangesWithUniqueGuardAsync(HttpStatusCode.BadRequest, "xxx 已存在");
 ```
+
+> **归属与微服务**：这个扩展随 `dotnet new thirdnet-admin` 生成在 Admin 项目里，不是框架库 `ThirdNet.Vibe.WebAPI` 的 API。**Service 微服务模板不带它**——微服务里有受唯一索引保护的写入时，把 Admin 的 `DbConcurrencyExtensions.cs` 原样拷到 `{ServiceName}.API/Services/` 并改命名空间（文件只依赖 EF Core、Npgsql 与框架的 `WebApiException`），不要手写 `catch (DbUpdateException)`。
 
 **适用边界**：① 用于受唯一索引保护或前置 `AnyAsync` 查重的写入；② 无唯一约束的普通写入直接 `SaveChangesAsync`；③ 事务内只包裹 `SaveChangesAsync`，`tx.CommitAsync()` 仍由调用方负责；④ 批量写入走 `IDbAsyncBulk`（COPY 协议），不走此扩展（见下文）。
 
@@ -244,7 +249,7 @@ public class XxxConfiguration : IEntityTypeConfiguration<XxxModel>
         builder.Property(x => x.id).HasComment("主键");
         builder.Property(x => x.field).IsRequired().HasComment("字段描述");
 
-        // 审计字段（一行搞定 5 个字段）
+        // 审计字段（一行搞定 5 个字段——Admin 模板层扩展 AuditPropertyExtensions.cs，见「关键约定」）
         builder.ConfigureAuditFields();
     }
 }
@@ -256,7 +261,7 @@ public class XxxConfiguration : IEntityTypeConfiguration<XxxModel>
 |------|------|
 | 表名前缀 | `t_` 开头（如 `t_sys_user`） |
 | 主键 | `long id`（bigint 自增） |
-| 审计字段 | `ConfigureAuditFields()` 一行配置 |
+| 审计字段 | `ConfigureAuditFields()` 一行配置。这是 Admin 模板层扩展（`Admin/{ProjectName}.Admin.Database/EntityConfigurations/AuditPropertyExtensions.cs`，不在框架 NuGet 包里）；Service 微服务模板只带 `IAuditableEntity` 接口、不带这个扩展，需要时拷贝该文件并改命名空间，或在 `OnModelCreating` 里手写同样的 5 个 `Property` 配置 |
 | 默认时间 | 仅 `created_time` 在 ConfigureAuditFields 中包含 `HasDefaultValueSql("now()")`；`updated_time` 无默认值，更新时由 Service 层手动赋值 |
 | 时间列类型 | 全局映射为 `timestamptz`（详见「核心规则 · 时间字段类型」） |
 | 索引命名 | 新索引一律显式 `HasDatabaseName("idx_{短表名}_{列}")`（如 `idx_app_user_login_name`）；唯一与普通索引同用 `idx_` 前缀，唯一性靠 `IsUnique()` 表达。存量 `IX_*` 默认名保留不动（以模板实际为准） |

@@ -1,11 +1,11 @@
 ---
 name: thirdnet-mcp-setup
 description: >
-  为 thirdnet 工程装配 Postgres MCP 服务（让 Claude Code 直查项目数据库）：在工程根写 .mcp.json，连接串取自 appsettings*.json、用户确认暴露哪个库，挂载 @bytebase/dbhub。
+  为 thirdnet 工程装配 Postgres MCP 服务（让 Claude Code 直查项目数据库）：在用户打开项目的那一层写 .mcp.json，连接串取自 appsettings*.json、用户确认暴露哪个库，挂载 @bytebase/dbhub。
   当用户提到「postgres mcp」「安装 mcp」「配置 .mcp.json」「让 Claude 直查数据库」「server-postgres」「dbhub」「数据库 MCP」时必须使用；Admin 创建时由 backend-workflow 默认调用，也可事后单独安装或改用无密 ${ENV} 占位版。
 license: MIT
 metadata:
-  version: "0.1.0"
+  version: "0.1.2"
   author: thirdnet
 ---
 
@@ -13,13 +13,13 @@ metadata:
 
 本技能给 thirdnet 工程挂上 **Postgres 的 MCP 服务**——让 Claude Code 在该工程会话里直接查询项目的 PostgreSQL 数据库（列表、表结构、抽样数据、排查数据问题），而不必让你手敲 SQL 或来回贴查询结果。
 
-它只做一件事：在工程根写一份**项目级 `.mcp.json`**，并确保后续的批准、连接、撤销都顺畅。
+它只做一件事：在项目根（用户打开 IDE 的那一层目录）写一份**项目级 `.mcp.json`**，并确保后续的批准、连接、撤销都顺畅。
 
 > **范围**：本技能面向 **Admin 工程**（`dotnet new thirdnet-admin` 产物）。Service 微服务工程暂不在默认流程内（见「范围与边界」）。本技能**不在插件仓自身挂 MCP**——它产出的是「下游 thirdnet 工程开箱即带 Postgres MCP 配置」的能力。
 
 ## 什么时候用
 
-- 创建 Admin 项目时（由 `backend-workflow` 脚手架步骤 8 默认调用）。
+- 创建 Admin 项目时（由 `backend-workflow` 的 Admin 建项流程最后一步默认调用，见其 [project-creation](../backend-workflow/references/project-creation.md)）。
 - 用户事后说「帮我把这个工程接上 postgres 的 mcp」「让 claude 能直查我的数据库」「装一下数据库 mcp」等。
 - 已装过但想换库（框架库 ↔ 业务库）、换连接串、或换成无密占位版。
 
@@ -40,30 +40,34 @@ Admin 的 API 宿主配置在：
 
 ```
 backend/{ProjectName}.Admin/Admin/{ProjectName}.Admin.APIService/appsettings.json            # 模板/占位值（提交）
-backend/{ProjectName}.Admin/Admin/{ProjectName}.Admin.APIService/appsettings.Development.json # 开发真实值（gitignored，优先）
+backend/{ProjectName}.Admin/Admin/{ProjectName}.Admin.APIService/appsettings.Development.json # 开发真实值（不入库，优先；Admin 模板 0.0.68 起随包下发）
 ```
 
 读取顺序：**先 `appsettings.Development.json`（真实值优先），回退 `appsettings.json`**。抽出所有看起来是 PostgreSQL 连接串的顶层键——Admin 双库模型下通常是这两个：
 
 | 键 | 指向 | 库内容 |
 |----|------|--------|
-| `DefaultConnectionString` | 框架库 `ThirdNetDbContext`（public schema） | 用户/角色/菜单/部门/字典/配置/操作日志/访问日志/IP 黑白名单等系统表 |
-| `ConnectionString` | 业务库 `AdminDbContext`（admin schema） | 你自己的业务实体表 |
+| `DefaultConnectionString` | 框架库 `ThirdNetDbContext`（public schema） | 框架自身的表：应用信息与应用授权（`t_applicationinfo` / `t_applicationauthority` / 框架应用角色 `t_rolesinfo`、`t_roles_authority`）、IP 黑白名单（`t_ipblacklist` / `t_ipwhitelist`）、访问日志及其历史（`t_visitlog` / `t_visitloghistory`）、权限目录（`t_permission_catalog`，只读「权限查看」页的数据）、功能表（`t_actionlist`）、后台任务日志（`t_background_job_log`） |
+| `ConnectionString` | 业务库 `AdminDbContext`（admin schema） | `t_sys_*` 系统表（用户 / 角色 / 菜单 / 部门 / 字典 / 系统配置 / 操作日志 / 用户角色 / 角色菜单）、API 管理（`t_sys_api_service` / `t_sys_api_key`）、应用接入（App、App 用户、门户、公告、埋点与统计），以及你自己的业务实体表 |
+
+> 默认开发配置（`appsettings.Development.json`）里两个连接串指向**同一个数据库**，区别只在 schema（public / admin）。「框架库 / 业务库」说的是两组表，不一定是两个物理库——要只暴露其中一组，生产上把它们拆成两个库，或给 MCP 单独建受限账号（见「包选择」末尾的安全建议）。
+>
+> 注意别记反：**用户、角色、菜单、部门、字典、配置、操作日志这些 `t_sys_*` 系统表在业务库（`ConnectionString`）**，不在框架库。
 
 > 识别规则：键名以 `ConnectionString` 或 `Connection` 结尾、且值含 `Host=`/`host=`/`postgresql://` 视为候选。只命中一个就只列一个。
 
-**占位值识别**：模板生成的 `appsettings.json` 里这两个键常是中文说明串（如 `"框架配置库连接字符串（Host=localhost;...）"`）。若读到的是说明性文字而非可用连接串，**提示用户**：「这看起来是模板占位值，建议先在 `appsettings.Development.json` 填真实连接串再装 MCP」——并可让用户选择照样写入待后改，或中止先去填配置。
+**占位值识别**：`appsettings.json` 里这两个键是中文说明串（如 `"框架配置库连接字符串（Host=localhost;...）"`）——所以先读的 `appsettings.Development.json` 才是拿连接串的地方。Admin 模板 0.0.68 起随包下发这份开发配置，指向根目录 `docker-compose.yml` 起的本地容器库（PostgreSQL 16，端口 15432），不需要用户先填；读到它时提示一句「这是本地容器库的连接串」。若两个文件里读到的都是说明性文字而非可用连接串（项目用了更早的模板，或开发配置被改坏），**提示用户**：「这看起来是模板占位值，建议先在 `appsettings.Development.json` 填真实连接串再装 MCP」——并可让用户选择照样写入待后改，或中止先去填配置。
 
 ### 第 2 步：用户确认暴露哪个库（AskUserQuestion）
 
 用 `AskUserQuestion` 让用户选要暴露给 Claude 的那个连接（这是关键——Admin 有两个库，用途不同，不能替用户决定）：
 
-- 选项含：**框架库**（`DefaultConnectionString`，排查权限/配置/日志时用）、**业务库**（`ConnectionString`，看业务数据时用，通常最常用）、**无密占位版**（见下降级路径，不想此刻暴露真实串时选）、**手动填一个**（读不到可用值时）。
+- 选项含：**框架库**（`DefaultConnectionString`——排查应用授权、IP 黑白名单、访问日志时用）、**业务库**（`ConnectionString`——含 `t_sys_*` 系统表与业务表，排查用户 / 角色 / 菜单 / 字典 / 配置 / 操作日志或看业务数据时用，通常最常用）、**无密占位版**（见下降级路径，不想此刻暴露真实串时选）、**手动填一个**（读不到可用值时）。
 - 每个选项的 description 注明它指向哪个库 / 是否含真实账密。
 
 ### 第 3 步：写 `.mcp.json` + 加 `.gitignore`
 
-在**解决方案根**（与 `.slnx` 同级 = `backend/{ProjectName}.Admin/.mcp.json`，也就是用户用 Claude Code 打开的那一层）写入。范式见 [assets/mcp.json.template](assets/mcp.json.template)，把 `--dsn` 后的占位替换成第 2 步选中的真实连接串。
+写到**用户打开 IDE / 启动 Claude Code 的那一层目录**——项目级 `.mcp.json` 只在它所在的目录被当作工程根打开时才会加载。用协调技能 `thirdnet-fullstack` 建的全栈项目在最外层 `{项目根}/.mcp.json`（与 `README.md` 同级；后端解决方案在它下面的 `backend/{ProjectName}.Admin/`，把文件放那里不会生效）；只做后端、直接打开解决方案根时才是 `backend/{ProjectName}.Admin/.mcp.json`。拿不准就问用户平时在哪一层打开项目。范式见 [assets/mcp.json.template](assets/mcp.json.template)，把 `--dsn` 后的占位替换成第 2 步选中的真实连接串。
 
 ```json
 {
@@ -79,14 +83,14 @@ backend/{ProjectName}.Admin/Admin/{ProjectName}.Admin.APIService/appsettings.Dev
 
 **连接串格式**：`appsettings` 里是 libpq 关键字形式（`Host=h;Port=5432;Username=u;Password=pw;Database=d`）。dbhub 的 `--dsn` 接受这种关键字串，也接受 URL 形式。**优先原样透传**；若 dbhub 报解析失败，按下式转成 URL 再传：`postgresql://u:pw@h:5432/d`。
 
-**务必 gitignore**：默认写入的 `.mcp.json` 含真实账密，与 `appsettings.Development.json` 同属敏感文件。在工程 `.gitignore` 追加：
+**务必 gitignore**：默认写入的 `.mcp.json` 含真实账密，与 `appsettings.Development.json` 同属敏感文件。在**版本库根**的 `.gitignore` 追加（全栈布局下就是 `{项目根}/.gitignore`，与 `.mcp.json` 同层；模板不带这一层的 `.gitignore`，没有就建一份）：
 
 ```gitignore
 # Claude Code MCP 配置（默认含真实数据库账密，不提交）
 .mcp.json
 ```
 
-若工程使用 SVN：改用 `svn propset svn:ignore .mcp.json .`（在工程根目录执行），使含数据库凭据的 `.mcp.json` 不被 svn add/commit 入库；git 工程才用 `.gitignore`。
+若工程使用 SVN：改用 `svn propset svn:ignore .mcp.json .`（在 `.mcp.json` 所在目录执行），使含数据库凭据的 `.mcp.json` 不被 svn add/commit 入库；git 工程才用 `.gitignore`。
 
 > 为什么这样：thirdnet 既有约定就是「真实账密只放 gitignored 的 `appsettings.Development.json`、`appsettings.json` 只放说明性占位」。把 `.mcp.json` 纳入同一约定，避免把数据库密码提交进仓库。
 
@@ -125,7 +129,7 @@ Claude Code 支持 `${VAR}` / `${VAR:-默认值}` 展开（作用于 `command`/`
 ## CLI 等价命令（不写文件也能管）
 
 ```bash
-# 直接加（与写 .mcp.json 等价，--scope project 写入工程根 .mcp.json）
+# 直接加（与写 .mcp.json 等价，--scope project 写入当前工作目录的 .mcp.json——先 cd 到要放的那一层）
 claude mcp add postgres --scope project -- npx -y @bytebase/dbhub --dsn "<连接串>"
 
 # 用 JSON 串加（连接串含特殊字符时更稳）

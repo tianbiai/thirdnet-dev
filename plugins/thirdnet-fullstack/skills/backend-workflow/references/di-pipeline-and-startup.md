@@ -5,12 +5,20 @@
 ## Program.cs
 
 ```csharp
+using {ProjectName}.Admin.APIService.Hosting;
 using {ProjectName}.Common.Hosting;
 using ThirdNet.Vibe.WebAPI;
 
 var host = AdminHostBuilder.BuildAdminWebHost<Startup>(args);
 
-await host.InitializeDatabasesAsync();           // 框架数据库自动迁移
+// 时间显示口径校验：页面时间 = 服务进程时区（框架 DateTimeConverter 按 ToLocalTime() 输出）。
+// 进程时区与 DisplayTimeZone 不一致时默认拒绝启动（fail-fast）；DisplayTimeZoneStrict=false 降级为告警。
+// 放在任何数据库初始化之前。
+DisplayTimeZoneValidator.Validate(
+    host.Services.GetRequiredService<IConfiguration>(),
+    host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Program"));
+
+await host.InitializeDatabasesAsync();              // 框架库迁移 → 业务库迁移 → 菜单对账 → 默认配置对账 → 首次种子 → 枚举字典同步
 await host.InitializeFunctionTableAsync();        // 功能表初始化
 await host.InitializePermissionCatalogTableAsync(); // 权限目录自动同步
 
@@ -19,8 +27,9 @@ await host.RunAsync();
 
 > 说明：
 > - `AdminHostBuilder.BuildAdminWebHost<Startup>(args)` 虽然名字带"Admin"，但它是**通用宿主构建方法**（`{ProjectName}.Common.Hosting` 命名空间），返回标准 `IHost`，Service 微服务也用它。
-> - `host.InitializeDatabasesAsync()` 是 `{ProjectName}.Admin.APIService` 里 `MigrateHelper` 提供的扩展：依次迁移 `ThirdNetDbContext`（seed）与 `AdminDbContext`（seed + **枚举字典自动同步** `SystemEnumDictSync.SyncAsync`）。
-> - `InitializeFunctionTableAsync()` 扫描端点生成功能表；`InitializePermissionCatalogTableAsync()` 扫描 `[PermissionAuthorize]` 同步权限目录。
+> - `host.InitializeDatabasesAsync()` 是 `MigrateHelper`（`Admin/{ProjectName}.Admin.APIService/MigrateHelper.cs`）提供的扩展：先迁移框架库 `ThirdNetDbContext`（+ seed），再迁移 `AdminDbContext`，随后依次执行——`MenuSync.SyncAsync`（**菜单对账**：把代码里的菜单定义幂等写入 `admin.t_sys_menu`，有变更则清 `MenuCache` 菜单树缓存）→ `ConfigSync.SyncAsync`（默认配置对账：缺则补、不覆盖、不删）→ `SeedData.EnsureAdminSeedData`（首次种子）→ `SystemEnumDictSync.SyncAsync`（**枚举字典自动同步**）。菜单是代码定义：新增模块在 `Data/MenuSync.cs` 的 `BuildDefinitions()` 里加，不手插库（见 [能力目录](framework-and-template-catalog.md)「菜单对账（Data/）」）。
+> - `DisplayTimeZoneValidator.Validate(...)`（`{ProjectName}.Admin.APIService.Hosting`）是模板自带的启动校验，新写宿主时别漏。
+> - `InitializeFunctionTableAsync()` 扫描端点生成功能表；`InitializePermissionCatalogTableAsync()` 扫描 `[PermissionAuthorize]` 同步权限目录（只读的「权限查看」页，与菜单对账无关）。
 
 ## Startup.cs DI 管道（10 步注册顺序）
 
@@ -77,5 +86,7 @@ public void ConfigureServices(IServiceCollection services)
 ```
 
 **新增模块时**：只需在第 9 步添加 `services.AddScoped<YourService>();`。
+
+> 上面的 10 步是本文档的编号约定，模板的 `Startup.cs` 里没有步骤号。现行模板在「在线用户心跳」与业务服务之间还有三组内置后台任务的注册（`AppTrackWriter`、`AppUserHeartbeatLogger`、`AppTrackAggregateJob`），业务服务之后还有 App 认证相关的一批注册（微信出口、登录方法处理器、刷新与手机号绑定服务等）——都是模板内置功能，照原样保留、不要重复注册。新模块的 Service 加在 `// 业务服务层` 注释块里。
 
 > 第 2 步的 `AddAdminCommonInfrastructure` 内部会调用框架的 `AddThirdNetMvcWithPostgresql`（一次注册 MVC/认证/授权/缓存/日志/批量等组件）与 `UseThirdNetMvc`（9 个中间件的执行顺序）。这些**框架级**注册清单与中间件顺序见 [`net-microservice-generator` 的 framework-pipeline.md](../../net-microservice-generator/references/framework-pipeline.md)——本文档只管「你在 Startup.cs 里要写的项目级 10 步」，框架内部细节不在本文重复。

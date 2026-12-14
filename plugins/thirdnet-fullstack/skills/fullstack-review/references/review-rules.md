@@ -13,15 +13,15 @@
 | 规则 | 来源 | 检查方法 |
 |------|------|----------|
 | 实体类用 `Model` 后缀（`SysUserModel`），纯 POCO | `net-efcore-developer` | `Database/Models/*.cs` 类名以 `Model` 结尾 |
-| DTO **必须** `Map` 后缀，**禁止** `Request`/`Response`/`Dto`（`{Entity}CreateMap` / `UpdateMap` / `QueryMap`(继承 `PageQueryDto`) / `ItemMap` / `DetailMap`） | `net-api-developer` | grep DTO 目录类名 `Request\|Response\|Dto$` → 命中即违例 |
+| DTO **必须** `Map` 后缀，**禁止** `Request`/`Response`/`Dto`；端特定带端段 `{Entity}{Action}{Endpoint}Map`（如 `NoticeCreateManagerMap`：`Create` / `Update` / `Query`(继承 `PageQueryDto`) / `Item` / `Detail`），跨端共用无端段放 `Shared/` | `net-api-developer` | grep DTO 目录类名 `Request\|Response\|Dto$` → 命中即违例 |
 | 全链路 snake_case（C# 属性 ↔ JSON ↔ DB 列） | `backend-workflow` / `net-efcore-developer` | 实体/DTO 公共属性为小写 snake_case，无 PascalCase |
 | Controller 类名带端类型后缀：`{Module}ManagerController` / `AppController` / `CockpitController` / `ThirdController`（官方命名端 Manager/App/Cockpit/Third + Shared，Cockpit 按需；其他端按项目扩展如 OpenApi/IoT） | `net-api-developer` | `*Controller.cs` 文件名与类名匹配 `*(Manager\|App\|Cockpit\|Third)Controller`（扩展端按项目内一致判定） |
-| Service 类名 `{Entity}Service`，**无** `I` 前缀，DI 注入具体类型 | `net-api-developer` | `services.AddScoped<XxxService>()`，非 `IXxxService` |
+| Service 类名带端段、按业务域归档（管理端 `XxxManagerService`、用户端 `AppXxxService`，放 `Services/{Domain}/`；系统模块存量扁平，如 `SysUserService`），**无** `I` 前缀，DI 注入具体类型 | `net-api-developer` | `services.AddScoped<XxxService>()`，非 `IXxxService`；没有 `Services/Manager` 这类端目录 |
 | Cache 类 `{Domain}Cache : RedisCacheManager`，置于 `{Project}.Cache/Domain/` | `net-cache-use` | 类名 `Cache` 结尾、继承 `RedisCacheManager`、命名空间无 `.Admin.` |
 | View 模型 `View` 后缀（`UserView`），无 Fluent 配置 | `net-efcore-developer` | `View/*.cs` 以 `View` 结尾，无对应 `IEntityTypeConfiguration<>` |
 | 缓存键 `const string` 于 `AdminCacheKeys`，格式 `admin.{module}.{id}` 全小写点分 | `net-cache-use` | 键常量匹配 `^admin\.[a-z_]+(\.[a-z_0-9]+)*$` |
 | 表名 `t_` + snake_case；索引名 `idx_xxx` | `net-efcore-developer` | `ToTable("...")` 参数匹配 `^t_[a-z_]+$` |
-| 权限串格式 `module:entity:action`（module 常见 `sys`/`api`/`app`（框架域）+ 业务模块自定义前缀（如 `biz`），以项目实际 `[PermissionAuthorize]`/`t_sys_menu` 为准） | `net-auth` | `[PermissionAuthorize("...")]` 参数匹配 `^[a-z_]+:[a-z_]+:[a-z_]+$` |
+| 权限串格式 `module:entity:action`（module 常见 `sys`/`api`/`app`（框架域）+ 业务模块自定义前缀（如 `biz`），以项目实际 `[PermissionAuthorize]` / `MenuSync.Definitions` 为准） | `net-auth` | `[PermissionAuthorize("...")]` 参数匹配 `^[a-z_]+:[a-z_]+:[a-z_]+$` |
 | 枚举单文件，`[SystemDict("snake_type","中文名")]` + 成员 `[EnumMeta("中文")]` 显式值从 0 | `net-enum-dict` | `Common/Enums/` 一文件一枚举；`[SystemDict]` 首参匹配 `^[a-z_]+$` |
 | 一文件一类型（class/enum/interface） | `backend-workflow` | 单 `.cs` 顶级类型声明数 ≤ 1（排除 Designer/ModelSnapshot） |
 
@@ -63,7 +63,7 @@
 | 已在库的多步操作用**单语句 CTE**，**禁**拆成多次 `SaveChanges()`；SQL 必参数化、表名带 schema 前缀 | `net-efcore-developer` | 无字符串拼接 SQL；多步未拆 SaveChanges |
 | 写入唯一键字段（受唯一索引保护 / 前置 `AnyAsync` 查重）**必须**用 `SaveChangesWithUniqueGuardAsync(db, code, message)` 兜底，**禁**裸 `SaveChangesAsync` + 手写唯一 catch，**禁**裸 `DbUpdateException` 冒泡成 500；`code`/`message` 与查重命中一致 | `net-api-developer` / `net-efcore-developer` | grep 裸 `SaveChangesAsync` 紧跟唯一索引实体 / grep `IsUniqueViolation` 手写 catch → 命中即违例 |
 | 软删用 `StatusEnum`（0=正常,1=停用），**非** `deleted_at` 列 | `net-efcore-developer`（references/postgres-best-practices.md） | 新实体无 `deleted_at`/`is_deleted` |
-| 迁移仅在用户明确要求时创建；生产迁移走 expand/contract | `net-efcore-developer` | 无对大表 `AddColumn ... NOT NULL` 无默认 |
+| 迁移文件随实体变更创建（`dotnet ef migrations add`，启动时只应用已有迁移）；对已有数据的大表，生产迁移走 expand/contract（先加可空列回填，再收紧约束） | `net-efcore-developer` | 实体变更有对应迁移；无对大表 `AddColumn ... NOT NULL` 无默认 |
 
 ### A4. 认证授权规范
 
@@ -75,6 +75,7 @@
 | Admin **必须**注册 `IAccountValidator`；Service **不**注册 | `net-auth` / `net-microservice-generator` | Admin Startup 有注册，Service 无 |
 | `[PermissionAuthorize("m:e:a")]` 走角色权限；`[ProviderAuthorize("scope")]` 读 scope claim | `net-auth` | 特性参数格式正确，未混用 |
 | Admin `Program.cs` 调 `InitializePermissionCatalogTableAsync()`；Service **不**调 | `net-auth` / `net-microservice-generator` | Admin 有调用，Service 只调 `InitializeDatabasesAsync()`（迁移 ServiceDbContext + 菜单对账） |
+| 新模块的菜单（目录 / 页面 / 按钮）在 `Data/MenuSync.cs` 的 `BuildDefinitions()` 里有定义（页面 `Page(...)` + 按钮 `Buttons(...)`），按钮权限串与 `[PermissionAuthorize]` 一致；**禁**往 `admin.t_sys_menu` 手插数据（菜单是代码定义、启动对账入库，手插的行换库即丢） | `net-auth` / `backend-workflow`（能力目录「菜单对账（Data/）」） | `BuildDefinitions()` 含该模块的页面与按钮；按钮权限串覆盖 Controller 上的权限串；变更集里没有手写菜单 INSERT |
 | Token 失效用 `UserCacheInvalidation.InvalidateUserAuthAsync(...)`，**禁**直接 `_tokenCache.SetTokenInvalidationTime` | `net-auth` / `net-cache-use` | grep `_tokenCache.SetTokenInvalidationTime` → 命中即违例 |
 | Service **不**注册 `OperLogFilter`、端点**不**加 `[OperLog]`（操作日志统一由 Admin 处理） | `net-microservice-generator` | Service 控制器无 `[OperLog]` |
 | 数据权限走应用层（`DeptFilterHelper` + `OperatorContext`），**禁** Postgres RLS | `net-auth` / `net-efcore-developer` | 用 `OperatorContext`，无 RLS |
@@ -102,11 +103,11 @@
 | `.csproj` 的 `TargetFramework` 一律 `net10.0`，EF Core/Npgsql 10.x | `backend-workflow` | 所有后端 `.csproj` 有 `<TargetFramework>net10.0</TargetFramework>` |
 | Admin 目录布局（`Admin/{Project}.Admin.APIService` + `Database`、`Tools/{Project}.Common` + `Cache`），解决方案文件夹分离 | `backend-workflow` | 目录树匹配 |
 | Controller 按端分目录 `Controllers/{Manager,App,Cockpit,Third}/`（Cockpit 按需） | `net-api-developer` | `*Controller.cs` 在匹配后缀的子目录 |
-| Service 微服务引用 Admin.Common + Admin.Cache（`ProjectReference`），无 `Service/` 子层 | `net-microservice-generator` | Service `.csproj` 有两条 ProjectReference |
+| Service 微服务生成在 Admin 解决方案根内（`{ServiceName}/{ServiceName}.API` + `.Database` 两层，无字面 `Service/` 子层）；API 工程引用微服务**自带**的 `Tools/{ServiceName}.Common` + `{ServiceName}.Cache` 副本与 `.Database`（三条 ProjectReference），不引用 Admin 工程的 Common / Cache；4 个工程都加进了 Admin 的解决方案 | `net-microservice-generator` | 目录层级；`{ServiceName}.API.csproj` 的 ProjectReference；`dotnet sln list` |
 | 双数据库：Admin 用 `ThirdNetDbContext`+`AdminDbContext`；Service 用 `ServiceDbContext`；appsettings 有 `DefaultConnectionString`+`ConnectionString` | `backend-workflow` / `net-microservice-generator` | 配置键齐全 |
 | 10 步 DI 注册顺序（不可调换），业务 Service 在第 9 步 | `backend-workflow` | 新 Service 注册在步骤 9 |
 | 中间件顺序固定（`UseThirdNetMvc` 内），不在外部重复加认证/授权/路由中间件 | `net-microservice-generator` | `Startup.Configure` 无重复中间件 |
-| 新模块 8 件套齐全（Model→Configuration→migration→View+Cache→DTO→Service→Controller→权限→DI） | `backend-workflow` | 各产物文件均存在 |
+| 新模块 8 件套齐全（Model→Configuration→migration→View+Cache→DTO→Service→Controller→权限→DI→菜单定义） | `backend-workflow` | 各产物文件均存在 |
 | Tools 层命名空间**无** `.Admin.` 中缀（`{Project}.Common.*` / `{Project}.Cache.*`） | `net-api-developer` / `net-cache-use` | `Tools/**/*.cs` 命名空间正确 |
 | `appsettings.json` 提交且用占位描述串（非真实密钥）；`Development.json`/`Production.json` 不提交（`.gitignore`）；`JwtOptions.type=SM2` | `net-microservice-generator` | `.gitignore` 含 Development/Production；无真实密钥入库 |
 
@@ -180,7 +181,7 @@
 | 登录/刷新调用为 `public-login` / `public-refresh`（不做 Basic 签名，`client_id` 是公开标识）+ `skipAuthRefresh:true`，body 为 JSON（非 form/`grant_type`） | `api-typescript-spec`(auth-module) | 调用路径为 public-*；含 skipAuthRefresh；模块内无手写 Basic 头 |
 | 移动端用 `uni.xxx` 替代 `window`/`document`；H5 专有用 `#ifdef H5` | `frontend-workflow` | 无直接 DOM 操作 |
 | 中文注释：类型 JSDoc、函数 `@param`/`@returns`、核心逻辑行内、API 方法、Store State/Action | `frontend-workflow` | 关键位置有注释 |
-| 未修改模板内置模块业务逻辑（`system/`、`api/` 视图 script 及对应 API/Mock/router/auth.ts/token.ts/adapter.web.ts） | `admin-template-setup` | 内置模块 script 逻辑未改 |
+| 未修改模板内置模块业务逻辑（`system/`、`api/`、`app/` 视图 script 及对应 API/Mock/router/auth.ts/token.ts/adapter.web.ts） | `admin-template-setup` | 内置模块 script 逻辑未改 |
 | web 的 API 模块落点在 `api/modules/manager/`（Mock 在 `mock/api/manager/`、`mock/data/manager/`），不在 `api/modules/` 下直接放文件 | `api-typescript-spec` / `admin-template-setup` | 模块文件路径命中 `manager/` |
 
 ### B5. 小程序模板（`frontend/minigram/`，uni-app）
@@ -206,10 +207,10 @@
 | 规则 | 来源 | 检查方法 |
 |------|------|----------|
 | 命名映射逐项对应：`{Entity}QueryParams`↔`{Entity}Query{Endpoint}Map`（端特定，如 `QueryManagerMap`；Shared 共用时无端段）；`CreateParams`↔`CreateMap`、`UpdateParams`↔`UpdateMap`、`Item`↔`ItemMap` 同理——端特定带端段，Shared 共用无端段（含详情接口 `getXxxDetail()` 返回 `Item`） | `thirdnet-fullstack` | 前后端 DTO 类名一一对应 |
-| 字段逐个对照：名称（snake_case）、类型（`number`↔`long`、`string`↔`string`/`DateTime`、`boolean`↔`bool`、`enum`↔`enum` 值同）、可空（`?`↔`?`） | `thirdnet-fullstack` | 字段三要素全匹配 |
+| 字段逐个对照：名称（snake_case）、类型（`number`↔`long`、`string`↔`string`/`DateTime`（序列化为 `yyyy-MM-dd HH:mm:ss` 本地时间，非 ISO 8601）、`boolean`↔`bool`、`enum`↔`enum` 值同）、可空（`?`↔`?`） | `thirdnet-fullstack` | 字段三要素全匹配 |
 | 分页结构：前端 `PaginatedResponse<T>` ↔ 后端 `PageListInfo<List<T>>`（`list`/`total`/`index`/`pages` 一致；页大小只在请求 `QueryMap.page_size`） | `thirdnet-fullstack` | 字段名一致 |
 | 权限串逐字比对：前端 `v-permission`/`usePermission` 串 ↔ 后端 `[PermissionAuthorize]` 串 | `thirdnet-fullstack` | 两侧串逐字一致，无遗漏 |
-| URL 路由 action（`/detail`/`/update`/`/delete`）≠ 权限 action（`query`/`edit`/`remove`），不混用 | `thirdnet-fullstack` | 详情权限非 `*:detail` |
+| URL 路由（详情 `GET /{module}/{id}`、`/update`、删除 `POST /{module}/delete/{id}`）≠ 权限 action（`query`/`edit`/`remove`），不混用 | `thirdnet-fullstack` | 详情权限非 `*:detail`；删除路由带 `/{id}` |
 | `约定同步检查清单` 9 项：HTTP 方法、字段命名、响应格式、DTO 后缀、认证流程、权限串格式、API 路由格式、端类型、需改密令牌白名单 | `thirdnet-fullstack` | 9 项逐一核验 |
 | 创建端点 URL 统一 `/create`：存量模块**自身前后端一致**即可不判错，同项目混用报 Minor（见已知歧义） | `api-typescript-spec` | 新代码 `/create`；存量模块内一致 |
 
@@ -298,11 +299,11 @@
 
 | 检查点 | 来源 | 检查方法 |
 |--------|------|----------|
-| `backend/changelog.md` / `backend/src/Admin/spec.md` 存在且与代码一致 | `backend-workflow` | 文档存在且 changelog 有本次条目 |
+| 后端 `plan.md` / `changelog.md` / `spec.md` 存在且与代码一致（插件建项的全栈布局下三者在 Admin 解决方案根 `backend/{ProjectName}.Admin/`，与 `.slnx` 同级） | `backend-workflow` | 三份文档存在且 changelog 有本次条目 |
 | 前端 `frontend/{子系统}/spec.md` + `specs/{页面}.md` 存在且与代码一致 | `frontend-workflow` | 文档存在且反映变更 |
 | changelog 渲染文件齐全（Web: `public/changelog.md`+`viewer.html`+`marked.min.js`；小程序: `static/` 同款） | `frontend-workflow` | 三件齐全 |
 | 中文注释完整（后端 XML `///`/前端 JSDoc + 行内） | `backend-workflow` / `frontend-workflow` | 关键位置有注释（Stop Hook 也会查） |
-| `dotnet build` 0 警告；前端 `vue-tsc --noEmit` / `vite build` 通过 | `backend-workflow` / `frontend-workflow` | 运行构建 |
+| `dotnet build` 0 警告；前端 `npm run type-check`（Web 工程为 `vue-tsc -b`；直接跑 `vue-tsc --noEmit` 对方案式 tsconfig 是空跑，只适用于小程序工程）/ `npm run build` 通过 | `backend-workflow` / `frontend-workflow` | 运行构建 |
 | 文档驱动流程合规：非模板新功能有需求澄清痕迹；spec 先于编码 | `backend-workflow` | 流程顺序合规 |
 | 无 `TODO`/`FIXME`/占位代码残留 | `backend-workflow` | grep `TODO`/`FIXME` |
 
@@ -332,5 +333,6 @@
 18. 对未限制行数的数据集 `ToListAsync()` 后在应用层聚合（`GroupBy` / `Sum` / `Distinct`）→ **Major**
 19. 安全守卫只加在一个宿主——JWT 信任域横跨 Admin / Service，守卫必须放框架层或每个宿主都注册（M-001 的教训：需改密令牌可直连 Service 绕过强制）→ **Major**
 20. 配置键名以 `password` / `key` / `token` / `secret` / `salt` / `credential` / `pepper` 等敏感后缀结尾 → **Major**（配置页掩码成 `******`，布尔开关失效；完整后缀清单见能力目录 `SystemConfigKeys` 表下注）
+21. 新模块的菜单只插了库、没进 `Data/MenuSync.cs` 的 `BuildDefinitions()`（或按钮权限串与 `[PermissionAuthorize]` 不一致）→ **Major**（手插的行换库即丢；没有页面定义模块在后台里进不去）
 
 > 14–18 只对本次新写或改动的代码定级；模板内置模块的存量写法记为已知存量（Info），见「E. 性能」前的定级口径。

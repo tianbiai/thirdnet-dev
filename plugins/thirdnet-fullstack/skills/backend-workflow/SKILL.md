@@ -7,7 +7,7 @@ description: >
   "backend"、"开发流程"时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.7.0"
+  version: "1.8.1"
   author: thirdnet
 ---
 
@@ -81,9 +81,9 @@ metadata:
 
 前提：配置 NuGet 源（地址唯一来源见 [internal-registry](references/internal-registry.md)）；模板**每次必须取最新**——清 http-cache → 卸载 → `--force` 安装 → `list` 核对（四步作用见 [template-install](references/template-install.md)）。
 
-核心命令：`dotnet new thirdnet-admin -n {ProjectName} -o {ProjectName}.Admin`（在 `backend/` 目录内执行），随后按解决方案文件夹归集 `.slnx`（Admin 层 / Tools 层，`--include-references:false`）、配置双库连接串、执行 EF 迁移、运行、（默认开启可跳过）装配 Postgres MCP。**完整 8 步命令、slnx 归集参数与生成产物结构树见 [project-creation](references/project-creation.md)（用 Read 打开）。**
+核心命令：`dotnet new thirdnet-admin -n {ProjectName} -o {ProjectName}.Admin`（在 `backend/` 目录内执行）。模板自带解决方案 `{ProjectName}.slnx`（Admin / Tools 两个文件夹共 4 个工程）、本地环境 `docker-compose.yml` 与可直接使用的开发配置，所以**不要手动建解决方案、不要让用户手填连接串、不要手动跑迁移**。随后在解决方案根依次：`docker compose up -d` → `dotnet run`（首次启动自动迁移、对账、播种）→（默认开启可跳过）装配 Postgres MCP。**完整 8 步命令、配置口径与生成产物结构树见 [project-creation](references/project-creation.md)（用 Read 打开）。** 带测试底座时（Admin 模板 ≥ 0.0.71）第 8 步要在 `e2e/target.json` 里给底座登记前端工程位置——全栈布局下前端在解决方案根外面，不登记测试底座找不到它们。
 
-> ⚠️ 模板生成的 `appsettings.json` 仅含占位符、无可运行默认值：执行 `dotnet ef database update` / `dotnet run` 前，需由用户在 `backend/{ProjectName}.Admin/Admin/{ProjectName}.Admin.APIService/appsettings.json` 填入真实 PostgreSQL / Redis / SM2 配置及 `CryptoOptions`（`sm4_key`/`sm3_pepper`，启动必需——占位串未替换会被启动守卫直接拒绝）（完整警示见「需求澄清 → Admin 模板项目创建」）。
+> 配置口径：`appsettings.json` 里只有说明性占位串，但本地开发不需要改它——随包的 `appsettings.Development.json` 已指向根目录 compose 的端口与口令。只有连自己的数据库或做生产部署时才动配置（完整说明见「需求澄清 → Admin 模板项目创建」）。
 
 ### 创建 Service 微服务项目
 
@@ -129,6 +129,11 @@ Admin 项目的 Program.cs 和 Startup.cs 遵循固定的启动模式和 10 步 
 
 8. DI 注册
    └── Startup.cs 第 9 步添加 services.AddScoped<NoticeManagerService>();
+
+9. 菜单定义 — thirdnet-fullstack:net-auth
+   └── 在 Admin/{ProjectName}.Admin.APIService/Data/MenuSync.cs 的 BuildDefinitions() 里追加
+       页面 Page(...) + 按钮 Buttons(...)（按钮权限串与第 7 步一致）；启动时自动对账入库，
+       不要往 t_sys_menu 手插数据（写法与对账策略见能力目录「菜单对账（Data/）」）
 ```
 
 ## 技能路由表
@@ -145,8 +150,8 @@ Admin 项目的 Program.cs 和 Startup.cs 遵循固定的启动模式和 10 步 
 | 认证（IAccountValidator/Token/JWT）与授权（权限/角色/菜单 RBAC） | `thirdnet-fullstack:net-auth` |
 | 后台任务（BackgroundRunner）：定时 / 批量工作，以及日志、埋点等非关键写入的异步批量落库 | `thirdnet-fullstack:net-background-job` |
 | 新增下拉选项枚举、[SystemDict] 字典 | `thirdnet-fullstack:net-enum-dict` |
-| 功能开发完成后、审查前补用例并跑绿（项目带 `e2e/` 时） | 委派 `thirdnet-fullstack:test-automation`（协调技能「测试阶段」的执行者）：探测 → 往 `e2e/business/` 补用例 → 后台执行 → 报告 → 修复闭环。底座是项目内的 `e2e/`，技能只编排、不重写底座 |
-| 功能开发完成后 / 交付前全栈审查（编码后；项目带 `e2e/` 时先过「测试阶段」） | `thirdnet-fullstack:fullstack-review`（Stop Hook 强制） |
+| 功能开发完成后、审查前补用例并跑绿（Admin 解决方案根带测试底座 `e2e/` 时） | 委派 `thirdnet-fullstack:test-automation`（协调技能「测试阶段」的执行者）：探测 → 往 `e2e/business/` 补用例 → 后台执行 → 报告 → 修复闭环。底座在 Admin 解决方案根（`backend/{ProjectName}.Admin/e2e/`），技能只编排、不重写底座 |
+| 功能开发完成后 / 交付前全栈审查（编码后；带测试底座时先过「测试阶段」） | `thirdnet-fullstack:fullstack-review`（Stop Hook 强制） |
 
 ### 编码前检查清单
 
@@ -167,7 +172,7 @@ Admin 项目的 Program.cs 和 Startup.cs 遵循固定的启动模式和 10 步 
 
 **替代操作**：使用一次 `AskUserQuestion` 仅确认项目名称（`{ProjectName}`，用于 `dotnet new thirdnet-admin -n {ProjectName} -o {ProjectName}.Admin`）。NuGet 源地址见 [internal-registry](references/internal-registry.md)（默认内网，不可达改外网）。
 
-> ⚠️ 模板生成的 `appsettings.json` 仅含占位符（`DefaultConnectionString`/`ConnectionString` 是中文描述串、`RedisExtension.Connection` 为 `"Redis连接地址（host:port,password=xxx）"`、`JwtOptions` 的 `public_key`/`private_key` 为 `"JWT公钥（SM2）"`/`"JWT私钥（SM2）"`、`AdminSecret` 为空串、`CryptoOptions` 的 `sm4_key`/`sm3_pepper` 为占位串），无可运行默认值。创建阶段不确认这些值，但执行步骤 6（`dotnet ef database update`）/ 步骤 7（`dotnet run`）前，需由用户在 `backend/{ProjectName}.Admin/Admin/{ProjectName}.Admin.APIService/appsettings.json` 中填入真实的 PostgreSQL / Redis / SM2 配置及 `CryptoOptions`（`sm4_key`：国密 SM4 对称密钥，手机号密文与渠道凭据共用，建议 16 字符以上随机串；`sm3_pepper`：SM3 pepper，phone_hash 查重哈希的库外秘密，建议 32 字符以上随机串——`Startup.ConfigureServices` 内 `PhoneCipher.Configure` 读取这两项，占位串未替换会被启动守卫直接拒绝，项目无法启动）；若本次只想生成代码、暂不运行，可保留占位符并跳过步骤 6/7。
+> 配置口径（创建阶段不需要向用户确认任何配置值）：模板生成的 `appsettings.json` 只有说明性占位串（`DefaultConnectionString`/`ConnectionString` 是中文描述串、`RedisExtension.Connection` 为 `"Redis连接地址（host:port,password=xxx）"`、`JwtOptions` 的 `public_key`/`private_key` 为 `"JWT公钥（SM2）"`/`"JWT私钥（SM2）"`、`AdminSecret` 为空串、`CryptoOptions` 的 `sm4_key`/`sm3_pepper` 为占位串），**本地开发不靠它**——随包下发的 `appsettings.Development.json` 指向根目录 `docker-compose.yml`，连接串、开发用 JWT 密钥对、`sm4_key`/`sm3_pepper` 都是填好的，`docker compose up -d` 之后直接 `dotnet run`，首次启动自动迁移、对账、播种。生产部署才需要用真实值替换占位串：占位串没替换时启动会被拒绝（`Startup.ConfigureServices` 内 `PhoneCipher.Configure` 读到空值或占位串直接抛异常）；`sm4_key` 是国密 SM4 对称密钥（手机号密文与渠道凭据共用，建议 16 字符以上随机串），`sm3_pepper` 是 `phone_hash` 查重哈希的库外秘密（建议 32 字符以上随机串）。若本次只想生成代码、暂不运行，起环境与运行两步跳过即可。
 
 确认后直接跳转至「开发阶段」的阶段 2（项目框架：使用模板创建标准化项目结构）。
 
@@ -242,6 +247,7 @@ Admin 项目的 Program.cs 和 Startup.cs 遵循固定的启动模式和 10 步 
 - [ ] spec.md 已生成且内容与实际代码一致
 - [ ] changelog.md 已记录本次变更
 - [ ] 编码前已调用所有相关技能
+- [ ] 新模块的菜单（目录 / 页面 / 按钮）已在 `Data/MenuSync.cs` 的 `BuildDefinitions()` 里定义，未手工往 `t_sys_menu` 插数据（见能力目录「菜单对账（Data/）」）
 
 ### 代码规范
 
@@ -268,7 +274,7 @@ Admin 项目的 Program.cs 和 Startup.cs 遵循固定的启动模式和 10 步 
 - [ ] 项目可编译且无警告
 - [ ] 服务可正常启动
 - [ ] 所有 API 接口可通过 Swagger 正常调用
-- [ ] 项目带 `e2e/`（ThirdNet Admin 模板下发的测试底座）时：本次新增 / 变更的端点在 `e2e/business/` 有对应用例且已跑通（由 `thirdnet-fullstack:test-automation` 编排执行：先子集、后全量，后台执行并清理）；项目不带 `e2e/` 时不做，也不要为此引入底座
+- [ ] Admin 解决方案根带测试底座 `e2e/`（ThirdNet Admin 模板下发，位于 `backend/{ProjectName}.Admin/e2e/`）时：本次新增 / 变更的端点在 `e2e/business/` 有对应用例且已跑通（由 `thirdnet-fullstack:test-automation` 编排执行：先子集、后全量，后台执行并清理）；不带时不做，也不要为此引入底座
 
 ### 文档一致性
 
@@ -299,6 +305,7 @@ Admin 项目的 Program.cs 和 Startup.cs 遵循固定的启动模式和 10 步 
 | DB 上下文获取 | `IDbContextFactory<T>`（非直接注入 DbContext） → 见 net-efcore-developer |
 | Fluent API / 数据注解 | 仅 Fluent API，禁止数据注解（`[DbBulk]` 例外） → 见 net-efcore-developer |
 | 权限注解 | `[PermissionAuthorize("module:entity:action")]`、`[ProviderAuthorize]` → 见 net-auth |
+| 菜单定义 | 目录 / 页面 / 按钮写在 `Data/MenuSync.cs` 的 `BuildDefinitions()`（`Page(...)` / `Buttons(...)`），启动自动对账入库，不手插库 → 见 net-auth「新增权限保护模块的步骤」、能力目录「菜单对账（Data/）」 |
 | 操作日志 | `[OperLog(Title = "...", BusinessType = BusinessTypeEnum.xxx)]` → 见 net-api-developer |
 | 认证/授权 | Basic + Bearer(JWT) + ApiKey；`[PermissionAuthorize]`/`[Authorize(Policy=...)]` → 见 net-auth |
 | 后台任务 | `BackgroundRunner`（设 SleepTime/Check，实现 WorkAsync） → 见 net-background-job |

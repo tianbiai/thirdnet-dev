@@ -10,7 +10,7 @@ description: >
   一次性的页面可用性检查（webapp-testing）。
 license: MIT
 metadata:
-  version: "0.1.0"
+  version: "0.1.1"
   author: thirdnet
 ---
 
@@ -20,6 +20,14 @@ metadata:
 夹具、隔离环境脚本（一次性 PostgreSQL / Redis 容器、每轮空库），以及项目自维护的业务用例目录 `e2e/business/`。
 本技能**只做编排**：探测项目形态、按需补业务用例、起环境、后台执行、出报告、带着结论走修复闭环；底座本身一行不改。
 底座与技能之间只靠 `e2e/README.md` 这份契约对齐——夹具 API、编号规范、所有权、运行入口都以它为准，技能里不保存底座副本。
+
+> **术语与位置**：下文命令里的 `<项目根>` 一律指 **Admin 解决方案根**——`dotnet new thirdnet-admin` 生成的 `{ProjectName}.Admin/`，即 `.slnx`、`.template-version.json` 与 `e2e/` 所在目录。用协调技能建项的全栈布局里，它在 `backend/{ProjectName}.Admin/`，**不是**全栈项目的最外层目录；两个前端工程在它外面（`frontend/web/`、`frontend/minigram/`），而底座默认只在 Admin 解决方案根下两层内自动识别前端目录。所以建项时要在 `e2e/target.json` 里指路（没写就补写，再重跑 `detect`）：
+>
+> ```json
+> { "webDir": "../../frontend/web", "minigramDir": "../../frontend/minigram" }
+> ```
+>
+> `minigramDir` 只在该目录存在时写（指向不存在的目录会直接报错）。后文的「带测试底座」都指 Admin 解决方案根下有 `e2e/`。
 
 编排器 `scripts/e2e-orchestrator.mjs` 是唯一的执行入口：不手写 `npm run test:isolated` 的轮询、不自己解析 Playwright 输出。
 
@@ -46,7 +54,7 @@ metadata:
 
 ## 何时用 / 何时不用
 
-**用**：项目带 `e2e/`，需要跑一轮、补一批业务用例、出一份测试报告，或走完「功能开发完成 → 测试 → 审查」里的测试阶段。
+**用**：Admin 解决方案根带测试底座 `e2e/`，需要跑一轮、补一批业务用例、出一份测试报告，或走完「功能开发完成 → 测试 → 审查」里的测试阶段。
 框架仓自己（`e2e-tests/`，测参考实现）同样可用，把套件目录当项目根传进去即可。
 
 **不用**于：
@@ -55,7 +63,7 @@ metadata:
 - 要一份给人看的测试用例 / 测试文档 → `thirdnet-doc-generator`（本技能产出的是可执行的用例与运行结果，不是交付文档）。
 - 「这个页面现在能不能用」的一次性检查 → `webapp-testing`。
 - 项目里只有 `testing/`（Python 套件）→ 本技能的执行与报告不支持，如实说明。
-- 项目没有 `e2e/` 也没有 `testing/` → 没有可跑的东西：如实写进交付说明，**不要**为了跑测试去引入底座（升级模板会带下来）。
+- Admin 解决方案根没有 `e2e/`、项目里也没有 `testing/` → 没有可跑的东西：如实写进交付说明，**不要**为了跑测试去引入底座（升级模板会带下来）。
 
 ## 工作流（五个阶段，按顺序）
 
@@ -81,6 +89,8 @@ node ${CLAUDE_PLUGIN_ROOT}/skills/test-automation/scripts/e2e-orchestrator.mjs d
 | `channel` = `python` | 只有 `testing/`。本技能不支持其执行与报告，如实说明 |
 | `blocking`：`e2e/` 里有 spec 但不是完整的底座 | 升级前的旧测试代码。本技能不迁移——请用户确认后人工删除或迁移 |
 | `blocking`：Node / .NET / Docker / 布局 / 没装依赖 | 逐条照提示处理（布局问题用 `e2e/target.json` 的 `backendCsproj` / `webDir` / `minigramDir` 指定） |
+| `blocking`：没找到管理后台前端目录（协调技能建项的嵌套布局——前端在 Admin 解决方案根外面两层，自动识别够不着） | 在 `e2e/target.json` 写 `{ "webDir": "../../frontend/web" }`（有小程序且 `frontend/minigram/` 存在时加 `"minigramDir": "../../frontend/minigram"`），重跑 `detect` |
+| 起环境 / 起开发服务器时报 `E2E_WEB_DIR` / `E2E_MINIGRAM_DIR 指向的目录不存在` | `e2e/target.json` 里的目录写错了，或小程序还没建就写了 `minigramDir`：核对路径（相对 Admin 解决方案根），目录不存在的项删掉——这一项 `detect` 不拦，到起环境才报 |
 | `warnings`：有上一轮的残留 | 先 `cleanup`；清不掉的按输出里的进程号、端口名确认与本项目无关，再考虑 `start --force` |
 | `layout.minigram` 为 `null` | 没有小程序前端，只跑 `admin` 与 `admin-config` 两个项目——如实写进报告，不算缺口 |
 | `env.mode` = `external` | 库连的是现成的测试服务器（`e2e/.e2e-runtime/e2e.local.env`）。提醒用户：每次起环境都会清空测试库 `thirdnet_e2e` 与键前缀范围内的 Redis 数据 |

@@ -1,12 +1,15 @@
 # 项目创建完整步骤（project-creation）
 
-> 本文件是 `backend-workflow` 技能的项目创建执行参考：创建 Admin 管理后台项目时用 Read 打开，按步骤执行。核心约束（模板取最新强制流程、占位符警示）以 SKILL.md 为准。
+> 本文件是 `backend-workflow` 技能的项目创建执行参考：创建 Admin 管理后台项目时用 Read 打开，按步骤执行。核心约束（模板取最新强制流程、配置口径）以 SKILL.md 为准。
+>
+> 事实依据：Admin 模板 0.0.70（已发布包）与 Service 模板 0.0.62（已发布包）在隔离环境里实际生成过，下面的目录树、配置文件与命令结果都核过；测试底座 `e2e/` 自 Admin 模板 0.0.71 起随包下发。实际版本以 `dotnet new list` 与解决方案根的 `.template-version.json` 为准。
 
 ## 创建 Admin 管理后台项目
 
 ```bash
 # 1. 配置 NuGet 源（一次性；地址唯一来源见 [internal-registry](internal-registry.md)，勿在正文写死）
-dotnet nuget add source <NUGET_REGISTRY_URL> -n ThirdNet
+#    源是 HTTP：.NET 10 SDK 下要带 --allow-insecure-connections，否则报「NuGet 需要 HTTPS 源」
+dotnet nuget add source <NUGET_REGISTRY_URL> -n ThirdNet --allow-insecure-connections
 
 # 2. 安装最新模板（强制流程：清 http-cache → 卸载 → --force 安装 → list 核对；
 #    四步作用与"为何要清 http-cache"见 [template-install](template-install.md)）
@@ -20,71 +23,95 @@ mkdir -p backend
 cd backend
 dotnet new thirdnet-admin -n {ProjectName} -o {ProjectName}.Admin
 
-# 4. 进入解决方案根目录，创建 .slnx 并按解决方案文件夹归集项目
-#    （cwd = backend/{ProjectName}.Admin/，步骤 4–7 所有相对路径以此为准）
+# 4. 进入解决方案根（模板产物的根目录；步骤 4–8 的相对路径以此为准）
+#    解决方案 {ProjectName}.slnx 由模板自带（Admin 模板 0.0.60 起），已含 Admin / Tools 两个文件夹共 4 个工程
+#    ——不要再执行 dotnet new sln，否则目录里会多出一份解决方案
 cd {ProjectName}.Admin
-dotnet new sln -n {ProjectName}.Admin
-# Admin 层项目 → "Admin" 解决方案文件夹：
-#   -s 用裸名字（不是 /src/Admin/）；--include-references:false 防止把 Common/Cache 递归拖进 Admin
-dotnet sln {ProjectName}.Admin.slnx add \
-  Admin/{ProjectName}.Admin.APIService/{ProjectName}.Admin.APIService.csproj \
-  Admin/{ProjectName}.Admin.Database/{ProjectName}.Admin.Database.csproj \
-  -s Admin --include-references:false
-# Tools 层项目 → "Tools" 解决方案文件夹
-dotnet sln {ProjectName}.Admin.slnx add \
-  Tools/{ProjectName}.Common/{ProjectName}.Common.csproj \
-  Tools/{ProjectName}.Cache/{ProjectName}.Cache.csproj \
-  -s Tools --include-references:false
+dotnet sln {ProjectName}.slnx list          # 应看到 Admin 文件夹 2 个工程、Tools 文件夹 2 个工程
 
-# 5. 配置数据库连接字符串
-#    编辑 backend/{ProjectName}.Admin/Admin/{ProjectName}.Admin.APIService/appsettings.json
-#    ConnectionString — Admin 业务数据库
-#    DefaultConnectionString — 框架数据库（ThirdNetDbContext）
+# 5. 起本地环境（在解决方案根执行；PostgreSQL 16 + Redis 7 两个容器，不需要在本机装数据库）
+docker compose up -d                        # 本机只有独立版 docker-compose 时，命令换成 docker-compose up -d
 
-# 6. 执行 EF Core 迁移（首次，cwd 仍为 backend/{ProjectName}.Admin/）
-dotnet ef database update \
-  --project Admin/{ProjectName}.Admin.Database \
-  --startup-project Admin/{ProjectName}.Admin.APIService
-
-# 7. 运行
+# 6. 运行（首次启动自动完成数据库迁移、菜单与配置对账、空库播种——不需要 dotnet ef database update）
 dotnet run --project Admin/{ProjectName}.Admin.APIService
+#    就绪标志：GET http://localhost:5000/health/ready 返回 200（后端是纯 API，根地址 404 属正常）
+#    种子账号 admin / admin@2026，首次登录强制改密；改密前除登录 / 刷新 / 登出 / 改密外的接口都返回 403
 
-# 8.（默认开启，可跳过）配置 Postgres MCP —— 让 Claude Code 能在本工程内直查 PostgreSQL
-#    调用技能 thirdnet-fullstack:thirdnet-mcp-setup：读取第 5 步配好的 appsettings 连接串、
-#    AskUserQuestion 让你确认暴露框架库(DefaultConnectionString) 还是业务库(ConnectionString)，
-#    把选中的真实 DSN 写入 backend/{ProjectName}.Admin/.mcp.json，并把 .mcp.json 加入工程 .gitignore
-#    （与 appsettings.Development.json 同约定，真实账密不入库）。不想用就跳过；后续随时用同技能补装。
+# 7.（默认开启，可跳过）配置 Postgres MCP —— 让 Claude Code 能在本工程内直查 PostgreSQL
+#    调用技能 thirdnet-fullstack:thirdnet-mcp-setup：读取随包开发配置里的连接串、
+#    AskUserQuestion 让你确认暴露框架库(DefaultConnectionString) 还是业务库(ConnectionString)。
+#    .mcp.json 写到用户打开 IDE 的那一层（全栈布局是 {项目根}/.mcp.json，只做后端才是解决方案根），
+#    并加入版本库根的 .gitignore——落点与忽略规则见该技能。
+#    不想用就跳过；后续随时用同技能补装。
+
+# 8.（Admin 模板 ≥ 0.0.71 带测试底座、且用协调技能建全栈项目时）给测试底座登记前端工程位置
+#    e2e/ 随模板落在解决方案根，默认只在解决方案根下两层内自动识别前端工程；
+#    全栈布局下两个前端在外面（../../frontend/web、../../frontend/minigram），必须在 e2e/target.json 里指路。
+#    模板本身不带这个文件：用 Write 工具新建，内容按实际情况二选一——
+#      只建了管理后台：                        { "webDir": "../../frontend/web" }
+#      另建了小程序（frontend/minigram/ 已存在）： { "webDir": "../../frontend/web", "minigramDir": "../../frontend/minigram" }
+#    minigramDir 只在该目录真实存在时写（指向不存在的目录，detect 不拦、起环境时才报错）；
+#    这一步放在两个前端工程都建完之后（协调技能「创建步骤」第 5 步）。
+#    只做后端、或前端与解决方案根同级（旧布局）时不需要这一步。target.json 归项目所有，模板升级不覆盖。
 ```
 
-生成结果（`dotnet new thirdnet-admin` 模板产物 = `{ProjectName}.Admin.slnx`、`Admin/`、`Tools/`；`plan.md`/`changelog.md`/`spec.md` **不是模板产物**，由后续「文档先行」阶段生成，Admin 模板创建例外流程暂不生成）：
+### 配置口径
+
+`Admin/{ProjectName}.Admin.APIService/appsettings.json`（入库）里仍然只有说明性占位串：`DefaultConnectionString` / `ConnectionString` 是中文描述串，`RedisExtension.Connection` 为 `"Redis连接地址（host:port,password=xxx）"`，`JwtOptions` 的 `public_key` / `private_key` 为 `"JWT公钥（SM2）"` / `"JWT私钥（SM2）"`，`AdminSecret` 为空串，`CryptoOptions` 的 `sm4_key` / `sm3_pepper` 为占位串。**本地开发不用改它**：随包下发的 `appsettings.Development.json` 已指向根目录 `docker-compose.yml` 的端口与口令，连开发用的 JWT 密钥对、`sm4_key` / `sm3_pepper` 都是填好的，`dotnet run` 走的就是 Development 环境。
+
+需要动配置的只有两种情况：
+
+- **连自己的数据库**：改 `appsettings.Development.json` 的两个连接串。换 API 端口也改这个文件里的 `Urls`（它的优先级高于 `launchSettings.json` 的 `applicationUrl`）；开发环境只绑定本机回环地址，局域网访问不到。
+- **生产部署**：用真实值覆盖 `appsettings.json` 或用环境变量。占位串没替换时启动会被拒绝——`Startup.ConfigureServices` 里的 `PhoneCipher.Configure` 读到空值或占位串直接抛异常，`HelpPage.Url` 的占位串不是合法 URI。`sm4_key` 与 `sm3_pepper` 的要求：前者建议 16 字符以上随机串（手机号密文与渠道凭据共用），后者建议 32 字符以上随机串（`phone_hash` 查重哈希的库外秘密）。
+
+`dotnet new list thirdnet-admin` 显示的版本低于 0.0.68 时，模板不带 `docker-compose.yml` 与随包的开发配置：先按强制流程把模板升到最新，不要退回「手填连接串再手动迁移」的旧做法。
+
+### 忽略规则
+
+模板不带 `.gitignore`（生成出来的项目里没有这个文件）。工程里没有就建一份，至少忽略 `appsettings.Development.json`、`.mcp.json`、`bin/`、`obj/`——前两个带连接串与密钥，不应入库。全栈布局下这份 `.gitignore` 放**版本库根**（`{项目根}/`，与 `.mcp.json` 同层；不带斜杠的模式在各层子目录都生效）；只做后端、版本库根就是解决方案根时才放解决方案根。
+
+### 生成结果
+
+`dotnet new thirdnet-admin` 的模板产物是解决方案根下的 `.slnx`、版本标记、`docker-compose.yml`、`README.md`、`.vscode/`、`e2e/` 与 `Admin/`、`Tools/` 两个目录；`plan.md` / `changelog.md` / `spec.md` **不是模板产物**，由后续「文档先行」阶段生成（Admin 模板创建例外流程暂不生成）：
 
 ```
 backend/
 └── {ProjectName}.Admin/                       # 解决方案根（dotnet new thirdnet-admin -o 产物）
-    ├── {ProjectName}.Admin.slnx
+    ├── {ProjectName}.slnx                     # 模板自带：Admin / Tools 两个文件夹，共 4 个工程
+    ├── .template-version.json                 # Admin 模板版本标记（thirdnet-migrate、测试编排的 detect 都读它）
+    ├── docker-compose.yml                     # 本地环境：PostgreSQL 16（15432）+ Redis 7（16379）
+    ├── README.md                              # 模板自带的本地测试环境说明
+    ├── e2e/                                   # 测试底座（Admin 模板 0.0.71 起随包下发；业务用例放 e2e/business/）
+    │   └── target.json                        # 第 8 步写入——嵌套布局下登记前端工程位置（归项目所有）
+    ├── .vscode/                               # launch.json / settings.json / extensions.json
     ├── plan.md                                # 非模板产物——backend-workflow「文档先行」生成（Admin 创建例外暂不生成）
     ├── changelog.md                           # 非模板产物——同上
     ├── spec.md                                # 非模板产物——项目级规格说明书（全局唯一），同上
-    ├── .mcp.json                              # 第 8 步写入——默认含真实账密→已 .gitignore；DSN 由 thirdnet-mcp-setup 从 appsettings 读出、用户确认
     ├── Admin/
     │   ├── {ProjectName}.Admin.APIService/    # API 宿主（Controllers、Services、DTOs；三层各自内部按 Manager/App/Cockpit/Third/Shared 分端，Cockpit 按需）
+    │   │   ├── appsettings.json               # 入库；说明性占位串
+    │   │   └── appsettings.Development.json   # 随包的开发配置；不入库
     │   └── {ProjectName}.Admin.Database/      # AdminDbContext + 实体 + EntityConfigurations
     └── Tools/
         ├── {ProjectName}.Common/              # 常量、枚举、DI 扩展、AdminControllerBase
         └── {ProjectName}.Cache/               # Redis 缓存域
 ```
 
+> 全栈布局下还有三样不在这棵树里：`.mcp.json` 与 `.gitignore` 在**项目最外层**（`{项目根}/`，与 `README.md` 同层——`.mcp.json` 含真实账密，须被忽略），两个前端工程在 `{项目根}/frontend/web/`、`{项目根}/frontend/minigram/`。
+
 ## 创建 Service 微服务项目
 
-参考 `net-microservice-generator` 技能获取完整指南。
+完整指南见 `net-microservice-generator` 技能。三个要点：微服务生成在 **Admin 解决方案根内**（`backend/{ProjectName}.Admin/`，与 `.slnx`、`Admin/` 同级），不要在 `backend/` 下生成；自带 4 个工程，全部加进 Admin 的解决方案；前提是 Admin 已启动过一次（框架库由 Admin 迁移，微服务只迁移自己的 schema）。
 
 ```bash
-# 前提：已有 Admin 项目
 # 安装最新模板（强制流程与四步作用见 [template-install](template-install.md)）
 dotnet nuget locals http-cache clear
 dotnet new uninstall ThirdNet.Service.Template 2>/dev/null || true
 dotnet new install ThirdNet.Service.Template --force
 dotnet new list thirdnet-service
-cd backend
-# 完整创建命令（含 --AdminName 说明）见 net-microservice-generator
+
+# 在 Admin 解决方案根内生成
+cd backend/{ProjectName}.Admin
+dotnet new thirdnet-service -n {ServiceName}
+# 加入解决方案的命令、生成的目录树与运行方式见 net-microservice-generator
 ```

@@ -3,7 +3,7 @@ name: thirdnet-template-upgrade
 description: 把用 ThirdNet 模板生成的旧项目（.NET Admin/Service 后端、Vue 前端、uni-app 小程序）升级到模板最新版本——工具只做 diff 对比，由 AI 全量判定并直接升级文件（Edit/Write，不走 apply/import-merge）。当用户说"升级/更新/同步模板""模板出新版了""迁移模板项目""thirdnet-migrate"、"升级小程序"、"create-thirdnet-uniapp"、"uniapp"，或要调和自己的改动与模板变更、新版 ThirdNet 包发布后想让老项目跟随时，使用本技能。覆盖后端 `thirdnet-migrate`（dotnet 工具）与前端 `create-thirdnet-admin` / `create-thirdnet-uniapp`（npx，后者对应小程序工程 `frontend/minigram/`）。默认前后端齐升 + 内网优先（连接失败自动转外网）+ AI 直接改文件，禁止就范围/网络询问用户。
 license: MIT
 metadata:
-  version: "0.13.0"
+  version: "0.13.1"
   author: thirdnet
 ---
 
@@ -189,25 +189,27 @@ dotnet test                            # 测试通过
 
 # 前端·管理后台（frontend/web/）
 npx create-thirdnet-admin@latest check --registry <npm源>
-npm run build                          # vue-tsc + vite 构建通过
+npm run type-check                     # vue-tsc -b，0 错误（Web 工程的 tsconfig 是方案式，直接跑 vue-tsc --noEmit 是空跑）
+npm run build                          # vite build 通过
 npm test                               # Vitest 通过
 
 # 前端·小程序（frontend/minigram/）
 npx create-thirdnet-uniapp@latest check --registry <npm源>
-npm run type-check                     # vue-tsc --noEmit 0 错误
+npm run type-check                     # 小程序工程是 vue-tsc --noEmit，0 错误
 npm run build:h5 && npm run build:mp-weixin   # 双端构建通过
 ```
 
-## 升级后回归（项目带 `e2e/` 时）
+## 升级后回归（带测试底座时）
 
-项目根有 `e2e/`（ThirdNet Admin 模板下发的测试底座）时，编译通过不等于升级兼容——按「两轮协议」跑项目内自己的用例：
+Admin 解决方案根（`backend/{ProjectName}.Admin/`，`.slnx` 所在目录）带测试底座 `e2e/`（ThirdNet Admin 模板下发）时，编译通过不等于升级兼容——按「两轮协议」跑项目内自己的用例：
 
+0. **先接线（升级把 `e2e/` 第一次带进项目时）**：项目若是协调技能建的嵌套布局（前端在 Admin 解决方案根外面的 `frontend/web/`、`frontend/minigram/`），先在 `e2e/target.json` 写 `{ "webDir": "../../frontend/web" }`（有小程序且 `frontend/minigram/` 存在时加 `"minigramDir": "../../frontend/minigram"`），否则底座找不到前端工程。`target.json` 归项目所有，升级不覆盖；已经写过的跳过。
 1. **第一轮（模板文件更新前）**：`cd e2e && npm install && npx playwright install chromium && npm run test:isolated`。此时跑的是旧版套件对升级后的项目——**红 = 升级不兼容**，逐条归因后写进升级报告。
 2. **更新模板文件**：`e2e/` 下除 `business/` 与 `target.json` 外归模板所有——没改的按模板整体覆盖，改了的按 Conflict 流程合并；`e2e/package.json` 与 `package-lock.json` 按 Conflict 合并（项目可以为业务用例追加 devDependency）。
 3. **第二轮（模板文件更新后）**：再跑一次全量——**红 = 本地适配与新版框架行为冲突**。把失败用例与 `thirdnet-migrate diff` 的 userModified 清单交叉引用：失败用例涉及的文件恰好在 userModified 里，就是本地改动与新行为冲突；不在，则多半是用例或框架行为本身变了。
 4. **写报告**：升级报告附回归结论（两轮各自的通过 / 失败 / 隔离数）与版本对照（升级前后的模板版本）。
 
-全量一次 4~7 分钟，逼近单条命令时限：**后台执行 + 轮询日志**，不要前台阻塞；结束必清理（`npm run env:down`）。项目不带 `e2e/`（旧版模板生成的项目）时跳过本节，在报告里写明「无测试底座，未做运行期回归」——不要主动把底座拷进项目。
+全量一次 4~7 分钟，逼近单条命令时限：**后台执行 + 轮询日志**，不要前台阻塞；结束必清理（`npm run env:down`）。不带测试底座（旧版模板生成的项目）时跳过本节，在报告里写明「无测试底座，未做运行期回归」——不要主动把底座拷进项目。
 
 ## Phase 4 — 出具修改清单 + 合并后风险（让用户看清改了什么、哪里可能出问题）
 

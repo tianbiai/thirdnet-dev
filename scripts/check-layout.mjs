@@ -7,16 +7,26 @@
 // 另断言清单里对象形 source 的条目结构合法（规则见 check-layout-rules.mjs，带测试 check-layout.test.mjs），
 // 以及合规门放行的外部技能名单 ↔ marketplace 外部条目 ↔ 插件内无残留副本。
 // 另断言自有技能计数：skills/ 目录数 ↔ 六处文档里的「N 个自有技能」（新增技能时漏改此前不会报错）。
+// 另断言 JSON 无重复键（marketplace.json、plugin.json、hooks.json）、技能入口 frontmatter 的 name 等于目录名、
+// 技能正文与 references/ 里指向 .md 的相对链接目标存在、仓库根 README 的技能版本行与技能版本一致。
+// 另断言过期说法：技能 / 子代理 / 仓库级文档与 Stop 提示词里不得再出现已纠正的旧口径（框架改了、插件没跟上的那几类，
+// 规则见 check-layout-rules.mjs 的 STALE_CLAIM_RULES）。
 // 用法：在仓库根运行 node scripts/check-layout.mjs；失败时退出码 1。
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { EXTERNAL_SKILLS } from '../plugins/thirdnet-fullstack/hooks/skill-gate.mjs';
-import { externalSourceError, skillCountErrors } from './check-layout-rules.mjs';
+import { externalSourceError, skillCountErrors, duplicateJsonKeys, frontmatterNameError, frontmatterVersion, markdownDocLinks, readmeSkillVersionErrors, staleClaimErrors } from './check-layout-rules.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const marketplace = JSON.parse(fs.readFileSync(path.join(repoRoot, '.claude-plugin/marketplace.json'), 'utf8'));
 const localPlugins = (marketplace.plugins || []).filter(p => typeof p.source === 'string' && p.source.startsWith('./'));
+const relPosix = file => path.relative(repoRoot, file).split(path.sep).join('/');
+// 目录下全部 .md（跳过 node_modules 与 evals——后者是带日期的评审记录；各级 CHANGELOG.md 是历史条目，同样不改也不查）
+const mdFilesUnder = (dir, skip = ['node_modules', 'evals']) => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => {
+  const p = path.join(dir, e.name);
+  return e.isDirectory() ? (skip.includes(e.name) ? [] : mdFilesUnder(p, skip)) : (e.name.endsWith('.md') && e.name !== 'CHANGELOG.md' ? [p] : []);
+});
 
 let fail = 0;
 for (const p of localPlugins) {
@@ -99,6 +109,110 @@ if (tf) {
     console.error(`FAIL 自有技能计数: 读取失败 ${e.message}`);
     fail++;
   }
+}
+// ---- 自有技能入口与交叉引用：frontmatter name = 目录名；SKILL.md 与 references/ 里指向 .md 的相对链接目标存在 ----
+// 文档模板里给生成文档用的占位链接（images/...、(url)）不是插件内的引用，只查指向 .md 的链接
+const skillVersions = {};
+if (tf) {
+  const skillsDir = path.join(repoRoot, tf.source, 'skills');
+  let entryFail = 0, entryCount = 0, linkCount = 0;
+  try {
+    for (const e of fs.readdirSync(skillsDir, { withFileTypes: true })) {
+      if (!e.isDirectory()) continue;
+      const entryFile = path.join(skillsDir, e.name, 'SKILL.md');
+      if (!fs.existsSync(entryFile)) continue;
+      entryCount++;
+      const entryText = fs.readFileSync(entryFile, 'utf8');
+      const nameErr = frontmatterNameError(e.name, entryText);
+      if (nameErr) { console.error(`FAIL 自有技能入口: skills/${e.name}/SKILL.md ${nameErr}`); entryFail++; }
+      skillVersions[e.name] = frontmatterVersion(entryText);
+      const refsDir = path.join(skillsDir, e.name, 'references');
+      for (const file of [entryFile, ...(fs.existsSync(refsDir) ? mdFilesUnder(refsDir) : [])]) {
+        for (const target of markdownDocLinks(fs.readFileSync(file, 'utf8'))) {
+          linkCount++;
+          let rel = target.split('#')[0];
+          try { rel = decodeURI(rel); } catch { /* 非法转义按原文解析 */ }
+          if (!fs.existsSync(path.resolve(path.dirname(file), rel))) {
+            console.error(`FAIL 技能引用: ${path.relative(repoRoot, file).split(path.sep).join('/')} 的链接（${target}）目标不存在`);
+            entryFail++;
+          }
+        }
+      }
+    }
+  } catch (e) {
+    console.error(`FAIL 自有技能入口与引用: 读取失败 ${e.message}`);
+    entryFail++;
+  }
+  if (entryFail === 0) console.log(`OK   自有技能入口与引用: ${entryCount} 个技能的 name 与目录名一致，${linkCount} 条指向 .md 的相对链接目标均存在`);
+  fail += entryFail;
+}
+// ---- 过期说法断言：技能 / 子代理 / 仓库级文档与 Stop 提示词里不得再出现已纠正的旧口径 ----
+// 同一事实曾在多个技能里各写一份，框架侧改了插件没跟上（3.5.1 整体审查修了一批）；这里逐行拦，规则与豁免词见 check-layout-rules.mjs
+if (tf) {
+  const pluginDir = path.join(repoRoot, tf.source);
+  const sources = {};
+  let staleFail = 0;
+  try {
+    for (const file of mdFilesUnder(path.join(pluginDir, 'skills'))) sources[relPosix(file)] = fs.readFileSync(file, 'utf8');
+    const agentsDir = path.join(pluginDir, 'agents');
+    if (fs.existsSync(agentsDir)) {
+      for (const e of fs.readdirSync(agentsDir, { withFileTypes: true })) {
+        if (e.isFile() && e.name.endsWith('.md')) sources[relPosix(path.join(agentsDir, e.name))] = fs.readFileSync(path.join(agentsDir, e.name), 'utf8');
+      }
+    }
+    for (const file of ['CLAUDE.md', 'README.md', '全栈开发手册.md', `${tf.source}/README.md`]) {
+      if (fs.existsSync(path.join(repoRoot, file))) sources[relPosix(path.join(repoRoot, file))] = fs.readFileSync(path.join(repoRoot, file), 'utf8');
+    }
+    // Stop 提示词是 JSON 字符串（换行是转义的），按解码后的段落逐行查；hooks.json 不是合法 JSON 时已由钩子位置断言报过，这里跳过
+    const hooksFile = path.join(pluginDir, 'hooks/hooks.json');
+    if (fs.existsSync(hooksFile)) {
+      try {
+        const hooks = JSON.parse(fs.readFileSync(hooksFile, 'utf8'));
+        for (const group of hooks.hooks?.Stop || []) {
+          for (const h of group.hooks || []) {
+            if (typeof h.prompt === 'string') sources[`${relPosix(hooksFile)}（Stop 提示词）`] = h.prompt;
+          }
+        }
+      } catch { /* 已由上面的钩子断言报错 */ }
+    }
+    for (const e of staleClaimErrors(sources)) { console.error(`FAIL 过期说法: ${e}`); staleFail++; }
+    if (staleFail === 0) console.log(`OK   过期说法: ${Object.keys(sources).length} 份文档里没有已纠正的旧口径`);
+  } catch (e) {
+    console.error(`FAIL 过期说法: 读取失败 ${e.message}`);
+    staleFail++;
+  }
+  fail += staleFail;
+}
+// ---- 仓库根 README 的技能版本行：「### <技能名> (vX.Y.Z)」须等于该技能 frontmatter 的版本 ----
+{
+  const errors = readmeSkillVersionErrors(fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8'), skillVersions);
+  for (const e of errors) console.error(`FAIL 仓库根 README 技能版本行: ${e}`);
+  if (errors.length === 0) console.log('OK   仓库根 README 技能版本行: 与各技能 frontmatter 的版本一致');
+  fail += errors.length;
+}
+// ---- JSON 重复键断言：marketplace.json、各本地插件的 plugin.json 与 hooks/hooks.json ----
+// JSON.parse 对重复键只保留最后一个，写重的键不报错也看不出来（marketplace 条目里 category / strict 曾各重复过一次）
+{
+  const files = [['marketplace.json', path.join(repoRoot, '.claude-plugin/marketplace.json')]];
+  for (const p of localPlugins) {
+    const dir = path.resolve(repoRoot, p.source);
+    const manifest = [path.join(dir, '.claude-plugin/plugin.json'), path.join(dir, 'plugin.json')].find(f => fs.existsSync(f));
+    if (manifest) files.push([`${p.name}: plugin.json`, manifest]);
+    const hooksFile = path.join(dir, 'hooks/hooks.json');
+    if (fs.existsSync(hooksFile)) files.push([`${p.name}: hooks/hooks.json`, hooksFile]);
+  }
+  let dupFail = 0;
+  for (const [where, file] of files) {
+    let dups;
+    try { dups = duplicateJsonKeys(fs.readFileSync(file, 'utf8')); }
+    catch (e) { console.error(`FAIL JSON 重复键: ${where} 读取失败 ${e.message}`); dupFail++; continue; }
+    if (dups.length > 0) {
+      console.error(`FAIL JSON 重复键: ${where} 里${dups.map(k => `「${k}」`).join('、')}出现了两次`);
+      dupFail++;
+    }
+  }
+  if (dupFail === 0) console.log(`OK   JSON 重复键: ${files.map(f => f[0]).join('、')} 均无重复键`);
+  fail += dupFail;
 }
 // ---- 外部条目结构断言：清单里所有对象形 source 的条目（含 superpowers 等非名单条目）都须是本仓库用到的两种形态 ----
 // 拼错一个字段要等用户装不上才会被发现，所以在发版前拦住

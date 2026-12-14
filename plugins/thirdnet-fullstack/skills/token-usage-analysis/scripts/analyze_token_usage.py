@@ -44,15 +44,28 @@ CLAUDE_PROJECTS_DIR = os.path.join(os.path.expanduser("~"), ".claude", "projects
 # ~/.codebuddy/projects/<project-hash>/<session-id>/…；作为 claude 数据源的回退目录
 CODEBUDDY_PROJECTS_DIR = os.path.join(os.path.expanduser("~"), ".codebuddy", "projects")
 
-# 常见模型上下文窗口（token），仅用于展示「剩余空间」；未知模型不显示，
-# 可用 --window N 显式指定。数值随官方口径变化，不保证实时准确。
+# 常见模型上下文窗口（token）：用于展示「剩余空间」，也是体检里「占窗口」各项的分母。
+# 未知模型不显示、不判级，可用 --window N 显式指定。表里是模型的标称上限——客户端实际的
+# 自动压缩阈值可能更低，所以报告里会注明来源。数值以官方模型卡为准：
+#   glm-5.4：docs.z.ai/guides/llm/glm-5.4（Context Length 1M，2026-12-14 核对）；
+#   glm-5.3：没查到可靠的官方数值，未收录，用 --window N 指定。
 MODEL_WINDOWS = {
     "glm-4.5": 128000,
     "glm-4.6": 200000,
+    "glm-5.4": 1000000,
     "claude-sonnet-4-5": 200000,
     "claude-sonnet-4-5-20250929": 200000,
     "claude-opus-4-1": 200000,
 }
+
+
+def window_note(window, window_override):
+    """窗口数值的来源说明，跟在「上下文窗口」一行后面；窗口未知时返回空串。"""
+    if not window:
+        return ""
+    if window_override:
+        return "（`--window` 指定）"
+    return "（取自模型映射表的标称上限；客户端实际的自动压缩阈值可能更低，可用 `--window N` 覆盖）"
 
 # 正常性体检阈值（占比单位 %，倍数单位 ×）。与 references/optimization-guide.md §1
 # 「正常性判定阈值表」保持同步——两处改动必须一起改。
@@ -733,7 +746,7 @@ def render_zcode_report(path, how, top_n, window_override):
     span = (last_ts - first_ts).total_seconds() if (first_ts and last_ts) else None
     out.append(f"| 首次调用 / 末次调用 | {calls[0]['startedAt'] or '?'} / {calls[-1]['completedAt'] or '?'}（跨度 {human_duration(span)}） |")
     if window:
-        out.append(f"| 上下文窗口 | {fmt(window)} |")
+        out.append(f"| 上下文窗口 | {fmt(window)}{window_note(window, window_override)} |")
         out.append(f"| **当前窗口占用** | **{fmt(window_used)}（{pct(window_used, window):.1f}%），剩余 {fmt(window - window_used)}** |")
     else:
         out.append(f"| **当前窗口占用** | **{fmt(window_used)}**（窗口大小未知，可用 `--window N` 指定） |")
@@ -848,7 +861,7 @@ def render_claude_report(path, top_n, how="", window_override=None):
     out.append(f"| 含 usage 的响应条数 | {count_usage} |")
     out.append(f"| 模型 | {model} |")
     if window:
-        out.append(f"| 上下文窗口 | {fmt(window)} |")
+        out.append(f"| 上下文窗口 | {fmt(window)}{window_note(window, window_override)} |")
         out.append(f"| **当前窗口占用（末次 usage 推算）** | **{fmt(window_used)}（{pct(window_used, window):.1f}%），剩余 {fmt(window - window_used)}** |")
     else:
         out.append(f"| **当前窗口占用（末次 usage 推算）** | **{fmt(window_used)}**（窗口大小未知，可用 `--window N` 指定） |")
