@@ -15,6 +15,7 @@ import {
   extractTestId,
   isRunAlive,
   judgeVerdict,
+  nestedFrontendDir,
   nextStepOf,
   parseArgs,
   parseLocalEnv,
@@ -526,5 +527,40 @@ test('parseArgs：后台轮次拒绝要人盯着的调试参数', () => {
       error => error.message.includes('后台轮次不能带') && error.message.includes('--trace on'),
       flag,
     )
+  }
+})
+
+// ---- nestedFrontendDir：嵌套布局的前端回退（底座 0.0.72 起契约同款）----
+// 项目根指 Admin 解决方案根（backend/{名称}.Admin/），前端在它上两级的 frontend/{web,minigram}
+
+test('nestedFrontendDir：上两级 frontend/<名> 存在且声明依赖时返回该目录', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-nested-'))
+  try {
+    const root = path.join(tmp, 'backend', 'Demo.Admin')
+    fs.mkdirSync(path.join(tmp, 'frontend', 'web'), { recursive: true })
+    fs.writeFileSync(
+      path.join(tmp, 'frontend', 'web', 'package.json'),
+      JSON.stringify({ dependencies: { 'element-plus': '^2.13.0' } }),
+    )
+    assert.equal(nestedFrontendDir(root, 'web', 'element-plus'), path.join(tmp, 'frontend', 'web'))
+    // 没声明的依赖不采用
+    assert.equal(nestedFrontendDir(root, 'minigram', '@dcloudio/uni-app'), null)
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true })
+  }
+})
+
+test('nestedFrontendDir：目录不存在或换成了普通文件时返回 null', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-nested-'))
+  try {
+    const root = path.join(tmp, 'backend', 'Demo.Admin')
+    // frontend/ 整个不存在
+    assert.equal(nestedFrontendDir(root, 'web', 'element-plus'), null)
+    // frontend/web 是个普通文件不是目录
+    fs.mkdirSync(path.join(tmp, 'frontend'), { recursive: true })
+    fs.writeFileSync(path.join(tmp, 'frontend', 'web'), 'not a dir')
+    assert.equal(nestedFrontendDir(root, 'web', 'element-plus'), null)
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true })
   }
 })

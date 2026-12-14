@@ -200,6 +200,9 @@ const STALE_CLAIM_RULES = [
   { hit: /项目根[^，。；、\n]{0,12}?有\s*`?e2e\/|根目录有\s*`?e2e\/|项目根[^，。；、\n]{0,12}?e2e\/\s*目录/,
     exempt: /解决方案根|不是项目根|不在\s*\**项目根/,
     why: '测试底座 e2e/ 在 Admin 解决方案根（.slnx 所在目录），不在项目根（用本插件建项的嵌套布局）' },
+  { hit: /指路|登记前端工程位置|\.\.\/\.\.\/frontend\/(web|minigram)|用\s*`?webDir`?[^\n]{0,30}指向前端/,
+    exempt: /0\.0\.72|0\.0\.71\s*(及更早|才|需要)|仅 0\.0\.71|更早|旧模板/,
+    why: '测试底座从 Admin 模板 0.0.72 起自动识别嵌套布局（两层内扫不到时回退上两级 frontend/），建项不再写 e2e/target.json——只有 0.0.71 及更早的模板才需要；提「target.json 指路」必须带版本限定' },
 ]
 
 function staleClaimErrors(sources) {

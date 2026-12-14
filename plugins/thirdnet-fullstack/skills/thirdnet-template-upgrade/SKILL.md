@@ -203,7 +203,7 @@ npm run build:h5 && npm run build:mp-weixin   # 双端构建通过
 
 Admin 解决方案根（`backend/{ProjectName}.Admin/`，`.slnx` 所在目录）带测试底座 `e2e/`（ThirdNet Admin 模板下发）时，编译通过不等于升级兼容——按「两轮协议」跑项目内自己的用例：
 
-0. **先接线（升级把 `e2e/` 第一次带进项目时）**：项目若是协调技能建的嵌套布局（前端在 Admin 解决方案根外面的 `frontend/web/`、`frontend/minigram/`），先在 `e2e/target.json` 写 `{ "webDir": "../../frontend/web" }`（有小程序且 `frontend/minigram/` 存在时加 `"minigramDir": "../../frontend/minigram"`），否则底座找不到前端工程。`target.json` 归项目所有，升级不覆盖；已经写过的跳过。
+0. **先接线（仅升到 Admin 模板 0.0.71 时）**：`e2e/` 第一次随升级进项目、且本次升到的 Admin 模板版本是 0.0.71 及更早（`e2e/` 自 0.0.71 起随包下发，所以实际只有 0.0.71）时，项目若是协调技能建的嵌套布局（前端在 Admin 解决方案根外面两层），先在 `e2e/target.json` 写 `{ "webDir": "../../frontend/web" }`（有小程序且 `frontend/minigram/` 存在时加 `"minigramDir": "../../frontend/minigram"`），否则旧底座只扫两层内、找不到前端工程；升到 0.0.72 起底座自动识别嵌套布局，跳过这一步。`target.json` 归项目所有，升级不覆盖；已经写过的跳过。
 1. **第一轮（模板文件更新前）**：`cd e2e && npm install && npx playwright install chromium && npm run test:isolated`。此时跑的是旧版套件对升级后的项目——**红 = 升级不兼容**，逐条归因后写进升级报告。
 2. **更新模板文件**：`e2e/` 下除 `business/` 与 `target.json` 外归模板所有——没改的按模板整体覆盖，改了的按 Conflict 流程合并；`e2e/package.json` 与 `package-lock.json` 按 Conflict 合并（项目可以为业务用例追加 devDependency）。
 3. **第二轮（模板文件更新后）**：再跑一次全量——**红 = 本地适配与新版框架行为冲突**。把失败用例与 `thirdnet-migrate diff` 的 userModified 清单交叉引用：失败用例涉及的文件恰好在 userModified 里，就是本地改动与新行为冲突；不在，则多半是用例或框架行为本身变了。

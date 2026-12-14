@@ -7,7 +7,7 @@ description: >
   全新项目创建路径，以及子代理调度（backend-developer / frontend-developer，Task 派发重型阶段）。
 license: MIT
 metadata:
-  version: "3.5.1"
+  version: "3.5.2"
   author: thirdnet
 ---
 
@@ -173,7 +173,7 @@ Task(
     └── minigram/             # 用户端小程序（uni-app，create-thirdnet-uniapp，按需创建）
 ```
 
-> **「带测试底座」指什么**：测试底座 `e2e/` 随 Admin 模板落在 **Admin 解决方案根**（`backend/{ProjectName}.Admin/`，即 `.slnx` 所在目录），**不在项目根**。本技能与各工作流里说的「Admin 解决方案根带测试底座」「带测试底座」均指这一层有 `e2e/`；测试底座默认只在自己的目录附近找前端工程，嵌套布局下建项后要在 `e2e/target.json` 里指路（见下方创建步骤 5）。
+> **「带测试底座」指什么**：测试底座 `e2e/` 随 Admin 模板落在 **Admin 解决方案根**（`backend/{ProjectName}.Admin/`，即 `.slnx` 所在目录），**不在项目根**。本技能与各工作流里说的「Admin 解决方案根带测试底座」「带测试底座」均指这一层有 `e2e/`；底座从 Admin 模板 0.0.72 起自动识别两层内与上两级 `frontend/` 的前端工程，仅 0.0.71 及更早的模板才要在 `e2e/target.json` 里指路（见下方创建步骤 5）。
 
 > ⚠️ 协调技能只规定"在哪个目录跑"，**不重复**两端工作流技能已有的命令细节（NuGet 源、品牌参数、EF 迁移等仍由各工作流技能负责）。两端脚手架都在 cwd 下创建命名文件夹，因此**cwd 必须精确**——否则会产生扁平布局（如 `admin-frontend/` 直接出现在根目录）。
 
@@ -189,7 +189,7 @@ Task(
 
 4. **用户端小程序（按需）**：若用户同时要 C 端小程序，走 `uniapp-template-setup` 的例外流程——用一次 `AskUserQuestion` 确认 `--brand`（应用名）与 `--api-target`（开发环境后端地址，可用默认值），然后**在 `frontend/` 目录内执行** `npm exec --registry <NPM_REGISTRY> -- create-thirdnet-uniapp minigram --brand …`（项目名传 `minigram`，落地为 `frontend/minigram/`；registry 地址同上），**禁止手动搭建**；无此需求则跳过。
 
-5. **测试底座接线**：`backend/{ProjectName}.Admin/e2e/` 存在时（Admin 模板 ≥ 0.0.71），在其下写 `target.json`——`{ "webDir": "../../frontend/web" }`；建了小程序且 `frontend/minigram/` 存在时再加 `"minigramDir": "../../frontend/minigram"`（目录不存在就不要写，底座会直接报错）。不写的话测试底座找不到前端工程，`test-automation` 的探测会阻断。完整说明见 backend-workflow「项目创建」（用 Skill 工具加载）。
+5. **测试底座接线**：`backend/{ProjectName}.Admin/e2e/` 存在时（Admin 模板 ≥ 0.0.71）按模板版本分支（第 2 步 `dotnet new list` 核对的那一版）。**Admin 模板 ≥ 0.0.72：跳过**——底座自动识别嵌套布局（解决方案根下两层内扫不到前端时，回退到上两级的 `frontend/web`、`frontend/minigram`，目录存在且 `package.json` 声明了 `element-plus` / `@dcloudio/uni-app` 才采用），不需要写 `target.json`。**仅 Admin 模板 0.0.71 及更早**：在其下写 `target.json`——`{ "webDir": "../../frontend/web" }`，建了小程序且 `frontend/minigram/` 存在时再加 `"minigramDir": "../../frontend/minigram"`（目录不存在就不要写，底座会直接报错）；不写的话旧底座找不到前端工程、起不了测试环境。完整说明见 backend-workflow「项目创建」（用 Skill 工具加载）。
 
 6. **README.md**：在项目根创建 `README.md`，记录三端协调说明与目录布局（指向 `backend/` 与 `frontend/{web,minigram}/`）。
 

@@ -21,11 +21,7 @@ metadata:
 本技能**只做编排**：探测项目形态、按需补业务用例、起环境、后台执行、出报告、带着结论走修复闭环；底座本身一行不改。
 底座与技能之间只靠 `e2e/README.md` 这份契约对齐——夹具 API、编号规范、所有权、运行入口都以它为准，技能里不保存底座副本。
 
-> **术语与位置**：下文命令里的 `<项目根>` 一律指 **Admin 解决方案根**——`dotnet new thirdnet-admin` 生成的 `{ProjectName}.Admin/`，即 `.slnx`、`.template-version.json` 与 `e2e/` 所在目录。用协调技能建项的全栈布局里，它在 `backend/{ProjectName}.Admin/`，**不是**全栈项目的最外层目录；两个前端工程在它外面（`frontend/web/`、`frontend/minigram/`），而底座默认只在 Admin 解决方案根下两层内自动识别前端目录。所以建项时要在 `e2e/target.json` 里指路（没写就补写，再重跑 `detect`）：
->
-> ```json
-> { "webDir": "../../frontend/web", "minigramDir": "../../frontend/minigram" }
-> ```
+> **术语与位置**：下文命令里的 `<项目根>` 一律指 **Admin 解决方案根**——`dotnet new thirdnet-admin` 生成的 `{ProjectName}.Admin/`，即 `.slnx`、`.template-version.json` 与 `e2e/` 所在目录。用协调技能建项的全栈布局里，它在 `backend/{ProjectName}.Admin/`，**不是**全栈项目的最外层目录；两个前端工程在它外面（`frontend/web/`、`frontend/minigram/`）。底座从 Admin 模板 0.0.72 起自动识别两层内、以及上两级 `frontend/` 的前端工程，协调技能建的这种布局不用登记；旧模板（≤ 0.0.71）才要在 `e2e/target.json` 里指路（没写就补写，再重跑 `detect`）——写 `{ "webDir": "../../frontend/web" }`，有小程序且 `frontend/minigram/` 存在时再加 `"minigramDir": "../../frontend/minigram"`。
 >
 > `minigramDir` 只在该目录存在时写（指向不存在的目录会直接报错）。后文的「带测试底座」都指 Admin 解决方案根下有 `e2e/`。
 
@@ -89,8 +85,8 @@ node ${CLAUDE_PLUGIN_ROOT}/skills/test-automation/scripts/e2e-orchestrator.mjs d
 | `channel` = `python` | 只有 `testing/`。本技能不支持其执行与报告，如实说明 |
 | `blocking`：`e2e/` 里有 spec 但不是完整的底座 | 升级前的旧测试代码。本技能不迁移——请用户确认后人工删除或迁移 |
 | `blocking`：Node / .NET / Docker / 布局 / 没装依赖 | 逐条照提示处理（布局问题用 `e2e/target.json` 的 `backendCsproj` / `webDir` / `minigramDir` 指定） |
-| `blocking`：没找到管理后台前端目录（协调技能建项的嵌套布局——前端在 Admin 解决方案根外面两层，自动识别够不着） | 在 `e2e/target.json` 写 `{ "webDir": "../../frontend/web" }`（有小程序且 `frontend/minigram/` 存在时加 `"minigramDir": "../../frontend/minigram"`），重跑 `detect` |
-| 起环境 / 起开发服务器时报 `E2E_WEB_DIR` / `E2E_MINIGRAM_DIR 指向的目录不存在` | `e2e/target.json` 里的目录写错了，或小程序还没建就写了 `minigramDir`：核对路径（相对 Admin 解决方案根），目录不存在的项删掉——这一项 `detect` 不拦，到起环境才报 |
+| `blocking`：没找到管理后台前端目录 | 先看识别范围：底座从 Admin 模板 0.0.72 起认 Admin 解决方案根下两层内、以及上两级的 `frontend/web` / `frontend/minigram`（目录存在且 `package.json` 声明了 `element-plus` / `@dcloudio/uni-app` 才采用），协调技能的标准嵌套布局不用登记。核对管理后台前端已建、落在范围内、声明了 `element-plus`；目录名或位置不在范围内时才在 `e2e/target.json` 写 `{ "webDir": "../../frontend/web" }`（有小程序且 `frontend/minigram/` 存在时加 `"minigramDir": "../../frontend/minigram"`），重跑 `detect`。旧模板（≤ 0.0.71）的底座自己没有这条回退——`detect` 过了，起环境时底座仍会报「未找到管理后台前端目录」，同样写这两个键后重新 `start` |
+| 起环境 / 起开发服务器时报 `E2E_WEB_DIR` / `E2E_MINIGRAM_DIR 指向的目录不存在` | `e2e/target.json` 里的目录写错了，或小程序还没建就写了 `minigramDir`：核对路径（相对 Admin 解决方案根），目录不存在的项删掉——`minigramDir` 这一项 `detect` 不拦，到起环境才报；`webDir` 指错时 `detect` 就会以「没找到管理后台前端目录」拦下 |
 | `warnings`：有上一轮的残留 | 先 `cleanup`；清不掉的按输出里的进程号、端口名确认与本项目无关，再考虑 `start --force` |
 | `layout.minigram` 为 `null` | 没有小程序前端，只跑 `admin` 与 `admin-config` 两个项目——如实写进报告，不算缺口 |
 | `env.mode` = `external` | 库连的是现成的测试服务器（`e2e/.e2e-runtime/e2e.local.env`）。提醒用户：每次起环境都会清空测试库 `thirdnet_e2e` 与键前缀范围内的 Redis 数据 |

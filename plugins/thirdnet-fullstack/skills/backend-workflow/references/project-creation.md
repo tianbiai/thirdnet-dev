@@ -2,7 +2,7 @@
 
 > 本文件是 `backend-workflow` 技能的项目创建执行参考：创建 Admin 管理后台项目时用 Read 打开，按步骤执行。核心约束（模板取最新强制流程、配置口径）以 SKILL.md 为准。
 >
-> 事实依据：Admin 模板 0.0.70（已发布包）与 Service 模板 0.0.62（已发布包）在隔离环境里实际生成过，下面的目录树、配置文件与命令结果都核过；测试底座 `e2e/` 自 Admin 模板 0.0.71 起随包下发。实际版本以 `dotnet new list` 与解决方案根的 `.template-version.json` 为准。
+> 事实依据：Admin 模板 0.0.70 → 0.0.72 与 Service 模板 0.0.62 → 0.0.63 在隔离环境里实际生成过，下面的目录树、配置文件与命令结果都核过；测试底座 `e2e/` 自 Admin 模板 0.0.71 起随包下发，0.0.72 起底座自动识别嵌套布局的前端工程、解决方案根自带 `.gitignore`。实际版本以 `dotnet new list` 与解决方案根的 `.template-version.json` 为准。
 
 ## 创建 Admin 管理后台项目
 
@@ -44,15 +44,17 @@ dotnet run --project Admin/{ProjectName}.Admin.APIService
 #    并加入版本库根的 .gitignore——落点与忽略规则见该技能。
 #    不想用就跳过；后续随时用同技能补装。
 
-# 8.（Admin 模板 ≥ 0.0.71 带测试底座、且用协调技能建全栈项目时）给测试底座登记前端工程位置
-#    e2e/ 随模板落在解决方案根，默认只在解决方案根下两层内自动识别前端工程；
-#    全栈布局下两个前端在外面（../../frontend/web、../../frontend/minigram），必须在 e2e/target.json 里指路。
-#    模板本身不带这个文件：用 Write 工具新建，内容按实际情况二选一——
-#      只建了管理后台：                        { "webDir": "../../frontend/web" }
-#      另建了小程序（frontend/minigram/ 已存在）： { "webDir": "../../frontend/web", "minigramDir": "../../frontend/minigram" }
+# 8.（仅 Admin 模板 0.0.71 需要；0.0.72 起跳过这一步）给测试底座登记前端工程位置
+#    测试底座从 Admin 模板 0.0.72 起自动识别嵌套布局：解决方案根下两层内扫不到前端时，
+#    回退到上两级的 frontend/web 与 frontend/minigram（目录存在且 package.json 声明了
+#    element-plus / @dcloudio/uni-app 才采用）——本技能建的布局正中这条回退，不需要登记。
+#    0.0.71 及更早的底座只扫两层内，需要用 Write 工具新建 e2e/target.json 指路（模板不带这个文件，
+#    归项目所有、升级不覆盖），内容按实际情况二选一——
+#      只建了管理后台（仅 0.0.71 需要）：            { "webDir": "../../frontend/web" }
+#      另建了小程序（frontend/minigram/ 已存在；仅 0.0.71 需要）： { "webDir": "../../frontend/web", "minigramDir": "../../frontend/minigram" }
 #    minigramDir 只在该目录真实存在时写（指向不存在的目录，detect 不拦、起环境时才报错）；
 #    这一步放在两个前端工程都建完之后（协调技能「创建步骤」第 5 步）。
-#    只做后端、或前端与解决方案根同级（旧布局）时不需要这一步。target.json 归项目所有，模板升级不覆盖。
+#    只做后端、或前端与解决方案根同级（旧布局）时不需要这一步。
 ```
 
 ### 配置口径
@@ -68,7 +70,7 @@ dotnet run --project Admin/{ProjectName}.Admin.APIService
 
 ### 忽略规则
 
-模板不带 `.gitignore`（生成出来的项目里没有这个文件）。工程里没有就建一份，至少忽略 `appsettings.Development.json`、`.mcp.json`、`bin/`、`obj/`——前两个带连接串与密钥，不应入库。全栈布局下这份 `.gitignore` 放**版本库根**（`{项目根}/`，与 `.mcp.json` 同层；不带斜杠的模式在各层子目录都生效）；只做后端、版本库根就是解决方案根时才放解决方案根。
+Admin 模板 0.0.72 起，解决方案根自带一份 `.gitignore`（随包骨架，项目可改）：`bin/`、`obj/`、`.vs/`、`*.user`、`*.lscache`、`uploads/`、`node_modules/`、`test-results/`、`playwright-report/`、`appsettings.Development.json`、`appsettings.Production.json`、`.mcp.json`——模式不带前导斜杠，对各层子目录（含同根生成的微服务）都生效。注意它管不到**版本库根**：全栈布局下 `.mcp.json` 在 `{项目根}/`（解决方案根外面两级，含真实账密、绝不能入库），版本库根要有自己的忽略规则把它盖住。0.0.71 及更早的模板不带任何 `.gitignore`：工程里没有就建一份，至少忽略 `appsettings.Development.json`、`.mcp.json`、`bin/`、`obj/`，放**版本库根**（`{项目根}/`，与 `.mcp.json` 同层）；只做后端、版本库根就是解决方案根时才放解决方案根。
 
 ### 生成结果
 
@@ -79,10 +81,11 @@ backend/
 └── {ProjectName}.Admin/                       # 解决方案根（dotnet new thirdnet-admin -o 产物）
     ├── {ProjectName}.slnx                     # 模板自带：Admin / Tools 两个文件夹，共 4 个工程
     ├── .template-version.json                 # Admin 模板版本标记（thirdnet-migrate、测试编排的 detect 都读它）
+    ├── .gitignore                             # Admin 模板 0.0.72 起自带（随包骨架，项目可改）
     ├── docker-compose.yml                     # 本地环境：PostgreSQL 16（15432）+ Redis 7（16379）
     ├── README.md                              # 模板自带的本地测试环境说明
     ├── e2e/                                   # 测试底座（Admin 模板 0.0.71 起随包下发；业务用例放 e2e/business/）
-    │   └── target.json                        # 第 8 步写入——嵌套布局下登记前端工程位置（归项目所有）
+    │   └── target.json                        # 仅 0.0.71 需要写（0.0.72 起底座自动识别嵌套布局）——登记前端工程位置（归项目所有）
     ├── .vscode/                               # launch.json / settings.json / extensions.json
     ├── plan.md                                # 非模板产物——backend-workflow「文档先行」生成（Admin 创建例外暂不生成）
     ├── changelog.md                           # 非模板产物——同上
@@ -97,7 +100,7 @@ backend/
         └── {ProjectName}.Cache/               # Redis 缓存域
 ```
 
-> 全栈布局下还有三样不在这棵树里：`.mcp.json` 与 `.gitignore` 在**项目最外层**（`{项目根}/`，与 `README.md` 同层——`.mcp.json` 含真实账密，须被忽略），两个前端工程在 `{项目根}/frontend/web/`、`{项目根}/frontend/minigram/`。
+> 全栈布局下还有两样不在这棵树里：`.mcp.json` 在**项目最外层**（`{项目根}/`，与 `README.md` 同层——含真实账密，须被忽略；解决方案根的 `.gitignore` 管不到这一层，版本库根要有忽略规则），两个前端工程在 `{项目根}/frontend/web/`、`{项目根}/frontend/minigram/`（测试底座 0.0.72 起自动识别这一落点）。
 
 ## 创建 Service 微服务项目
 

@@ -52,6 +52,10 @@ const IGNORED_DIRS = new Set(['node_modules', '.e2e-runtime', 'test-results', 'p
 /** 识别前端目录时不进的目录（契约：跳过 Admin、Tools、e2e、node_modules、bin、obj 与点开头的目录） */
 const LAYOUT_SKIP_DIRS = new Set(['admin', 'tools', 'e2e', 'e2e-tests', 'node_modules', 'bin', 'obj'])
 
+/** 前端目录的判据依赖（契约）：管理后台用 element-plus，小程序用 @dcloudio/uni-app */
+const WEB_DEPENDENCY = 'element-plus'
+const MINIGRAM_DEPENDENCY = '@dcloudio/uni-app'
+
 const COMMANDS = ['detect', 'start', 'status', 'wait', 'report', 'cleanup']
 
 const USAGE = [
@@ -653,8 +657,25 @@ function dependsOn(dir, dependency) {
   return Boolean(pkg?.dependencies?.[dependency] || pkg?.devDependencies?.[dependency])
 }
 
-/** 被测项目根下两层内依赖了指定包的目录（契约里的自动识别规则）；target.json 指定了目录就只认它 */
-function findFrontendDirs(root, target, key, dependency) {
+/**
+ * 嵌套布局的前端回退（契约，底座 Admin 模板 0.0.72 起同款）：解决方案根生成在项目根的
+ * backend/{名称}.Admin/、e2e/ 在这一层时，两个前端按惯例在项目根的 frontend/web、frontend/minigram——
+ * 相对解决方案根是上两级。目录存在且 package.json 声明了指定依赖才采用，否则返回 null。
+ */
+export function nestedFrontendDir(root, name, dependency) {
+  const dir = path.resolve(root, '..', '..', 'frontend', name)
+  try {
+    return fs.existsSync(dir) && fs.statSync(dir).isDirectory() && dependsOn(dir, dependency) ? dir : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 被测项目根下两层内依赖了指定包的目录（契约里的自动识别规则）；target.json 指定了目录就只认它。
+ * 两层内扫不到时回退到解决方案根上两级的 frontend/<nestedName>（嵌套布局，底座 0.0.72 起同款）。
+ */
+function findFrontendDirs(root, target, key, dependency, nestedName) {
   if (target?.[key]) return dependsOn(path.resolve(root, target[key]), dependency) ? [path.resolve(root, target[key])] : []
   const found = []
   const scan = (dir, depth) => {
@@ -672,6 +693,10 @@ function findFrontendDirs(root, target, key, dependency) {
     }
   }
   scan(root, 1)
+  if (found.length === 0 && nestedName) {
+    const nested = nestedFrontendDir(root, nestedName, dependency)
+    if (nested !== null) found.push(nested)
+  }
   return found
 }
 
@@ -706,8 +731,8 @@ function inspectProject(projectRoot) {
   const scripts = pkg?.scripts ?? {}
   const entryExists = fs.existsSync(paths.entry)
   const target = readJson(path.join(paths.e2eDir, 'target.json'))
-  const webDirs = findFrontendDirs(root, target, 'webDir', 'element-plus')
-  const minigramDirs = findFrontendDirs(root, target, 'minigramDir', '@dcloudio/uni-app')
+  const webDirs = findFrontendDirs(root, target, 'webDir', WEB_DEPENDENCY, 'web')
+  const minigramDirs = findFrontendDirs(root, target, 'minigramDir', MINIGRAM_DEPENDENCY, 'minigram')
   const show = dirs => (dirs.length === 1 ? path.relative(root, dirs[0]).split(path.sep).join('/') || '.' : null)
   // 被测目标（契约）：从套件向上最多两层找得到参考仓判据文件，测的就是参考实现；否则按模板生成的项目处理
   const referenceMarker = path.join('backend', 'src', 'Admin', 'ThirdNetVibe.Admin.APIService', 'ThirdNetVibe.Admin.APIService.csproj')
@@ -749,7 +774,7 @@ function describeLayoutProblem(info) {
   if (!layout.web) {
     problems.push(layout.webCandidates.length > 1
       ? `找到多个管理后台前端目录（${layout.webCandidates.join('、')}）。在 e2e/target.json 里用 webDir 指定一个。`
-      : `没找到管理后台前端目录（项目根下两层内、package.json 依赖 element-plus 的目录）。目录名特殊时在 e2e/target.json 里用 webDir 指定。`)
+      : `没找到管理后台前端目录（项目根下两层内、或上两级 frontend/web，package.json 依赖 ${WEB_DEPENDENCY} 的目录）。目录名特殊时在 e2e/target.json 里用 webDir 指定。`)
   }
   if (layout.minigramCandidates.length > 1) {
     problems.push(`找到多个小程序前端目录（${layout.minigramCandidates.join('、')}）。在 e2e/target.json 里用 minigramDir 指定一个，或删掉不用的那个。`)

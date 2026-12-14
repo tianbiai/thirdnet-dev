@@ -81,7 +81,7 @@ metadata:
 
 前提：配置 NuGet 源（地址唯一来源见 [internal-registry](references/internal-registry.md)）；模板**每次必须取最新**——清 http-cache → 卸载 → `--force` 安装 → `list` 核对（四步作用见 [template-install](references/template-install.md)）。
 
-核心命令：`dotnet new thirdnet-admin -n {ProjectName} -o {ProjectName}.Admin`（在 `backend/` 目录内执行）。模板自带解决方案 `{ProjectName}.slnx`（Admin / Tools 两个文件夹共 4 个工程）、本地环境 `docker-compose.yml` 与可直接使用的开发配置，所以**不要手动建解决方案、不要让用户手填连接串、不要手动跑迁移**。随后在解决方案根依次：`docker compose up -d` → `dotnet run`（首次启动自动迁移、对账、播种）→（默认开启可跳过）装配 Postgres MCP。**完整 8 步命令、配置口径与生成产物结构树见 [project-creation](references/project-creation.md)（用 Read 打开）。** 带测试底座时（Admin 模板 ≥ 0.0.71）第 8 步要在 `e2e/target.json` 里给底座登记前端工程位置——全栈布局下前端在解决方案根外面，不登记测试底座找不到它们。
+核心命令：`dotnet new thirdnet-admin -n {ProjectName} -o {ProjectName}.Admin`（在 `backend/` 目录内执行）。模板自带解决方案 `{ProjectName}.slnx`（Admin / Tools 两个文件夹共 4 个工程）、本地环境 `docker-compose.yml` 与可直接使用的开发配置，所以**不要手动建解决方案、不要让用户手填连接串、不要手动跑迁移**。随后在解决方案根依次：`docker compose up -d` → `dotnet run`（首次启动自动迁移、对账、播种）→（默认开启可跳过）装配 Postgres MCP。**完整 8 步命令、配置口径与生成产物结构树见 [project-creation](references/project-creation.md)（用 Read 打开）。** 带测试底座时，仅 Admin 模板 0.0.71 及更早需要在第 8 步给 `e2e/target.json` 登记前端工程位置（全栈布局下前端在解决方案根外面，旧底座只扫两层内、找不到）；0.0.72 起底座自动识别嵌套布局，跳过第 8 步。
 
 > 配置口径：`appsettings.json` 里只有说明性占位串，但本地开发不需要改它——随包的 `appsettings.Development.json` 已指向根目录 compose 的端口与口令。只有连自己的数据库或做生产部署时才动配置（完整说明见「需求澄清 → Admin 模板项目创建」）。
 

@@ -39,7 +39,7 @@ ThirdNet Admin 模板生成的项目自带测试底座 `e2e/`：TypeScript + Pla
 | 位置 | 内容 |
 |------|------|
 | `e2e/business/` | 项目自己的业务用例。模板只放一个占位示例 `sample-business.spec.ts`，写法见 `e2e/business/README.md`。`business/` 下的 spec 归 `admin` 项目，`business/minigram/**` 归 `minigram` 项目 |
-| `e2e/target.json` | 可选：非常规布局的目录覆盖——协调技能建项的嵌套布局（前端在 `frontend/web/`、`frontend/minigram/`）**必写** `{ "webDir": "../../frontend/web", "minigramDir": "../../frontend/minigram" }`（路径相对 Admin 解决方案根；`minigramDir` 仅在该目录存在时写），否则底座找不到前端工程；以及 `exclude`——项目要跳过的框架用例 glob 列表 |
+| `e2e/target.json` | 可选：项目自有的覆盖配置。目录覆盖仅 **Admin 模板 0.0.71 及更早**的嵌套布局需要（0.0.72 起底座自动识别上两级的 `frontend/web`、`frontend/minigram`）：写 `{ "webDir": "../../frontend/web", "minigramDir": "../../frontend/minigram" }`（路径相对 Admin 解决方案根；`minigramDir` 仅在该目录存在时写）；以及 `exclude`——项目要跳过的框架用例 glob 列表。归项目所有，升级不覆盖 |
 
 除这两处外，`e2e/` 下全部归模板所有：升级时没改的按模板整体覆盖，改了的按 Conflict 流程合并。`package.json` / `package-lock.json` 可以为业务用例追加 devDependency，升级时按 Conflict 合并。
 

@@ -1,5 +1,24 @@
 # Changelog
 
+## 3.5.2 - 2026-12-14
+
+跟进框架仓（ThirdNet.AI）同日发布的模板批次：**Admin 模板 0.0.72 / Service 模板 0.0.63**（另有 `ThirdNet.Migrate` 0.0.30、`create-thirdnet-admin` 0.0.45）。框架侧两处行为变化直接影响本插件的建项与测试编排流程：① 测试底座（`e2e/`）从 Admin 模板 0.0.72 起**自动识别嵌套布局**——解决方案根下两层内扫不到前端时，回退到上两级的 `frontend/web`、`frontend/minigram`（目录存在且 `package.json` 声明了 `element-plus` / `@dcloudio/uni-app` 才采用；依据框架仓 `e2e-tests/env/target.mjs` 与 `target.test.mjs` 新增 4 例）；② Admin / Service 模板随包自带 `.gitignore`（包内带扩展名、`dotnet new` 经 rename 落成，Admin 落解决方案根、Service 落 `{name}/`；`thirdnet-migrate` 0.0.30 起把它归项目自有不比对）。据此把「建项必须写 `e2e/target.json`」的旧口径改为「仅 0.0.71 及更早的模板需要」。
+
+### Changed
+
+- **嵌套布局不再默认写 `target.json`**。编排器 `skills/test-automation/scripts/e2e-orchestrator.mjs` 的 `findFrontendDirs` 加同款回退（新导出纯函数 `nestedFrontendDir` 供单测；`target.json` 显式指定时仍只认指定目录），「没找到管理后台前端目录」的排障文案同步说明两个识别范围；`e2e-orchestrator.test.mjs` 新增 2 例（上两级存在且声明依赖才返回、目录不存在或非目录返回 null）。文档：`backend-workflow/references/project-creation.md` 第 8 步改为「仅 Admin 模板 0.0.71 需要；0.0.72 起跳过」，结构树补 `.gitignore` 行并修正 `target.json` 行注释，「忽略规则」按随包骨架重写（版本库根仍要盖住 `.mcp.json`）；`frontend-workflow/references/e2e-test-index.md` 的 `target.json` 行加版本限定。
+- **仓库级文档同步**：仓库根 `CLAUDE.md`（技能清单 test-automation 行、Stop 测试门说明）、`全栈开发手册.md`（3.4.3 改为「旧模板才需要登记」，更新日志加 V2.6 行）。
+- **「过期说法」发版断言加一条规则**（`scripts/check-layout-rules.mjs`）：「target.json 指路 / 登记前端工程位置 / `../../frontend/<名>` 路径 / 用 webDir 指向前端」类说法，同一行不带版本限定（`0.0.72`、`0.0.71 及更早/才/需要`、`仅 0.0.71`、`更早`、`旧模板`）即报过期——防止 0.0.71-only 的建项接线步骤回潮成无条件步骤；`scripts/check-layout.test.mjs` 补 3 条命中与 4 条豁免用例。
+
+- **4 个技能入口同口径改写**（与本批其余改动同一会话收尾）：协调技能 `thirdnet-fullstack/SKILL.md` 的 frontmatter `metadata.version` → 3.5.2（plugin.json / marketplace 条目 / 插件 README / 仓库根 CLAUDE.md / 根 README 此前已升，此处补齐五处一致），「带测试底座」blockquote 末句与创建步骤 5「测试底座接线」改为按模板版本分支——Admin 模板 ≥ 0.0.72 跳过（底座自动识别两层内与上两级 `frontend/` 的前端工程），仅 0.0.71 及更早写 `target.json`（JSON 示例与版本限定语同行）；`test-automation/SKILL.md` 的「术语与位置」改写（独立 JSON 示例并入带限定语的句子：0.0.72 起自动识别两层内与上两级 `frontend/`，旧模板 ≤ 0.0.71 才在 `e2e/target.json` 指路），排障表「没找到管理后台前端目录」行改为先说明 0.0.72 起的识别范围（两层内 + 上两级 `frontend/`，目录存在且声明对应依赖才采用）、目录名或位置特殊才写 `webDir`/`minigramDir`、旧模板的底座没有这条回退（`detect` 过了、起环境时才报）——91 行（布局问题用 `backendCsproj` 指定）核对无误不动，93 行补「`webDir` 指错时 `detect` 就拦、`minigramDir` 到起环境才报」的区别；`backend-workflow/SKILL.md` 项目创建末句改为「仅 Admin 模板 0.0.71 及更早需要给 `e2e/target.json` 登记前端工程位置；0.0.72 起自动识别嵌套布局，跳过第 8 步」；`thirdnet-template-upgrade/SKILL.md` 升级第 0 步「先接线」改为仅本次升到 0.0.71 及更早（`e2e/` 自 0.0.71 起随包下发，实际只有 0.0.71）才需要，0.0.72 起自动识别跳过，「`target.json` 归项目所有、已写过的跳过」保留。
+
+### 验证
+
+- `node scripts/check-layout.mjs` 全部通过：3.5.2 五处一致、自有技能计数 25、167 条 `.md` 链接目标均存在、「过期说法」扫 114 份文档 0 命中。改写前报 9 条 FAIL，全部落在 4 个 SKILL.md：版本同步 1（协调技能 frontmatter 仍是 3.5.1）+ 过期说法 7 行（协调技能 176 / 192、test-automation 24 / 27 / 92、backend-workflow 84、thirdnet-template-upgrade 206）+ 根 README 技能版本行 1（frontmatter 未升级的联动）。
+- `node --test scripts/check-layout.test.mjs` 24 通过（含「当前仓库通过发版断言」）。
+- `node --test plugins/thirdnet-fullstack/skills/test-automation/scripts/e2e-orchestrator.test.mjs` 23 通过（21 旧 + 2 新）。
+- 框架侧验证见框架仓 `backend/changelog.md` 本批条目（`target.test.mjs` 28 通过、Migrate 63 通过、模板打包 + 隔离 hive 生成冒烟通过：`.gitignore` 落解决方案根与 `{name}/`、同根生成 Service 不再冲突）。
+
 ## 3.5.1 - 2026-12-14
 
 对照框架仓源码把各技能整体校准了一遍。起因是一轮整体审查：逐个技能核对「规范、流程与框架代码是否一致」，确认 12 项不一致，其中两项会让流程走不通（新模块的菜单登记方式过时；测试底座认不出插件强制的嵌套布局），六项会让模型给出错误做法，四项是文档卫生。根因是同一个事实在多个技能里各写一份，框架侧改了、插件没跟上——所以这次除了逐条改正，把易漂移的事实收敛到单一出处，并加了一组发版断言防止复发。

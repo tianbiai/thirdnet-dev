@@ -219,12 +219,17 @@ test('过期说法：已纠正的旧口径各自命中，带路径与行号报�
     'f.md': 'Services/{Endpoint}/Xxx{Endpoint}Service.cs',
     'g.md': '项目根有 `e2e/` 时先过测试阶段\n项目根下有 e2e/（ThirdNet 测试底座）才查',
     'h.md': '根目录有 `e2e/` 目录',
+    'i.md': '协调技能建项的嵌套布局要在 e2e/target.json 里指路',
+    'j.md': '第 8 步要在 e2e/target.json 里给底座登记前端工程位置',
+    'k.md': '在其下写 target.json——`{ "webDir": "../../frontend/web" }`',
   })
-  assert.deepEqual(errors.map(e => e.split(' ')[0]), ['a.md:2', 'b.md:1', 'c.md:1', 'd.md:1', 'e.md:1', 'f.md:1', 'g.md:1', 'g.md:2', 'h.md:1'])
+  assert.deepEqual(errors.map(e => e.split(' ')[0]),
+    ['a.md:2', 'b.md:1', 'c.md:1', 'd.md:1', 'e.md:1', 'f.md:1', 'g.md:1', 'g.md:2', 'h.md:1', 'i.md:1', 'j.md:1', 'k.md:1'])
   assert.match(errors[0], /菜单是代码定义/)
   assert.match(errors[2], /yyyy-MM-dd HH:mm:ss，不是 ISO 8601/)
   assert.match(errors[3], /npm run type-check/)
   assert.match(errors[6], /Admin 解决方案根/)
+  assert.match(errors[9], /0\.0\.72 起自动识别/)
   // 大小写不敏感的写法也算（insert into ADMIN.T_SYS_MENU）
   assert.equal(staleClaimErrors({ 'x.md': 'insert into ADMIN.T_SYS_MENU values (1)' }).length, 1)
 })
@@ -239,6 +244,10 @@ test('过期说法：同一行写明否定、小程序语境或独立脚手架�
     '用本插件建项时 e2e/ 在 Admin 解决方案根，不是项目根有 e2e/',
     '**不要**往 admin.t_sys_menu 手插数据（不写 INSERT 语句）',
     '菜单是代码定义：目录 / 页面 / 按钮写在 BuildDefinitions() 里',
+    '嵌套布局的前端工程从 Admin 模板 0.0.72 起由底座自动识别，更早的旧模板才须在 e2e/target.json 用 webDir 指路',
+    '（仅 Admin 模板 0.0.71 需要）给测试底座登记前端工程位置',
+    '只建了管理后台（仅 0.0.71 需要）：{ "webDir": "../../frontend/web" }',
+    '布局问题用 e2e/target.json 的 backendCsproj 指定',
   ].join('\n')
   assert.deepEqual(staleClaimErrors({ 'x.md': ok }), [])
   assert.deepEqual(staleClaimErrors({}), [])
