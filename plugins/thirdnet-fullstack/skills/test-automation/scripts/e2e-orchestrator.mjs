@@ -228,8 +228,10 @@ export function summarizeResults(report, { rootDir } = {}) {
  *   P1 高：没有失败，但有未执行或没写原因的跳过
  *   P2 中：只有带说明的跳过（隔离中的产品缺陷）
  *   P3 低：全部按预期通过
+ *   未分级：这一轮没跑到测试（notRun），全是 0 不等于通过
  */
-export function classifyRisk({ failures = 0, didNotRun = 0, unexplainedSkips = 0, explainedSkips = 0 } = {}) {
+export function classifyRisk({ notRun = false, failures = 0, didNotRun = 0, unexplainedSkips = 0, explainedSkips = 0 } = {}) {
+  if (notRun) return { level: '—', label: '未分级', reason: '这一轮没有跑到测试，没有可分级的结果；处理环境问题后重新起一轮' }
   if (failures > 0) return { level: 'P0', label: '阻断', reason: `有 ${failures} 条失败，归因并处理之前不能交付` }
   const unclear = didNotRun + unexplainedSkips
   if (unclear > 0) {
@@ -259,7 +261,10 @@ export function renderResultsMarkdown({ run, output, results, risk, meta }) {
   lines.push(`| 运行参数 | \`${cell(run.args.join(' ') || '（全量）')}\` |`)
   lines.push(`| 开始 | ${run.startedAt} |`)
   if (run.finishedAt) lines.push(`| 结束 | ${run.finishedAt} |`)
-  lines.push(`| 通过 / 失败 / 跳过 / 偶发 / 未执行 | ${summary.passed} / ${summary.failed} / ${summary.skipped} / ${summary.flaky} / ${summary.didNotRun} |`)
+  // 没有任何测试结果时这组 0 容易被读成「没有失败」
+  const counts = `${summary.passed} / ${summary.failed} / ${summary.skipped} / ${summary.flaky} / ${summary.didNotRun}`
+  const noResults = Object.keys(results.projects).length === 0 && Object.values(summary).every(count => count === 0)
+  lines.push(`| 通过 / 失败 / 跳过 / 偶发 / 未执行 | ${noResults ? `${counts}（这一轮没有测试结果，这组 0 不表示通过）` : counts} |`)
   lines.push(`| 退出码 | ${envExitCode ?? '（输出里没有，环境可能在预检阶段就失败了）'} |`)
   lines.push(`| 自动风险分级 | ${risk.level} ${risk.label} — ${cell(risk.reason)} |`)
   lines.push('')
@@ -422,6 +427,15 @@ function readText(file) {
   }
 }
 
+/** 文件的修改时间（毫秒）；不存在或读不到返回 null */
+function fileMtime(file) {
+  try {
+    return fs.statSync(file).mtimeMs
+  } catch {
+    return null
+  }
+}
+
 export function isAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false
   try {
@@ -441,13 +455,75 @@ function logAgeMs(logFile) {
   }
 }
 
+/** 进程号比这一轮起得晚多少毫秒以上，就认定是被复用了 */
+const PID_REUSE_TOLERANCE_MS = 1000
+
+const bornAtCache = new Map()
+
+/**
+ * 进程的创建时间（毫秒时间戳），查不到返回 null。只用来防进程号被复用，所以调用方在查不到时照旧只看进程号。
+ * Windows 上问一次 PowerShell 约 0.3 秒，同一个进程号在一次调用里只问一次。
+ */
+export function processStartedAt(pid) {
+  if (bornAtCache.has(pid)) return bornAtCache.get(pid)
+  let text = ''
+  if (process.platform === 'win32') {
+    const out = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+      `try { (Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToUniversalTime().ToString('o') } catch {}`],
+    { encoding: 'utf8', timeout: 10_000, windowsHide: true })
+    if (out.status === 0) text = out.stdout.trim()
+  } else {
+    // ps 的 lstart 是本地时间，形如「Sun Dec 14 08:02:25 2026」
+    const out = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', timeout: 10_000 })
+    if (out.status === 0) text = out.stdout.trim()
+  }
+  const bornAt = text ? Date.parse(text) : NaN
+  const value = Number.isFinite(bornAt) ? bornAt : null
+  bornAtCache.set(pid, value)
+  return value
+}
+
 /**
  * 一轮是否还在跑。进程还在就算在跑——环境脚本打印退出码之后还要收尾（关服务、销毁容器），
- * 这段时间不能开下一轮。防进程号被复用：退出码已经打印、且日志超过 90 秒没有新内容，就按已结束处理。
+ * 这段时间不能开下一轮。两道防线防进程号被复用：
+ *   - 退出码已经打印、且日志超过 90 秒没有新内容，就按已结束处理；
+ *   - 占着这个进程号的进程比这一轮起得晚，它就不是这一轮的。预检就失败的轮次日志里没有退出码那一行，
+ *     只靠上一条防不住：进程号被分给别的进程之后，它会被当成「一直在跑」，cleanup 清不掉、start 只能带 --force。
  */
-export function isRunAlive(run) {
+export function isRunAlive(run, { bornAt = processStartedAt } = {}) {
   if (!isAlive(run.pid)) return false
-  return !(parseRunOutput(readOutput(run)).envExitCode !== null && logAgeMs(run.logFile) > 90_000)
+  if (parseRunOutput(readOutput(run)).envExitCode !== null && logAgeMs(run.logFile) > 90_000) return false
+  const started = bornAt(run.pid)
+  return started === null || started - Date.parse(run.startedAt) <= PID_REUSE_TOLERANCE_MS
+}
+
+/**
+ * 底座的运行元数据与 JSON 报告都在固定路径上，每一轮覆盖上一轮的。共享的那份得写在这一轮的起止之间才算这一轮的：
+ * 早于开始的是上一轮留下的，晚于结束的是之后哪一轮写的，两头都要卡。
+ */
+function isWithinRun(sharedFile, run, finishedAt) {
+  const mtime = fileMtime(sharedFile)
+  return mtime !== null
+    && mtime >= Date.parse(run.startedAt) - 2000
+    && (finishedAt === null || mtime <= Date.parse(finishedAt) + 2000)
+}
+
+/**
+ * 这一轮的运行元数据或 JSON 报告。共享的那份还属于这一轮时，顺手在轮次目录里留一份副本——之后别的轮次跑过，
+ * 再给这一轮补 report，用的就是副本，不会拿到别人的。共享的不属于这一轮、又没有副本（这一轮结束后没人来看过它，
+ * 或它根本没跑到 Playwright）返回 null。
+ */
+function readRunFile(paths, run, sharedFile, name, finishedAt) {
+  if (!isWithinRun(sharedFile, run, finishedAt)) return readJson(path.join(paths.runsDir, run.runId, name))
+  const archived = path.join(paths.runsDir, run.runId, name)
+  if (!fs.existsSync(archived)) {
+    try {
+      fs.copyFileSync(sharedFile, archived)
+    } catch {
+      // 副本没留成不影响这一次读
+    }
+  }
+  return readJson(sharedFile)
 }
 
 /** 由环境脚本的退出码与 Playwright 汇总得出结论 */
@@ -954,16 +1030,16 @@ export async function collectStatus(paths, run) {
     }
   }
   const output = parseRunOutput(readOutput(run))
-  const reportFresh = fs.existsSync(paths.results)
-    && fs.statSync(paths.results).mtimeMs >= Date.parse(run.startedAt) - 2000
-  const results = reportFresh ? summarizeResults(readJson(paths.results), { rootDir: paths.e2eDir }) : summarizeResults(null)
-  const meta = reportFresh ? readJson(paths.meta) : null
   let finishedAt = run.finishedAt
   try {
     finishedAt ??= fs.statSync(run.logFile).mtime.toISOString()
   } catch {
     finishedAt = null
   }
+  const sharedFresh = isWithinRun(paths.results, run, finishedAt)
+  const report = readRunFile(paths, run, paths.results, 'results.json', finishedAt)
+  const results = summarizeResults(report, { rootDir: paths.e2eDir })
+  const meta = readRunFile(paths, run, paths.meta, 'meta.json', finishedAt)
   const { summary, envExitCode } = output
   const verdict = judgeVerdict({ envExitCode, summary })
   return {
@@ -977,8 +1053,8 @@ export async function collectStatus(paths, run) {
     verdictNote: VERDICT_NOTE[verdict],
     summary,
     envExitCode,
-    reportAvailable: reportFresh && results.total > 0,
-    htmlReport: reportFresh && fs.existsSync(paths.htmlReport) ? paths.htmlReport : null,
+    reportAvailable: results.total > 0,
+    htmlReport: sharedFresh && fs.existsSync(paths.htmlReport) ? paths.htmlReport : null,
     projects: results.projects,
     failures: results.failures,
     skipped: results.skipped,
@@ -990,12 +1066,15 @@ export async function collectStatus(paths, run) {
 export async function writeReport(paths, run, status) {
   const { summary } = status
   const ranSkips = status.skipped.filter(item => item.ran)
-  const risk = classifyRisk({
-    failures: Math.max(summary.failed, status.failures.length),
-    didNotRun: Math.max(summary.didNotRun, status.skipped.length - ranSkips.length),
-    unexplainedSkips: ranSkips.filter(item => !item.reason).length,
-    explainedSkips: ranSkips.filter(item => item.reason).length,
-  })
+  // 环境脚本没走到 Playwright、也没有这一轮的 JSON 报告：预检或起环境就失败了，没有结果可分级
+  const risk = status.envExitCode === null && !status.reportAvailable
+    ? classifyRisk({ notRun: true })
+    : classifyRisk({
+      failures: Math.max(summary.failed, status.failures.length),
+      didNotRun: Math.max(summary.didNotRun, status.skipped.length - ranSkips.length),
+      unexplainedSkips: ranSkips.filter(item => !item.reason).length,
+      explainedSkips: ranSkips.filter(item => item.reason).length,
+    })
   const markdown = renderResultsMarkdown({
     run: { ...run, finishedAt: status.finishedAt },
     output: { summary, envExitCode: status.envExitCode },
@@ -1006,6 +1085,18 @@ export async function writeReport(paths, run, status) {
   const reportFile = path.join(paths.runsDir, run.runId, 'results.md')
   fs.writeFileSync(reportFile, markdown)
   return { reportFile, risk }
+}
+
+/** report 之后该做什么：三种结论各说各的，预检就失败的那一种要指出路 */
+export function nextStepOf(status) {
+  if (status.verdict === 'green') return '全绿。执行 cleanup 收尾，把结论写进报告（格式见 report-format.md）。'
+  if (status.verdict === 'error') {
+    return status.reportAvailable
+      ? '测试跑过了，但环境没有正常收尾：看 logTail 处理收尾阶段的报错，执行 cleanup，确认没有残留后再决定要不要重跑。'
+      : '这一轮没有跑到测试，不算一次有效的执行：看 logTail。报「端口被占用…约 1 分钟后释放」是上一轮的端口还在释放期，'
+        + '等约 1 分钟重新 start（不要用 --force）；别的报错先修环境再重新 start。';
+  }
+  return '没有全绿。按 fix-loop.md 归因：产品问题回工作流修，用例问题改用例；改完先重跑受影响的子集，再跑全量。'
 }
 
 export async function cleanupProject(projectRoot) {
@@ -1097,11 +1188,9 @@ export async function main(argv, { stdout = emit } = {}) {
       htmlReport: status.htmlReport,
       failures: status.failures,
       skipped: status.skipped,
-      logTail: status.logTail,
-      next: status.verdict === 'green'
-        ? '全绿。执行 cleanup 收尾，把结论写进报告（格式见 report-format.md）。'
-        : '没有全绿。按 fix-loop.md 归因：产品问题回工作流修，用例问题改用例；改完先重跑受影响的子集，再跑全量。',
-    }
+    logTail: status.logTail,
+    next: nextStepOf(status),
+  }
     stdout(reported)
     process.exitCode = status.verdict === 'green' ? 0 : 1
     return reported

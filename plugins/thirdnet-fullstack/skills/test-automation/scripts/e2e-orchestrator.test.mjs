@@ -1,21 +1,30 @@
 // e2e-orchestrator.mjs 纯函数的单测：node --test skills/test-automation/scripts/e2e-orchestrator.test.mjs
 // 起环境、派生进程这类有副作用的入口不在单测里跑，由技能的验收在真实项目上走通。
 // 报告样例的形状对着 Playwright 1.60 的 JSON 报告器写：spec.line 从 1 起；没执行的用例 status 是 skipped 且没有运行记录。
+// 读文件的几个（isRunAlive / collectStatus / writeReport）用临时目录搭最小的轮次目录。
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import {
   buildBaseArgs,
   classifyRisk,
+  collectStatus,
   extractTestId,
+  isRunAlive,
   judgeVerdict,
+  nextStepOf,
   parseArgs,
   parseLocalEnv,
   parseRunOutput,
+  processStartedAt,
   renderResultsMarkdown,
   resolvePorts,
   stripAnsi,
   summarizeResults,
+  writeReport,
 } from './e2e-orchestrator.mjs'
 
 const E2E = path.resolve('D:/proj/e2e')
@@ -242,6 +251,14 @@ test('classifyRisk：四级只看客观结果', () => {
   assert.equal(classifyRisk({ failures: 1, didNotRun: 10 }).level, 'P0')
 })
 
+test('classifyRisk：没跑到测试的轮次不分级，全是 0 不等于通过', () => {
+  const risk = classifyRisk({ notRun: true })
+  assert.equal(risk.level, '—')
+  assert.equal(risk.label, '未分级')
+  // 分不分级优先于别的数字
+  assert.equal(classifyRisk({ notRun: true, failures: 3 }).level, '—')
+})
+
 test('judgeVerdict：退出码与汇总得出结论', () => {
   const zero = { passed: 0, failed: 0, skipped: 0, flaky: 0, didNotRun: 0 }
   assert.equal(judgeVerdict({ envExitCode: 0, summary: { ...zero, passed: 506 } }), 'green')
@@ -315,6 +332,164 @@ test('renderResultsMarkdown：五节齐全，表格里的竖线与换行被转�
   assert.ok(escaped.includes('| 标题带\\|竖线 换行 |'))
   assert.ok(escaped.includes('| a\\|b |'))
   assert.ok(escaped.includes('这一轮没有写出 meta.json'))
+
+  // 没跑到测试的一轮：全是 0，不能读成「没有失败」
+  const notRun = renderResultsMarkdown({
+    run: { runId: 'n', startedAt: 's', finishedAt: 'e', args: ['--grep=BIZ-DEPT', '--project=admin'] },
+    output: { summary: { passed: 0, failed: 0, skipped: 0, flaky: 0, didNotRun: 0 }, envExitCode: null },
+    results: { projects: {}, failures: [], skipped: [] },
+    risk: classifyRisk({ notRun: true }),
+    meta: null,
+  })
+  assert.ok(notRun.includes('| 通过 / 失败 / 跳过 / 偶发 / 未执行 | 0 / 0 / 0 / 0 / 0（这一轮没有测试结果，这组 0 不表示通过） |'))
+  assert.ok(notRun.includes('| 自动风险分级 | — 未分级 — '))
+  assert.ok(notRun.includes('| （没有可用的 JSON 报告） | - | - | - | - |'))
+  assert.ok(!markdown.includes('这组 0 不表示通过'))
+})
+
+const HOUR = 3_600_000
+
+/** 一个已经退出的子进程的进程号：拿来当「已经不在」的进程 */
+const deadPid = () => spawnSync(process.execPath, ['-e', 'process.exit(0)']).pid
+
+/** 在临时目录里搭一轮：日志内容、日志的修改时间、进程号、开始时间都能指定 */
+function makeRun({ log = '', pid = process.pid, startedAgoMs = HOUR, logAgeMs = 0 } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-orchestrator-test-'))
+  const logFile = path.join(dir, 'output.log')
+  fs.writeFileSync(logFile, log)
+  const at = new Date(Date.now() - logAgeMs)
+  fs.utimesSync(logFile, at, at)
+  const run = { runId: '20261214-010944', pid, startedAt: new Date(Date.now() - startedAgoMs).toISOString(), logFile }
+  return { run, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) }
+}
+
+test('isRunAlive：进程号被别的进程复用后，不再当成这一轮还在跑', () => {
+  // 预检就失败的轮次：日志里没有退出码那一行，只看进程号在不在就会一直「在跑」
+  const { run, cleanup } = makeRun({ log: '[env:up] 失败：端口被占用' })
+  try {
+    const own = () => Date.parse(run.startedAt) - 50
+    assert.equal(isRunAlive(run, { bornAt: own }), true)
+    // 起始时间有误差：晚 0.5 秒之内仍算这一轮的进程
+    assert.equal(isRunAlive(run, { bornAt: () => Date.parse(run.startedAt) + 500 }), true)
+    assert.equal(isRunAlive(run, { bornAt: () => Date.parse(run.startedAt) + 60_000 }), false)
+    // 查不到创建时间：照旧只看进程号
+    assert.equal(isRunAlive(run, { bornAt: () => null }), true)
+  } finally {
+    cleanup()
+  }
+})
+
+test('isRunAlive：退出码已打印且日志 2 分钟没动，按已结束处理，不再去问进程的创建时间', () => {
+  const { run, cleanup } = makeRun({ log: SAMPLE_LOG, logAgeMs: 120_000 })
+  try {
+    assert.equal(isRunAlive(run, { bornAt: () => { throw new Error('不应该走到这里') } }), false)
+  } finally {
+    cleanup()
+  }
+})
+
+test('isRunAlive：进程已经不在就是结束', () => {
+  const { run, cleanup } = makeRun({ pid: deadPid() })
+  try {
+    assert.equal(isRunAlive(run, { bornAt: () => { throw new Error('不应该走到这里') } }), false)
+  } finally {
+    cleanup()
+  }
+})
+
+test('processStartedAt：查得到本进程的创建时间', { skip: process.platform !== 'win32' && '只在 Windows 上验证过' }, () => {
+  const bornAt = processStartedAt(process.pid)
+  assert.equal(Number.isFinite(bornAt), true)
+  assert.ok(bornAt <= Date.now(), '创建时间不该晚于现在')
+  assert.ok(Date.now() - bornAt < 60_000, '本进程是这次测试才开始跑的')
+})
+
+test('collectStatus / writeReport：JSON 报告落在本轮起止之间才算这一轮的，结束后在轮次目录留副本', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-orchestrator-test-'))
+  const paths = {
+    e2eDir: dir,
+    results: path.join(dir, 'test-results', 'results.json'),
+    htmlReport: path.join(dir, 'playwright-report', 'index.html'),
+    meta: path.join(dir, '.e2e-runtime', 'meta', 'meta.json'),
+    runsDir: path.join(dir, '.e2e-runtime', 'orchestrator'),
+  }
+  fs.mkdirSync(path.dirname(paths.results), { recursive: true })
+  fs.mkdirSync(path.dirname(paths.meta), { recursive: true })
+  fs.writeFileSync(paths.results, JSON.stringify(SAMPLE_REPORT))
+  fs.writeFileSync(paths.meta, JSON.stringify({ mode: 'project', templates: { admin: '0.0.71' } }))
+  // 各文件的时间都相对这一轮的开始算
+  const t0 = Date.now() - HOUR
+  const setMtime = (file, offsetMs) => {
+    const at = new Date(t0 + offsetMs)
+    fs.utimesSync(file, at, at)
+  }
+  const logFile = path.join(dir, 'output.log')
+  fs.writeFileSync(logFile, '[env:up] 失败：端口被占用')
+  setMtime(logFile, 1000)
+  const run = { runId: 'r1', pid: deadPid(), startedAt: new Date(t0).toISOString(), finishedAt: null, args: [], logFile }
+  fs.mkdirSync(path.join(paths.runsDir, run.runId), { recursive: true })
+  try {
+    // 预检就失败的一轮（1 秒退出），test-results/results.json 是之后哪一轮写的
+    setMtime(paths.results, 30 * 60_000)
+    setMtime(paths.meta, 30 * 60_000)
+    const later = await collectStatus(paths, run)
+    assert.equal(later.reportAvailable, false)
+    assert.deepEqual(later.projects, {})
+    const notRun = await writeReport(paths, run, later)
+    assert.equal(notRun.risk.level, '—')
+    const markdown = fs.readFileSync(notRun.reportFile, 'utf8')
+    assert.ok(markdown.includes('这组 0 不表示通过'))
+    assert.ok(markdown.includes('| 自动风险分级 | — 未分级 — '))
+    assert.ok(!markdown.includes('| admin | 1 | 1 | 2 | 1 |'))
+    assert.ok(nextStepOf(later).includes('不要用 --force'))
+
+    // 上一轮留下的旧报告同样不算
+    setMtime(paths.results, -10 * 60_000)
+    setMtime(paths.meta, -10 * 60_000)
+    assert.equal((await collectStatus(paths, run)).reportAvailable, false)
+
+    // 正常跑完的一轮：报告写在起止之间
+    fs.writeFileSync(logFile, SAMPLE_LOG)
+    setMtime(logFile, 6 * 60_000)
+    setMtime(paths.results, 5 * 60_000)
+    setMtime(paths.meta, 5 * 60_000)
+    const fresh = await collectStatus(paths, run)
+    assert.equal(fresh.reportAvailable, true)
+    assert.deepEqual(Object.keys(fresh.projects), ['admin', 'admin-config'])
+    assert.equal(fresh.meta?.templates?.admin, '0.0.71')
+    const ran = await writeReport(paths, run, fresh)
+    assert.equal(ran.risk.level, 'P0')
+    assert.ok(fs.readFileSync(ran.reportFile, 'utf8').includes('| admin | 1 | 1 | 2 | 1 |'))
+
+    // 这一轮被看到结束时，共享的那份在轮次目录里留了副本
+    const runDir = path.join(paths.runsDir, run.runId)
+    assert.ok(fs.existsSync(path.join(runDir, 'results.json')) && fs.existsSync(path.join(runDir, 'meta.json')))
+
+    // 之后别的轮次跑过：共享的那份被覆盖，再给这一轮补 report，拿的是副本
+    fs.writeFileSync(paths.results, JSON.stringify({ ...SAMPLE_REPORT, suites: [SAMPLE_REPORT.suites[1]] }))
+    setMtime(paths.results, 30 * 60_000)
+    setMtime(paths.meta, 30 * 60_000)
+    fs.mkdirSync(path.dirname(paths.htmlReport), { recursive: true })
+    fs.writeFileSync(paths.htmlReport, '<html></html>')
+    const archived = await collectStatus(paths, run)
+    assert.equal(archived.reportAvailable, true)
+    assert.deepEqual(Object.keys(archived.projects), ['admin', 'admin-config'])
+    assert.equal(archived.meta?.templates?.admin, '0.0.71')
+    // HTML 报告没有副本；共享的那份已经不属于这一轮
+    assert.equal(archived.htmlReport, null)
+    const again = await writeReport(paths, run, archived)
+    assert.ok(fs.readFileSync(again.reportFile, 'utf8').includes('| admin | 1 | 1 | 2 | 1 |'))
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('nextStepOf：三种结论各指各的路', () => {
+  assert.ok(nextStepOf({ verdict: 'green' }).includes('cleanup'))
+  assert.ok(nextStepOf({ verdict: 'error', reportAvailable: false }).includes('不要用 --force'))
+  assert.ok(nextStepOf({ verdict: 'error', reportAvailable: true }).includes('收尾阶段'))
+  assert.ok(nextStepOf({ verdict: 'red' }).includes('fix-loop.md'))
+  assert.ok(nextStepOf({ verdict: 'amber' }).includes('fix-loop.md'))
 })
 
 test('parseArgs：子命令、选项与透传', () => {

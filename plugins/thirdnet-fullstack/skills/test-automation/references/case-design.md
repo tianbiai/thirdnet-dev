@@ -41,7 +41,7 @@
 | 唯一性约束 | 一条重复提交 | 第二次被拒（409 / 400），数据不重复 |
 | 被引用的记录 | 一条删除保护 | 被引用时删除被拒（若后端有此守卫） |
 | 状态流转 | 每个分支一条 | Service 里每个 `if` / `switch` 分支至少一条：允许的流转成功，不允许的被拒 |
-| `[OperLog]` | 一条日志核对 | 操作日志里出现对应记录（后台批量落库，用 `helpers/oper-log.ts` 的 `waitForOperLog`，超时已放宽） |
+| `[OperLog]` | 一条日志核对 | 操作日志里出现对应记录（后台批量落库，用 `helpers/oper-log.ts` 的 `waitForOperLog`，超时已放宽）。挑记录的谓词用 ASCII 标识——`request_url` 里的路径 + 新建记录的 id；别用中文去匹配 `request_param`（后端序列化时中文不保真，实测按中文名匹配永远不命中） |
 | 微服务端点 | 同上 | 起环境时加 `--with-service`，地址取 `buildConfig().service.baseUrl` |
 
 **断言的是行为，不是实现**：断言「提交后列表里出现这一条」，不断言「调用了哪个 Service 方法」。
