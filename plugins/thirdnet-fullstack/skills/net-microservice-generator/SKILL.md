@@ -8,7 +8,7 @@ description: >
   "创建微服务"、"新建服务"、"AddThirdNetMvc"、"appsettings"、"中间件"时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.3.0"
+  version: "1.3.1"
   author: thirdnet
 ---
 
@@ -200,6 +200,7 @@ public void ConfigureServices(IServiceCollection services)
 
 **与 Admin 的区别**：
 - Service 不注册 `IAccountValidator`（用户认证由 Admin 处理）
+- Service 不注册 `IApiKeyValidator`（沿用框架默认的 `DefaultApiKeyValidator`，恒返回 null）——接受 `X-API-Key` 的 Service 必须像 Admin 一样自行注册，否则带 `X-API-Key` 的请求一律认证失败（见 net-auth）
 - Service 不注册 `OperLogFilter`、其端点也不加 `[OperLog]` 特性（操作日志统一由 Admin 处理）
 - Service 使用 `ServiceDbContext` 而非 `AdminDbContext`
 - CacheDbContext 连接 Admin 业务库（`ConnectionString`，与 ServiceDbContext 共用），勿用框架库 `DefaultConnectionString`——缓存域回退查询 admin.* schema 表，须与 AdminDbContext 同库

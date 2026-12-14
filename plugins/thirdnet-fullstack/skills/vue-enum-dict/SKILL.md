@@ -5,7 +5,7 @@ description: >
   当用户涉及"下拉选项"、"枚举字典"、"自定义字典"、"useDict"、"getDictDataByType"、"el-select"、"*_label"、"dict_type"、"int 还是 string"、"加个下拉"、"魔法数字"、"枚举判断"时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.1.3"
+  version: "1.1.4"
   author: thirdnet
 ---
 
@@ -17,16 +17,7 @@ metadata:
 
 ## 概览：两条路径不混用
 
-前端处理「下拉选项 / 表格翻译 / 表单提交」时，必须先判断字段属于哪一类字典，走对应接口和类型：
-
-| 维度 | 枚举字典（`dict_source=0`） | 自定义字典（`dict_source=1`） |
-|------|------------------------------|--------------------------------|
-| **取选项** | `useDict(dictType)` | `dictApi.getDictDataByType(dictType)` |
-| **接口** | `GET /api/manager/dict/options/{dict_type}` | `GET /api/manager/dict/data/type/{dict_type}` |
-| **选项类型** | `EnumItem { value:number, label }` | `DictOption { dict_label, dict_value, css_class, tag_type }`（`getDictDataByType` 的返回类型；完整项 `DictDataItem` 只出现在 `getDictDataList` 分页列表） |
-| **表单字段类型** | `number` | `string` |
-| **el-option `:value`** | `o.value` | `o.dict_value` |
-| **el-option `:label`** | `o.label` | `o.dict_label` |
+前端处理「下拉选项 / 表格翻译 / 表单提交」时，必须先判断字段属于哪一类字典，走对应接口和类型（两条路径的接口、选项类型与字段写法见文末「前后端速查对照表」）：
 
 **核心原则**：
 
@@ -215,10 +206,11 @@ const canDisable = computed(() => row.value.status === UserStatusEnum.Normal)
 
 ## 前后端速查对照表
 
-| 操作 | 枚举字典（int） | 自定义字典（string） |
+| 操作 | 枚举字典（`dict_source=0`，int） | 自定义字典（`dict_source=1`，string） |
 |------|------------------|----------------------|
 | 取选项 | `useDict('status')` | `dictApi.getDictDataByType('user_source')` |
-| 选项类型 | `EnumItem { value, label }` | `DictOption { dict_label, dict_value, css_class, tag_type }` |
+| 接口 | `GET /api/manager/dict/options/{dict_type}` | `GET /api/manager/dict/data/type/{dict_type}` |
+| 选项类型 | `EnumItem { value, label }` | `DictOption { dict_label, dict_value, css_class, tag_type }`（`getDictDataByType` 的返回类型；完整项 `DictDataItem` 只出现在 `getDictDataList` 分页列表） |
 | 表单字段类型 | `number` | `string` |
 | el-option `:value` | `o.value` | `o.dict_value` |
 | el-option `:label` | `o.label` | `o.dict_label` |

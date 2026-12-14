@@ -54,7 +54,12 @@ try {
   exitCode = 2
 } finally {
   for (const file of written) fs.rmSync(file, { force: true })
-  for (const dir of [path.join(suiteDir, 'business', 'pages')]) {
+  // 管理后台与小程序骨架的临时落点都可能产生空目录；先删最深的，父目录才可能空
+  for (const dir of [
+    path.join(suiteDir, 'business', 'pages', 'minigram'),
+    path.join(suiteDir, 'business', 'minigram'),
+    path.join(suiteDir, 'business', 'pages'),
+  ]) {
     try {
       if (fs.existsSync(dir) && fs.readdirSync(dir).length === 0) fs.rmdirSync(dir)
     } catch {

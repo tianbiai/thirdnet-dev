@@ -22,6 +22,8 @@
 | `lib/verify.py` | 大屏/驾驶舱 DOM 文本校验器 | **适配**（如有大屏） | 探索驱动 |
 | `tests/test_s<N>_*.py` | 每条一个业务流 | **适配** | `adapt-skeletons/test_template.py.tpl` |
 
+**落点（以骨架代码的 import 为准）**：`config.py` 与 `run_all.py` 在套件根；`state.py`、`data_factory.py`、`harness.py`、`sessions.py` 及全部适配文件在 `lib/` 下（`harness.py` 里 `from lib import state`）。完整清单见 `python-bootstrap.md` 的「输出形态」。骨架旧版曾把 state / data_factory 写在套件根，与 import 矛盾，不要照抄。
+
 ## 为什么这样分
 
 - **通用层是纯管道**——Playwright 生命周期、被动监听、身份会话、确定性数据、有序执行 + 报告。它们在项目间完全一致；拷贝骨架省得每次重造，并保持行为一致（例如 `expect_response` 机制到处都一样工作）。
@@ -42,9 +44,11 @@ STAGES = [
 阶段怎么划分（按业务模块/按依赖层/按角色/按端/按测试类型）由生成时阶段 2 与用户商定，写进 `TEST_PLAN.md` 再落到 `STAGES`——本文件不规定具体方案，只提供机制。
 
 `run_all.py` 的运行流程：
-1. **启动交互菜单**：打印阶段清单 → 问运行模式（`1)` 逐阶段确认 / `2)` 仅失败时暂停 / `3)` 一气跑完）→ 问从第几阶段开始（默认 1，用于停下排查后续跑）。
-2. **逐阶段执行**：每个阶段跑完其全部用例（阶段内失败不中断），`TestRunner.set_stage(idx,name)` 给结果和被动捕获盖阶段戳；阶段结束写 `reports/stage_NN.md` + `reports/stage_NN.json`，并覆写滚动 `reports/TEST_REPORT.md`（截至当前全量）。
-3. **决策门**：按所选模式决定是否在阶段间 `input()` 问继续/停止——把"继续 vs 先排查"交回给人。
+1. **启动交互菜单**：打印阶段清单 → 问运行模式（`1)` 逐阶段确认 / `2)` 仅失败时暂停 / `3)` 一气跑完）→ 问从第几阶段开始（默认 1，用于停下排查后续跑）。环境变量 `E2E_MODE=1|2|3`、`E2E_START=N`、`E2E_ONLY=模块[,模块]` 可替代菜单（e2e-testing 的编排器后台执行时固定传 `E2E_MODE=3`，非交互一轮到底；`--stage` / `--only` 选项分别映射后两个变量）。
+2. **开跑前写 `reports/plan.json`**：本轮声明会尝试的阶段与模块（已按起始阶段与 E2E_ONLY 过滤）——编排器靠它区分「声明了但没跑到」与「真的跑完了」。
+3. **逐阶段执行**：每个阶段跑完其全部用例（阶段内失败不中断），`TestRunner.set_stage(idx,name)` 给结果和被动捕获盖阶段戳；每条结果带 `module` 字段，失败时对最近的页面尽力截图（路径在结果的 `artifacts` 里）。阶段结束写 `reports/stage_NN.md` + `reports/stage_NN.json`，并覆写滚动 `reports/TEST_REPORT.md`（截至当前全量）。
+4. **决策门**：按所选模式决定是否在阶段间 `input()` 问继续/停止——把"继续 vs 先排查"交回给人（`E2E_MODE=3` 时跳过）。
+5. **收尾**：结束打印 `[run_all] 退出码：N`（0 全过 / 1 有失败 / 2 环境或用法错误），编排器按这一行判定本轮退出码。
 
 **为什么分阶段**：早反馈（不用等整套跑完）、早止损（早期阶段失败就不浪费后续时间）、报告有意义（一个阶段一份聚焦的报告，而非一份巨型总表）。跨阶段的数据依赖由 `state.py` 的 `run_state.json` 携带；同一进程内 persona 会话（`sessions.get_web`）跨阶段复用，无需重复登录。
 

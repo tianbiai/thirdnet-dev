@@ -9,7 +9,7 @@ description: >
   uni-app、create-thirdnet-uniapp、minigram、frontend/minigram、C 端、移动端、应用门户、mp-weixin、H5。
 license: MIT
 metadata:
-  version: "1.2.0"
+  version: "1.2.1"
   author: thirdnet
 ---
 
@@ -32,7 +32,7 @@ metadata:
 |---|---|
 | Node.js | ≥ 18 |
 | npm registry | Verdaccio 私有仓库 `<NPM_REGISTRY>`，内网不可达时用外网地址（唯一来源：[internal-registry](../backend-workflow/references/internal-registry.md)） |
-| 微信开发者工具 | 调试与上传 `mp-weixin`；只跑 H5 可暂不装 |
+| 微信开发者工具 | 调试与上传 `mp-weixin`；只跑 H5 可暂不装。E2E 的小程序用例默认跑微信运行时（底座 `auto`，装了开发者工具就跑微信）；没装时先问用户（按 `thirdnet-fullstack:e2e-testing` 引导安装，或这一轮改用 `--mp-runtime h5`），用户主动提出或确认后才用 H5 |
 
 ## 安装步骤
 

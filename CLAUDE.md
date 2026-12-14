@@ -9,12 +9,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ```
 thirdnet-dev/
 ├── .claude-plugin/marketplace.json          # 插件集合注册清单（顶层 metadata.version + 各 plugin 条目）
-└── plugins/thirdnet-fullstack/               # 唯一的本地插件（v3.5.2）：25 个自有技能 + 引用 6 个外部技能
+└── plugins/thirdnet-fullstack/               # 唯一的本地插件（v3.7.1）：24 个自有技能 + 引用 6 个外部技能
     ├── .claude-plugin/plugin.json            # 插件清单（.claude-plugin/ 只放清单，其余组件都在插件根）
     ├── hooks/hooks.json                      # 1 Stop + 3 PreToolUse + 1 PostToolUse（2 prompt + 3 command）——必须在插件根，Claude Code 只认 <插件根>/hooks/hooks.json
     ├── hooks/skill-gate.mjs                  # Write|Edit 合规门、Read 拦截与软规范告警脚本（command 型钩子）
     ├── agents/                               # 子代理：backend-developer.md / frontend-developer.md
-    └── skills/                               # 25 个自有技能（见下「技能体系」）
+    └── skills/                               # 24 个自有技能（见下「技能体系」）
 ```
 
 marketplace 还声明了若干外部插件（superpowers / supabase-postgres-best-practices / ui-ux-pro-max / webapp-testing），不在本仓库内。其中 superpowers / ui-ux-pro-max 按仓库根 URL source 引用（跟随上游插件名）；supabase-postgres-best-practices / webapp-testing 使用 git-subdir source 直指上游仓库的技能子目录（上游已将它们并入插件集合、不再单独暴露插件名，git-subdir + strict:false + 内联 skills 可绕过上游清单按名解析）。
@@ -36,7 +36,7 @@ thirdnet-fullstack 另引用 6 个外部技能（不在本仓库内，使用前�
 需求分析 → plan.md → changelog.md → spec.md → 编码 → 校验 + 同步更新文档
 ```
 
-功能性变更必须同步更新对应 `plan/changelog/spec`，否则 Stop Hook 阻断会话结束。带测试底座时（Admin 解决方案根 `backend/{ProjectName}.Admin/` 下有 `e2e/`，或项目里有 `testing/`），功能性变更还须有对应用例与晚于它的测试报告（Stop 测试门，结论由 `thirdnet-fullstack:test-automation` 产出）。模板位于 `backend-workflow` / `frontend-workflow` 技能内（`project-spec-template`、`changelog-template`、`page-spec-template` 等）。
+功能性变更必须同步更新对应 `plan/changelog/spec`，否则 Stop Hook 阻断会话结束。带测试底座时（Admin 解决方案根 `backend/{ProjectName}.Admin/` 下有 `e2e/`，或项目里有 `testing/`），功能性变更还须有对应用例与晚于它的测试报告（Stop 测试门，结论由 `thirdnet-fullstack:e2e-testing` 产出）。模板位于 `backend-workflow` / `frontend-workflow` 技能内（`project-spec-template`、`changelog-template`、`page-spec-template` 等）。
 
 ### 钩子（hooks.json）—— 操作性事实
 
@@ -63,14 +63,14 @@ thirdnet-fullstack 另引用 6 个外部技能（不在本仓库内，使用前�
 
 每次同步在 `plugins/thirdnet-fullstack/.claude-plugin/CHANGELOG.md` 记录条目。发版前运行 `node scripts/check-layout.mjs`：断言各本地插件的钩子位于插件根 `hooks/hooks.json`——Claude Code 不读取 `.claude-plugin/hooks/`（thirdnet-fullstack ≤2.55.1 曾因此整组钩子静默失效）；并断言 thirdnet-fullstack 版本号在 plugin.json / marketplace 条目 / 协调技能 frontmatter / README / 仓库根 CLAUDE.md 五处一致。另断言合规门的外部技能名单（`skill-gate.mjs` 的 `EXTERNAL_SKILLS`）在 marketplace.json 里都有外部条目，且 `skills/` 下无残留副本；清单里所有对象形 `source` 的条目须为 `git-subdir`（含 url/path/ref）或 `url`（含 url/ref）形态，条目级 `strict` 若出现须为布尔。另有四组断言（3.5.0 起）：marketplace.json、plugin.json、hooks.json 无重复键；每个技能 frontmatter 的 `name` 等于目录名；技能正文与 `references/` 里指向 `.md` 的相对链接目标存在（文档模板里给生成文档用的占位链接不算）；仓库根 README 的「### 技能名 (vX.Y.Z)」与该技能版本一致。另有一组「过期说法」断言（3.5.1 起）：技能目录下的 `.md`（各级 `CHANGELOG.md` 与 `evals/` 除外）、`agents/*.md`、仓库根三份文档、插件 `README.md` 与 Stop 提示词里，不得再出现已纠正的旧口径——菜单对账方式、日期时间格式、类型检查命令、代理占位符位置、Service 目录组织、`e2e/` 所在目录等，逐条的命中式、豁免词与现行口径见规则表 `STALE_CLAIM_RULES`；框架 / 模板侧再改口径时，先改文档、再往规则表加一条（纯规则在 `scripts/check-layout-rules.mjs`，测试 `scripts/check-layout.test.mjs` 在仓库副本上做变异验证）。
 
-## 技能体系（25 个自有技能，统一 thirdnet-fullstack: 命名空间；另有 6 个外部技能经插件市场引用）
+## 技能体系（24 个自有技能，统一 thirdnet-fullstack: 命名空间；另有 6 个外部技能经插件市场引用）
 
 - **后端（8）**：`backend-workflow`（后端总工作流，含框架/模板目录）、`net-microservice-generator`、`net-api-developer`、`net-efcore-developer`（含批量操作）、`net-auth`、`net-cache-use`、`net-background-job`、`net-enum-dict`
 - **前端（6）**：`frontend-workflow`、`api-typescript-spec`（策略工厂 Real/Mock 切换）、`design-apple`、`admin-template-setup`、`uniapp-template-setup`（小程序模板安装与页面开发）、`vue-enum-dict`
 - **数字孪生（1）**：`thirdnet-digital-twin`——园区 3D 模块生成（Vue 3 + Three.js，1920×1080 舞台 + 楼栋切换器 + POI 打点 + 地下车库多层剖面，3 种视觉风格：cyber / night-realistic / realistic）。数据分层：基础信息静态内联（含地下车库 `garages[]` 几何+占用），动态数据走 `IDigitalTwinApi` 契约层（Mock/Real 工厂，`VITE_MOCK_ENABLED` 切换）。随包发布完整范式 `assets/park-scene.impl.ts` + `building-geometry.ts` + 2D 组件范式 + 6 个 API 契约层模板，生成器「拷贝-改」。详见技能内 `SKILL.md` 与 `references/`。
 - **协调（1）**：`thirdnet-fullstack`——全栈协调（前端先行、Admin CRUD 模式、前后端类型映射、RBAC 桥接、子代理调度）
 - **质量（1）**：`fullstack-review`——全栈代码审查（前后端规范、API、数据库、跨端契约、业务正确性、性能、安全、文档），产出 review-report.md
-- **测试（2）**：`test-automation`——ThirdNet 模板生成的项目自带测试底座 `e2e/` 时的测试编排（`e2e/` 在 Admin 解决方案根 `backend/{ProjectName}.Admin/`，不在项目最外层；嵌套布局的前端工程从 Admin 模板 0.0.72 起由底座自动识别，更早的模板才须在 `e2e/target.json` 用 `webDir` / `minigramDir` 指路；探测 → 往 `e2e/business/` 补业务用例 → 起隔离环境 → 后台执行 → 报告与风险分级 → 修复闭环；只编排、不重写底座，配套编排器 `skills/test-automation/scripts/e2e-orchestrator.mjs`）；`e2e-test-generator`——非 ThirdNet 项目的纯 UI 驱动 E2E 测试套件生成（探索任意项目代码库 → 按真实选择器 / 业务流程生成 Playwright（Python）套件；多角色 + 数据范围 + 跨端一致 + 越权负向「按钮 DOM 不存在」；测试不直连后端、仅驱动 DOM）。项目无关，适用于任意 web / 移动代码库
+- **测试（1）**：`e2e-testing`——统一 E2E 测试技能，两条通道由 `detect` 自动识别：① ThirdNet 模板生成的项目自带测试底座 `e2e/`（在 Admin 解决方案根 `backend/{ProjectName}.Admin/`，不在项目最外层；嵌套布局的前端工程从 Admin 模板 0.0.72 起由底座自动识别，更早的模板才须在 `e2e/target.json` 用 `webDir` / `minigramDir` 指路；只编排、不重写底座，往 `e2e/business/` 补业务用例）；② 非 ThirdNet 项目——从代码库生成纯 UI 驱动的 Playwright（Python）套件 `testing/`（多角色 + 数据范围 + 跨端一致 + 越权负向「按钮 DOM 不存在」；测试不直连后端、仅驱动 DOM），迭代往里补用例。两通道共用「探测 → 环境（Docker 优先，装不了给外部测试组件）→ 补用例 → 后台执行 → 报告与风险分级 → 修复闭环」，配套编排器 `skills/e2e-testing/scripts/e2e-orchestrator.mjs`；含微信开发者工具的探测、安装引导与一键部署（`deploy`）——小程序用例的运行时可选、默认微信
 - **文档（1）**：`thirdnet-doc-generator`——项目交付文档生成（需求规格/系统设计/用户手册/测试用例，Markdown 可转 Word）；另可生成技术参考类「数据库表结构文档」（经 dbhub MCP 实时导出 PostgreSQL 表结构：表名/schema/表用途/字段·列名·类型·注释·备注）
 - **模板升级（1）**：`thirdnet-template-upgrade`
 - **原型同步（1）**：`proto-workflow`——原型分支同步编排（固定命名 `.Proto` 分支 + 与 main 双向 `svn merge` 同步；支持派生 `.Proto.{Feature}` 并行功能分支、选择性合并到主干，六确认门 A/B/C/D/E/F）
@@ -84,11 +84,11 @@ thirdnet-fullstack 另引用 6 个外部技能（不在本仓库内，使用前�
 ```bash
 node --test plugins/thirdnet-fullstack/hooks/skill-gate.test.mjs   # 钩子路由 / 五件套配套检查 / 入口守卫 / 增量缓存 / 会话内合并 / 失败调用 / Read 拦截用例
 node --test scripts/check-layout.test.mjs                          # 发版断言：source 结构 / 技能计数 / 重复键 / 入口 name / 文档链接 / README 版本行 / 过期说法的纯规则 + 仓库副本变异后运行脚本
-node --test plugins/thirdnet-fullstack/skills/test-automation/scripts/e2e-orchestrator.test.mjs   # 测试编排器纯函数：输出解析 / 报告归集 / 风险分级 / 参数解析 / 端口与本地配置解析
+node --test plugins/thirdnet-fullstack/skills/e2e-testing/scripts/e2e-orchestrator.test.mjs   # 测试编排器纯函数：输出解析 / 报告归集 / 风险分级 / 参数解析 / 端口与本地配置解析（含调用 Python 骨架单测）
 node scripts/check-layout.mjs                                      # 发版前：钩子位置 + 版本号五处同步 + 自有技能计数 + 外部技能名单一致性 + 外部条目结构 + JSON 重复键 + 技能入口与引用 + 根 README 技能版本行 + 过期说法
 ```
 
-本仓库无构建系统。可执行脚本有三处：数字孪生技能下的 Python 工具（位于 `plugins/thirdnet-fullstack/skills/thirdnet-digital-twin/scripts/`）与 Token 统计脚本（`plugins/thirdnet-fullstack/skills/token-usage-analysis/scripts/analyze_token_usage.py`，仅标准库）与测试编排技能下的 Node 脚本（`plugins/thirdnet-fullstack/skills/test-automation/scripts/e2e-orchestrator.mjs`，零依赖：编排项目内 `e2e/` 底座的探测 / 后台执行 / 报告 / 清理）。数字孪生工具：
+本仓库无构建系统。可执行脚本有四处：数字孪生技能下的 Python 工具（位于 `plugins/thirdnet-fullstack/skills/thirdnet-digital-twin/scripts/`）、Token 统计脚本（`plugins/thirdnet-fullstack/skills/token-usage-analysis/scripts/analyze_token_usage.py`，仅标准库）、测试技能下的 Node 编排器（`plugins/thirdnet-fullstack/skills/e2e-testing/scripts/e2e-orchestrator.mjs`，零依赖：两条通道的探测 / 环境 / 后台执行 / 报告 / 清理）与 Python 骨架单测（`plugins/thirdnet-fullstack/skills/e2e-testing/scripts/skeleton-python.test.py`，仅标准库）。数字孪生工具：
 
 ```bash
 # 校验 Park Spec JSON（结构 + 业务规则：楼栋出界/重叠、POI 越界 FAIL；token 覆盖白名单、车位密度 WARN）
@@ -120,6 +120,6 @@ pip install -r plugins/thirdnet-fullstack/skills/thirdnet-digital-twin/scripts/r
 
 - 全栈场景由 `thirdnet-fullstack` 协调技能进入（可派发子代理）；纯单侧任务直接用 `backend-workflow` / `frontend-workflow`。
 - 编辑前后端功能性代码前先 Skill 加载对应技能（PreToolUse 门）。
-- 功能性变更收尾前调用 `fullstack-review`（Stop 收尾门）；带测试底座时（Admin 解决方案根 `backend/{ProjectName}.Admin/` 下有 `e2e/`）先过 `thirdnet-fullstack:test-automation` 的测试阶段（Stop 测试门），不在主上下文里手跑 `npm run test:isolated`。用本插件建项的嵌套布局里 `e2e/` 不在项目最外层；前端工程从 Admin 模板 0.0.72 起由底座自动识别，更早的模板才须在 `e2e/target.json` 用 `webDir` 指路。
+- 功能性变更收尾前调用 `fullstack-review`（Stop 收尾门）；带测试底座时（Admin 解决方案根 `backend/{ProjectName}.Admin/` 下有 `e2e/`）先过 `thirdnet-fullstack:e2e-testing` 的测试阶段（Stop 测试门），不在主上下文里手跑 `npm run test:isolated`。用本插件建项的嵌套布局里 `e2e/` 不在项目最外层；前端工程从 Admin 模板 0.0.72 起由底座自动识别，更早的模板才须在 `e2e/target.json` 用 `webDir` 指路。
 - 前端编码前确认 6 个外部技能已安装（未安装 → `/plugin install <技能名>@thirdnet-plugins`）。
 - `.gitignore` 排除 `.playwright-mcp/` 与本地 `park-digital-twin/` 工程——不要提交这些目录。

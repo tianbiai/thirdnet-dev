@@ -9,7 +9,7 @@ description: >
   或功能开发收尾时，必须使用此技能。支持 SVN（未提交 / 最近提交）与 git 变更范围自动识别。
 license: MIT
 metadata:
-  version: "1.8.2"
+  version: "1.8.4"
   author: thirdnet
 ---
 
@@ -26,7 +26,7 @@ metadata:
 ## 何时触发 / 与钩子的关系
 
 - **手动**：用户说“审查 / 验证 / review / 代码评审 / 上线前检查 / 功能做完了检查一下”时调用本技能（Skill 工具 `thirdnet-fullstack:fullstack-review`）。
-- **自动**：本插件已扩展第 3 个 **Stop Hook**——当会话涉及前后端功能性代码变更（`backend/**/*.cs`、`**/*.csproj`、`**/src/**/*.vue|ts|tsx`——按 Write/Edit 输入路径判定）且尚未通过本技能审查时，会在收尾时阻断并提示调用本技能。审查报告无 Critical/Major 后方可放行；用户明确要求跳过审查时 Hook 放行。
+- **自动**：本插件 Stop 收尾检查器（文档门 + 注释门 + 审查门 + 测试门）的第 3 道门（审查门）——当会话涉及前后端功能性代码变更（`backend/**/*.cs`、`**/*.csproj`、`**/src/**/*.vue|ts|tsx`——按 Write/Edit 输入路径判定）且尚未通过本技能审查时，会在收尾时阻断并提示调用本技能。审查报告无 Critical/Major 后方可放行；用户明确要求跳过审查时放行。
 
 > 因此审者要明白：本技能不是“可选的 nice-to-have”，而是交付闭环的强制一环；但它的产出是**报告与修改方案**，默认**不自动改码**——是否修复由用户决定。
 
@@ -62,8 +62,8 @@ metadata:
 | 维度 | 检查重点（举要） | 权威来源技能 |
 |------|------------------|-------------|
 | **A 后端规范遵守** | 命名（`Model`/`Map`/`*Controller`/`*Service`/`*Cache`）、API（GET/POST only、`AdminControllerBase`、`Map` DTO、`ProducesResponseType`、`WebApiException`、`ToPageListAsync`）、EF Core（Fluent API、`long id`、无外键、`timestamptz`+`DateTime.UtcNow`、`dept_id` 索引、批量后删缓存）、Auth、Cache、结构、字典、后台任务 | `net-api-developer`、`net-efcore-developer`、`net-auth`、`net-cache-use`、`net-background-job`、`net-enum-dict`、`net-microservice-generator`、`backend-workflow` |
-| **B 前端规范遵守** | 5 文件契约结构、策略工厂（`I{Entity}Api`+`Real/Mock`+工厂+单例）、CRUD 页（`useCrudTable`/`PaginationBar`/`useDialogFocus`/`validators`）、`v-permission` 数组、`MOCK_ENABLED` 守卫、按钮防抖、字典 `useDict`/`getDictDataByType` 不混、TS 强制、注释、Pinia/Router 陷阱 | `api-typescript-spec`、`vue-best-practices`、`admin-template-setup`、`vue-pinia-best-practices`、`vue-router-best-practices`、`design-apple`、`vue-enum-dict`、`frontend-workflow` |
-| **C 跨端契约一致性** | 类型映射逐字段对照（`{Entity}Item`↔`{Entity}ItemMap`）、`v-permission`↔`[PermissionAuthorize]` 串逐字比对、URL action≠权限 action、snake_case 全链路、`约定同步检查清单` 9 项 | `thirdnet-fullstack`（类型映射/RBAC 桥接/约定同步） |
+| **B 前端规范遵守** | 5 文件契约结构、策略工厂（`I{Entity}Api`+`Real/Mock`+工厂+单例）、CRUD 页（`useCrudTable`/`PaginationBar`/`useDialogFocus`/`validators`）、`v-permission` 数组、`MOCK_ENABLED` 守卫、按钮防重复点击（API 按钮 Loading + disabled；其他防抖 / 节流）、字典 `useDict`/`getDictDataByType` 不混、TS 强制、注释、Pinia/Router 陷阱 | `api-typescript-spec`、`vue-best-practices`、`admin-template-setup`、`vue-pinia-best-practices`、`vue-router-best-practices`、`design-apple`、`vue-enum-dict`、`frontend-workflow` |
+| **C 跨端契约一致性** | 类型映射逐字段对照（`{Entity}Item`↔`{Entity}ItemMap`、`{Entity}Detail`↔`{Entity}DetailMap`）、`v-permission`↔`[PermissionAuthorize]` 串逐字比对、URL action≠权限 action、snake_case 全链路、`约定同步检查清单` 9 项 | `thirdnet-fullstack`（类型映射/RBAC 桥接/约定同步） |
 | **D 业务功能正确性** | 逻辑与 `spec.md`/`specs/{page}.md` 一致、边界/空值/并发、每个变更端点都有权限覆盖、事务完整、软删语义 | spec 文档 + 通用工程准则 |
 | **E 性能** | 接口调用与加载（首页 / 仪表盘单一汇聚接口、请求瀑布、重复请求 store 数据、轮询未停）、查询与缓存（N+1、`AsNoTracking`、先投影再分页、缺索引、缓存决策、聚合结果缓存、缓存穿透、拉明细后内存聚合）、请求路径（批量 vs 循环 `SaveChanges`、CTE 单语句、请求内大批量处理 / 逐条写日志、统计现算） | `frontend-workflow`、`uniapp-template-setup`、`net-efcore-developer`、`net-cache-use`、`net-api-developer`、`net-background-job` + 通用准则 |
 | **F 安全性** | 禁自实现加密、`appsettings.json` 无真实密钥、`View`/缓存无敏感字段、SQL 必参数化、权限全覆盖、PII 不外泄、refresh_token 单次失效、需改密令牌只放行白名单端点、框架守卫在每个宿主生效 | `net-auth`、`net-cache-use`、appsettings 管理 + 通用准则 |
@@ -74,11 +74,11 @@ metadata:
 按以下步骤推进，每步都要落到实地：
 
 1. **确定范围**——VCS 检测 + 模块推断，列出受影响模块清单与其完整产物路径（见 [scope-and-vcs](references/scope-and-vcs.md)）。
-2. **加载规范**——通过 Skill 工具调起涉及领域的权威清单：`net-api-developer` 的 `代码审查清单`、`net-cache-use` 的 `代码审查清单`、`thirdnet-fullstack` 的 `约定同步检查清单`、两侧的 `开发完成校验`；涉及性能维度（E）时再读 `frontend-workflow`「接口调用与加载」、`net-efcore-developer`「统计与复杂查询」、`net-background-job`「非关键写入：异步批量落库」。**先调后审**，避免凭记忆漏规则。审查前先在可用技能列表里确认 6 个外部前端技能（`vue-best-practices`、`vue-pinia-best-practices`、`vue-router-best-practices`、`vue-jsx-best-practices`、`create-adaptable-composable`、`frontend-design`）都在（任意 `插件名:` 前缀均可）；**任一缺失不得给出「通过」结论**，在报告开头写明哪些规则源无法核对并附安装命令（见 `frontend-workflow`「外部技能依赖检查」）。
+2. **加载规范**——通过 Skill 工具调起涉及领域的权威清单：`net-api-developer` 的 `代码审查清单`、`net-cache-use` 的 `代码审查清单`、`thirdnet-fullstack` 的 `约定同步检查清单`、两侧的 `开发完成校验`；涉及性能维度（E）时再读 `frontend-workflow`「接口调用与加载」、`net-efcore-developer`「统计与复杂查询」、`net-background-job`「非关键写入：异步批量落库」。**先调后审**，避免凭记忆漏规则。审查前先在可用技能列表里确认 6 个外部前端技能（`vue-best-practices`、`vue-pinia-best-practices`、`vue-router-best-practices`、`vue-jsx-best-practices`、`create-adaptable-composable`、`frontend-design`）都在（用裸名或其所属插件的 `插件名:技能名` 前缀名均可；`thirdnet-fullstack:` 旧前缀已失效）；**任一缺失不得给出「通过」结论**，在报告开头写明哪些规则源无法核对并附安装命令（见 `frontend-workflow`「外部技能依赖检查」）。
 3. **逐维度检查**——
    - 小范围（单模块）：内联逐维度跑，参照 [review-rules](references/review-rules.md) 的检查方法。
    - 大范围（多模块 / 全项目）：用 Task 工具并行派发审查子代理（后端审查者 / 前端审查者 / 跨端审查者），prompt 与返回 schema 见 [references/report-format](references/report-format.md) 的「子代理派发」。子代理隔离上下文，主上下文只汇总。
-4. **运行校验（必查）**——能跑就跑：`dotnet build`（应为 0 警告）、前端 `npm run type-check`（Web 工程是 `vue-tsc -b`；直接跑 `vue-tsc --noEmit` 对方案式 tsconfig 是空跑，只适用于小程序工程）/ `npm run build`、相关单元测试；编译错误与失败测试一律 Critical。Admin 解决方案根带测试底座 `e2e/` 时另查两件事：本次改动在 `e2e/business/` 有对应用例；交付说明里有最近一次全量结果（通过 / 失败 / 隔离）且没有未归因的失败——缺对应用例、或留着未归因的失败，按 Major 记。全量用例由 `thirdnet-fullstack:test-automation` 在「测试阶段」跑（后台执行；报告在 `e2e/.e2e-runtime/orchestrator/<轮次>/report.md`），审查不重复跑，只核对用例、报告与交付说明里的测试结论三者一致。确实无法运行（缺 Docker / .NET SDK 等）则跳过，在报告中注明「未做运行时校验」并写明缺什么。
+4. **运行校验（必查）**——能跑就跑：`dotnet build`（应为 0 警告）、前端 `npm run type-check`（Web 工程是 `vue-tsc -b`；直接跑 `vue-tsc --noEmit` 对方案式 tsconfig 是空跑，只适用于小程序工程）/ `npm run build`、相关单元测试；编译错误与失败测试一律 Critical。Admin 解决方案根带测试底座 `e2e/` 时另查两件事：本次改动在 `e2e/business/` 有对应用例；交付说明里有最近一次全量结果（通过 / 失败 / 隔离）且没有未归因的失败——缺对应用例、或留着未归因的失败，按 Major 记。全量用例由 `thirdnet-fullstack:e2e-testing` 在「测试阶段」跑（后台执行；报告在 `e2e/.e2e-runtime/orchestrator/<轮次>/report.md`），审查不重复跑，只核对用例、报告与交付说明里的测试结论三者一致。确实无法运行（缺 Docker / .NET SDK 等）则跳过，在报告中注明「未做运行时校验」并写明缺什么。
 5. **汇总去重**——合并子代理/各维度 findings，同位置问题去重，按严重级别排序。
 6. **写报告 + 摘要**——按 [references/report-format](references/report-format.md) 模板写 `review-report.md`（默认放被审模块 docs 目录或仓库根），并在对话内给一段摘要（总数、各级别数、Top 问题、阻断结论）。
 
@@ -87,7 +87,7 @@ metadata:
 严重级别定义与 finding 条目格式见 [references/report-format](references/report-format.md)。要点：
 
 - 🔴 **Critical**：安全漏洞 / 数据丢失 / 跨端契约断裂 / 编译错误 / 时间类型错误（`DateTime.Now` 写 `timestamptz` 必抛 `InvalidCastException`）/ SQL 注入风险。**必须修，阻断交付。**
-- 🟠 **Major**：违反明确规范（缺 `[PermissionAuthorize]`/`[OperLog]`、`Map` 后缀错、手写分页、漏索引、缺文档、按钮无防抖、缓存拆 key、首页 / 仪表盘请求瀑布、拉明细后内存聚合等）。**应当修，阻断交付。**
+- 🟠 **Major**：违反明确规范（缺 `[PermissionAuthorize]`/`[OperLog]`、`Map` 后缀错、手写分页、漏索引、缺文档、按钮缺防重复点击（API 按钮缺 Loading + disabled；其他按钮无防抖 / 节流）、缓存拆 key、首页 / 仪表盘请求瀑布、拉明细后内存聚合等）。**应当修，阻断交付。**
 - 🟡 **Minor**：命名瑕疵、注释缺失、轻微不一致。建议修，不阻断。
 - 🔵 **Info**：优点肯定 / 更优模式建议。不阻断。
 
@@ -103,7 +103,7 @@ metadata:
 
 这是单侧审查最容易漏、出问题代价最大的一维，必须专门做：
 
-- **类型映射逐字段对照**：前端的 `{Entity}Item` / `{Entity}QueryParams` / `{Entity}CreateParams` / `{Entity}UpdateParams` 与后端的 `{Entity}ItemMap` / `{Entity}QueryMap` / `{Entity}CreateMap` / `{Entity}UpdateMap` 字段一一对应（名称、类型、可空、枚举值）。其中 `{Entity}Item` ↔ `{Entity}Item{Endpoint}Map`——端特定 DTO 带端段（如 `ItemManagerMap`），仅 `DTOs/Shared` 跨端共用 DTO 不带端段。类型对照：`number`↔`long`、`string`↔`string`/`DateTime`（序列化为 `yyyy-MM-dd HH:mm:ss` 本地时间，非 ISO 8601）、`boolean`↔`bool`、`enum`↔`enum`(值同)；分页 `PaginatedResponse<T>`↔`PageListInfo<List<T>>`（字段 `list`/`total`/`index`/`pages` 一致）。
+- **类型映射逐字段对照**：前端的 `{Entity}Item` / `{Entity}Detail` / `{Entity}QueryParams` / `{Entity}CreateParams` / `{Entity}UpdateParams` 与后端的 `{Entity}ItemMap` / `{Entity}DetailMap` / `{Entity}QueryMap` / `{Entity}CreateMap` / `{Entity}UpdateMap` 字段一一对应（名称、类型、可空、枚举值）。其中 `{Entity}Item` ↔ `{Entity}Item{Endpoint}Map`、`{Entity}Detail` ↔ `{Entity}Detail{Endpoint}Map`——端特定 DTO 带端段（如 `ItemManagerMap`），仅 `DTOs/Shared` 跨端共用 DTO 不带端段；系统模块的存量 DTO 不带端段（如 `UserItemMap`、`UserDetailMap`），按项目实际类名对照。类型对照：`number`↔`long`、`string`↔`string`/`DateTime`（序列化为 `yyyy-MM-dd HH:mm:ss` 本地时间，非 ISO 8601）、`boolean`↔`bool`、`enum`↔`enum`(值同)；分页 `PaginatedResponse<T>`↔`PageListInfo<List<T>>`（字段 `list`/`total`/`index`/`pages` 一致）。
 - **权限串逐字比对**：前端 `v-permission="['sys:notice:add']"` 与后端 `[PermissionAuthorize("sys:notice:add")]` 必须逐字一致；遗漏任何一侧会导致按钮不显示或接口 403。
 - **URL 路由 ≠ 权限 action**：URL 详情用 `GET /{module}/{id}`（id 路径段）、删除用 `POST /{module}/delete/{id}`（与后端 `net-api-developer` 端点模板一致）；权限 action 常用 `list` / `query` / `add` / `edit` / `remove`（+模块特例，以 `[PermissionAuthorize]` 实际标注为准）。混用（如把详情权限写成 `sys:notice:detail`）是典型 bug。
 - **snake_case 全链路**：前端字段名、mock 数据、后端 DTO 属性、`[JsonPropertyName]`、DB 列名保持一致。
@@ -119,6 +119,8 @@ metadata:
 4. **Controller 的 `Sys` 前缀**——多数 Controller 是 `{Entity}ManagerController`（无 `Sys`），仅 `SysConfigManagerController` 等少数带前缀。读实际类名判定，不要假设必须带或不带 `Sys`。
 5. **DTO 端段**——`net-api-developer` 规定端特定 DTO 带端段（`{Entity}{Action}{Endpoint}Map`），仅 `DTOs/Shared` 跨端共用 DTO 不带端段；跨端对照时按项目实际类名判定，不按无端段字面判错。
 6. **模板内置模块的存量写法 vs 性能规则**——数据分析页串行发 5 个请求、`AppHomeService` 顺序取数等，是受保护内置模块的存量代码（项目不得修改）。性能维度（review-rules 的 E1–E3）只对**本次新写或改动的代码**定级；存量写法在报告里记为已知存量（Info），不判 Major。`thirdnet-digital-twin` 生成的 3D 场景页首屏是 2 个并行请求、有自己的加载纪律，不查「单一汇聚接口」。模板内置的小表内存拼接（如用应用名小表做字典映射）属于已限定集合的补充字段，不算「应用层现算」。
+7. **详情接口的返回类型**——新模块按 `{Entity}Detail` ↔ `{Entity}Detail{Endpoint}Map` 对照（前端 `getXxxDetail()` 返回 `{Entity}Detail`）；存量模块沿用它已有的类型（如模板 `role` 的 `getById` 声明返回 `RoleItem`、后端实际返回 `RoleDetailMap`），前后端字段对得上就不判错，不要为改名而改。
+8. **Admin 模板既有的容器 / 表格样式**——`.page-container` 的边框与阴影、`el-table` 的 `border stripe`、`.page-title` 的 18px 是模板既有类（见 `admin-template-setup` 的 CRUD 指南），不按 `design-apple` 的 Don'ts（不加边框、不用重阴影）判违规；Don'ts 只约束从零搭建的页面。
 
 > 原则：当技能与技能之间、或技能与项目代码之间出现矛盾，**以项目实际既定约定为准**，把矛盾作为「歧义与待确认」上报，而不是强行按某一条判错。
 

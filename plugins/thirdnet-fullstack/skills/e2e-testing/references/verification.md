@@ -87,9 +87,9 @@ python lib/calibrate.py
 写 `testing/README.md`，包含同事在真实栈上跑起来所需的一切：
 - **校准状态**（最显眼位置）：活校准跑过 → 写明覆盖了哪些模块/交互、`calibration.md` 在哪；降级 → 贴 §2.3 的 UNVERIFIED 标注。
 - **前置依赖**：Python、`pip install playwright` + `playwright install chromium`、环境变量（URL/账号）、怎么设 `MOCK`/`REAL` 模式。
-- **运行**：`python run_all.py`（分阶段——启动时选运行模式 + 起始阶段，逐阶段出报告并在阶段间决策继续/停止）或 `pytest tests/`（若 pytest 兼容，作为整体跑的备选）——给出确切命令。
+- **运行**：`python run_all.py`（分阶段——启动时选运行模式 + 起始阶段，逐阶段出报告并在阶段间决策继续/停止）；非交互用 `E2E_MODE=3`（一气跑完）、`E2E_START=N`（从第 N 阶段）、`E2E_ONLY=模块[,模块]`（只跑列出的模块）；或经 e2e-testing 的编排器统一调度（`node e2e-orchestrator.mjs start <项目根> [--stage N] [--only 模块] [--compose]`）——给出确切命令。
 - **复验**：`python lib/calibrate.py`——换环境后第一件事就跑它，据 `reports/calibration.md` 修 `selectors.py`。
-- **产物**：报告去哪——`reports/stage_NN.md`（各阶段报告）、`reports/TEST_REPORT.md`（滚动总报告）、`reports/calibration.md`（活校准报告）、`reports/findings.json`（原始数据）、`artifacts/screenshots/`（失败截图）。
+- **产物**：报告去哪——`reports/stage_NN.md`（各阶段报告）、`reports/TEST_REPORT.md`（滚动总报告）、`reports/plan.json`（本轮声明的阶段与模块）、`reports/calibration.md`（活校准报告）、`reports/findings.json`（原始数据，每条带 module）、`artifacts/screenshots/`（失败截图，不入库）。
 - **复验校准点**（来自 §3）。
 - **已知边界**：套件覆盖/不覆盖什么；什么是条件式/跳过的以及原因。
 

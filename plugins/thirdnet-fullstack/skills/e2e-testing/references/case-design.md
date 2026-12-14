@@ -8,7 +8,7 @@
 | 问题 | 判据 |
 |---|---|
 | 这次改了什么 | 两个子代理返回的「可测清单」（新增 / 变更的端点、权限串、有校验的字段）；用户直接说的改动点 |
-| 走哪个项目 | 管理后台的功能 → `e2e/business/<模块>.spec.ts`（`admin` 项目）；小程序侧 → `e2e/business/minigram/<模块>.spec.ts`（`minigram` 项目） |
+| 走哪个项目 | 管理后台的功能 → `e2e/business/<模块>.spec.ts`（`admin` 项目）；小程序侧 → `e2e/business/minigram/<模块>.spec.ts`（`minigram` 项目，运行时可选、默认微信） |
 | 已有用例要不要动 | `e2e/business/` 里已有同模块 spec 就往里加；行为变了的老用例按新行为改，并在清单里标「变更」 |
 | 框架行为被项目改了 | 不改框架用例——把对应用例列进 `e2e/target.json` 的 `exclude`，在清单里写明原因 |
 
@@ -194,6 +194,54 @@ export class OrderPage {
 }
 ```
 
+### 小程序业务用例骨架
+
+小程序用例与页面对象只通过 `mp` 夹具与底座的 `MpRuntime` 操作界面，不区分运行时——跑微信还是 H5 由底座决定
+（默认微信，见 SKILL.md 的微信运行时引导）。spec 平铺在 `e2e/business/minigram/`，页面对象放
+`e2e/business/pages/minigram/`：
+
+```ts
+// e2e/business/minigram/order.spec.ts
+import { test } from '../../fixtures'
+import { MinigramLoginPage } from '../../minigram/pages/LoginPage'
+import { OrderPage } from '../pages/minigram/OrderPage'
+
+test('BIZ-MP-ORDER-001: 登录后进入订单页能看到列表', async ({ mp, adminApi, request }) => {
+  // 造数与登录照框架的写法；mp 是全新会话，运行时由底座决定
+})
+```
+
+```ts
+// e2e/business/pages/minigram/OrderPage.ts
+import type { MpRuntime } from '../../../minigram/runtime'
+
+export class OrderPage {
+  constructor(private readonly mp: MpRuntime) {}
+  open() { return this.mp.open('/pages/order/index') }
+  expectVisible() { return this.mp.expectVisible({ selector: '.order-page' }) }
+  expectRow(text: string) { return this.mp.expectVisible({ selector: '.order-row', text }) }
+}
+```
+
+`MpRuntime` 的操作清单（接口定义在底座的 `minigram/runtime/types.ts`，随模板下发——永远以项目里那份为准）：
+
+| 操作 | 说明 |
+|---|---|
+| `open(path, query?)` | 进入某页，页面栈只剩该页 |
+| `reenter()` | 重新进入当前页 |
+| `expectPath(pattern)` | 断言当前路径 |
+| `count / texts` | 取元素数量 / 文本列表 |
+| `expectVisible / expectHidden / expectCount / expectText / expectTextContains` | 元素断言，都接收 `{ selector, text? }` 与可选的页面根选择器 |
+| `tap` | 点元素 |
+| `input(placeholder, value)` | 按占位符填输入框 |
+| `accessToken / refreshToken` | 取当前会话的两枚令牌 |
+| `waitApiResponse(method, 路径片段)` | 等接口返回——Promise 要在触发动作**之前**创建 |
+| `expectToast(文本)` | 断言提示条，动作之后**立刻**调用 |
+| `pickActionSheet(触发元素, 选项文字)` | 触发动作面板并选中选项 |
+| `captchaImageToken()` | 取验证码图「换一张就会变的标识」 |
+| `screenshot(path?)` | 截图 |
+| `kind` | `'h5' \| 'wechat'`，只用于报告与诊断文案 |
+
 ## 6. 写法约定（底座契约，必须遵守）
 
 来自 `e2e/README.md`「写用例的约定」，都是并行 + Element Plus 下踩出来的：
@@ -213,6 +261,16 @@ export class OrderPage {
   树形下拉用 `waitForTreeSelectPanel(select)`。
 - 产品缺陷按惯例隔离：用例体第一行 `test.fixme(true, '<原因，日期，缺陷编号>')`；禁止 `test.skip()`，禁止放宽断言。
 
+**小程序侧**（`business/minigram/` 与 `business/pages/minigram/`）：
+
+- **只写一份**：小程序用例通过 `mp` 夹具与页面对象操作界面，不直接用 Playwright 的 `page` / `browser`，也不按
+  运行时写分支；跑哪一端由底座决定（默认微信）。
+- **需要新的界面操作**：加到底座的 `MpRuntime` 接口并同时实现两端——那是框架文件，项目里不改；把自己的需要记进
+  报告「被动发现」，用例里先用已有的操作组合。
+- **仅微信的功能**：用例体第一行 `wechatOnly(mp, '<原因>')`（从 `minigram/runtime` 导入）；H5 运行时下它会带着
+  原因显示为跳过——这是对「禁止 test.skip()」的唯一例外，只能经这个声明表达。
+- **页面对象放哪**：`e2e/business/pages/minigram/`，构造函数只接收 `MpRuntime`；spec 仍平铺在 `e2e/business/minigram/`。
+
 写完过两道静态检查（在 `e2e/` 下）：
 
 ```bash
@@ -229,7 +287,7 @@ node --test env/test-id-uniqueness.test.mjs  # 编号唯一
 | BIZ-ORDER-001 | 新增订单后列表与详情回读一致 | 正向 | `OrderController.Create` | 已落地 / 已通过 |
 | BIZ-ORDER-003 | 无权限账号看不到入口、接口 403 | 权限负向 | `[PermissionAuthorize("order:add")]` | 已隔离（缺陷 PD1） |
 
-缺口同样要列，并写原因——外部依赖（短信、支付回调）、没有确定性触发方式的时序问题、产品约束（无删除接口）等。
+缺口同样要列并写原因（常见原因与写法见 [report-format](report-format.md)「覆盖与缺口」）。
 「可枚举但没测」不算覆盖，如实写「未覆盖」。
 
 ## 8. 自检清单

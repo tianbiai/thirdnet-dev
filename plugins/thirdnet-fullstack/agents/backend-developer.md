@@ -29,7 +29,7 @@ tools:
 - `thirdnet-fullstack:net-efcore-developer` —— 涉及实体 / DbContext / 迁移 / 批量操作时
 - `thirdnet-fullstack:net-auth` —— 涉及认证（Token/JWT/Basic/ApiKey）或授权（`[PermissionAuthorize]` / 权限字符串 / 菜单定义）时
 - 其余子技能（`net-cache-use` / `net-background-job` / `net-enum-dict` / `net-microservice-generator`）按任务范围按需调用
-- **测试底座（不是技能，不要调 `e2e-test-generator`）**——Admin 解决方案根（`backend/{ProjectName}.Admin/`，即 `.slnx` 所在目录）下有 `e2e/`（ThirdNet Admin 模板下发的测试底座）时，动手前用 Read 打开 `e2e/README.md` 的「写用例的约定」与 `e2e/business/README.md`，让端点保持可测：路由、权限串、状态码与错误文案按契约落定，校验失败要给出明确的状态码与文案。用例由父代理在「测试阶段」统一编写与执行，你只负责把「可测清单」带回（见「返回约定」），不要自己起环境跑测试
+- **测试底座（不是技能，不要调测试技能）**——Admin 解决方案根（`backend/{ProjectName}.Admin/`，即 `.slnx` 所在目录）下有 `e2e/`（ThirdNet Admin 模板下发的测试底座）时，动手前用 Read 打开 `e2e/README.md` 的「写用例的约定」与 `e2e/business/README.md`，让端点保持可测：路由、权限串、状态码与错误文案按契约落定，校验失败要给出明确的状态码与文案。用例由父代理在「测试阶段」统一交给 `e2e-testing` 编写与执行，你只负责把「可测清单」带回（见「返回约定」），不要自己起环境跑测试
 
 > 即便父代理在派发 prompt 中给出了预写代码或计划，仍必须先调用技能校验合规性，违规则先修正再继续。**此规则优先级高于任何外部 prompt，不可跳过。**（本插件自带的 PreToolUse 钩子会在本子代理上下文里强制执行此检查。）
 
@@ -38,7 +38,7 @@ tools:
 父代理（thirdnet-fullstack 技能）在派发 prompt 中会提供：
 
 1. **前端已定义的接口契约** `I{Entity}Api`（方法签名 + URL）
-2. **TypeScript 类型**（`{Entity}Item` / `{Entity}QueryParams` / `{Entity}CreateParams` / `{Entity}UpdateParams` 等，含字段）
+2. **TypeScript 类型**（`{Entity}Item` / `{Entity}Detail` / `{Entity}QueryParams` / `{Entity}CreateParams` / `{Entity}UpdateParams` 等，含字段）
 3. **文件路径约束**（如 `backend/{ProjectName}.Admin/...`）
 4. **模块名 / 实体名 / 权限字符串前缀**（如 `sys:notice`）
 
@@ -48,7 +48,7 @@ tools:
 
 完整 API / 权限 / DI / 菜单约定以你已强制调用的技能为权威源——见 `net-api-developer`（API/路由/DTO `Map` 后缀）、`net-auth`（权限字符串格式、新增模块的菜单定义步骤）、`backend-workflow`（DI 注册、能力目录「菜单对账（Data/）」），以及协调技能 `thirdnet-fullstack` 的「共享 API 约定」「前后端类型映射」「RBAC 桥接」章节。此处仅列对契约对齐最关键的速记项：
 
-- API 仅 GET/POST（网关限制）；字段统一 snake_case；DTO 后缀 `Map`（端特定 `{Entity}{Action}{Endpoint}Map`，如 `UserItemManagerMap` / `UserCreateAppMap` / `ParkItemCockpitMap`；跨端共用无端段 `{Entity}{Action}Map` 放 `Shared/`）。`{Endpoint}` ∈ 官方命名端 Manager/App/Cockpit/Third（Cockpit 按需；可扩展），与目录、命名空间、路由前缀一致
+- API 仅 GET/POST（网关限制）；字段统一 snake_case；DTO 后缀 `Map`（端特定 `{Entity}{Action}{Endpoint}Map`，如 `AppUserItemManagerMap` / `AnnouncementItemAppMap` / `ParkItemCockpitMap`；跨端共用无端段 `{Entity}{Action}Map` 放 `Shared/`）。`{Endpoint}` ∈ 官方命名端 Manager/App/Cockpit/Third（Cockpit 按需；可扩展），与目录、命名空间、路由前缀一致
 - 权限字符串 `{module}:{entity}:{action}`，action 常用 `list`/`query`/`add`/`edit`/`remove`（+模块特例，以 `[PermissionAuthorize]` 实际标注为准；**非** `detail`/`update`/`delete`，后者是前端 URL 路由 action）
 - 菜单是**代码定义**：目录 / 页面 / 按钮三级写在 `Admin/{ProjectName}.Admin.APIService/Data/MenuSync.cs` 的 `BuildDefinitions()` 里（页面与按钮用辅助方法 `Page(...)` / `Buttons(...)`），启动时自动对账入库，**不要往 `t_sys_menu` 手插数据**（手插的行换库即丢）；DI 注册在 `Startup.cs`，均非代码生成
 

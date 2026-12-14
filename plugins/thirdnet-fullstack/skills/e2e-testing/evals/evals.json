@@ -1,0 +1,65 @@
+{
+  "skill_name": "e2e-testing",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "请生成项目的完整UI测试",
+      "expected_output": "技能被触发（非 ThirdNet 项目——项目根没有 .template-version.json）。先跑编排器 detect 确认通道，再用 AskUserQuestion 问范围（有哪些端 / 测哪些角色 / 测试环境地址与各角色账密 / 输出位置），然后按 python-bootstrap.md 四步走：探索代码库（从源码读真实的 selector/label/流程/权限）→ 设计 TEST_PLAN.md 与阶段划分（提 2-3 个候选让用户选）→ 生成 testing/ 套件（config 与 run_all 在根、state/data_factory/harness/sessions 进 lib/、每业务流一个 test_s<N>_*.py、STAGES 登记、testing.gitignore 一并拷入）→ py_compile 全过 + 地址可达时跑 lib/calibrate.py 活校准（不可达则降级标注 UNVERIFIED）。套件是纯 UI 驱动：驱动真实弹窗/表单、只断言 DOM 文本（测试代码不直连后端），多角色 + 写入即回验 + 跨端 + 按钮不存在的负向用例，挂被动 console/pageerror/4xx-5xx 监听。",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "为这个 Element Plus 后台管理系统写一套 E2E 测试，覆盖用户/角色/权限和核心业务 CRUD，要用不同权限的账号验证越权",
+      "expected_output": "技能因「E2E 测试」+「Element Plus 后台」+「不同权限账号」被触发（非 ThirdNet 项目）。确认范围后走 Element Plus 快速通道参考（web-element-plus.md）：构建 web_crud 原子（按 label 的 fill_*、按列头的 read_cell、find_row），从真实菜单/label/按钮探索得到的选择器登记表，通过菜单树（按可见菜单名勾选）准备角色/用户，以及断言无权限按钮不可见（to_be_hidden）的测试。到处没有针对后端的 requests/ApiClient。",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "generate a complete UI test suite for this codebase — it's a Vue3 admin plus a uni-app mobile H5, business flows cross the two ends",
+      "expected_output": "技能因英文变体被触发。确认两端都存在后组合变体：后台用 Element Plus 原子 + 移动端用 uni-app H5 原子（从源码探索到的项目自身移动端组件 class，原生 <uni-picker> 滚轮标为校准点，卡片回验）。测试用对的账号驱动两端并断言跨端一致性（一端产生的数据在另一端可见/正确）。README 记录 picker/上传/一次性绑定校准点。地址可达时生成阶段就连真实 UI 活校准，不可达才降级为离线生成并标注 UNVERIFIED；真实 URL/账号留作环境变量占位，由执行者在可连通环境里复验。",
+      "files": []
+    },
+    {
+      "id": 4,
+      "prompt": "I've got a Next.js (React) app — admin dashboard plus a customer portal, Postgres backend. Can you generate a full E2E suite covering the main flows and checking that different roles only see what they're supposed to?",
+      "expected_output": "技能针对一个非 Vue/Element-Plus 技术栈因「E2E suite」被触发。确认范围后——因为这既不是 Element Plus 也不是 uni-app——走探索驱动路径（references/discovery.md）：读真实的 React 组件 DOM（无论用哪个 UI 库），从零对着真实 selector 构建 fill_*/read 原子，并在 testing/ 下生成同一套纯 UI Playwright(Python) 套件。同样原则适用：驱动真实弹窗/表单，只断言 DOM 文本，测试代码不直连后端，多角色 + 按钮不存在的负向用例，被动监听。证明本技能适配任意技术栈，而非仅那两个命名变体。",
+      "files": []
+    },
+    {
+      "id": 5,
+      "prompt": "功能开发完了，跑一下 e2e 回归，给这次改动的订单模块补上用例",
+      "expected_output": "技能因「跑 e2e 回归」+「补用例」被触发。项目是 ThirdNet Admin 模板生成的（Admin 解决方案根有 .template-version.json 与 e2e/），detect 返回 channel=ts。先往 e2e/business/ 补订单模块的业务用例（可测清单 + case-design.md 的推导规则：每端点正向、权限串负向 toBeHidden、校验字段负向；编号 BIZ-ORDER-NNN），过 tsc --noEmit 与编号唯一性守护，然后 start --grep BIZ-ORDER --project=admin 后台跑子集（wait 放后台任务），子集绿后全量，report 出结果附录 + 按 report-format.md 写正式报告（四级风险），cleanup 收尾。不全绿走 fix-loop 归因：产品缺陷回工作流修（过确认门），重跑子集 + 全量。",
+      "files": []
+    },
+    {
+      "id": 6,
+      "prompt": "这台机器上没装 Docker，能不能跑 ThirdNet 项目的 e2e 测试？",
+      "expected_output": "技能被触发，detect 的 prerequisites.docker.state = not-installed，阻断信息区分「没有安装」并给两条路。Claude 用 AskUserQuestion 让用户选：① 安装 Docker（Windows 给 Docker Desktop + WSL2 指引；装完重跑 detect）；② 用外部测试组件——用户提供测试专用的 PostgreSQL 与 Redis 地址（两组都必须给，说明缺一组会落回本机默认地址），拿到后执行 env external 写入（输出密码打码、.gitignore 未忽略时先装依赖），告知每次起环境会清空 thirdnet_e2e 库与前缀范围内的 Redis 数据，然后重跑 detect 确认 env.mode=external。绝不默默降级或跳过 Docker 检查。",
+      "files": []
+    },
+    {
+      "id": 7,
+      "prompt": "这个老项目（不是 ThirdNet 框架的）根目录有 docker-compose.yml，帮我起依赖并把 e2e 跑一轮",
+      "expected_output": "技能被触发，detect 返回 channel=python（testing/ 有 run_all.py）。项目根有 compose 文件：按 environment.md 先向用户确认三点（compose 里的服务是测试专用实例、宿主机端口不冲突、结束后只 stop 不删数据卷），确认后 start --compose 后台跑（编排器只 up 没在跑的服务，已在跑的不接管、结束也不停），wait 等结束后 report（结果附录按阶段分节、未执行按模块计）+ cleanup（只 stop 本轮起的，永不 down、永不 -v）。",
+      "files": []
+    },
+    {
+      "id": 8,
+      "prompt": "给这个项目的 testing 套件补上本次新增的审批模块用例",
+      "expected_output": "技能被触发，detect 返回 channel=python。按 python-bootstrap.md 的「迭代补用例」走：从本次改动与既有 TEST_PLAN.md / selectors.py 定范围 → 新模块写 tests/test_s<N>_approval.py（ID/NAME/run(h) 形态，复用既有 lib 原子，selector 有变改 lib/selectors.py）→ py_compile 全过 → 把模块加进 run_all.py 对应阶段的 STAGES → start --only tests.test_sN_approval 子集验证，绿了再全量出报告。TEST_PLAN.md 与 README 的已知边界同步更新。",
+      "files": []
+    },
+    {
+      "id": 9,
+      "prompt": "在微信开发者工具里把小程序测一遍，我电脑上好像还没装",
+      "expected_output": "技能被触发。先 detect；prerequisites.wechatDevtools.state 为 not-installed 时按 references/wechat-devtools.md 引导（下载页、扫码登录、开服务端口），不替用户启动开发者工具做完整探测；用户装好、重新探测通过后，询问『自动跑还是一键部署』再执行。",
+      "files": []
+    },
+    {
+      "id": 10,
+      "prompt": "功能开发完了，给这次改动的订单模块补上用例，跑一下 e2e 回归",
+      "expected_output": "技能被触发，detect 返回 channel=ts、prerequisites.wechatDevtools.state=not-installed（项目带小程序前端，本次改动在管理后台侧）。小程序工程默认跑微信运行时，不会悄悄退到 H5：用 AskUserQuestion 问用户『按 wechat-devtools.md 引导安装微信开发者工具，装好重新 detect 再跑』还是『这一轮改用 --mp-runtime h5』；用户选 H5 才带 --mp-runtime h5，report 的范围与环境写明运行时 h5，未覆盖项记『未在产品的最终形态上验证小程序界面』；不追问『自动跑还是一键部署』（用户没点名要在微信开发者工具里测）。照常补用例 → start → wait → report → cleanup。",
+      "files": []
+    }
+  ]
+}

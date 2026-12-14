@@ -33,7 +33,7 @@
 | 路由 `api/{端标识}/{模块}/{操作}`，**禁止**版本号（v1/v2） | `net-api-developer` | `[Route]`/`[Http*]` 路径无 `v1`/`v2` |
 | 管理端 Controller 继承 `AdminControllerBase`（非 `ControllerBase`）；例外：含 Basic Auth / 匿名端点的 `AuthManagerController` 与全部 App 端控制器直接继承 `ControllerBase` | `net-api-developer` | `Controllers/Manager/` 下非 auth 控制器 derive `AdminControllerBase`；`Controllers/App/` 全部 derive `ControllerBase` |
 | 端点模板合规：list=`[HttpGet("list")]+[FromQuery]QueryMap`→`PageListInfo`；detail=`[HttpGet("{id}")]`→`DetailMap`；create/update=`[HttpPost]+[FromBody]`；delete=`[HttpPost("delete/{id}")]`/`delete-batch` | `net-api-developer` | 动词/路由/DTO 类型与模板表对照 |
-| 变更端点（create/update/delete）**同时**带 `[PermissionAuthorize]` + `[OperLog]`；查询端点只 `[PermissionAuthorize]` | `net-api-developer` | 每个 POST 端点两特性齐全 |
+| 管理端变更端点（create/update/delete）**同时**带 `[PermissionAuthorize]` + `[OperLog]`；仅需登录的自服务端点（如 profile）只带 `[OperLog]`、不挂 `[PermissionAuthorize]`；查询端点只带 `[PermissionAuthorize]`，返回敏感信息（如完整手机号）的查询端点另挂 `[OperLog]` | `net-api-developer` | 逐个端点对照三档：变更端点两特性齐全；自服务端点有 `[OperLog]` 且无 `[PermissionAuthorize]`；查询端点有 `[PermissionAuthorize]`、无 `[OperLog]`（敏感查询除外） |
 | **禁**返回匿名对象（`return Ok(new {...})`） | `net-api-developer` | grep `return Ok(new {` / `return NotFound(new {` |
 | **禁** Controller 直接返回 EF 实体（`*Model`） | `net-api-developer` | 返回类型须为 `Map`/`PageListInfo<>`/`IdResult`/void |
 | **禁**引入 AutoMapper/Mapster，手写 `new XxxMap{...}` | `net-api-developer` | `.csproj` 无 AutoMapper/Mapster |
@@ -206,7 +206,7 @@
 
 | 规则 | 来源 | 检查方法 |
 |------|------|----------|
-| 命名映射逐项对应：`{Entity}QueryParams`↔`{Entity}Query{Endpoint}Map`（端特定，如 `QueryManagerMap`；Shared 共用时无端段）；`CreateParams`↔`CreateMap`、`UpdateParams`↔`UpdateMap`、`Item`↔`ItemMap` 同理——端特定带端段，Shared 共用无端段（含详情接口 `getXxxDetail()` 返回 `Item`） | `thirdnet-fullstack` | 前后端 DTO 类名一一对应 |
+| 命名映射逐项对应：`{Entity}QueryParams`↔`{Entity}Query{Endpoint}Map`（端特定，如 `QueryManagerMap`；Shared 共用时无端段）；`CreateParams`↔`CreateMap`、`UpdateParams`↔`UpdateMap`、`Item`↔`ItemMap`、`Detail`↔`DetailMap`（详情接口 `getXxxDetail()` 返回 `{Entity}Detail`）同理——端特定带端段，Shared 共用无端段；系统模块存量 DTO 不带端段（`UserItemMap`、`UserDetailMap`），按项目实际类名对照 | `thirdnet-fullstack` | 前后端 DTO 类名一一对应 |
 | 字段逐个对照：名称（snake_case）、类型（`number`↔`long`、`string`↔`string`/`DateTime`（序列化为 `yyyy-MM-dd HH:mm:ss` 本地时间，非 ISO 8601）、`boolean`↔`bool`、`enum`↔`enum` 值同）、可空（`?`↔`?`） | `thirdnet-fullstack` | 字段三要素全匹配 |
 | 分页结构：前端 `PaginatedResponse<T>` ↔ 后端 `PageListInfo<List<T>>`（`list`/`total`/`index`/`pages` 一致；页大小只在请求 `QueryMap.page_size`） | `thirdnet-fullstack` | 字段名一致 |
 | 权限串逐字比对：前端 `v-permission`/`usePermission` 串 ↔ 后端 `[PermissionAuthorize]` 串 | `thirdnet-fullstack` | 两侧串逐字一致，无遗漏 |

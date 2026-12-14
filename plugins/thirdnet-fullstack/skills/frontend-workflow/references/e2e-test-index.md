@@ -29,10 +29,10 @@ ThirdNet Admin 模板生成的项目自带测试底座 `e2e/`：TypeScript + Pla
 | `19-app-access/` | 10 | 33 | App 管理、App 用户（录入校验、重置密码、禁用、标签、部门）、门户应用、身份标签、权限码访问矩阵、改密并发、公告、只读页 |
 | `20-frontend-regression/` | 4 | 5 | 前端修复批的真实页面回归：刷新重放上限、列表乱序返回、主题脏数据与字典加载失败、App 鉴权操作日志 |
 | `21-api-key/` | 1 | 10 | API Key 管理（接口与页面） |
-| `minigram/` | 8 | 33 | 小程序 H5（`minigram` 项目）：冒烟、账号状态（首登改密 / 禁用 / 重置密码 / 绑定手机号）、令牌链路、会话隔离、门户可见性、门户四页与主题切换、公告与埋点。`login-config` 属 `minigram-config` 项目（会改登录方式配置） |
+| `minigram/` | 8 | 33 | 小程序（运行时可选、默认微信，`minigram` 项目）：冒烟、账号状态（首登改密 / 禁用 / 重置密码 / 绑定手机号）、令牌链路、会话隔离、门户可见性、门户四页与主题切换、公告与埋点。`login-config` 属 `minigram-config` 项目（会改登录方式配置） |
 | `90-env-specific/` | 3 | — | 需要特殊环境，常规全量不含：限流走 `npm run test:ratelimit`，第二实例与 Service 冒烟走 `npm run test:isolated -- --with-service` |
 
-四个项目与依赖关系：`admin`（管理后台）与 `minigram`（小程序 H5；项目没有小程序前端时不启用）并行跑；`admin-config` 等 admin / minigram 全部跑完才启动；`minigram-config` 再等它。依赖项目一律全量跑、不受 `--grep` 与文件过滤影响——只跑某几条时显式写 `--project=admin` / `--project=minigram` 再加 `--grep`；点名配置项目、或过滤条件碰到它们，都会变成 506 条全量（约 6 分钟）。
+四个项目与依赖关系：`admin`（管理后台）与 `minigram`（小程序；运行时可选、默认微信；项目没有小程序前端时不启用）并行跑；`admin-config` 等 admin / minigram 全部跑完才启动；`minigram-config` 再等它。依赖项目一律全量跑、不受 `--grep` 与文件过滤影响——只跑某几条时显式写 `--project=admin` / `--project=minigram` 再加 `--grep`；点名配置项目、或过滤条件碰到它们，都会变成 506 条全量（约 6 ~ 8 分钟）。
 
 ## 项目自维护（升级永不触碰）
 
@@ -46,7 +46,7 @@ ThirdNet Admin 模板生成的项目自带测试底座 `e2e/`：TypeScript + Pla
 ## 给新模块补用例
 
 1. 读项目内 `e2e/README.md`「写用例的约定」与 `e2e/business/README.md`。
-2. 在 `e2e/business/` 新建 `{module}.spec.ts`：每个新增 / 变更的端点至少一条正向用例；带权限串的端点加一条「不授该权限 → 403 且入口不可见」；有校验规则的字段加负向用例。从端点、权限标注、校验规则推导用例清单的方法、编号规则（`BIZ-<模块>-NNN`）与文件骨架见 `thirdnet-fullstack:test-automation` 的 `references/case-design.md`。
-3. 跑：由 `thirdnet-fullstack:test-automation` 的编排器执行——先跑子集（`--grep <编号或关键字>`，并点名 `--project=admin` / `--project=minigram`），绿了再跑全量；后台执行、结束后出报告并清理，不在主上下文里手跑 `npm run test:isolated`。只有反复排查单条用例时才直接用 `npm run test:isolated -- <文件> -g <编号>`（见 `e2e/README.md`「跑测试与反复调试单个用例」）。
+2. 在 `e2e/business/` 新建 `{module}.spec.ts`：每个新增 / 变更的端点至少一条正向用例；带权限串的端点加一条「不授该权限 → 403 且入口不可见」；有校验规则的字段加负向用例。从端点、权限标注、校验规则推导用例清单的方法、编号规则（`BIZ-<模块>-NNN`）与文件骨架见 `thirdnet-fullstack:e2e-testing` 的 `references/case-design.md`。
+3. 跑：由 `thirdnet-fullstack:e2e-testing` 的编排器执行——先跑子集（`--grep <编号或关键字>`，并点名 `--project=admin` / `--project=minigram`），绿了再跑全量；后台执行、结束后出报告并清理，不在主上下文里手跑 `npm run test:isolated`。只有反复排查单条用例时才直接用 `npm run test:isolated -- <文件> -g <编号>`（见 `e2e/README.md`「跑测试与反复调试单个用例」）。
 
-> 非 ThirdNet 项目没有这套底座，用 `thirdnet-fullstack:e2e-test-generator`（纯 UI 驱动的 Python 套件）。两条通道不要混用，也不要拿 Python 通道的「测试不直连后端」铁律去评判 `e2e/`。
+> 非 ThirdNet 项目没有这套底座，同样走 `thirdnet-fullstack:e2e-testing`（Python 通道：纯 UI 驱动的 Python 套件）。两条通道由 `detect` 自动识别，不要混用，也不要拿 Python 通道的「测试不直连后端」铁律去评判 `e2e/`。

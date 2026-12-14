@@ -203,6 +203,19 @@ const STALE_CLAIM_RULES = [
   { hit: /指路|登记前端工程位置|\.\.\/\.\.\/frontend\/(web|minigram)|用\s*`?webDir`?[^\n]{0,30}指向前端/,
     exempt: /0\.0\.72|0\.0\.71\s*(及更早|才|需要)|仅 0\.0\.71|更早|旧模板/,
     why: '测试底座从 Admin 模板 0.0.72 起自动识别嵌套布局（两层内扫不到时回退上两级 frontend/），建项不再写 e2e/target.json——只有 0.0.71 及更早的模板才需要；提「target.json 指路」必须带版本限定' },
+  { hit: /e2e-test-generator|test-automation/, exempt: /^\s*\|\s*\d{4}-\d{2}-\d{2}\s*\|/,
+    why: '测试技能已合并为统一的 e2e-testing（3.6.0，两条通道由 detect 自动识别）：不要再写旧技能名 test-automation / e2e-test-generator（更新日志的历史行除外）' },
+  // 小程序用例的现行口径（3.7.0）：运行时可选（微信开发者工具为默认、产品的最终形态；H5 为界面演示），
+  // 一套用例两个运行时，跑哪端由底座决定——「只跑 H5」「微信运行时自动化不做」是 12-02 被改判的旧口径
+  { hit: /小程序(用例|界面用例)[^\n。]{0,12}(只|仅)?跑(在)?\s*H5|微信运行时自动化\s*(不做|不采用)/, exempt: /CHANGELOG|原口径|改判|历史/,
+    why: '小程序用例的运行时可选，默认微信（3.7.0 起，H5 只作界面演示）：不要再写「小程序用例只跑 H5」的旧口径；提旧说法须在同一行写明是历史口径或已改判' },
+  // 外部技能的调用名（3.7.1）：只认「裸名或其所属插件的 `插件名:技能名` 前缀名」，`thirdnet-fullstack:` 旧前缀已失效——
+  // 「任意 `插件名:` 前缀均可」会让代理按可用技能列表里没有的调用名去调，Skill 调用直接失败
+  { hit: /任意\s*`?插件名:`?\s*前缀/, exempt: /不要|禁止|不再|删掉|删去|旧|失效|历史|改判|原口径|CHANGELOG/,
+    why: '外部技能的调用名是「裸名或其所属插件的 `插件名:技能名` 前缀名」（协调技能「技能加载纪律」、hooks/skill-gate.mjs）；`thirdnet-fullstack:` 旧前缀已失效——不要再写「任意 `插件名:` 前缀均可」' },
+  // 详情接口的返回类型（3.7.1）：前端 `{Entity}Detail` ↔ 后端 `{Entity}Detail{Endpoint}Map`；写「返回 Item」会让前端契约少一个类型
+  { hit: /get\w*Detail\(\)[^\n。]{0,10}返回\s*`?(?:\{Entity\})?Item\b/, exempt: /CHANGELOG|原口径|改判|历史|已改|不再|不要|禁止/,
+    why: '详情接口的返回类型是 `{Entity}Detail`（前端）↔ `{Entity}Detail{Endpoint}Map`（后端），不是 `{Entity}Item`（3.7.1 起）；不要再写「getXxxDetail() 返回 Item」' },
 ]
 
 function staleClaimErrors(sources) {

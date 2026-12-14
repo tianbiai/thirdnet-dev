@@ -8,7 +8,7 @@ description: >
   模板安装、品牌定制、初始化 admin 项目。
 license: MIT
 metadata:
-  version: "1.6.3"
+  version: "1.6.4"
   author: thirdnet
 ---
 # Admin 管理后台前端模板安装指南
@@ -187,6 +187,8 @@ CRUD 页面开发详细指南（Composable 使用、页面布局模板、工具�
 - 弹窗表单完整代码模板
 
 **标准参考实现**：`src/views/api/blacklist/index.vue` — 展示了 useCrudTable + PaginationBar + useDialogFocus + validators + confirmAction 的完整组合。
+
+**样式**：模板既有类（`.page-container` 的边框与阴影、`el-table` 的 `border stripe`、`.page-title` 的 18px）以模板为准；`design-apple` 的 Don'ts（不加边框、不用重阴影）只约束从零搭建的页面，不用来改模板既有类。
 
 **关键原则**：
 - **禁止重复造轮子** — 使用模板已有的 Composable 和组件

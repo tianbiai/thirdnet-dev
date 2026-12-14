@@ -1,6 +1,6 @@
 # 框架与模板可复用能力目录
 
-本目录是 ThirdNet 后端**所有现成能力**的单一事实来源。编写任何后端代码前先在此查找——你要的东西大概率框架已经提供，**不要重复造轮子**。各编码技能（`net-api-developer`、`net-cache-use` 等）只讲解「怎么用」，本目录回答「有什么、叫什么、在哪」。
+本目录是 ThirdNet 后端**所有现成能力**的索引，回答「有什么、叫什么、在哪」。编写任何后端代码前先在此查找——你要的东西大概率框架已经提供，**不要重复造轮子**。用法细节（key、TTL、配置口径等）以指向的领域技能为准（`net-api-developer`、`net-cache-use` 等）。
 
 > 路径约定：第 1 层框架库（NuGet 包 `ThirdNet.Vibe.Common` / `ThirdNet.Vibe.WebAPI`）以 NuGet 引用，列出的文件路径为包内相对位置；第 2 层模板生成层列出的是**生成项目内**的相对路径，用 `{ProjectName}` 占位符（生成后替换为实际项目前缀）。代码中引用框架类时一律用**命名空间**。
 
@@ -289,12 +289,12 @@
 | `RoleCache` | RoleCache.cs | 角色→权限（`GetRolePermissions`）。 |
 | `TokenCache` | TokenCache.cs | Token 失效时间（实现 `IAccountTokenTimeCache`：`SetTokenInvalidationTime`/`ClearTokenInvalidationTime`/`TryGetAsync`）。注意：`GetUserRoleIds` 在 `UserCache` 上，不在 `TokenCache`。 |
 | `ConfigCache` | ConfigCache.cs | 系统配置缓存（`GetConfigInt`/`GetConfigBool`/`RemoveConfig(key)`/`RemoveAllConfigs()`）。 |
-| `DictCache` | DictCache.cs | 字典数据按 dict_type 缓存（含系统枚举和自定义字典）；key `admin.dict.data.{dictType}`，TTL 24h。 |
+| `DictCache` | DictCache.cs | 字典数据按 dict_type 缓存（含系统枚举和自定义字典）；key 与 TTL 见 [Admin 缓存域参考](../../net-cache-use/references/admin-cache-domains.md) |
 | `DeptCache` | DeptCache.cs | 部门树/可见部门。 |
 | `OnlineCache` | OnlineCache.cs | 在线状态（`BatchCheckOnlineStatus`）。**例外**：不继承 `RedisCacheManager`、无 Read-Through，直接注入 `IDatabase`；在线阈值 = 3× 心跳（默认 180s → 540s）。 |
-| `ApiKeyCache` | ApiKeyCache.cs | API Key SHA256 哈希验证；key `admin.apikey.hash.{hash[:16]}`，TTL 8h。 |
-| `AppItemCache` | AppItemCache.cs | 启用门户应用全集（`GetEnabledItems`）；key `admin.app.item.enabled`，TTL 30min；管理端写操作（门户应用 / 标签增改删启停）主动 `RemoveEnabledItems`。 |
-| `AppUserTagCache` | AppUserTagCache.cs | 用户启用标签 code 集（`GetUserTagCodes`）；key `admin.app.user.tags.{userId}`，TTL 2min；`set-tags` 写后 `RemoveUserTags`。 |
+| `ApiKeyCache` | ApiKeyCache.cs | API Key SHA256 哈希验证；key 与 TTL 见 [Admin 缓存域参考](../../net-cache-use/references/admin-cache-domains.md) |
+| `AppItemCache` | AppItemCache.cs | 启用门户应用全集（`GetEnabledItems`），管理端写操作（门户应用 / 标签增改删启停）主动失效；key 与 TTL 见 [Admin 缓存域参考](../../net-cache-use/references/admin-cache-domains.md) |
+| `AppUserTagCache` | AppUserTagCache.cs | 用户启用标签 code 集（`GetUserTagCodes`），`set-tags` 写后失效；key 与 TTL 见 [Admin 缓存域参考](../../net-cache-use/references/admin-cache-domains.md) |
 
 ### 业务层失效助手与模板扩展
 

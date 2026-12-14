@@ -1,0 +1,2153 @@
+#!/usr/bin/env node
+// ============================================================================
+// e2e-orchestrator.mjs — e2e-testing 技能的统一编排器（只编排，不重写套件）
+// ============================================================================
+// 两条通道，由 detect 自动识别：
+//   TS 通道——ThirdNet Admin 模板随包下发的测试底座 e2e/（<项目根> 指向 Admin 解决方案根；
+//            直接给套件目录 e2e/ 也行，框架仓里给 e2e-tests/ 同样可用——那时测的是参考实现）；
+//   Python 通道——本技能生成的纯 UI 套件 testing/（run_all.py 分阶段调度；项目根给项目根，
+//            直接给 testing/ 目录也行）。
+// 用法：
+//   node e2e-orchestrator.mjs detect  <项目根>
+//       只读探测：走哪条通道、底座与项目布局是否完整、依赖是否就绪、有没有上一轮的残留。
+//       输出 JSON，零副作用。
+//   node e2e-orchestrator.mjs start   <项目根> [--grep 文本]... [--project 名]... [--workers N]
+//                                            [--with-service] [--force] [-- <playwright 参数>]
+//       先做 detect 的全部检查，再后台起一轮并立即返回 runId。
+//       输出落到套件目录下 .e2e-runtime/orchestrator/<runId>/output.log。
+//   node e2e-orchestrator.mjs status  <项目根> [--run-id ID]
+//       查一轮的状态，不等待。
+//   node e2e-orchestrator.mjs wait    <项目根> [--run-id ID] [--timeout 秒] [--interval 秒]
+//       阻塞到这一轮结束。放进执行环境的后台任务里跑，用它的退出作完成通知。
+//   node e2e-orchestrator.mjs report  <项目根> [--run-id ID]
+//       由 Playwright 的 JSON 报告生成结果附录（Markdown），写进这一轮的运行目录。
+//   node e2e-orchestrator.mjs cleanup <项目根>
+//       关环境，并确认没有残留的进程、端口与容器。
+//   node e2e-orchestrator.mjs deploy  <项目根> [--mp-runtime wechat|h5|auto]
+//       一键部署（给人工测试）：转调底座的 deploy——起隔离环境、备好可直接登录的测试账号，
+//       在开发者工具里打开小程序。同步长命令（不产生 runId、不后台），底座的人读卡片原样转出；
+//       环境保持运行、没有跑任何用例，测完由 cleanup 收尾。
+//   node e2e-orchestrator.mjs env     <项目根> external --pg-host 主机 --redis-host 主机 [选项]
+//       把外部模式的测试组件配置（PostgreSQL + Redis）写进 e2e/.e2e-runtime/e2e.local.env：
+//       两组必须都给；文件已存在时拒绝，--force 先备份再只覆盖给定的键。输出里密码打码。
+//
+// 退出码：0 目标达成（探测正常 / 这一轮全绿 / 清理干净）；1 这一轮有失败或跳过、或仍有残留；
+//        2 用法或环境错误；3（status / wait）这一轮还在跑——wait 是等满了 --timeout 仍没结束，
+//        再执行一次继续等。
+//
+// 微信运行时（底座带 mp:doctor / deploy 两个脚本时）：detect 经底座的 mp-doctor --quick --json
+//   只判断装没装（无副作用，零成本）；完整检测会启动开发者工具主进程，技能不直接调——
+//   由底座在 start / deploy / up 的预检里做。detect 新增 features.mpRuntime / mpRuntime /
+//   prerequisites.wechatDevtools 三个输出。小程序工程默认跑微信运行时：没装开发者工具时记 note，
+//   并且 start 会拒绝（除非显式 --mp-runtime h5）——先问用户，不悄悄退到 H5。
+//
+// 与底座的接口只有契约层的几样（e2e/README.md），不做代码级共享：
+//   e2e/package.json 的 test:isolated / env:down 脚本、e2e/env/e2e-env.mjs、
+//   e2e/.e2e-runtime/{e2e.local.env, meta/meta.json, processes.json}、e2e/test-results/results.json、
+//   用例标题开头的编号（数字后可跟一个小写字母，基号后可跟字母后缀）。
+//   任何一样对不上都按「底座版本不匹配」报出来，不猜。
+// ============================================================================
+
+import { spawn, spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+export const VERSION = '0.3.0'
+
+/** 底座的固定测试端口（契约默认值；e2e.local.env 里的 E2E_*_PORT 会覆盖） */
+const DEFAULT_PORTS = { backend: 5100, web: 3100, minigram: 5273, pg: 55432, redis: 56379 }
+
+/** 底座 compose 项目的默认名 */
+const DEFAULT_COMPOSE_PROJECT = 'thirdnet-e2e'
+
+/** e2e/ 下不算用例的目录 */
+const IGNORED_DIRS = new Set(['node_modules', '.e2e-runtime', 'test-results', 'playwright-report'])
+
+/** 微信开发者工具下载页（底座契约固定值） */
+const WECHAT_DEVTOOLS_DOWNLOAD_URL = 'https://developers.weixin.qq.com/miniprogram/dev/devtools/download.html'
+
+/** 识别前端目录时不进的目录（契约：跳过 Admin、Tools、e2e、node_modules、bin、obj 与点开头的目录） */
+const LAYOUT_SKIP_DIRS = new Set(['admin', 'tools', 'e2e', 'e2e-tests', 'node_modules', 'bin', 'obj'])
+
+/** 前端目录的判据依赖（契约）：管理后台用 element-plus，小程序用 @dcloudio/uni-app */
+const WEB_DEPENDENCY = 'element-plus'
+const MINIGRAM_DEPENDENCY = '@dcloudio/uni-app'
+
+const COMMANDS = ['detect', 'start', 'status', 'wait', 'report', 'cleanup', 'env', 'deploy']
+
+const USAGE = [
+  '用法：',
+  '  node e2e-orchestrator.mjs detect  <项目根>',
+  '  node e2e-orchestrator.mjs start   <项目根> [--grep 文本]... [--project 名]... [--workers N] [--with-service] [--force] [-- <playwright 参数>]',
+  '                                    （Python 通道：[--stage N] [--only 模块[,模块]] [--compose [--compose-service a,b]] [--env KEY=VALUE]... [--python 解释器]）',
+  '                                    （微信运行时：[--mp-runtime wechat|h5]，要放在 -- 之前）',
+  '  node e2e-orchestrator.mjs deploy  <项目根> [--mp-runtime wechat|h5|auto]',
+  '                                    一键部署：同步起好隔离环境与测试数据并在开发者工具里打开小程序（底座的人读卡片原样转出）；',
+  '                                    环境保持运行、不跑用例，测完执行 cleanup',
+  '  node e2e-orchestrator.mjs status  <项目根> [--run-id ID]',
+  '  node e2e-orchestrator.mjs wait    <项目根> [--run-id ID] [--timeout 秒] [--interval 秒]',
+  '  node e2e-orchestrator.mjs report  <项目根> [--run-id ID]',
+  '  node e2e-orchestrator.mjs cleanup <项目根>',
+  '  node e2e-orchestrator.mjs env     <项目根> external --pg-host 主机 --redis-host 主机 [--pg-port N] [--pg-user 用户] [--pg-password 密码]',
+  '                                    [--redis-port N] [--redis-password 密码] [--redis-db N] [--force]   写入外部模式的 e2e.local.env',
+].join('\n')
+
+// ----------------------------------------------------------------------------
+// 纯函数（单测直接引用）
+// ----------------------------------------------------------------------------
+
+/** 去掉终端控制序列（Playwright 重定向到文件时仍会输出颜色码与光标码） */
+export function stripAnsi(text) {
+  return String(text ?? '').replace(/\u001b\[[0-9;]*[A-Za-z]/g, '')
+}
+
+/**
+ * 从一轮运行的输出里取 Playwright 的汇总行（底座重定向到文件时，Playwright 会自动附带列表报告器）。
+ * 底座的环境脚本在 Playwright 退出后会打印「[test:isolated] Playwright 退出码：N」，以它为准。
+ */
+export function parseRunOutput(text) {
+  const plain = stripAnsi(text)
+  const summary = { passed: 0, failed: 0, skipped: 0, flaky: 0, didNotRun: 0 }
+  const keyOf = { passed: 'passed', failed: 'failed', skipped: 'skipped', flaky: 'flaky', 'did not run': 'didNotRun' }
+  for (const line of plain.split(/\r?\n/)) {
+    const hit = line.match(/^\s*(\d+)\s+(did not run|passed|failed|skipped|flaky)\b/)
+    if (hit) summary[keyOf[hit[2]]] = Number(hit[1])
+  }
+  const exit = plain.match(/\[test:isolated\] Playwright 退出码：(-?\d+)/)
+  return { summary, envExitCode: exit ? Number(exit[1]) : null }
+}
+
+/**
+ * 用例编号：按底座的编号规范，编号写在标题开头；基号的数字段后可直接跟一个小写字母（FLOW-VLOG-001d），
+ * 基号之后还可以跟字母后缀（FLOW-GW-003-CIDR、APP-001-a）。完整编号 = 基号 + 后缀，
+ * 与底座的编号守护用的是同一个正则、同一种拼法。
+ * 取不到返回 null（业务用例没按规范编号时，报告里退回「文件 + 标题」）。
+ */
+export function extractTestId(title) {
+  const hit = String(title ?? '').match(/^\s*((?:[A-Z][A-Z0-9]*)(?:-[A-Z][A-Z0-9]*)*-\d{2,3}[a-z]?)(?:-([A-Za-z]+(?:-[A-Za-z]+)*))?(?![0-9A-Za-z-])/)
+  if (!hit) return null
+  return hit[2] ? `${hit[1]}-${hit[2]}` : hit[1]
+}
+
+/**
+ * 解析 e2e/.e2e-runtime/e2e.local.env（契约：每行 KEY=VALUE 的本地凭据文件，# 开头是注释）。
+ */
+export function parseLocalEnv(text) {
+  const values = {}
+  for (const rawLine of String(text ?? '').split(/\r?\n/)) {
+    const line = rawLine.trim()
+    if (!line || line.startsWith('#')) continue
+    const equals = line.indexOf('=')
+    if (equals <= 0) continue
+    let value = line.slice(equals + 1).trim()
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) value = value.slice(1, -1)
+    values[line.slice(0, equals).trim()] = value
+  }
+  return values
+}
+
+/**
+ * 这一轮会占用的本机测试端口。设了 E2E_PG_HOST 或 E2E_REDIS_HOST 是外部模式——库连的是现成的测试服务器，
+ * 底座不在本机起容器，PostgreSQL / Redis 两个端口不查；被测项目没有小程序前端时底座也不查 5273。
+ */
+export function resolvePorts(localEnv = {}, { withMinigram = true } = {}) {
+  const pick = (key, fallback) => {
+    const value = Number(localEnv[key])
+    return Number.isInteger(value) && value > 0 && value < 65536 ? value : fallback
+  }
+  const ports = [
+    { name: '后端', port: pick('E2E_BACKEND_PORT', DEFAULT_PORTS.backend) },
+    { name: '管理后台', port: pick('E2E_WEB_PORT', DEFAULT_PORTS.web) },
+  ]
+  if (withMinigram) ports.push({ name: '小程序 H5', port: pick('E2E_MINIGRAM_PORT', DEFAULT_PORTS.minigram) })
+  if (!localEnv.E2E_PG_HOST && !localEnv.E2E_REDIS_HOST) {
+    ports.push({ name: 'PostgreSQL', port: pick('E2E_PG_PORT', DEFAULT_PORTS.pg) })
+    ports.push({ name: 'Redis', port: pick('E2E_REDIS_PORT', DEFAULT_PORTS.redis) })
+  }
+  return ports
+}
+
+function lastResultOf(testCase) {
+  return (testCase.results ?? []).at(-1) ?? null
+}
+
+function firstErrorOf(result) {
+  if (!result) return '（报告里没有这一条的结果）'
+  const error = result.error ?? (result.errors ?? [])[0]
+  if (error?.message) return stripAnsi(error.message).split('\n')[0]
+  return result.status === 'timedOut' ? '用例超时' : '（报告里没有错误信息）'
+}
+
+/** 跳过原因：test.fixme / test.skip 写的说明。没带说明的跳过与没执行的用例都没有 */
+function skipReasonOf(testCase) {
+  return (testCase.annotations ?? [])
+    .filter(note => (note.type === 'fixme' || note.type === 'skip') && note.description)
+    .map(note => note.description)
+    .join('；')
+}
+
+/** 失败现场（截图 / 录像 / 出错时的页面快照）的路径，落在本轮 e2e/ 下的转成相对路径 */
+function artifactsOf(result, relative) {
+  if (!result) return []
+  const keep = new Set(['screenshot', 'video', 'error-context'])
+  return [...new Set((result.attachments ?? [])
+    .filter(item => item.path && keep.has(item.name))
+    .map(item => `${item.name}: ${relative(item.path)}`))]
+}
+
+/**
+ * 把 Playwright 的 JSON 报告（底座配置的 json reporter）归集成：按项目统计 + 失败 / 跳过清单。
+ * 报告缺失或结构不对时返回空结构，不抛错。
+ *   - spec.line 是从 1 起的行号，与 Playwright 列表输出里的「文件:行:列」一致；
+ *   - 没执行的用例（依赖项目有失败、同文件 serial 组的前序用例失败）在报告里 status 也是 skipped，
+ *     但没有运行记录——用 ran 区分，别和真正的跳过混在一起。
+ */
+export function summarizeResults(report, { rootDir } = {}) {
+  const out = { stats: null, total: 0, projects: {}, failures: [], skipped: [] }
+  if (!report || typeof report !== 'object' || !Array.isArray(report.suites)) return out
+  out.stats = report.stats ?? null
+  const toPosix = value => String(value).split(path.sep).join('/')
+  const relative = value => {
+    if (!rootDir || !path.isAbsolute(value)) return toPosix(value)
+    const inside = path.relative(rootDir, value)
+    return inside && !inside.startsWith('..') ? toPosix(inside) : toPosix(value)
+  }
+  const walk = (suite, inheritedFile) => {
+    const file = suite.file || inheritedFile || ''
+    for (const spec of suite.specs ?? []) {
+      for (const testCase of spec.tests ?? []) {
+        out.total += 1
+        const project = testCase.projectName ?? '（未知项目）'
+        const entry = (out.projects[project] ??= { passed: 0, failed: 0, skipped: 0, flaky: 0 })
+        const item = {
+          id: extractTestId(spec.title),
+          title: spec.title,
+          project,
+          location: `${file}:${spec.line ?? '?'}`,
+        }
+        const result = lastResultOf(testCase)
+        if (testCase.status === 'expected') entry.passed += 1
+        else if (testCase.status === 'unexpected') {
+          entry.failed += 1
+          const at = result?.errorLocation
+          out.failures.push({
+            ...item,
+            error: firstErrorOf(result),
+            at: at?.file ? `${toPosix(at.file)}:${at.line ?? '?'}` : '',
+            duration: result?.duration ?? null,
+            artifacts: artifactsOf(result, relative),
+          })
+        } else if (testCase.status === 'flaky') entry.flaky += 1
+        else {
+          entry.skipped += 1
+          out.skipped.push({ ...item, reason: skipReasonOf(testCase), ran: (testCase.results ?? []).length > 0 })
+        }
+      }
+    }
+    for (const child of suite.suites ?? []) walk(child, file)
+  }
+  for (const suite of report.suites) walk(suite, '')
+  return out
+}
+
+/**
+ * 从 Python 通道（run_all.py）的输出里取退出码行「[run_all] 退出码：N」——
+ * 与 TS 底座的「[test:isolated] Playwright 退出码：N」同一约定。
+ */
+export function parsePythonRunOutput(text) {
+  const plain = stripAnsi(text)
+  const exit = plain.match(/\[run_all\] 退出码：(-?\d+)/)
+  return { exitCode: exit ? Number(exit[1]) : null }
+}
+
+/**
+ * Python 通道的结果归集：把 reports/findings.json（results + findings + state）与 reports/plan.json
+ * （本轮声明的阶段与模块）归集成与 TS 通道 summarizeResults 相同的结构。「项目」一维对应「阶段」。
+ *   - 未执行 = 声明了但没有任何结果的「模块」（按模块计——一个模块可含多条用例）；结果缺 module
+ *     字段（旧骨架生成的套件）时算不出，notRunModules 为空并在调用方标注「未知」。
+ *   - at 取 traceback 的最后一帧（离抛出点最近），artifacts 取结果里记录的失败截图。
+ */
+export function summarizePythonResults(findings, plan, { rootDir } = {}) {
+  const out = { stats: null, total: 0, projects: {}, failures: [], skipped: [], notRunModules: [], moduleKnown: true }
+  const results = Array.isArray(findings?.results) ? findings.results : []
+  const stages = Array.isArray(plan?.stages) ? plan.stages : []
+  const toPosix = value => String(value).split(path.sep).join('/')
+  const relative = value => {
+    if (!rootDir || path.isAbsolute(value)) return toPosix(value)
+    const inside = path.relative(rootDir, value)
+    return inside && !inside.startsWith('..') ? toPosix(inside) : toPosix(value)
+  }
+  const lastFrameOf = error => {
+    const frames = [...String(error ?? '').matchAll(/File "([^"]+)", line (\d+)/g)]
+    const last = frames.at(-1)
+    return last ? `${relative(last[1])}:${last[2]}` : ''
+  }
+  const moduleCount = {}
+  for (const rec of results) {
+    out.total += 1
+    const project = rec?.stage_name ?? '（未知阶段）'
+    const entry = (out.projects[project] ??= { passed: 0, failed: 0, skipped: 0, flaky: 0 })
+    if (rec?.status === 'pass') {
+      entry.passed += 1
+    } else {
+      entry.failed += 1
+      out.failures.push({
+        id: rec?.id ?? null,
+        title: rec?.name ?? '（没有用例名）',
+        project,
+        location: rec?.module ?? '',
+        error: String(rec?.error ?? '').split('\n')[0] || '（结果里没有错误信息）',
+        at: lastFrameOf(rec?.error),
+        duration: rec?.duration ?? null,
+        artifacts: Array.isArray(rec?.artifacts) ? rec.artifacts : [],
+      })
+    }
+    if (typeof rec?.module === 'string' && rec.module !== '') moduleCount[rec.module] = (moduleCount[rec.module] ?? 0) + 1
+    else out.moduleKnown = false
+  }
+  if (stages.length > 0 && out.moduleKnown) {
+    for (const stage of stages) {
+      for (const module of stage.modules ?? []) {
+        if (!moduleCount[module]) out.notRunModules.push(`${stage.stage_name ?? ''} ${module}`.trim())
+      }
+    }
+  }
+  return out
+}
+
+/** 项目根下的 compose 文件（找不到返回 null） */
+export function findComposeFile(root) {
+  for (const name of ['compose.yaml', 'compose.yml', 'docker-compose.yaml', 'docker-compose.yml']) {
+    const file = path.join(root, name)
+    if (fs.existsSync(file)) return file
+  }
+  return null
+}
+
+/**
+ * Python 通道的解释器探测：--python 指定 > 套件目录的 .venv > PATH 上的 python / python3 / py -3。
+ * 以「--version 能成功退出」为准；全部失败返回 null。
+ */
+export async function resolvePythonInterpreter(suiteDir, custom = '', run = capture) {
+  const candidates = []
+  if (custom) candidates.push([custom])
+  else {
+    const venvPython = process.platform === 'win32'
+      ? path.join(suiteDir, '.venv', 'Scripts', 'python.exe')
+      : path.join(suiteDir, '.venv', 'bin', 'python')
+    candidates.push([venvPython], ['python'], ['python3'], ['py', '-3'])
+  }
+  for (const argv of candidates) {
+    const probe = await run(argv[0], [...argv.slice(1), '--version'], 10000)
+    if (probe.ok) return { command: argv[0], args: argv.slice(1), version: probe.stdout || probe.stderr || '' }
+  }
+  return null
+}
+
+/**
+ * 自动风险分级——只看客观结果，归因之后由报告人按 report-format.md 调整：
+ *   P0 阻断：有失败
+ *   P1 高：没有失败，但有未执行或没写原因的跳过
+ *   P2 中：只有带说明的跳过（隔离中的产品缺陷）
+ *   P3 低：全部按预期通过
+ *   未分级：这一轮没跑到测试（notRun），或退出码异常（abnormalExit——不是 0/1，说明环境或
+ *   用法出了问题，哪怕有一份结果文件也不可信，两通道同判），全是 0 不等于通过
+ */
+export function classifyRisk({ notRun = false, abnormalExit = false, failures = 0, didNotRun = 0, unexplainedSkips = 0, explainedSkips = 0 } = {}) {
+  if (notRun) return { level: '—', label: '未分级', reason: '这一轮没有跑到测试，没有可分级的结果；处理环境问题后重新起一轮' }
+  if (abnormalExit) return { level: '—', label: '未分级', reason: '退出码不是 0/1（环境或用法错误），本轮结果不可信：先看日志定位为什么异常退出，处理后再起一轮' }
+  if (failures > 0) return { level: 'P0', label: '阻断', reason: `有 ${failures} 条失败，归因并处理之前不能交付` }
+  const unclear = didNotRun + unexplainedSkips
+  if (unclear > 0) {
+    return { level: 'P1', label: '高', reason: `有 ${unclear} 条没有执行或没写原因的跳过，覆盖面不完整` }
+  }
+  if (explainedSkips > 0) return { level: 'P2', label: '中', reason: `有 ${explainedSkips} 条用例处于隔离，对应的产品缺陷待修` }
+  return { level: 'P3', label: '低', reason: '全部按预期通过' }
+}
+
+const cell = value => String(value ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ')
+
+/** 结果附录（Markdown）：只陈述结果，归因与结论由报告人写在正式报告里。channel 决定表头与环境节 */
+export function renderResultsMarkdown({ run, output, results, risk, meta, channel = 'ts' }) {
+  const { summary, envExitCode } = output
+  const verdict = judgeVerdict({ envExitCode, summary })
+  const verdictText = { green: '全绿', amber: '有跳过或偶发', red: '有失败或有未执行', error: '环境未正常收尾' }[verdict]
+  const byDimension = channel === 'python' ? '阶段' : '项目'
+  const lines = []
+  lines.push(`# E2E 结果附录 — ${run.runId}`)
+  lines.push('')
+  lines.push('> 由 e2e-testing 的 e2e-orchestrator.mjs 生成，只陈述结果；归因与结论见正式报告。')
+  lines.push('')
+  lines.push('## 1 概览')
+  lines.push('')
+  lines.push('| 项 | 值 |')
+  lines.push('| --- | --- |')
+  lines.push(`| 结论 | ${verdictText} |`)
+  lines.push(`| 运行参数 | \`${cell((run.args ?? []).join(' ') || '（全量）')}\` |`)
+  lines.push(`| 开始 | ${run.startedAt} |`)
+  if (run.finishedAt) lines.push(`| 结束 | ${run.finishedAt} |`)
+  // 没有任何测试结果时这组 0 容易被读成「没有失败」
+  const counts = `${summary.passed} / ${summary.failed} / ${summary.skipped} / ${summary.flaky} / ${summary.didNotRun}`
+  const noResults = Object.keys(results.projects).length === 0 && Object.values(summary).every(count => count === 0)
+  lines.push(`| 通过 / 失败 / 跳过 / 偶发 / 未执行 | ${noResults ? `${counts}（这一轮没有测试结果，这组 0 不表示通过）` : counts} |`)
+  lines.push(`| 退出码 | ${envExitCode ?? '（输出里没有，环境可能在预检阶段就失败了）'} |`)
+  lines.push(`| 自动风险分级 | ${risk.level} ${risk.label} — ${cell(risk.reason)} |`)
+  lines.push('')
+  lines.push('## 2 环境')
+  lines.push('')
+  lines.push('| 项 | 值 |')
+  lines.push('| --- | --- |')
+  if (channel === 'python') {
+    lines.push(`| 通道 | Python 套件（run_all.py 分阶段调度） |`)
+    lines.push(`| 解释器 | ${cell(meta?.interpreter ?? '（未记录）')} |`)
+    lines.push(`| compose | ${cell(meta?.compose ? `${meta.compose.file}（${meta.compose.startedByRun ? `本轮起了 ${meta.compose.startedServices.join('、')}` : '目标服务已在跑，未接管'}）` : '（未使用）')} |`)
+    lines.push(`| 操作系统 / Node（编排器） | ${cell(meta?.os)} / ${cell(meta?.node)} |`)
+  } else if (meta) {
+    const templates = Object.entries(meta.templates ?? {})
+      .filter(([, version]) => version)
+      .map(([name, version]) => `${name} ${version}`)
+      .join('，') || '（无）'
+    lines.push(`| 被测目标模式 | ${meta.mode === 'project' ? '项目（模板生成的项目）' : meta.mode === 'reference' ? '参考实现（框架仓）' : meta.mode ?? '（未知）'} |`)
+    lines.push(`| 模板版本 | ${cell(templates)} |`)
+    if (typeof meta.mpRuntime === 'string') lines.push(`| 小程序运行时 | ${cell(meta.mpRuntime)} |`)
+    lines.push(`| 操作系统 / Node | ${cell(meta.os)} / ${cell(meta.node)} |`)
+    lines.push(`| 未纳入本次运行 | ${cell((meta.excluded ?? []).join('、') || '（无）')} |`)
+  } else {
+    lines.push('| 运行元数据 | 这一轮没有写出 meta.json（环境没走到 Playwright，或底座版本不带这一项） |')
+  }
+  lines.push('')
+  lines.push(`## 3 按${byDimension}`)
+  lines.push('')
+  lines.push(`| ${byDimension} | 通过 | 失败 | 跳过 | 偶发 |`)
+  lines.push('| --- | ---: | ---: | ---: | ---: |')
+  const projects = Object.entries(results.projects)
+  if (projects.length === 0) lines.push(`| （没有可用的${channel === 'python' ? '结果' : ' JSON 报告'}） | - | - | - | - |`)
+  for (const [name, entry] of projects) lines.push(`| ${cell(name)} | ${entry.passed} | ${entry.failed} | ${entry.skipped} | ${entry.flaky} |`)
+  lines.push('')
+  lines.push('## 4 失败明细')
+  lines.push('')
+  lines.push('| 编号 | 用例 | 项目 | 位置 | 出错处 | 首行错误 | 现场 |')
+  lines.push('| --- | --- | --- | --- | --- | --- | --- |')
+  if (results.failures.length === 0) lines.push('| - | （无） | | | | | |')
+  for (const item of results.failures) {
+    const field = value => cell(value) || '-'
+    lines.push(`| ${field(item.id)} | ${cell(item.title)} | ${cell(item.project)} | ${cell(item.location)} | ${field(item.at)} | ${cell(item.error)} | ${field((item.artifacts ?? []).join('；'))} |`)
+  }
+  lines.push('')
+  lines.push('## 5 跳过与未执行')
+  lines.push('')
+  lines.push('| 编号 | 用例 | 项目 | 说明 |')
+  lines.push('| --- | --- | --- | --- |')
+  const notRun = results.skipped.filter(item => !item.ran).length
+  if (results.skipped.length === 0 && summary.didNotRun === 0 && (results.notRunModules ?? []).length === 0) lines.push('| - | （无） | | |')
+  for (const item of results.skipped) {
+    const note = item.reason || (item.ran
+      ? '没有写原因的跳过：test.skip() 没带说明，按规范应写明原因或改成 test.fixme(原因, 日期, 缺陷编号)'
+      : '未执行（没有运行记录）：多半是依赖项目有失败导致整个项目没跑，或同文件 serial 组里前序用例失败')
+    lines.push(`| ${cell(item.id ?? '-')} | ${cell(item.title)} | ${cell(item.project)} | ${cell(note)} |`)
+  }
+  if (summary.didNotRun > notRun) {
+    lines.push(`| - | 另有 ${summary.didNotRun - notRun} 条未执行（JSON 报告里没有对应条目） | | Playwright 汇总为 did not run |`)
+  }
+  for (const module of results.notRunModules ?? []) {
+    lines.push(`| - | ${cell(module)} | | 声明了但没有任何结果（按模块计）：这一轮没跑到它 |`)
+  }
+  lines.push('')
+  return lines.join('\n')
+}
+
+/** 解析命令行参数；Playwright 自己的参数放在 -- 之后原样透传 */
+export function parseArgs(argv) {
+  const [command, ...rest] = argv
+  const options = {
+    command: command ?? '',
+    envSub: '',
+    projectRoot: '',
+    grep: [],
+    project: [],
+    workers: null,
+    withService: false,
+    force: false,
+    runId: '',
+    timeoutSec: 5400,
+    intervalSec: 15,
+    passthrough: [],
+    pgHost: '', pgPort: '', pgUser: '', pgPassword: '', pgDb: '',
+    redisHost: '', redisPort: '', redisPassword: '', redisDb: '',
+    stage: null,
+    only: '',
+    compose: false,
+    composeService: '',
+    env: [],
+    python: '',
+  }
+  if (!COMMANDS.includes(options.command)) {
+    throw new Error(`缺少或无法识别的子命令「${options.command}」。\n${USAGE}`)
+  }
+  if (options.command === 'env') {
+    // 子命令 external 允许在任意位置（env <项目根> external … 或 env external <项目根> … 都收）
+    const subIndex = rest.indexOf('external')
+    if (subIndex === -1) {
+      throw new Error(`env 的子命令是 external：node e2e-orchestrator.mjs env <项目根> external --pg-host … --redis-host …\n${USAGE}`)
+    }
+    rest.splice(subIndex, 1)
+    options.envSub = 'external'
+  }
+  let passthrough = false
+  for (let i = 0; i < rest.length; i += 1) {
+    const arg = rest[i]
+    if (passthrough) {
+      // 两种写法都拦：透传之后它们会原样到达底座（底座的 run-isolated 认 --mp-runtime=<值>），绕过下面的三条校验
+      if (arg === '--mp-runtime' || arg.startsWith('--mp-runtime=')) {
+        throw new Error('--mp-runtime 是编排器的选项，要放在 -- 之前：-- 之后原样透传给 Playwright，它会当成自己的参数。正确写法：start <项目根> --mp-runtime wechat -- <playwright 参数>。')
+      }
+      options.passthrough.push(arg)
+      continue
+    }
+    if (arg === '--') {
+      passthrough = true
+      continue
+    }
+    if (arg === '--with-service') {
+      options.withService = true
+      continue
+    }
+    if (arg === '--compose') {
+      options.compose = true
+      continue
+    }
+    if (arg === '--force') {
+      options.force = true
+      continue
+    }
+    if (arg.startsWith('--')) {
+      const equals = arg.indexOf('=')
+      const flag = equals === -1 ? arg : arg.slice(0, equals)
+      const read = () => {
+        if (equals !== -1) return arg.slice(equals + 1)
+        const next = rest[i + 1]
+        if (next === undefined || next.startsWith('--')) throw new Error(`${flag} 后面要跟一个值。\n${USAGE}`)
+        i += 1
+        return next
+      }
+      if (flag === '--grep') options.grep.push(read())
+      else if (flag === '--mp-runtime' && equals === -1) {
+        // 只认「选项 + 值」两段写法（--mp-runtime=wechat 是底座脚本的形态，编排器不认）
+        const value = read()
+        if (value !== 'wechat' && value !== 'h5') {
+          throw new Error(`--mp-runtime 只认 wechat 或 h5（不给就由底座按 auto 判定），收到的是「${value}」。`)
+        }
+        options.mpRuntime = value
+      }
+      else if (flag === '--project') options.project.push(read())
+      else if (flag === '--run-id') options.runId = read()
+      else if (flag === '--pg-host') options.pgHost = read()
+      else if (flag === '--pg-port') options.pgPort = read()
+      else if (flag === '--pg-user') options.pgUser = read()
+      else if (flag === '--pg-password') options.pgPassword = read()
+      else if (flag === '--pg-db') options.pgDb = read()
+      else if (flag === '--redis-host') options.redisHost = read()
+      else if (flag === '--redis-port') options.redisPort = read()
+      else if (flag === '--redis-password') options.redisPassword = read()
+      else if (flag === '--redis-db') options.redisDb = read()
+      else if (flag === '--stage') {
+        const value = Number(read())
+        if (!Number.isInteger(value) || value <= 0) throw new Error(`--stage 要是正整数（从第几个阶段开始），收到的是「${rest[i]}」。\n${USAGE}`)
+        options.stage = value
+      } else if (flag === '--only') options.only = read()
+      else if (flag === '--compose-service') options.composeService = read()
+      else if (flag === '--env') options.env.push(read())
+      else if (flag === '--python') options.python = read()
+      else if (flag === '--workers' || flag === '--timeout' || flag === '--interval') {
+        const value = Number(read())
+        if (!Number.isFinite(value) || value <= 0) throw new Error(`${flag} 要跟一个正数，收到的是「${rest[i]}」。\n${USAGE}`)
+        if (flag === '--workers') options.workers = Math.trunc(value)
+        else if (flag === '--timeout') options.timeoutSec = value
+        else options.intervalSec = value
+      } else throw new Error(`无法识别的参数「${arg}」。Playwright 自己的参数放在 -- 之后。\n${USAGE}`)
+      continue
+    }
+    if (!options.projectRoot) {
+      options.projectRoot = arg
+      continue
+    }
+    throw new Error(`多出来一个位置参数「${arg}」：只接受一个 <项目根>。\n${USAGE}`)
+  }
+  if (!options.projectRoot) throw new Error(`缺少 <项目根>：指向 dotnet new thirdnet-admin 生成的项目根目录。\n${USAGE}`)
+  // 轮次在后台跑、没有人盯着：交互式的调试方式挂上就永远不结束
+  const interactive = options.passthrough.filter(arg => arg === '--debug' || arg === '--ui')
+  if (interactive.length > 0) {
+    throw new Error(`后台轮次不能带 ${interactive.join(' / ')}（它们要人盯着调试界面，挂上就不会结束）。要保留现场用 -- --trace on，失败用例自带截图、录像与页面快照。`)
+  }
+  return options
+}
+
+/**
+ * deploy 子命令的参数（导出，供单测）：只认 <项目根> 与 --mp-runtime 两段写法。
+ * 与 start 的取值不同：缺省 wechat（一键部署默认打在产品的最终形态上），auto 也按 wechat 处理——
+ * 部署给人工测试，没装开发者工具要显式选 h5，不悄悄降级。
+ */
+export function parseDeployArgs(argv) {
+  const [command, ...rest] = argv
+  if (command !== 'deploy') {
+    throw new Error(`parseDeployArgs 只处理 deploy 子命令，收到的是「${command ?? ''}」。\n${USAGE}`)
+  }
+  let root = ''
+  let mpRuntime
+  for (let i = 0; i < rest.length; i += 1) {
+    const arg = rest[i]
+    if (arg === '--mp-runtime') {
+      const value = rest[i + 1]
+      if (value === undefined || value.startsWith('--')) throw new Error(`--mp-runtime 后面要跟一个值（wechat / h5 / auto）。\n${USAGE}`)
+      i += 1
+      mpRuntime = value
+      continue
+    }
+    if (arg.startsWith('--')) {
+      throw new Error(`deploy 不认参数「${arg}」：只接受 <项目根> 与 --mp-runtime <wechat|h5|auto>。--grep / --project / Playwright 参数属于 start。\n${USAGE}`)
+    }
+    if (!root) {
+      root = arg
+      continue
+    }
+    throw new Error(`多出来一个位置参数「${arg}」：只接受一个 <项目根>。\n${USAGE}`)
+  }
+  if (!root) throw new Error(`缺少 <项目根>：指向 Admin 解决方案根（e2e/ 所在目录）。\n${USAGE}`)
+  if (mpRuntime === undefined || mpRuntime === 'auto') mpRuntime = 'wechat'
+  if (mpRuntime !== 'wechat' && mpRuntime !== 'h5') {
+    throw new Error(`--mp-runtime 只认 wechat 或 h5（auto 按微信处理），收到的是「${mpRuntime}」。\n${USAGE}`)
+  }
+  return { root, mpRuntime }
+}
+
+/** 组装交给底座环境脚本的参数（run-isolated 之后的部分）。--mp-runtime 是底座契约旗标，放在最前、第一个 -- 之前 */
+export function buildBaseArgs(options) {
+  const args = []
+  if (options.mpRuntime) args.push(`--mp-runtime=${options.mpRuntime}`)
+  if (options.grep.length > 0) args.push(`--grep=${options.grep.join('|')}`)
+  for (const project of options.project) args.push(`--project=${project}`)
+  if (options.workers) args.push(`--workers=${options.workers}`)
+  if (options.withService) args.push('--with-service')
+  return [...args, ...options.passthrough]
+}
+
+// ----------------------------------------------------------------------------
+// 文件与进程
+// ----------------------------------------------------------------------------
+
+function readJson(file) {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'))
+  } catch {
+    return null
+  }
+}
+
+function readText(file) {
+  try {
+    return fs.readFileSync(file, 'utf8')
+  } catch {
+    return ''
+  }
+}
+
+/** 文件的修改时间（毫秒）；不存在或读不到返回 null */
+function fileMtime(file) {
+  try {
+    return fs.statSync(file).mtimeMs
+  } catch {
+    return null
+  }
+}
+
+export function isAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return error.code === 'EPERM'
+  }
+}
+
+/** 日志多久没有新内容了（毫秒）；读不到按「很久」算 */
+function logAgeMs(logFile) {
+  try {
+    return Date.now() - fs.statSync(logFile).mtimeMs
+  } catch {
+    return Number.POSITIVE_INFINITY
+  }
+}
+
+/** 进程号比这一轮起得晚多少毫秒以上，就认定是被复用了 */
+const PID_REUSE_TOLERANCE_MS = 1000
+
+const bornAtCache = new Map()
+
+/**
+ * 进程的创建时间（毫秒时间戳），查不到返回 null。只用来防进程号被复用，所以调用方在查不到时照旧只看进程号。
+ * Windows 上问一次 PowerShell 约 0.3 秒，同一个进程号在一次调用里只问一次。
+ */
+export function processStartedAt(pid) {
+  if (bornAtCache.has(pid)) return bornAtCache.get(pid)
+  let text = ''
+  if (process.platform === 'win32') {
+    const out = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+      `try { (Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToUniversalTime().ToString('o') } catch {}`],
+    { encoding: 'utf8', timeout: 10_000, windowsHide: true })
+    if (out.status === 0) text = out.stdout.trim()
+  } else {
+    // ps 的 lstart 是本地时间，形如「Sun Dec 14 08:02:25 2026」
+    const out = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', timeout: 10_000 })
+    if (out.status === 0) text = out.stdout.trim()
+  }
+  const bornAt = text ? Date.parse(text) : NaN
+  const value = Number.isFinite(bornAt) ? bornAt : null
+  bornAtCache.set(pid, value)
+  return value
+}
+
+/**
+ * 一轮是否还在跑。进程还在就算在跑——环境脚本打印退出码之后还要收尾（关服务、销毁容器），
+ * 这段时间不能开下一轮。两道防线防进程号被复用：
+ *   - 退出码已经打印、且日志超过 90 秒没有新内容，就按已结束处理（Python 通道认 [run_all] 的退出码行）；
+ *   - 占着这个进程号的进程比这一轮起得晚，它就不是这一轮的。预检就失败的轮次日志里没有退出码那一行，
+ *     只靠上一条防不住：进程号被分给别的进程之后，它会被当成「一直在跑」，cleanup 清不掉、start 只能带 --force。
+ */
+export function isRunAlive(run, { bornAt = processStartedAt } = {}) {
+  if (!isAlive(run.pid)) return false
+  const exitSeen = (run.channel ?? 'ts') === 'python'
+    ? parsePythonRunOutput(readOutput(run)).exitCode !== null
+    : parseRunOutput(readOutput(run)).envExitCode !== null
+  if (exitSeen && logAgeMs(run.logFile) > 90_000) return false
+  const started = bornAt(run.pid)
+  return started === null || started - Date.parse(run.startedAt) <= PID_REUSE_TOLERANCE_MS
+}
+
+/**
+ * 底座的运行元数据与 JSON 报告都在固定路径上，每一轮覆盖上一轮的。共享的那份得写在这一轮的起止之间才算这一轮的：
+ * 早于开始的是上一轮留下的，晚于结束的是之后哪一轮写的，两头都要卡。
+ */
+function isWithinRun(sharedFile, run, finishedAt) {
+  const mtime = fileMtime(sharedFile)
+  return mtime !== null
+    && mtime >= Date.parse(run.startedAt) - 2000
+    && (finishedAt === null || mtime <= Date.parse(finishedAt) + 2000)
+}
+
+/**
+ * 这一轮的运行元数据或 JSON 报告。共享的那份还属于这一轮时，顺手在轮次目录里留一份副本——之后别的轮次跑过，
+ * 再给这一轮补 report，用的就是副本，不会拿到别人的。共享的不属于这一轮、又没有副本（这一轮结束后没人来看过它，
+ * 或它根本没跑到 Playwright）返回 null。
+ */
+function readRunFile(paths, run, sharedFile, name, finishedAt) {
+  if (!isWithinRun(sharedFile, run, finishedAt)) return readJson(path.join(paths.runsDir, run.runId, name))
+  const archived = path.join(paths.runsDir, run.runId, name)
+  if (!fs.existsSync(archived)) {
+    try {
+      fs.copyFileSync(sharedFile, archived)
+    } catch {
+      // 副本没留成不影响这一次读
+    }
+  }
+  return readJson(sharedFile)
+}
+
+/** 由环境脚本的退出码与 Playwright 汇总得出结论 */
+export function judgeVerdict({ envExitCode, summary }) {
+  if (envExitCode === null || (envExitCode !== 0 && envExitCode !== 1)) return 'error'
+  if (summary.failed > 0 || summary.didNotRun > 0) return 'red'
+  if (summary.skipped > 0 || summary.flaky > 0) return 'amber'
+  return envExitCode === 0 ? 'green' : 'red'
+}
+
+export const VERDICT_NOTE = {
+  green: '全绿',
+  amber: '没有失败，但有跳过或偶发',
+  red: '有失败或有未执行',
+  error: '环境没有正常收尾（预检、起环境或清理阶段失败），看日志尾部',
+}
+
+function portInUse(port) {
+  return new Promise(resolve => {
+    const socket = net.connect({ port, host: '127.0.0.1' })
+    socket.setTimeout(600)
+    socket.on('connect', () => {
+      socket.destroy()
+      resolve(true)
+    })
+    socket.on('timeout', () => {
+      socket.destroy()
+      resolve(false)
+    })
+    socket.on('error', () => resolve(false))
+  })
+}
+
+/** 跑一条探测命令并收集输出；超时或不存在都返回 ok=false，不抛错。cwd 是子进程的工作目录（探测底座脚本时用） */
+function capture(command, args, timeoutMs = 8000, cwd = undefined) {
+  return new Promise(resolve => {
+    let done = false
+    const finish = value => {
+      if (done) return
+      done = true
+      resolve(value)
+    }
+    let child
+    try {
+      child = spawn(command, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+    } catch (error) {
+      return finish({ ok: false, stdout: '', stderr: String(error?.message ?? error) })
+    }
+    const timer = setTimeout(() => {
+      child.kill()
+      finish({ ok: false, stdout: '', stderr: `超过 ${timeoutMs} 毫秒没有返回` })
+    }, timeoutMs)
+    let stdout = ''
+    let stderr = ''
+    child.stdout.on('data', chunk => {
+      stdout += chunk
+    })
+    child.stderr.on('data', chunk => {
+      stderr += chunk
+    })
+    child.on('error', error => {
+      clearTimeout(timer)
+      finish({ ok: false, stdout, stderr: String(error?.message ?? error) })
+    })
+    child.on('close', code => {
+      clearTimeout(timer)
+      finish({ ok: code === 0, code, stdout: stdout.trim(), stderr: stderr.trim() })
+    })
+  })
+}
+
+function listSpecs(dir, base = dir, found = []) {
+  let entries
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true })
+  } catch {
+    return found
+  }
+  for (const entry of entries) {
+    if (entry.isDirectory()) {
+      if (!IGNORED_DIRS.has(entry.name)) listSpecs(path.join(dir, entry.name), base, found)
+    } else if (entry.name.endsWith('.spec.ts')) {
+      found.push(path.relative(base, path.join(dir, entry.name)).split(path.sep).join('/'))
+    }
+  }
+  return found
+}
+
+function countPythonTests(dir, depth = 0, found = 0) {
+  if (depth > 4) return found
+  let entries
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true })
+  } catch {
+    return found
+  }
+  for (const entry of entries) {
+    if (entry.isDirectory()) {
+      if (['.venv', 'venv', 'node_modules', '__pycache__', '.git', '.svn'].includes(entry.name)) continue
+      found = countPythonTests(path.join(dir, entry.name), depth + 1, found)
+    } else if (/^test_.*\.py$/.test(entry.name)) found += 1
+  }
+  return found
+}
+
+function findFile(dir, predicate, maxDepth) {
+  let entries
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true })
+  } catch {
+    return null
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory() && predicate(entry.name)) return path.join(dir, entry.name)
+  }
+  if (maxDepth <= 1) return null
+  for (const entry of entries) {
+    if (!entry.isDirectory() || LAYOUT_SKIP_DIRS.has(entry.name.toLowerCase()) || entry.name.startsWith('.')) continue
+    const hit = findFile(path.join(dir, entry.name), predicate, maxDepth - 1)
+    if (hit) return hit
+  }
+  return null
+}
+
+function dependsOn(dir, dependency) {
+  const pkg = readJson(path.join(dir, 'package.json'))
+  return Boolean(pkg?.dependencies?.[dependency] || pkg?.devDependencies?.[dependency])
+}
+
+/**
+ * 嵌套布局的前端回退（契约，底座 Admin 模板 0.0.72 起同款）：解决方案根生成在项目根的
+ * backend/{名称}.Admin/、e2e/ 在这一层时，两个前端按惯例在项目根的 frontend/web、frontend/minigram——
+ * 相对解决方案根是上两级。目录存在且 package.json 声明了指定依赖才采用，否则返回 null。
+ */
+export function nestedFrontendDir(root, name, dependency) {
+  const dir = path.resolve(root, '..', '..', 'frontend', name)
+  try {
+    return fs.existsSync(dir) && fs.statSync(dir).isDirectory() && dependsOn(dir, dependency) ? dir : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 微信运行时的能力与开发者工具状态归并（纯函数，供单测）：
+ *   - 项目没有小程序前端 → 不算缺口，不做探测（wechatDevtools 为 null，无 note；能力如实按 feature 报）；
+ *   - 底座不带该能力（mp:doctor / deploy 两个脚本缺任何一个，半升级同判）→ mpRuntime: false，提示升级模板；
+ *   - quick 探测失败或输出不是底座约定的 JSON → state: error，不猜；
+ *   - 其余原样透传 mp-doctor --quick --json 的 devtools 四字段与 mpRuntime。
+ */
+export function describeMpRuntime({ feature, doctor, minigramDir } = {}) {
+  const notes = []
+  if (!minigramDir) {
+    return { features: { mpRuntime: Boolean(feature) }, prerequisites: { wechatDevtools: null }, mpRuntime: { requested: 'auto', effective: null }, notes }
+  }
+  if (!feature) {
+    notes.push('底座版本不含微信小程序运行时：升级模板后可用（thirdnet-template-upgrade），不要手工拷入。没升级之前小程序用例只能在 H5 上跑——先问用户这一轮怎么跑。')
+    return { features: { mpRuntime: false }, prerequisites: { wechatDevtools: null }, mpRuntime: { requested: 'auto', effective: null }, notes }
+  }
+  const devtools = doctor?.devtools
+  const usable = Boolean(
+    devtools && typeof devtools.state === 'string'
+    && doctor.mpRuntime && typeof doctor.mpRuntime.requested === 'string',
+  )
+  if (!usable) {
+    notes.push('无法读取底座的 mp-doctor 输出（命令失败或输出不是底座约定的 JSON）：微信开发者工具状态未知。不影响 H5 运行时的常规一轮；要用微信时先人工确认开发者工具能否正常打开。')
+    return {
+      features: { mpRuntime: true },
+      prerequisites: {
+        wechatDevtools: {
+          state: 'error',
+          cliPath: null,
+          hint: '人工确认开发者工具能否正常打开，必要时重装后重跑 detect。',
+          downloadUrl: WECHAT_DEVTOOLS_DOWNLOAD_URL,
+        },
+      },
+      mpRuntime: { requested: 'auto', effective: null },
+      notes,
+    }
+  }
+  // 没装开发者工具：小程序工程默认跑微信运行时，不能悄悄退到 H5——先问用户（装工具，还是这一轮改用 h5）。
+  // 本地配置指定 h5 视作用户长期确认过，不再问
+  if (devtools.state === 'not-installed' && doctor.mpRuntime.requested !== 'h5') {
+    notes.push('微信开发者工具未安装：小程序工程默认跑微信运行时，不会悄悄退到 H5——先问用户：按 references/wechat-devtools.md 引导安装（装好重新 detect 再跑），还是这一轮改用 --mp-runtime h5（用户主动提出或确认后）。用 H5 跑的轮次，报告的『范围与环境』要写明运行时，并把『未在产品的最终形态上验证小程序界面』记进缺口。')
+  }
+  return {
+    features: { mpRuntime: true },
+    prerequisites: {
+      wechatDevtools: {
+        state: devtools.state,
+        cliPath: devtools.cliPath ?? null,
+        hint: devtools.hint ?? '',
+        downloadUrl: devtools.downloadUrl ?? WECHAT_DEVTOOLS_DOWNLOAD_URL,
+      },
+    },
+    mpRuntime: { requested: doctor.mpRuntime.requested, effective: doctor.mpRuntime.effective ?? null },
+    notes,
+  }
+}
+
+/**
+ * Docker 不可用时的阻断文案，按三种情况区分（capture 的返回能区分它们）：
+ *   not-installed —— spawn 报 ENOENT，docker 命令根本不存在；
+ *   daemon-down   —— 命令存在但 docker version 非零退出（守护进程没启动 / 权限 / context 不对）；
+ *   timeout       —— 探测超时（Docker 可能正在启动）。
+ * 返回 { state, message }；docker 正常或外部模式跳过了探测时返回 null。
+ */
+export function describeDockerProblem(docker) {
+  if (!docker || docker.ok || docker.skipped) return null
+  const stderr = String(docker.stderr ?? '')
+  const stdout = String(docker.stdout ?? '')
+  if (/ENOENT/.test(stderr)) {
+    return {
+      state: 'not-installed',
+      message: `没有安装 Docker（${stderr}）。底座用一次性容器起 PostgreSQL 与 Redis：Windows / macOS 安装 Docker Desktop（Windows 需先启用 WSL2），Linux 安装 Docker Engine 并带上 compose 插件。装不了或不想装，也可以改用外部测试组件：给编排器 env external 提供 PostgreSQL 与 Redis 的地址（详见技能的 references/environment.md）。`,
+    }
+  }
+  if (/没有返回/.test(stderr)) {
+    return {
+      state: 'timeout',
+      message: `docker 命令探测超时（${stderr}）：Docker 可能正在启动，或宿主机负载很高。确认 Docker 正常运行后重跑 detect。`,
+    }
+  }
+  return {
+    state: 'daemon-down',
+    message: `Docker 已安装但守护进程没有响应（${stderr || stdout || 'docker version 非零退出'}）。请先启动 Docker Desktop（Windows / macOS）或系统 docker 服务（Linux），再重跑 detect。`,
+  }
+}
+
+/**
+ * 外部模式配置的完整性检查（detect 阶段提前拦；底座要到 env:up 才拒绝，那时排查更绕）。
+ * 底座的规则：设置了任一 E2E_PG_HOST / E2E_REDIS_HOST 就整体进入外部模式——所以只给一组时，
+ * 缺的那组会落回本机默认地址（127.0.0.1:55432 / 56379），连不上还不好归因，必须两组都给。
+ */
+export function externalModeProblem(localEnv = {}) {
+  const problems = []
+  const pgHost = localEnv.E2E_PG_HOST
+  const redisHost = localEnv.E2E_REDIS_HOST
+  if (!pgHost && !redisHost) return problems
+  if (!pgHost) problems.push('只配置了 E2E_REDIS_HOST，没有 E2E_PG_HOST：底座只要见到一个 HOST 就整体进入外部模式，缺的这组会落回本机默认地址 127.0.0.1:55432 导致连不上。用 env external 把两组一起写进 e2e.local.env。')
+  if (!redisHost) problems.push('只配置了 E2E_PG_HOST，没有 E2E_REDIS_HOST：底座只要见到一个 HOST 就整体进入外部模式，缺的这组会落回本机默认地址 127.0.0.1:56379 导致连不上。用 env external 把两组一起写进 e2e.local.env。')
+  if (localEnv.E2E_PG_DB && localEnv.E2E_PG_DB !== 'thirdnet_e2e') {
+    problems.push(`E2E_PG_DB 是「${localEnv.E2E_PG_DB}」：测试库固定为 thirdnet_e2e，配置成别的库会被底座的防呆红线拒绝启动。`)
+  }
+  if (localEnv.E2E_REDIS_DB !== undefined && localEnv.E2E_REDIS_DB !== '') {
+    const redisDb = Number(localEnv.E2E_REDIS_DB)
+    if (!Number.isInteger(redisDb) || redisDb < 0 || redisDb > 15) {
+      problems.push(`E2E_REDIS_DB 是「${localEnv.E2E_REDIS_DB}」：Redis 逻辑库号必须是 0–15 的整数。`)
+    }
+  }
+  if (pgHost || redisHost) {
+    for (const [key, value] of Object.entries(localEnv)) {
+      if (!/_PORT$/.test(key) || value === undefined || value === '') continue
+      const port = Number(value)
+      if (!Number.isInteger(port) || port <= 0 || port >= 65536) {
+        problems.push(`${key} 是「${value}」：端口必须是 1–65535 的整数。`)
+      }
+    }
+  }
+  return problems
+}
+
+/**
+ * 进程环境里的 E2E_* 覆盖本地文件（底座的优先级是「本地文件 < 进程环境」，编排器原先只读文件，
+ * shell 里 export 过变量时探测结果会与底座实际行为不一致）。空字符串不算设置。
+ */
+export function overlayProcessEnv(localEnv, procEnv = process.env) {
+  const out = { ...localEnv }
+  for (const [key, value] of Object.entries(procEnv ?? {})) {
+    if (key.startsWith('E2E_') && value) out[key] = value
+  }
+  return out
+}
+
+/** 密码打码：只留首尾各 2 个字符，短的整个打掉 */
+function maskValue(value) {
+  const text = String(value ?? '')
+  return text.length <= 4 ? '***' : `${text.slice(0, 2)}***${text.slice(-2)}`
+}
+
+const EXTERNAL_ENV_ORDER = [
+  'E2E_PG_HOST', 'E2E_PG_PORT', 'E2E_PG_USER', 'E2E_PG_PASSWORD', 'E2E_PG_DB',
+  'E2E_REDIS_HOST', 'E2E_REDIS_PORT', 'E2E_REDIS_PASSWORD', 'E2E_REDIS_DB', 'E2E_REDIS_KEY_PREFIX',
+]
+
+/**
+ * 生成 e2e.local.env 的文件内容（新建文件时用）：注释头 + 给定的键，键按固定顺序排。
+ * 只包含 values 里出现的键——没有给的键不写（外部模式靠 HOST 的存在与否判定，缺省值由底座兜）。
+ */
+export function renderLocalEnv(values, { now = new Date() } = {}) {
+  const pad = n => String(n).padStart(2, '0')
+  const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`
+  const lines = [
+    '# e2e/.e2e-runtime/e2e.local.env —— 外部模式的测试组件配置（由 e2e-testing 的编排器 env external 写入）',
+    `# 写入时间：${stamp}`,
+    '# 设置了 E2E_PG_HOST 或 E2E_REDIS_HOST 即为外部模式（两组必须都给，缺的那组会落回本机默认地址）。',
+    '# 每次起环境都会清空测试库 thirdnet_e2e 与 E2E_REDIS_KEY_PREFIX 前缀范围内的 Redis 数据。',
+    '# 回到 docker 模式：删除本文件（或删掉 E2E_PG_HOST / E2E_REDIS_HOST 两行）后重跑 detect。',
+    '# 凭据只放测试专用的——本文件被 .gitignore 忽略，不会入库，但会出现在执行命令的会话记录里。',
+  ]
+  for (const key of EXTERNAL_ENV_ORDER) {
+    if (values[key] !== undefined && values[key] !== '') lines.push(`${key}=${values[key]}`)
+  }
+  for (const [key, value] of Object.entries(values)) {
+    if (!EXTERNAL_ENV_ORDER.includes(key) && value !== undefined && value !== '') lines.push(`${key}=${value}`)
+  }
+  return `${lines.join('\n')}\n`
+}
+
+/**
+ * 往现有 e2e.local.env 的行里合并给定的键（--force 时用）：同名键替换值、注释与其它行原样保留、
+ * 新键追加在末尾。返回新行数组；写回由调用方负责。
+ */
+export function mergeLocalEnvLines(lines, values) {
+  const pending = { ...values }
+  const out = lines.map(line => {
+    const trimmed = line.trim()
+    if (!trimmed || trimmed.startsWith('#')) return line
+    const equals = trimmed.indexOf('=')
+    if (equals <= 0) return line
+    const key = trimmed.slice(0, equals).trim()
+    if (!(key in pending)) return line
+    const value = pending[key]
+    delete pending[key]
+    return `${key}=${value}`
+  })
+  for (const key of EXTERNAL_ENV_ORDER) {
+    if (key in pending && pending[key] !== undefined && pending[key] !== '') {
+      out.push(`${key}=${pending[key]}`)
+      delete pending[key]
+    }
+  }
+  for (const [key, value] of Object.entries(pending)) {
+    if (value !== undefined && value !== '') out.push(`${key}=${value}`)
+  }
+  return out
+}
+
+/**
+ * env external 的值校验（纯函数，供单测）：必填项齐全、值里没有换行、不带首尾空白与引号、
+ * 端口 / 库号是合法整数。返回 { values, masked }；有问题时抛中文错误。
+ */
+export function buildExternalValues(options = {}) {
+  const missing = []
+  if (!options.pgHost) missing.push('--pg-host')
+  if (!options.redisHost) missing.push('--redis-host')
+  if (missing.length > 0) {
+    throw new Error(`缺少必填项：${missing.join('、')}。外部模式必须同时给 PostgreSQL 与 Redis 两组地址——底座只要见到一个 HOST 就整体进入外部模式，缺的那组会落回本机默认地址。`)
+  }
+  const values = {}
+  const put = (key, raw) => {
+    if (raw === undefined || raw === null || String(raw) === '') return
+    const value = String(raw)
+    if (/[\r\n]/.test(value)) throw new Error(`${key} 的值不能包含换行（本文件每行一条 KEY=VALUE）。`)
+    if (value !== value.trim()) throw new Error(`${key} 的值不能以空白开头或结尾：底座读取时会 trim，写进去会对不上。`)
+    if (/^["']|["']$/.test(value)) throw new Error(`${key} 的值不能以引号开头或结尾：本仓库解析器会脱引号而底座不会，两边会对不上。`)
+    values[key] = value
+  }
+  put('E2E_PG_HOST', options.pgHost)
+  put('E2E_PG_PORT', options.pgPort)
+  put('E2E_PG_USER', options.pgUser)
+  put('E2E_PG_PASSWORD', options.pgPassword)
+  put('E2E_REDIS_HOST', options.redisHost)
+  put('E2E_REDIS_PORT', options.redisPort)
+  put('E2E_REDIS_PASSWORD', options.redisPassword)
+  values.E2E_PG_DB = options.pgDb ?? 'thirdnet_e2e'
+  values.E2E_REDIS_DB = options.redisDb ?? '0'
+  for (const [key, max] of [['E2E_PG_PORT', 65535], ['E2E_REDIS_PORT', 65535], ['E2E_REDIS_DB', 15]]) {
+    if (values[key] === undefined || values[key] === '') continue
+    const value = Number(values[key])
+    if (!Number.isInteger(value) || value < 0 || value > max) {
+      throw new Error(`${key} 要是 0–${max} 的整数，收到的是「${values[key]}」。`)
+    }
+  }
+  const masked = {}
+  for (const key of ['E2E_PG_PASSWORD', 'E2E_REDIS_PASSWORD']) {
+    if (values[key] !== undefined) masked[key] = maskValue(values[key])
+  }
+  return { values, masked }
+}
+
+/**
+ * 被测项目根下两层内依赖了指定包的目录（契约里的自动识别规则）；target.json 指定了目录就只认它。
+ * 两层内扫不到时回退到解决方案根上两级的 frontend/<nestedName>（嵌套布局，底座 0.0.72 起同款）。
+ */
+function findFrontendDirs(root, target, key, dependency, nestedName) {
+  if (target?.[key]) return dependsOn(path.resolve(root, target[key]), dependency) ? [path.resolve(root, target[key])] : []
+  const found = []
+  const scan = (dir, depth) => {
+    let entries
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory() || LAYOUT_SKIP_DIRS.has(entry.name.toLowerCase()) || entry.name.startsWith('.')) continue
+      const full = path.join(dir, entry.name)
+      if (dependsOn(full, dependency)) found.push(full)
+      else if (depth < 2) scan(full, depth + 1)
+    }
+  }
+  scan(root, 1)
+  if (found.length === 0 && nestedName) {
+    const nested = nestedFrontendDir(root, nestedName, dependency)
+    if (nested !== null) found.push(nested)
+  }
+  return found
+}
+
+export function e2ePaths(e2eDir) {
+  const runtimeDir = path.join(e2eDir, '.e2e-runtime')
+  return {
+    e2eDir,
+    entry: path.join(e2eDir, 'env', 'e2e-env.mjs'),
+    runtimeDir,
+    runsDir: path.join(runtimeDir, 'orchestrator'),
+    registry: path.join(runtimeDir, 'processes.json'),
+    localEnv: path.join(runtimeDir, 'e2e.local.env'),
+    results: path.join(e2eDir, 'test-results', 'results.json'),
+    htmlReport: path.join(e2eDir, 'playwright-report', 'index.html'),
+    meta: path.join(runtimeDir, 'meta', 'meta.json'),
+  }
+}
+
+/**
+ * 把项目看一遍（只读）：走哪条通道、套件在不在，被测目标是参考实现还是模板生成的项目，布局认不认得，
+ * 这一轮会用哪些端口。给的路径是套件目录（e2e/ 或 testing/）本身时，项目根取它的上一级。
+ * 通道判据（契约）：e2e/ 有 env/e2e-env.mjs → TS；testing/ 有 run_all.py + config.py → Python。
+ */
+function inspectProject(projectRoot) {
+  const given = path.resolve(projectRoot)
+  if (!fs.existsSync(given) || !fs.statSync(given).isDirectory()) {
+    throw new Error(`项目根不存在或不是目录：${given}`)
+  }
+  const tsSuiteGiven = fs.existsSync(path.join(given, 'env', 'e2e-env.mjs'))
+  const pySuiteGiven = fs.existsSync(path.join(given, 'run_all.py')) && fs.existsSync(path.join(given, 'config.py'))
+  const root = tsSuiteGiven || pySuiteGiven ? path.dirname(given) : given
+  let channel = 'none'
+  let suiteDir = null
+  if (tsSuiteGiven) {
+    channel = 'ts'
+    suiteDir = given
+  } else if (pySuiteGiven) {
+    channel = 'python'
+    suiteDir = given
+  } else if (fs.existsSync(path.join(root, 'e2e', 'env', 'e2e-env.mjs'))) {
+    channel = 'ts'
+    suiteDir = path.join(root, 'e2e')
+  } else if (fs.existsSync(path.join(root, 'testing', 'run_all.py'))) {
+    channel = 'python'
+    suiteDir = path.join(root, 'testing')
+  }
+  const paths = e2ePaths(suiteDir ?? path.join(root, 'e2e'))
+  const pkg = readJson(path.join(paths.e2eDir, 'package.json'))
+  const scripts = pkg?.scripts ?? {}
+  const entryExists = fs.existsSync(paths.entry)
+  const target = readJson(path.join(paths.e2eDir, 'target.json'))
+  const marker = readJson(path.join(root, '.template-version.json'))
+  // 被测目标（契约）：从套件向上最多两层找得到参考仓判据文件，测的就是参考实现；否则按模板生成的项目处理
+  const referenceMarker = path.join('backend', 'src', 'Admin', 'ThirdNetVibe.Admin.APIService', 'ThirdNetVibe.Admin.APIService.csproj')
+  const reference = [root, path.dirname(root)].some(dir => fs.existsSync(path.join(dir, referenceMarker)))
+  // 前端布局只对 TS 通道有意义；Python 通道的被测系统地址由用户或 compose 提供
+  const show = dirs => (dirs.length === 1 ? path.relative(root, dirs[0]).split(path.sep).join('/') || '.' : null)
+  const layout = channel === 'ts'
+    ? (() => {
+      const webDirs = findFrontendDirs(root, target, 'webDir', WEB_DEPENDENCY, 'web')
+      const minigramDirs = findFrontendDirs(root, target, 'minigramDir', MINIGRAM_DEPENDENCY, 'minigram')
+      return {
+        backend: Boolean(target?.backendCsproj
+          ? fs.existsSync(path.resolve(root, target.backendCsproj))
+          : findFile(path.join(root, 'Admin'), name => name.endsWith('.Admin.APIService.csproj'), 3)),
+        web: show(webDirs),
+        webCandidates: webDirs.map(dir => path.relative(root, dir).split(path.sep).join('/')),
+        minigram: show(minigramDirs),
+        minigramCandidates: minigramDirs.map(dir => path.relative(root, dir).split(path.sep).join('/')),
+      }
+    })()
+    : { backend: null, web: null, minigram: null, webCandidates: [], minigramCandidates: [] }
+  return {
+    root,
+    paths,
+    channel,
+    suiteDir,
+    pkg,
+    scripts,
+    entryExists,
+    target,
+    mode: reference ? 'reference' : 'project',
+    // 完整的 TS 底座 = 入口脚本 + 两个脚本名（契约）；少任何一样都按旧测试代码处理，本技能不迁移
+    baseComplete: entryExists && typeof scripts['test:isolated'] === 'string' && typeof scripts['env:down'] === 'string',
+    // 微信运行时能力（契约）：mp:doctor 与 deploy 两个脚本都是字符串才算带——半升级（只有一个）按不带处理
+    mpFeature: typeof scripts['mp:doctor'] === 'string' && typeof scripts['deploy'] === 'string',
+    marker,
+    localEnv: overlayProcessEnv(parseLocalEnv(readText(paths.localEnv))),
+    layout,
+    python: channel === 'python'
+      ? {
+        runAll: path.join(suiteDir, 'run_all.py'),
+        findings: path.join(suiteDir, 'reports', 'findings.json'),
+        plan: path.join(suiteDir, 'reports', 'plan.json'),
+      }
+      : null,
+    composeFile: findComposeFile(root),
+  }
+}
+
+/** 开跑前就能看出来的布局问题（契约里的自动识别规则），每条都写清怎么指定 */
+function describeLayoutProblem(info) {
+  const { root, layout } = info
+  const problems = []
+  if (info.mode === 'project') {
+    if (!info.marker) problems.push(`项目根 ${root} 下没有 .template-version.json：底座只认 dotnet new thirdnet-admin 生成的项目。`)
+    if (!layout.backend) {
+      problems.push(`项目根的 Admin/ 下没找到 *.Admin.APIService.csproj。布局不是模板的标准布局时，在 e2e/target.json 里用 backendCsproj 指定（相对项目根 ${root}）。`)
+    }
+  }
+  if (!layout.web) {
+    problems.push(layout.webCandidates.length > 1
+      ? `找到多个管理后台前端目录（${layout.webCandidates.join('、')}）。在 e2e/target.json 里用 webDir 指定一个。`
+      : `没找到管理后台前端目录（项目根下两层内、或上两级 frontend/web，package.json 依赖 ${WEB_DEPENDENCY} 的目录）。目录名特殊时在 e2e/target.json 里用 webDir 指定。`)
+  }
+  if (layout.minigramCandidates.length > 1) {
+    problems.push(`找到多个小程序前端目录（${layout.minigramCandidates.join('、')}）。在 e2e/target.json 里用 minigramDir 指定一个，或删掉不用的那个。`)
+  }
+  for (const [label, dirs] of [['管理后台前端', layout.webCandidates], ['小程序前端', layout.minigramCandidates]]) {
+    if (dirs.length === 1 && !fs.existsSync(path.join(root, dirs[0], 'node_modules'))) {
+      problems.push(`${label}（${dirs[0]}）还没 npm install：开发服务器起不来。先在该目录下执行 npm install。`)
+    }
+  }
+  return problems
+}
+
+function listRuns(runsDir) {
+  let entries
+  try {
+    entries = fs.readdirSync(runsDir, { withFileTypes: true })
+  } catch {
+    return []
+  }
+  const runs = []
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue
+    const run = readJson(path.join(runsDir, entry.name, 'run.json'))
+    if (run) runs.push(run)
+  }
+  return runs.sort((a, b) => String(a.startedAt).localeCompare(String(b.startedAt)))
+}
+
+function readOutput(run) {
+  try {
+    return fs.readFileSync(run.logFile, 'utf8')
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * 残留：底座登记过且仍存活的进程、仍被监听的测试端口、仍在跑的编排轮次、底座 compose 项目下仍在运行的容器。
+ * 外部模式（库连现成的测试服务器）不查容器；docker 命令本身不可用时容器情况记为「无法确认」。
+ * Python 通道只查仍在跑的轮次——端口 / 容器 / 进程登记都是 TS 底座的概念，套件自己的 compose
+ * 由 cleanup 按本轮 run.json 的接管记录去停。
+ */
+export async function findLeftovers(paths, { ports = resolvePorts({}), composeProject = DEFAULT_COMPOSE_PROJECT, external = false, channel = 'ts' } = {}) {
+  if (channel === 'python') {
+    const running = listRuns(paths.runsDir).filter(run => isRunAlive(run)).map(run => run.runId)
+    return { liveProcesses: [], ports: [], runningRuns: running, containers: [], containersUnknown: false, empty: running.length === 0 }
+  }
+  const registry = readJson(paths.registry)
+  const liveProcesses = (Array.isArray(registry) ? registry : [])
+    .filter(record => record && isAlive(record.pid))
+    .map(record => `${record.name}（PID ${record.pid}）`)
+  const inUse = []
+  for (const { name, port } of ports) {
+    if (await portInUse(port)) inUse.push(`${name} ${port}`)
+  }
+  const running = listRuns(paths.runsDir).filter(run => isRunAlive(run)).map(run => run.runId)
+  const containers = []
+  let containersUnknown = false
+  if (!external) {
+    const listed = await capture('docker', ['ps', '--filter', `label=com.docker.compose.project=${composeProject}`, '--format', '{{.Names}}'], 15000)
+    if (listed.ok) containers.push(...listed.stdout.split(/\r?\n/).map(name => name.trim()).filter(Boolean))
+    else containersUnknown = true
+  }
+  return {
+    liveProcesses,
+    ports: inUse,
+    runningRuns: running,
+    containers,
+    containersUnknown,
+    empty: liveProcesses.length === 0 && inUse.length === 0 && running.length === 0 && containers.length === 0,
+  }
+}
+
+function describeLeftovers(leftovers) {
+  const parts = []
+  if (leftovers.liveProcesses.length > 0) parts.push(`底座登记的服务进程还活着：${leftovers.liveProcesses.join('、')}`)
+  if (leftovers.ports.length > 0) parts.push(`测试端口仍被占用：${leftovers.ports.join('、')}`)
+  if (leftovers.runningRuns.length > 0) parts.push(`已有编排轮次在跑：${leftovers.runningRuns.join('、')}`)
+  if (leftovers.containers.length > 0) parts.push(`底座的一次性容器还在运行：${leftovers.containers.join('、')}`)
+  return parts.join('；')
+}
+
+// ----------------------------------------------------------------------------
+// detect
+// ----------------------------------------------------------------------------
+
+/** 只读探测。返回 JSON 结构；blocking 非空表示不能开跑 */
+export async function detectProject(projectRoot, { python: customInterpreter = '' } = {}) {
+  const info = inspectProject(projectRoot)
+  const { root, paths, scripts, baseComplete, target, localEnv, layout, channel } = info
+  const blocking = []
+  const warnings = []
+  const notes = []
+  const testingDir = path.join(root, 'testing')
+  const pythonTests = fs.existsSync(testingDir) ? countPythonTests(testingDir) : 0
+
+  const specs = fs.existsSync(paths.e2eDir) && channel === 'ts' ? listSpecs(paths.e2eDir) : []
+  const frameworkSpecs = specs.filter(file => !file.startsWith('business/')).length
+  const businessSpecs = specs.length - frameworkSpecs
+
+  if (channel === 'ts' && !baseComplete && specs.length > 0) {
+    blocking.push(
+      `e2e/ 目录里有 ${specs.length} 个 spec，但不是完整的测试底座（缺 env/e2e-env.mjs，或 package.json 里没有 test:isolated / env:down 脚本）。` +
+        '多半是升级前的旧测试代码：本技能不做迁移，请人工确认后删除或迁移到新底座。',
+    )
+  }
+  if (channel === 'none' && pythonTests > 0) {
+    blocking.push(`testing/ 里有 ${pythonTests} 个 test_*.py，但没有本技能骨架的 run_all.py + config.py：编排器跑不了它（不是本技能生成的套件）。用本技能的 Python 通道重新生成，或人工确认目录结构。`)
+  }
+  if (channel === 'none' && info.marker) {
+    blocking.push('这是 ThirdNet 模板生成的项目（有 .template-version.json）但 Admin 解决方案根没有测试底座 e2e/：用 thirdnet-template-upgrade 升级模板即可获得；不要手工拷入，也不要另建 testing/。')
+  } else if (channel === 'none' && pythonTests === 0 && !info.marker) {
+    notes.push('没有现成的测试套件：可以用本技能的 Python 通道为这个代码库首次生成一套（落 testing/），生成后再用本编排器执行。')
+  }
+
+  const external = Boolean(localEnv.E2E_PG_HOST || localEnv.E2E_REDIS_HOST)
+  const composeProject = localEnv.E2E_COMPOSE_PROJECT || DEFAULT_COMPOSE_PROJECT
+  const ports = resolvePorts(localEnv, { withMinigram: Boolean(layout.minigram) })
+
+  const playwrightPkg = readJson(path.join(paths.e2eDir, 'node_modules', '@playwright', 'test', 'package.json'))
+  const browsersDir = process.env.PLAYWRIGHT_BROWSERS_PATH
+    || (process.platform === 'win32'
+      ? path.join(process.env.LOCALAPPDATA ?? path.join(os.homedir(), 'AppData', 'Local'), 'ms-playwright')
+      : path.join(os.homedir(), '.cache', 'ms-playwright'))
+  const chromiumReady = fs.existsSync(browsersDir)
+    && fs.readdirSync(browsersDir).some(name => name.startsWith('chromium-'))
+
+  const nodeMajor = Number(process.versions.node.split('.')[0])
+  const dotnet = await capture('dotnet', ['--version'])
+  const docker = external && channel === 'ts' ? { ok: false, skipped: true } : await capture('docker', ['version', '--format', '{{.Server.Version}}'], 15000)
+  const composePlugin = docker.ok ? await capture('docker', ['compose', 'version', '--short'], 15000) : { ok: false }
+  const composeStandalone = docker.ok && !composePlugin.ok ? await capture('docker-compose', ['version', '--short'], 15000) : { ok: false }
+  const vcs = fs.existsSync(path.join(root, '.git')) ? 'git' : fs.existsSync(path.join(root, '.svn')) ? 'svn' : '无'
+
+  const runAllText = channel === 'python' ? readText(info.python.runAll) : ''
+  let interpreter = null
+  let playwrightImportOk = null
+  if (channel === 'python') {
+    interpreter = await resolvePythonInterpreter(info.suiteDir, customInterpreter)
+    if (!interpreter) {
+      blocking.push('没找到可用的 Python 解释器（试过 testing/.venv、python、python3、py -3）。装 Python 3.10+ 后重试，或用 --python 指定解释器路径。')
+    } else {
+      const pw = await capture(interpreter.command, [...interpreter.args, '-c', 'import playwright.sync_api'], 30000)
+      playwrightImportOk = pw.ok
+      if (!pw.ok) warnings.push('解释器里 import playwright.sync_api 失败：开跑前先在 testing/ 下执行 pip install playwright && playwright install chromium。')
+      if (!/\[run_all\] 退出码：/.test(runAllText)) {
+        blocking.push('testing/run_all.py 不是本技能当前骨架的形态（结尾没有「[run_all] 退出码：N」行）：编排器判不了这一轮的成败。'
+          + '把技能骨架 run_all.py.tpl 的收尾（try/except + 打印退出码行）补进项目里的 run_all.py，或用本技能重新生成套件。')
+      }
+    }
+    notes.push(info.composeFile
+      ? `项目根有 compose 文件（${path.relative(root, info.composeFile).split(path.sep).join('/')}）：带 --compose 可让编排器起依赖（起前确认三点：测试专用、端口不冲突、结束只 stop，见 environment.md）。`
+      : '项目根没有 compose 文件：被测系统由你自己起好，或用 --env KEY=VALUE 把地址传给本轮。')
+    if (interpreter && playwrightImportOk) notes.push(`Python 解释器：${interpreter.command}（${interpreter.version.split('\n')[0]}）。`)
+  }
+
+  if (channel === 'ts') {
+    if (nodeMajor < 22) blocking.push(`Node 版本是 ${process.version}，底座要求 22 及以上。请升级 Node 后重试。`)
+    if (!dotnet.ok) blocking.push(`没有可用的 .NET SDK（dotnet --version 失败：${dotnet.stderr || '命令不存在'}）。底座要 dotnet publish 被测后端，请安装 .NET 10 SDK 并确认 NuGet 源已配置。`)
+    if (!external) {
+      const dockerProblem = describeDockerProblem(docker)
+      if (dockerProblem) blocking.push(dockerProblem.message)
+      else if (!composePlugin.ok && !composeStandalone.ok) warnings.push('docker compose 与 docker-compose 两种形态都没探测到：底座内置了两种形态的自适应，若起环境失败，先确认 Compose 已安装。')
+    } else {
+      blocking.push(...externalModeProblem(localEnv))
+    }
+    if (!playwrightPkg) warnings.push('e2e/ 里还没装依赖：开跑前先在 e2e/ 下执行 npm install。')
+    if (!chromiumReady) warnings.push('还没安装 Playwright 的 Chromium：开跑前先在 e2e/ 下执行 npx playwright install chromium。')
+    if (scripts['test:isolated'] !== 'node env/e2e-env.mjs run-isolated') {
+      warnings.push(`e2e/package.json 的 test:isolated 脚本不是底座的默认写法（实际是「${scripts['test:isolated']}」）。本脚本直接调 env/e2e-env.mjs run-isolated，与该脚本的行为可能有出入。`)
+    }
+    blocking.push(...describeLayoutProblem(info))
+    if (layout.minigram) notes.push(`找到小程序前端（${layout.minigram}）：四个项目都会跑。`)
+    else notes.push('没找到小程序前端：只跑 admin 与 admin-config 两个项目，小程序用例不执行。')
+    if (target?.exclude?.length) notes.push(`e2e/target.json 排除了 ${target.exclude.length} 组框架用例（${target.exclude.slice(0, 3).join('、')}${target.exclude.length > 3 ? '…' : ''}），全量结果不包含它们。`)
+    if (external) notes.push('外部模式：测试库与 Redis 用的是现成的测试服务器，本机不起容器；每次 env:up 仍会清空测试库 thirdnet_e2e 与键前缀范围内的 Redis 数据。')
+  }
+
+  const leftovers = fs.existsSync(paths.runtimeDir)
+    ? await findLeftovers(paths, { ports, composeProject, external, channel })
+    : { liveProcesses: [], ports: [], runningRuns: [], containers: [], containersUnknown: false, empty: true }
+  if (!leftovers.empty) warnings.push(`发现上一轮的残留——${describeLeftovers(leftovers)}。开跑前先执行 cleanup。`)
+
+  // 微信运行时：能力判定 + quick 探测（--quick 档无副作用；探测失败不抛错，落到 error 分支）
+  let mp = { features: { mpRuntime: false }, prerequisites: { wechatDevtools: null }, mpRuntime: { requested: 'auto', effective: null }, notes: [] }
+  if (channel === 'ts') {
+    let doctor = null
+    if (info.mpFeature && layout.minigram) {
+      const probed = await capture(process.execPath, ['env/e2e-env.mjs', 'mp-doctor', '--quick', '--json'], 8000, paths.e2eDir)
+      if (probed.ok) {
+        try { doctor = JSON.parse(probed.stdout) } catch { doctor = null }
+      }
+    }
+    mp = describeMpRuntime({ feature: info.mpFeature, doctor, minigramDir: layout.minigram })
+  }
+  notes.push(...mp.notes)
+
+  const marker = info.marker
+  return {
+    orchestratorVersion: VERSION,
+    projectRoot: root,
+    suiteDir: info.suiteDir,
+    e2eDir: paths.e2eDir,
+    mode: info.mode,
+    channel,
+    channelNote: channel === 'ts'
+      ? info.mode === 'reference'
+        ? '走 TS 通道：用这份套件测参考实现（框架仓自己）'
+        : '走 TS 通道：用项目内的 e2e/ 底座'
+      : channel === 'python'
+        ? '走 Python 通道：testing/ 套件（run_all.py 分阶段调度，纯 UI 驱动）'
+        : '没有可编排的测试（有 .template-version.json 而没有 e2e/ 是阻断项，其余情形见 notes）',
+    template: marker
+      ? { found: true, identity: marker.templateIdentity ?? null, version: marker.templateVersion ?? null, sourceName: marker.sourceName ?? null }
+      : { found: false },
+    e2e: {
+      baseComplete,
+      entry: info.entryExists ? 'env/e2e-env.mjs' : null,
+      baseVersion: info.pkg?.version ?? null,
+      playwrightInstalled: Boolean(playwrightPkg),
+      playwrightVersion: playwrightPkg?.version ?? null,
+      chromiumReady,
+      frameworkSpecs,
+      businessSpecs,
+      excludedByTarget: target?.exclude ?? [],
+    },
+    pythonSuite: channel === 'python'
+      ? { runAll: info.python.runAll, hasExitCodeLine: /\[run_all\] 退出码：/.test(runAllText), interpreter: interpreter?.version.split('\n')[0] ?? null, playwrightImportOk, composeFile: info.composeFile }
+      : null,
+    layout: { backend: info.mode === 'project' && channel === 'ts' ? layout.backend : null, web: layout.web, minigram: layout.minigram },
+    features: mp.features,
+    mpRuntime: mp.mpRuntime,
+    env: {
+      mode: channel === 'python' ? (info.composeFile ? 'compose-available' : 'none') : external ? 'external' : 'docker',
+      composeProject,
+      ports,
+    },
+    testing: { dir: testingDir, exists: fs.existsSync(testingDir), testFiles: pythonTests },
+    prerequisites: {
+      node: { version: process.version, ok: nodeMajor >= 22 },
+      dotnet: { version: dotnet.ok ? dotnet.stdout : null, ok: dotnet.ok, detail: dotnet.ok ? '' : dotnet.stderr || '命令不存在' },
+      wechatDevtools: mp.prerequisites.wechatDevtools,
+      docker: {
+        version: docker.ok ? docker.stdout : null,
+        ok: docker.ok,
+        state: docker.ok ? 'ok' : docker.skipped ? 'skipped' : describeDockerProblem(docker)?.state ?? 'unknown',
+        detail: docker.skipped ? '外部模式不需要' : docker.ok ? '' : docker.stderr || '命令不存在',
+      },
+      compose: composePlugin.ok ? `docker compose ${composePlugin.stdout}` : composeStandalone.ok ? `docker-compose ${composeStandalone.stdout}` : null,
+      python: channel === 'python'
+        ? { interpreter: interpreter?.version.split('\n')[0] ?? null, ok: Boolean(interpreter), playwrightImportOk }
+        : null,
+      vcs,
+    },
+    leftovers,
+    blocking,
+    warnings,
+    notes,
+  }
+}
+
+// ----------------------------------------------------------------------------
+// env external —— 把外部模式的测试组件配置写进 e2e/.e2e-runtime/e2e.local.env
+// ----------------------------------------------------------------------------
+
+/**
+ * env external：校验 → （必要时备份合并）→ 确认凭据文件会被 git 忽略 → 写入。
+ * 技能不替用户编凭据，但用户明确给了测试专用 PostgreSQL / Redis 时，由这里代写，
+ * 免去手写 KEY=VALUE 文件格式出错（首尾引号、行中 # 之类的坑都在 buildExternalValues 拦下）。
+ */
+function envExternal(options) {
+  const info = inspectProject(options.projectRoot)
+  const { paths } = info
+  if (!info.baseComplete) {
+    throw new Error(`「${paths.e2eDir}」不是完整的测试底座（缺 env/e2e-env.mjs 或 package.json 脚本），外部模式配置无从谈起。`)
+  }
+  const { values, masked } = buildExternalValues(options)
+  const existed = fs.existsSync(paths.localEnv)
+  let backup = null
+  let content
+  if (existed) {
+    if (!options.force) {
+      throw new Error(`「${paths.localEnv}」已存在。先看现有内容；确认要改再带 --force（会先备份为 e2e.local.env.bak-<时间>，只覆盖这次给的键，其余键与注释保留）。`)
+    }
+    backup = `${paths.localEnv}.bak-${stamp()}`
+    fs.copyFileSync(paths.localEnv, backup)
+    content = `${mergeLocalEnvLines(readText(paths.localEnv).split(/\r?\n/), values).join('\n').replace(/\n*$/, '\n')}`
+  } else {
+    content = renderLocalEnv(values)
+  }
+  // 写入前确认 .e2e-runtime/ 不会被 git 跟踪。底座的 .gitignore 在 npm install 的 postinstall
+  // 或 env:up 时才补写——没装依赖时这里会拦下，先把依赖装上。
+  const warnings = []
+  const check = spawnSync('git', ['-C', paths.e2eDir, 'check-ignore', '-q', path.join('.e2e-runtime', 'e2e.local.env')], { windowsHide: true })
+  if (check.status === 1) {
+    throw new Error('e2e/.gitignore 还没有忽略 .e2e-runtime/（多半是依赖没装、底座的 postinstall 没跑）：凭据不能在未忽略时落盘。先在 e2e/ 下执行 npm install，再重跑本命令。')
+  } else if (check.status !== 0) {
+    warnings.push('这里不是 git 仓库（check-ignore 不可用）：确认 .e2e-runtime/ 不进版本库后再继续。')
+  }
+  fs.mkdirSync(path.dirname(paths.localEnv), { recursive: true })
+  fs.writeFileSync(paths.localEnv, content)
+  return {
+    file: paths.localEnv,
+    mode: 'external',
+    existed,
+    backup,
+    updatedKeys: Object.keys(values),
+    masked,
+    warnings,
+    note: '每次起环境都会清空测试库 thirdnet_e2e 与 E2E_REDIS_KEY_PREFIX 前缀范围内的 Redis 数据；凭据只放测试专用的——命令行传入会留在会话记录里。',
+    next: `重跑 detect 确认 env.mode=external 且没有阻断项；要回到 docker 模式就删掉 ${paths.localEnv}。`,
+  }
+}
+
+// ----------------------------------------------------------------------------
+// start / status / wait / report / cleanup
+// ----------------------------------------------------------------------------
+
+function stamp() {
+  const now = new Date()
+  const pad = (value, size = 2) => String(value).padStart(size, '0')
+  return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
+}
+
+/** 开跑前的检查（detect 的阻断项 + 残留）。返回提示与探测结果——后者供 --mp-runtime 的能力校验 */
+async function checkBeforeStart(projectRoot, options) {
+  const detected = await detectProject(projectRoot, { python: options.python })
+  if (detected.blocking.length > 0) {
+    throw new Error(`项目还不具备开跑条件，先处理下面 ${detected.blocking.length} 项：\n- ${detected.blocking.join('\n- ')}`)
+  }
+  if (!detected.leftovers.empty && !options.force) {
+    throw new Error(`开跑前先清理残留——${describeLeftovers(detected.leftovers)}。执行 cleanup 后重试；确认那些进程、端口与本项目的测试无关，可以加 --force。`)
+  }
+  const hints = [...detected.warnings, ...detected.notes]
+  if (detected.channel === 'ts') {
+    if (options.grep.length > 0 && options.project.length === 0) {
+      hints.push('只给了 --grep：命中的用例只要落在 admin-config / minigram-config 里（标题多含「登录」），Playwright 会把它们依赖的 admin / minigram 整体拉进来，等于全量。只想跑子集请加 --project=admin 或 --project=minigram。')
+    }
+    if (options.project.length === 0 && options.grep.length === 0) {
+      hints.push('这一轮是全量：框架用例 500 条上下，机器空闲时 6 ~ 8 分钟。跑的期间同一台机器上不要再跑构建、单测或另一轮 E2E，否则界面用例会因等待超时而假失败。')
+    }
+  } else if (detected.channel === 'python') {
+    if ((options.stage != null && options.stage > 1) || options.only) {
+      hints.push('子集 / 续跑依赖 run_state.json 里的前置主数据（前几阶段建好的账号与实体）。换了测试环境时先清掉 run_state.json 或从头跑，否则用例会因缺前置数据失败。')
+    }
+    if (!options.stage && !options.only) {
+      hints.push('这一轮是全量（E2E_MODE=3 一气跑完）。跑的期间同一台机器上不要再跑构建、单测或另一轮 E2E。')
+    }
+  }
+  return { hints, detected }
+}
+
+/** compose 命令的两种形态：先 docker compose 插件，退回独立版 docker-compose。都不可用返回 null */
+async function resolveComposeRun() {
+  const plugin = await capture('docker', ['compose', 'version', '--short'], 15000)
+  if (plugin.ok) return async (args, timeoutMs) => capture('docker', ['compose', ...args], timeoutMs)
+  const standalone = await capture('docker-compose', ['version', '--short'], 15000)
+  if (standalone.ok) return async (args, timeoutMs) => capture('docker-compose', args, timeoutMs)
+  return null
+}
+
+/**
+ * Python 通道的 compose 接管（environment.md 的确认三点由技能在带 --compose 前问过）：
+ * 目标服务已在跑的不接管（是用户自己的实例，结束时不 stop）；只起没在跑的，cleanup 只 stop 本轮起的——
+ * 永不 down、永不 -v（down 会删掉该项目下用户自己的容器与网络）。
+ */
+async function composeTakeOver(root, options) {
+  const composeFile = findComposeFile(root)
+  if (!composeFile) {
+    throw new Error('--compose 需要项目根下有 compose 文件（compose.yaml / compose.yml / docker-compose.yaml / docker-compose.yml），没找到。自己起好依赖后去掉 --compose，或先写好 compose 文件。')
+  }
+  const runCompose = await resolveComposeRun()
+  if (!runCompose) {
+    throw new Error('--compose 需要 Docker Compose（docker compose 插件或独立版 docker-compose），都没探测到。装 Docker / Compose，或不带 --compose 自己起依赖。')
+  }
+  let targets = options.composeService
+    ? options.composeService.split(',').map(service => service.trim()).filter(Boolean)
+    : null
+  if (!targets) {
+    const config = await runCompose(['-f', composeFile, 'config', '--services'], 30000)
+    if (!config.ok) {
+      throw new Error(`读不出 compose 服务清单（${config.stderr || config.stdout || 'config --services 失败'}）：确认 compose 文件合法，或用 --compose-service 显式指定要起的服务。`)
+    }
+    targets = config.stdout.split(/\r?\n/).map(service => service.trim()).filter(Boolean)
+  }
+  if (targets.length === 0) throw new Error('compose 文件里没有定义任何服务。')
+  const ps = await runCompose(['-f', composeFile, 'ps', '--services', '--status', 'running'], 30000)
+  const running = ps.ok ? ps.stdout.split(/\r?\n/).map(service => service.trim()).filter(Boolean) : []
+  const startedServices = targets.filter(service => !running.includes(service))
+  const startedByRun = startedServices.length > 0
+  if (startedByRun) {
+    const up = await runCompose(['-f', composeFile, 'up', '-d', ...startedServices], 600_000)
+    if (!up.ok) {
+      throw new Error(`compose 起依赖失败（${up.stderr || up.stdout || 'up -d 失败'}）。首次可能要拉镜像：先手动执行拉镜像命令再重试，或按报错处理网络问题。`)
+    }
+  }
+  return { file: composeFile, services: targets, startedByRun, startedServices }
+}
+
+/** 选项按通道校验：两边的子集写法不同，给错了立刻说清（不能静默跑成全量）。
+ * info 是 detectProject 的结果（可选）：给了才校验 --mp-runtime 的四条——通道、底座能力、要微信但没装、没装又没显式选 H5 */
+export function validateOptionsForChannel(channel, options, info) {
+  if (options.mpRuntime != null && channel !== 'ts') {
+    throw new Error('--mp-runtime 只适用于 TS 底座（e2e/）的 start：Python 通道没有小程序运行时。')
+  }
+  if (channel === 'ts') {
+    if (options.mpRuntime != null && info && info.features?.mpRuntime !== true) {
+      throw new Error('底座版本不含微信小程序运行时：升级模板后可用（thirdnet-template-upgrade）。')
+    }
+    if (options.mpRuntime === 'wechat' && info?.prerequisites?.wechatDevtools?.state === 'not-installed') {
+      throw new Error(`微信开发者工具还没安装，跑不了微信运行时。去官方下载页安装并用微信扫码登录：${WECHAT_DEVTOOLS_DOWNLOAD_URL}（安装路径不是默认位置时把 cli 路径写进 e2e/.e2e-runtime/e2e.local.env 的 E2E_WECHAT_DEVTOOLS_CLI），或改用 --mp-runtime h5。`)
+    }
+    // ④ 没装开发者工具、又没显式选 H5：这一轮会跑到小程序，不能悄悄退到 H5——先问用户（装工具，还是这一轮改用 h5）。
+    // 本地配置指定 h5 视作长期确认；只跑后台子集（--project=admin）时这一轮不跑小程序，不拦
+    const project = options.project ?? []
+    const runsMinigram = project.length === 0 || project.includes('minigram')
+    if (
+      info?.prerequisites?.wechatDevtools?.state === 'not-installed'
+      && options.mpRuntime !== 'h5'
+      && info?.mpRuntime?.requested !== 'h5'
+      && runsMinigram
+    ) {
+      throw new Error(`微信开发者工具未安装：小程序工程默认跑微信运行时，不会悄悄退到 H5。先问用户：① 按 references/wechat-devtools.md 引导安装（下载页：${WECHAT_DEVTOOLS_DOWNLOAD_URL}），装好重新 detect 再跑；② 这一轮改用 --mp-runtime h5（用户主动提出或确认后）。`)
+    }
+    if (options.stage != null || options.only || options.compose || options.composeService || (options.env?.length > 0) || options.python) {
+      throw new Error('--stage / --only / --compose / --compose-service / --env / --python 是 Python 通道（testing/）的选项，TS 底座不认。TS 的子集用 --grep + --project。')
+    }
+    if (options.project?.some(name => name === 'admin-config' || name === 'minigram-config')) {
+      throw new Error('不要点名 admin-config / minigram-config：它们依赖 admin 与 minigram，依赖项目一律全量跑。只跑某几条请用 --grep 并写 --project=admin 或 --project=minigram。')
+    }
+  } else if (channel === 'python') {
+    if (options.grep?.length > 0 || options.project?.length > 0 || options.workers || options.withService) {
+      throw new Error('--grep / --project / --workers / --with-service 是 TS 底座（e2e/）的选项，Python 通道不认。子集用 --only 模块[,模块]，起始阶段用 --stage N。')
+    }
+    if (options.stage != null || options.only) {
+      const text = readText(inspectProject(options.projectRoot).python.runAll)
+      if (options.stage != null && !/E2E_START/.test(text)) {
+        throw new Error('这个 run_all.py 不认 E2E_START（不是本技能当前骨架生成的）：--stage 会被静默忽略、跑成全量，所以拒绝执行。先按骨架补运行器，或去掉 --stage。')
+      }
+      if (options.only && !/E2E_ONLY/.test(text)) {
+        throw new Error('这个 run_all.py 不认 E2E_ONLY（不是本技能当前骨架生成的）：--only 会被静默忽略、跑成全量，所以拒绝执行。先按骨架补运行器，或去掉 --only。')
+      }
+    }
+  } else {
+    throw new Error('这个项目没有可执行的测试通道（既没有 TS 底座 e2e/，也没有 Python 套件 testing/）。先用本技能生成或升级模板。')
+  }
+}
+
+/** 后台起一轮：派生进程、输出重定向到文件、登记 run.json，立即返回 */
+export async function startRun(projectRoot, options) {
+  const info = inspectProject(projectRoot)
+  validateOptionsForChannel(info.channel, options)
+  const { hints, detected } = await checkBeforeStart(projectRoot, options)
+  // --mp-runtime 的四条校验要探测结果（底座能力、开发者工具状态），detect 之后补做；
+  // 不做完整探测（那会启动开发者工具）——登录与端口由底座 up 的预检负责
+  validateOptionsForChannel(info.channel, options, detected)
+  const { paths, channel, suiteDir, python } = info
+  const runId = stamp()
+  const runDir = path.join(paths.runsDir, runId)
+  fs.mkdirSync(runDir, { recursive: true })
+  const logFile = path.join(runDir, 'output.log')
+  const output = fs.openSync(logFile, 'a')
+  let child
+  let run
+  if (channel === 'ts') {
+    const args = buildBaseArgs(options)
+    child = spawn(process.execPath, [paths.entry, 'run-isolated', ...args], {
+      cwd: paths.e2eDir,
+      detached: true,
+      stdio: ['ignore', output, output],
+      windowsHide: true,
+    })
+    run = {
+      runId,
+      pid: child.pid,
+      startedAt: new Date().toISOString(),
+      finishedAt: null,
+      channel: 'ts',
+      args,
+      logFile,
+      cwd: paths.e2eDir,
+    }
+  } else {
+    const interpreter = await resolvePythonInterpreter(suiteDir, options.python)
+    if (!interpreter) {
+      fs.closeSync(output)
+      throw new Error('没找到可用的 Python 解释器（试过 testing/.venv、python、python3、py -3）。装 Python 或用 --python 指定解释器路径。')
+    }
+    const envOverrides = { E2E_MODE: '3' }
+    if (options.stage != null) envOverrides.E2E_START = String(options.stage)
+    if (options.only) envOverrides.E2E_ONLY = options.only
+    for (const pair of options.env) {
+      const equals = pair.indexOf('=')
+      if (equals <= 0) {
+        fs.closeSync(output)
+        throw new Error(`--env 要 KEY=VALUE 形式，收到「${pair}」。`)
+      }
+      envOverrides[pair.slice(0, equals)] = pair.slice(equals + 1)
+    }
+    // Windows 下 Python 的 stdout 重定向到文件时默认走本地代码页（GBK），退出码行会被 UTF-8 读取打碎——
+    // 强制子进程用 UTF-8 输出（[run_all] 退出码行、findings/plan 都靠它）
+    const childEnv = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1', ...envOverrides }
+    const args = [...interpreter.args, python.runAll, ...options.passthrough]
+    child = spawn(interpreter.command, args, {
+      cwd: suiteDir,
+      detached: true,
+      stdio: ['ignore', output, output],
+      windowsHide: true,
+      env: childEnv,
+    })
+    run = {
+      runId,
+      pid: child.pid,
+      startedAt: new Date().toISOString(),
+      finishedAt: null,
+      channel: 'python',
+      interpreter: `${interpreter.command} ${interpreter.args.join(' ')}`.trim(),
+      compose: null,
+      envKeys: Object.keys(envOverrides),
+      args: [
+        ...(options.stage != null ? [`--stage ${options.stage}`] : []),
+        ...(options.only ? [`--only ${options.only}`] : []),
+        ...(options.compose ? ['--compose'] : []),
+        ...options.passthrough,
+      ],
+      logFile,
+      cwd: suiteDir,
+    }
+    if (options.compose) {
+      run.compose = await composeTakeOver(info.root, options)
+      hints.push(run.compose.startedByRun
+        ? `已用项目 compose 起依赖（${run.compose.startedServices.join('、')}）；cleanup 时会 stop 这些服务（不 down、不删数据卷）。`
+        : `compose 目标服务已在跑（${run.compose.services.join('、')}），不是本轮起的：结束时不 stop。`)
+    }
+  }
+  fs.writeFileSync(path.join(runDir, 'run.json'), `${JSON.stringify(run, null, 2)}\n`)
+  child.unref()
+  fs.closeSync(output)
+  return { run, hints }
+}
+
+/**
+ * 一键部署（给人工测试）：转调底座的 deploy——同步长命令（发布后端、构建小程序、打开开发者工具），
+ * stdio inherit 让底座的人读卡片原样到达终端。不产生 runId、不后台执行；环境保持运行、没有跑任何用例，
+ * 测完由 cleanup 收。info 是 detectProject 的结果（channel / e2eDir / features / prerequisites）。
+ */
+export async function deployProject(info, { mpRuntime = 'wechat', spawnImpl = spawn } = {}) {
+  if (info.channel !== 'ts') {
+    throw new Error('deploy 只支持 TS 底座（e2e/）：Python 通道与没有测试底座的项目没有一键部署。')
+  }
+  if (info.features?.mpRuntime !== true) {
+    throw new Error('底座版本不支持一键部署：升级模板后可用（thirdnet-template-upgrade）。')
+  }
+  if (mpRuntime === 'wechat' && info.prerequisites?.wechatDevtools?.state === 'not-installed') {
+    throw new Error(`微信开发者工具还没安装，一键部署打不开模拟器。去官方下载页安装并用微信扫码登录：${WECHAT_DEVTOOLS_DOWNLOAD_URL}，或改用 deploy --mp-runtime h5。`)
+  }
+  const code = await new Promise(resolve => {
+    let child
+    try {
+      child = spawnImpl(process.execPath, ['env/e2e-env.mjs', 'deploy', `--mp-runtime=${mpRuntime}`], {
+        cwd: info.e2eDir,
+        stdio: 'inherit',
+        windowsHide: true,
+      })
+    } catch {
+      return resolve(1)
+    }
+    child.on('error', () => resolve(1))
+    child.on('close', code => resolve(code ?? 1))
+  })
+  if (code === 0) {
+    process.stdout.write('一键部署完成：环境保持运行，没有执行任何用例。测完请执行 cleanup。\n')
+  }
+  return code
+}
+
+function pickRun(paths, runId) {
+  const runs = listRuns(paths.runsDir)
+  if (runs.length === 0) throw new Error(`「${paths.runsDir}」下没有任何轮次。先用 start 起一轮。`)
+  const run = runId ? runs.find(item => item.runId === runId) : runs.at(-1)
+  if (!run) throw new Error(`找不到轮次「${runId}」。已有的轮次：${runs.map(item => item.runId).join('、')}。`)
+  return run
+}
+
+/** 一轮的状态：在跑 / 已结束（含汇总、结果归集、结论）。TS 读 Playwright 报告，Python 读 findings/plan */
+export async function collectStatus(paths, run) {
+  if (isRunAlive(run)) {
+    const quietSeconds = Math.round(logAgeMs(run.logFile) / 1000)
+    return {
+      runId: run.runId,
+      state: 'running',
+      pid: run.pid,
+      startedAt: run.startedAt,
+      logFile: run.logFile,
+      ...(quietSeconds > 300 ? { note: `日志已经 ${Math.round(quietSeconds / 60)} 分钟没有新内容。环境可能卡住了：看日志尾部，必要时 cleanup。` } : {}),
+    }
+  }
+  const channel = run.channel ?? 'ts'
+  let finishedAt = run.finishedAt
+  try {
+    finishedAt ??= fs.statSync(run.logFile).mtime.toISOString()
+  } catch {
+    finishedAt = null
+  }
+  if (channel === 'python') {
+    const { exitCode } = parsePythonRunOutput(readOutput(run))
+    const findings = readRunFile(paths, run, path.join(paths.e2eDir, 'reports', 'findings.json'), 'findings.json', finishedAt)
+    const plan = readRunFile(paths, run, path.join(paths.e2eDir, 'reports', 'plan.json'), 'plan.json', finishedAt)
+    const results = summarizePythonResults(findings, plan, { rootDir: paths.e2eDir })
+    const passed = Object.values(results.projects).reduce((sum, entry) => sum + entry.passed, 0)
+    const failed = Object.values(results.projects).reduce((sum, entry) => sum + entry.failed, 0)
+    const summary = { passed, failed, skipped: 0, flaky: 0, didNotRun: results.notRunModules.length }
+    const verdict = judgeVerdict({ envExitCode: exitCode, summary })
+    return {
+      runId: run.runId,
+      state: 'finished',
+      channel: 'python',
+      startedAt: run.startedAt,
+      finishedAt,
+      args: run.args ?? [],
+      logFile: run.logFile,
+      verdict,
+      verdictNote: VERDICT_NOTE[verdict],
+      summary,
+      envExitCode: exitCode,
+      reportAvailable: results.total > 0,
+      htmlReport: null,
+      projects: results.projects,
+      failures: results.failures,
+      skipped: [],
+      notRunModules: results.notRunModules,
+      ...(results.total === 0 && plan && !results.moduleKnown ? { note: '这份套件的结果不带 module 字段（旧骨架生成），算不出「声明了但没跑到」的模块；只按退出码定结论。' } : {}),
+      meta: {
+        os: `${os.type()} ${os.arch()}`,
+        node: process.version,
+        interpreter: run.interpreter ?? null,
+        compose: run.compose ?? null,
+      },
+      logTail: verdict === 'error' ? stripAnsi(readOutput(run)).trim().split(/\r?\n/).slice(-15) : [],
+    }
+  }
+  const output = parseRunOutput(readOutput(run))
+  const sharedFresh = isWithinRun(paths.results, run, finishedAt)
+  const report = readRunFile(paths, run, paths.results, 'results.json', finishedAt)
+  const results = summarizeResults(report, { rootDir: paths.e2eDir })
+  const meta = readRunFile(paths, run, paths.meta, 'meta.json', finishedAt)
+  const { summary, envExitCode } = output
+  const verdict = judgeVerdict({ envExitCode, summary })
+  return {
+    runId: run.runId,
+    state: 'finished',
+    channel: 'ts',
+    startedAt: run.startedAt,
+    finishedAt,
+    args: run.args,
+    logFile: run.logFile,
+    verdict,
+    verdictNote: VERDICT_NOTE[verdict],
+    summary,
+    envExitCode,
+    reportAvailable: results.total > 0,
+    htmlReport: sharedFresh && fs.existsSync(paths.htmlReport) ? paths.htmlReport : null,
+    projects: results.projects,
+    failures: results.failures,
+    skipped: results.skipped,
+    meta,
+    logTail: verdict === 'error' ? stripAnsi(readOutput(run)).trim().split(/\r?\n/).slice(-15) : [],
+  }
+}
+
+export async function writeReport(paths, run, status) {
+  const { summary } = status
+  const ranSkips = status.skipped.filter(item => item.ran)
+  // 环境脚本没走到测试、也没有这一轮的结果文件：预检或起环境就失败了，没有结果可分级；
+  // 退出码不是 0/1（环境或用法错误）同样不分级——哪怕带着一份结果文件也不可信（两通道同判）
+  const abnormalExit = status.envExitCode !== null && status.envExitCode !== 0 && status.envExitCode !== 1
+  const risk = status.envExitCode === null && !status.reportAvailable
+    ? classifyRisk({ notRun: true })
+    : abnormalExit
+      ? classifyRisk({ abnormalExit: true })
+      : classifyRisk({
+        failures: Math.max(summary.failed, status.failures.length),
+        didNotRun: Math.max(summary.didNotRun, status.skipped.length - ranSkips.length),
+        unexplainedSkips: ranSkips.filter(item => !item.reason).length,
+        explainedSkips: ranSkips.filter(item => item.reason).length,
+      })
+  const markdown = renderResultsMarkdown({
+    run: { ...run, finishedAt: status.finishedAt },
+    output: { summary, envExitCode: status.envExitCode },
+    results: {
+      projects: status.projects,
+      failures: status.failures,
+      skipped: status.skipped,
+      notRunModules: status.notRunModules ?? [],
+    },
+    risk,
+    meta: status.meta,
+    channel: status.channel ?? 'ts',
+  })
+  const reportFile = path.join(paths.runsDir, run.runId, 'results.md')
+  fs.writeFileSync(reportFile, markdown)
+  return { reportFile, risk }
+}
+
+/** report 之后该做什么：三种结论各说各的，预检就失败的那一种要指出路；本轮跑在 H5 上时一律补一句记缺口 */
+export function nextStepOf(status) {
+  let text
+  if (status.verdict === 'green') {
+    text = '全绿。执行 cleanup 收尾，把结论写进报告（格式见 report-format.md）。'
+  } else if (status.verdict === 'error') {
+    if ((status.channel ?? 'ts') === 'python') {
+      text = status.reportAvailable
+        ? '测试跑过了，但退出码异常（不是 0/1）：看 logTail 定位（多半是收尾阶段或环境问题），处理后重新起一轮——结果已按不可信处理，不分级。'
+        : '这一轮没有跑到测试，不算一次有效的执行：退出码 2 多半是 playwright 没装（pip install playwright && playwright install chromium）或某个用例模块导入失败；看 logTail 定位，处理后重新 start。'
+    } else {
+      text = status.reportAvailable
+        ? '测试跑过了，但环境没有正常收尾：看 logTail 处理收尾阶段的报错，执行 cleanup，确认没有残留后再决定要不要重跑。'
+        : '这一轮没有跑到测试，不算一次有效的执行：看 logTail。报「端口被占用…约 1 分钟后释放」是上一轮的端口还在释放期，'
+          + '等约 1 分钟重新 start（不要用 --force）；别的报错先修环境再重新 start。'
+    }
+  } else {
+    text = '没有全绿。按 fix-loop.md 归因：产品问题回工作流修，用例问题改用例；改完先重跑受影响的子集，再跑全量。'
+  }
+  // 本轮实际跑在 H5 上（meta.json 的 mpRuntime 是权威值）：不管结论如何，报告都要写明运行时并记缺口
+  if (status.meta?.mpRuntime === 'h5') {
+    text += ' 本轮小程序用例在 H5 运行时上跑：报告的『范围与环境』写明运行时，『覆盖与缺口』记一条「未在产品的最终形态上验证小程序界面」，并写进交付说明的『未覆盖项与原因』。'
+  }
+  return text
+}
+
+export async function cleanupProject(projectRoot) {
+  const info = inspectProject(projectRoot)
+  const { paths } = info
+  if (info.channel === 'python') {
+    // Python 通道：只停本轮接管的 compose 服务（run.json 里 startedByRun 为真才停；stop 幂等，重复无害），
+    // 不碰底座的端口 / 容器 / 进程登记——那些是 TS 底座的概念。仍在跑的轮次只报告，不强杀。
+    const notes = []
+    const latest = listRuns(paths.runsDir).at(-1)
+    let composeStopped = []
+    if (latest?.compose?.startedByRun && latest.compose.file) {
+      const runCompose = await resolveComposeRun()
+      if (!runCompose) {
+        notes.push('compose 命令不可用，没法停本轮起的依赖服务；确认后手动 stop（不要 down）。')
+      } else {
+        const stop = await runCompose(['-f', latest.compose.file, 'stop', ...(latest.compose.startedServices ?? [])], 120_000)
+        if (!stop.ok) notes.push(`compose stop 失败（${stop.stderr || stop.stdout || '未知错误'}）：确认这些服务是否需要手动停。`)
+        else composeStopped = latest.compose.startedServices ?? []
+      }
+    }
+    const leftovers = await findLeftovers(paths, { channel: 'python' })
+    if (leftovers.runningRuns.length > 0) notes.push(`还有编排轮次在跑（${leftovers.runningRuns.join('、')}）：等它结束或确认卡死后手动结束进程，再确认无残留。`)
+    return {
+      downExitCode: 0,
+      composeStopped,
+      leftovers,
+      notes,
+      empty: leftovers.empty && composeStopped.length === 0,
+    }
+  }
+  if (!info.entryExists) {
+    throw new Error(`「${paths.e2eDir}」下没有 env/e2e-env.mjs，不是完整的测试底座，无法调用 env:down。请人工确认没有残留的测试进程与容器。`)
+  }
+  const down = spawnSync(process.execPath, [paths.entry, 'down'], { cwd: paths.e2eDir, stdio: 'inherit', windowsHide: true })
+  const external = Boolean(info.localEnv.E2E_PG_HOST || info.localEnv.E2E_REDIS_HOST)
+  const leftovers = await findLeftovers(paths, {
+    ports: resolvePorts(info.localEnv, { withMinigram: Boolean(info.layout.minigram) }),
+    composeProject: info.localEnv.E2E_COMPOSE_PROJECT || DEFAULT_COMPOSE_PROJECT,
+    external,
+  })
+  const notes = []
+  if (leftovers.containersUnknown && !external) notes.push('docker 命令不可用，没法确认底座的一次性容器是否已经销毁。')
+  if (leftovers.liveProcesses.length > 0) notes.push('env:down 已经执行，但底座登记的进程还活着：多半是别的套件目录起的，确认后手动结束。')
+  if (leftovers.ports.length > 0) notes.push('端口仍被占用：用 netstat -ano | findstr :<端口> 找到占用进程，确认与本项目无关后结束它；刚被正常关闭的连接约 1 分钟后自行释放。')
+  return { downExitCode: down.status ?? 1, leftovers, notes, empty: leftovers.empty }
+}
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+
+function emit(value) {
+  process.stdout.write(`${JSON.stringify(value, null, 2)}\n`)
+}
+
+function fail(error) {
+  process.stderr.write(`${stripAnsi(error?.message ?? String(error))}\n`)
+  process.exitCode = 2
+}
+
+// ----------------------------------------------------------------------------
+// 入口
+// ----------------------------------------------------------------------------
+
+export async function main(argv, { stdout = emit } = {}) {
+  // deploy 在 parseArgs 之前分流：它的 --mp-runtime 认 auto（按 wechat 处理），与 start 的取值校验不同
+  if ((argv[0] ?? '') === 'deploy') {
+    const deploy = parseDeployArgs(argv)
+    const detected = await detectProject(deploy.root)
+    // 不做 detect 阻断项前置：环境检查交给底座 deploy 自己的预检，老底座的「不支持一键部署」不会被别的阻断项盖住
+    const code = await deployProject(detected, { mpRuntime: deploy.mpRuntime })
+    process.exitCode = code
+    return { projectRoot: detected.projectRoot, e2eDir: detected.e2eDir, mpRuntime: deploy.mpRuntime, exitCode: code }
+  }
+  const options = parseArgs(argv)
+  if (options.command === 'detect') {
+    const detected = await detectProject(options.projectRoot, { python: options.python })
+    stdout(detected)
+    process.exitCode = detected.blocking.length > 0 ? 2 : 0
+    return detected
+  }
+  if (options.command === 'env') {
+    const done = envExternal(options)
+    stdout(done)
+    process.exitCode = 0
+    return done
+  }
+  const paths = inspectProject(options.projectRoot).paths
+  if (options.command === 'start') {
+    const { run, hints } = await startRun(options.projectRoot, options)
+    const started = {
+      ...run,
+      state: 'running',
+      hints,
+      next: `轮次已后台启动。用 wait --run-id ${run.runId} 等它结束（放进后台任务），结束后依次执行 report、cleanup。`,
+    }
+    stdout(started)
+    process.exitCode = 0
+    return started
+  }
+  if (options.command === 'cleanup') {
+    const cleaned = await cleanupProject(options.projectRoot)
+    stdout(cleaned)
+    process.exitCode = cleaned.downExitCode === 0 && cleaned.empty ? 0 : 1
+    return cleaned
+  }
+  const deadline = Date.now() + options.timeoutSec * 1000
+  // 轮次在进入循环前定下来：等待期间若有人又起了一轮，不能悄悄换成那一轮
+  const run = pickRun(paths, options.runId)
+  let status
+  for (;;) {
+    status = await collectStatus(paths, run)
+    if (status.state === 'finished' || options.command !== 'wait') break
+    if (Date.now() >= deadline) {
+      stdout({ ...status, waitedSeconds: Math.round(options.timeoutSec), next: '等满了 --timeout 这一轮还没结束：再执行一次 wait 继续等，不要重复 start。' })
+      process.exitCode = 3
+      return status
+    }
+    await sleep(Math.max(1, options.intervalSec) * 1000)
+  }
+  if (options.command === 'report') {
+    if (status.state === 'running') throw new Error(`轮次 ${run.runId} 还在跑，等它结束后再出报告。`)
+    const { reportFile, risk } = await writeReport(paths, run, status)
+    const reported = {
+      runId: run.runId,
+      reportFile,
+      verdict: status.verdict,
+      verdictNote: status.verdictNote,
+      summary: status.summary,
+      risk,
+      htmlReport: status.htmlReport,
+      failures: status.failures,
+      skipped: status.skipped,
+    logTail: status.logTail,
+    next: nextStepOf(status),
+  }
+    stdout(reported)
+    process.exitCode = status.verdict === 'green' ? 0 : 1
+    return reported
+  }
+  stdout(status)
+  process.exitCode = status.state === 'running' ? 3 : status.verdict === 'green' ? 0 : 1
+  return status
+}
+
+const invokedDirectly = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))
+if (invokedDirectly) {
+  main(process.argv.slice(2)).catch(fail)
+}

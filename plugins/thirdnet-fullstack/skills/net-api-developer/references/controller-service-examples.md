@@ -44,17 +44,17 @@ namespace {ProjectName}.Admin.APIService.Controllers.Manager
         }
 
         // ====== GET: 列表查询（分页 + 条件筛选） ======
-        [ProducesResponseType(typeof(PageListInfo<List<UserItemManagerMap>>), 200)]
+        [ProducesResponseType(typeof(PageListInfo<List<UserItemMap>>), 200)]
         [PermissionAuthorize("sys:user:list")]
         [HttpGet("list")]
-        public async Task<IActionResult> GetList([FromQuery] UserQueryManagerMap query)
+        public async Task<IActionResult> GetList([FromQuery] UserQueryMap query)
         {
             var result = await _sysUserService.GetList(query, CurrentUserId);
             return Ok(result);
         }
 
         // ====== GET: 详情查询 ======
-        [ProducesResponseType(typeof(UserDetailManagerMap), 200)]
+        [ProducesResponseType(typeof(UserDetailMap), 200)]
         [PermissionAuthorize("sys:user:query")]
         [HttpGet("{id}")]
         public async Task<IActionResult> GetById(long id)
@@ -68,7 +68,7 @@ namespace {ProjectName}.Admin.APIService.Controllers.Manager
         [PermissionAuthorize("sys:user:add")]
         [OperLog(Title = "用户管理", BusinessType = BusinessTypeEnum.Create)]
         [HttpPost("create")]
-        public async Task<IActionResult> Add([FromBody] UserCreateManagerMap dto)
+        public async Task<IActionResult> Add([FromBody] UserCreateMap dto)
         {
             await _sysUserService.Add(dto, CurrentUserId, CurrentUserName);
             return Ok();
@@ -79,7 +79,7 @@ namespace {ProjectName}.Admin.APIService.Controllers.Manager
         [PermissionAuthorize("sys:user:edit")]
         [OperLog(Title = "用户管理", BusinessType = BusinessTypeEnum.Update)]
         [HttpPost("update")]
-        public async Task<IActionResult> Update([FromBody] UserUpdateManagerMap dto)
+        public async Task<IActionResult> Update([FromBody] UserUpdateMap dto)
         {
             var result = await _sysUserService.Update(dto, CurrentUserId, CurrentUserName);
             return Ok(result);
@@ -111,7 +111,7 @@ namespace {ProjectName}.Admin.APIService.Controllers.Manager
         [ProducesResponseType(200)]
         [OperLog(Title = "用户管理", BusinessType = BusinessTypeEnum.Update)]
         [HttpPost("profile")]
-        public async Task<IActionResult> UpdateProfile([FromBody] UpdateProfileManagerMap dto)
+        public async Task<IActionResult> UpdateProfile([FromBody] UpdateProfileMap dto)
         {
             await _sysUserService.UpdateProfile(CurrentUserId, dto);
             return Ok();
@@ -122,7 +122,7 @@ namespace {ProjectName}.Admin.APIService.Controllers.Manager
         [PermissionAuthorize("sys:user:edit")]
         [OperLog(Title = "用户管理", BusinessType = BusinessTypeEnum.Update)]
         [HttpPost("{id}/roles")]
-        public async Task<IActionResult> AssignRoles(long id, [FromBody] AssignRolesManagerMap dto)
+        public async Task<IActionResult> AssignRoles(long id, [FromBody] AssignRolesMap dto)
         {
             await _sysUserService.AssignRoles(id, dto, CurrentUserId);
             return Ok();
@@ -143,7 +143,7 @@ namespace {ProjectName}.Admin.APIService.Controllers.Manager
 | 批量删除 | `delete-batch` | POST | List\<long\> (FromBody) | ✅ | ✅ |
 | 个人操作 | `profile` | POST | DTO (FromBody) | ❌ (仅需登录) | ✅ |
 
-> 表中 DTO 均带端段（如 `UserQueryManagerMap`），与本 Controller 所属端一致。
+> 表中 DTO 是系统模块的存量类，不带端段（`DTOs/System/`，如 `UserQueryMap`）；新模块的 DTO 带端段（`{Entity}{Action}{Endpoint}Map`），见 SKILL「命名约定」。
 
 ---
 
@@ -195,7 +195,7 @@ public class SysUserService
 ### 查询方法 — GetList
 
 ```csharp
-public async Task<PageListInfo<List<UserItemManagerMap>>> GetList(UserQueryManagerMap query, long currentUserId)
+public async Task<PageListInfo<List<UserItemMap>>> GetList(UserQueryMap query, long currentUserId)
 {
     await using var db = await _dbFactory.CreateDbContextAsync();
 
@@ -220,7 +220,7 @@ public async Task<PageListInfo<List<UserItemManagerMap>>> GetList(UserQueryManag
     // 数据范围过滤（基于当前用户的部门归属）
     var currentUser = await _userCache.GetUserInfo(currentUserId);
     if (currentUser == null)
-        return new PageListInfo<List<UserItemManagerMap>> { List = [], Total = 0, Index = query.page_index, Pages = 0 };
+        return new PageListInfo<List<UserItemMap>> { List = [], Total = 0, Index = query.page_index, Pages = 0 };
 
     var visibleDeptIds = await DeptFilterHelper.GetVisibleDeptIds(
         currentUser.dept_id, currentUser.include_sub_depts,
@@ -230,7 +230,7 @@ public async Task<PageListInfo<List<UserItemManagerMap>>> GetList(UserQueryManag
     // 分页 + 投影（绝不返回实体）
     var page = await queryable
         .OrderByDescending(u => u.created_time)
-        .Select(u => new UserItemManagerMap
+        .Select(u => new UserItemMap
         {
             id = u.id,
             user_name = u.user_name,
@@ -258,7 +258,7 @@ public async Task<PageListInfo<List<UserItemManagerMap>>> GetList(UserQueryManag
 ### 新增方法 — Add
 
 ```csharp
-public async Task<IdResult> Add(UserCreateManagerMap dto, long operatorId, string operatorName)
+public async Task<IdResult> Add(UserCreateMap dto, long operatorId, string operatorName)
 {
     _operatorContext.Initialize(operatorId);
     await using var db = await _dbFactory.CreateDbContextAsync();
@@ -323,7 +323,7 @@ public async Task<IdResult> Add(UserCreateManagerMap dto, long operatorId, strin
 ### 更新方法 — Update（含事务）
 
 ```csharp
-public async Task<IdResult> Update(UserUpdateManagerMap dto, long operatorId, string operatorName)
+public async Task<IdResult> Update(UserUpdateMap dto, long operatorId, string operatorName)
 {
     _operatorContext.Initialize(operatorId);
 

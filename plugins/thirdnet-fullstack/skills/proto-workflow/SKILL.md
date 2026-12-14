@@ -9,7 +9,7 @@ description: >
   以保证分支命名、双向合并纪律、不污染主干历史。
 license: MIT
 metadata:
-  version: "1.3.2"
+  version: "1.3.3"
   author: thirdnet
 ---
 # 原型驱动迭代 · SVN 原型分支同步编排
@@ -98,12 +98,14 @@ metadata:
 5. **时序纪律**：先同步（main→.Proto）再做原型；原型合并回 main（.Proto→main）后再做真实实现，不要并行。
 6. **DB schema 谨慎**：原型阶段一般不动数据库；合并回 main 后真实实现改 schema 时警惕冲突。
 7. **功能分支是选择性合并的单位（并行场景核心）**：`svn merge {repoPrefix}{Project}.Proto.{Feature}` 到 main（门 E）只带该功能；`.Proto` 不经手功能合并、保持基线纯净。这是 SVN 下实现「多个功能并行、选择性合并到主干」的唯一稳妥方式——靠物理分支隔离，而非靠人脑记 revision。
-8. **功能分支合并主干前必须先同步基线（门 F）**：xxx2 等活跃功能分支在走门 E 合并主干前，**必须先经门 F** 把含已落地功能（如 xxx1）的最新 `.Proto` 同步进来。否则共享脚手架（`src/router/index.ts` 路由表、`src/api/modules/index.ts` 工厂注册）必然冲突——两个功能都改过这些文件，而功能分支工作副本里没有已落地功能的版本。门 F 前应先经门 B 让 `.Proto` 基线新鲜（含 main 上已落地的真实实现）。
+8. **功能分支合并主干前必须先同步基线（门 F）**：功能 B 等活跃功能分支在走门 E 合并主干前，**必须先经门 F** 把含已落地功能（如功能 A）的最新 `.Proto` 同步进来。否则共享脚手架（`src/router/index.ts` 路由表、`src/api/modules/index.ts` 工厂注册）必然冲突——两个功能都改过这些文件，而功能分支工作副本里没有已落地功能的版本。门 F 前应先经门 B 让 `.Proto` 基线新鲜（含 main 上已落地的真实实现）。
 9. **功能分支可删除、`.Proto` 不可**：门 E 合并进 main 并验证后 `{Project}.Proto.{Feature}` 可删，避免分支堆积；`{Project}.Proto` 长期存在、跨迭代复用。
 
 ## 工作流：原型分支生命周期
 
 命令细节见 [svn-commands.md](references/svn-commands.md)；同步/合并预检与冲突处理清单见 [checklists.md](references/checklists.md)。**`svn commit` 由用户手动执行（技能不自动提交）；建分支 `svn copy` 经门 A（建 `.Proto`）/ 门 D（建 `.Proto.{Feature}`）由技能执行。**
+
+**每次 `svn merge` 之后的固定动作**（下文各步只写各自的提交命令，不再重复）：`svn status` 查冲突标记 `C`，`src/api/modules/**/*.ts` 工厂文件是热点 → 有冲突则**暂停**、列出文件、交人工解决，解决后再继续；无冲突则给出提交命令，由用户**手动执行**。
 
 > **两种迭代模式**：① **单功能迭代**（下文「首次」+「每次迭代」）——整个原型在一个 `.Proto` 上做完、整体合并回 main（门 C）；② **并行功能迭代**（下文「并行功能分支生命周期」）——多个功能各起 `.Proto.{Feature}` 分支并行原型、选择性合并到主干（门 D/E/F）。两种模式向后兼容，单功能场景沿用门 A/B/C 即可。
 
@@ -123,7 +125,7 @@ metadata:
 5. **合并预检**：`{wcMain}` 与 `{wcProto}` 两边 `svn status` 都已提交到最新；`.Proto` 上废弃实验代码已清理（同步是合并，脏代码会保留）。预检清单见 [checklists.md](references/checklists.md)。
 6. **确认门 B**：向用户确认「把 main（最新或指定 revision）合并进 `{Project}.Proto`」。
 7. **技能执行**（非提交）：`cd {wcProto} && svn merge {repoPrefix}{Project}`（最新 HEAD）或 `svn merge {repoPrefix}{Project}@{r_main}`（指定 revision）。
-8. **冲突检测**：`svn status` 检测冲突标记（`C`），预警 `src/api/modules/**/*.ts` 工厂文件。有冲突 → **暂停**、列文件、提示人工解决，解决后进入下一步；无冲突 → 直接进入下一步。**不自动提交**——给出命令 `svn commit -m "sync: 合并 main 进 {Project}.Proto"` 由用户手动执行。
+8. **冲突检测 + 用户手动提交**：按上方「每次 `svn merge` 之后的固定动作」处理；提交命令 `svn commit -m "sync: 合并 main 进 {Project}.Proto"`。
 
 **② 原型开发**——在 `{wcProto}` 上做 Mock 前端原型（委托 `frontend-workflow`+`api-typescript-spec`，`VITE_MOCK_ENABLED=true`）。**编码细节不在本技能范围**。
 
@@ -132,7 +134,7 @@ metadata:
 9. **合并预检**：两边 `svn status` 已提交到最新；`.Proto` 上废弃实验代码已清理（整体合并会带进 main）。
 10. **确认门 C**：向用户确认「把 `{Project}.Proto` 合并回 main」。
 11. **技能执行**（非提交）：`cd {wcMain} && svn merge {repoPrefix}{Project}.Proto`。
-12. **冲突检测**：`svn status` 检测冲突标记（`C`），预警工厂文件热点。有冲突 → **暂停**、提示人工解决；无冲突 → 进入下一步。**不自动提交**——给出命令 `svn commit -m "merge: 合并 {Project}.Proto 回 main"` 由用户手动执行。
+12. **冲突检测 + 用户手动提交**：按上方「每次 `svn merge` 之后的固定动作」处理；提交命令 `svn commit -m "merge: 合并 {Project}.Proto 回 main"`。
 
 **④ 真实开发**——在 main 上做真实功能开发（委托 `backend-workflow`+`api-typescript-spec`）。
 
@@ -161,7 +163,7 @@ metadata:
 5. **合并预检**：`{wcProtoFeat}`（A）与 `{wcMain}` 两边 `svn status` 已提交到最新；A 上废弃实验代码已清理。预检清单见 [checklists.md](references/checklists.md)。
 6. **确认门 E（功能 A）**：向用户确认「把 `{Project}.Proto.Alarm` 合并回 main（只带 Alarm、不带 Map）」。
 7. **技能执行**（非提交）：`cd {wcMain} && svn merge {repoPrefix}{Project}.Proto.Alarm`。
-8. **冲突检测**：`svn status` 检测冲突标记（`C`），预警工厂文件热点。有冲突 → **暂停**、提示人工解决；无冲突 → 进入下一步。**不自动提交**——给出命令 `svn commit -m "merge: 合并 {Project}.Proto.Alarm 回 main"` 由用户手动执行。
+8. **冲突检测 + 用户手动提交**：按上方「每次 `svn merge` 之后的固定动作」处理；提交命令 `svn commit -m "merge: 合并 {Project}.Proto.Alarm 回 main"`。
 
 **⑤ 真实开发（功能 A）**——在 main 上做 A 的真实功能开发（委托 `backend-workflow`+`api-typescript-spec`）。功能 B 仍在 `.Proto.Map` 分支上、**不被带入 main**。
 
@@ -170,7 +172,7 @@ metadata:
 9. **确认门 B**：先把 main（含 A 的原型 + 真实实现）同步进 `.Proto`：`cd {wcProto} && svn merge {repoPrefix}{Project}`，提交交用户手动。`.Proto` 重新镜像 main、仍是干净基线。
 10. **确认门 F（功能 B）**：向用户确认「把 `{Project}.Proto`（含已落地的 Alarm）合并进 `{Project}.Proto.Map`」。
 11. **技能执行**（非提交）：`cd {wcProtoFeat}(B) && svn merge {repoPrefix}{Project}.Proto`。
-12. **冲突检测**：`svn status` 检测冲突标记（`C`）。**门 F 高发共享脚手架冲突**（路由表、工厂注册——A、B 都改过），逐个文件人工解决。无冲突残留 → 进入下一步。**不自动提交**——给出命令 `svn commit -m "sync: 合并 {Project}.Proto 进 {Project}.Proto.Map"` 由用户手动执行。
+12. **冲突检测 + 用户手动提交**：按上方「每次 `svn merge` 之后的固定动作」处理；**门 F 高发共享脚手架冲突**（路由表、工厂注册——A、B 都改过），逐个文件人工解决；提交命令 `svn commit -m "sync: 合并 {Project}.Proto 进 {Project}.Proto.Map"`。
 
 > **纪律（关键）**：功能 B 在走下一步（门 E 合并主干）前，**必须先完成第 9-12 步**（门 B + 门 F）。跳过则 B 工作副本缺 A 的脚手架版本，门 E 必撞冲突。
 

@@ -1,5 +1,122 @@
 # Changelog
 
+## 3.7.1 - 2026-12-15
+
+**技能文档一致性修订**——全部是文档改动，编排器代码与单测不动。24 个技能全面排查后：修 2 处会让使用者出问题的契约冲突（详情接口类型、后端参考示例的类名）、6 处会让 `fullstack-review` 误判或让代理做错事的规则冲突、十余处措辞不一致，并把两份工作流里逐字重复的规则收进一份共享 reference。
+
+### Changed
+
+- **详情接口返回 `{Entity}Detail`**（前端契约补齐到模板现状：后端 `UserDetailMap` / `RoleDetailMap` / `ApiKeyDetailMap` / `ApiServiceDetailMap` / `AnnouncementDetailAppMap`，前端 web 的 `ApiKeyDetail` / `ApiServiceDetail` / `CacheKeyDetail` 与小程序的 `AnnouncementDetail`，两端已一致）：`api-typescript-spec` 的 DTO 命名行与 3.1–3.5 五段示例（`OrderDetail extends OrderItem`、接口契约、Real、Mock 实现、Mock 数据）；协调技能命名映射表加一行并删掉「前端详情接口 `getXxxDetail()` 同样返回 `{Entity}Item`」；`fullstack-review`（SKILL 与 `review-rules.md`）类型清单与映射加 Detail，「已知歧义与例外」加第 7 条（存量模块沿用已有类型、不为改名而改、不判错）；两个子代理的类型清单。
+- **后端参考示例的类名对齐真实文件**（`net-api-developer/references/controller-service-examples.md`）：示例声称取自模板的 `UserManagerController.cs`，却写成带端段的 `UserItemManagerMap` / `UserQueryManagerMap` / `UserDetailManagerMap` / `UserCreateManagerMap` / `UserUpdateManagerMap` / `UpdateProfileManagerMap` / `AssignRolesManagerMap`——真实文件用的是不带端段的系统模块存量 DTO（`DTOs/System/`）。13 处类名与表后说明已改；`agents/backend-developer.md` 的示例名换成模板里真实存在的类。
+- **外部技能调用名**：删掉「任意 `插件名:` 前缀均可」（`frontend-workflow`、`fullstack-review`、`agents/frontend-developer.md`），统一为「裸名或其所属插件的 `插件名:技能名` 前缀名；`thirdnet-fullstack:` 旧前缀已失效」——与协调技能「技能加载纪律」和 `hooks/skill-gate.mjs` 的判定一致。
+- **Admin 前端项目名固定 `web`**：`frontend-workflow` 的模板创建确认项删「项目名称」（对齐 `admin-template-setup` 的落点约束）。
+- **`fullstack-review` 规则对齐权威技能**（消除误判）：权限 + 操作日志一行改成三档（变更端点两特性齐全；仅需登录的自服务端点只带 `[OperLog]`、不挂 `[PermissionAuthorize]`；查询端点只带 `[PermissionAuthorize]`，返回敏感信息的查询端点另挂 `[OperLog]`）；「按钮无防抖」统一成「API 按钮缺 Loading + disabled；其他按钮无防抖 / 节流」（SKILL 两处、`report-format.md` 两处）；「已扩展第 3 个 Stop Hook」改成「Stop 收尾检查器的第 3 道门（审查门）」。
+- **design-apple 的 Admin 例外**：模板既有类（`.page-container` 的边框与阴影、`el-table` 的 `border stripe`、`.page-title` 18px）以模板为准，Don'ts 只约束从零搭建的页面（SKILL 两处、`admin-template-setup` CRUD 一句、`fullstack-review`「已知歧义与例外」第 8 条）。
+- **`thirdnet-doc-generator` 内部矛盾**：Step 4 的「能从代码确定的直接填」限定为数据库表结构文档与自定义文档，其余四类只填业务语言表述；Playwright MCP 删「会话内已启用」。
+- **措辞与边界**：「知识入口唯一」补外部技能那句（`backend-workflow`）；「每个 .cs 文件只定义一个类型」三处统一为「一个顶级类型（class / enum / interface / record；EF 生成的 Designer / ModelSnapshot 除外）」；创建 Admin / Service 的路由表拆两行；分页结果写明 `PageListInfo<List<T>>`；`frontend-design` 路由限定为非模板页面 / C 端营销页（路由表与检查清单）；全量耗时三处统一为「约 6 ~ 8 分钟」；`net-microservice-generator` 补「接受 `X-API-Key` 的 Service 须自行注册 `IApiKeyValidator`」；协调技能「任一插件…另一插件」改「任一技能…另一端的技能」；`proto-workflow` 的 `xxx1` / `xxx2` 换成功能 A / 功能 B；`thirdnet-digital-twin` 的「主出入口」统一为「出入口」。
+- **去重**：新建 `skills/thirdnet-fullstack/references/shared-workflow-rules.md`——行为准则 4 条、澄清规则通用部分、测试阶段委派、交付前审查段，两份工作流各改成一行指向（链接目标由 `check-layout.mjs` 校验）；能力目录的缓存域 key / TTL 明细删掉、指向 `net-cache-use`「Admin 缓存域参考」，目录定位由「单一事实来源」改为「索引」；`thirdnet-template-upgrade` 报告承接点长段压成一句、删「默认行为」空壳节、心智模型三段分流压成一条；`proto-workflow` 把「每次 `svn merge` 之后的固定动作」定义一次、四处步骤各压成一行；`vue-enum-dict` 概览表并入前后端速查对照表；`design-apple` 四份 reference 的重复抬头删除、§1 视觉主题只留两条；`e2e-testing` 的 `case-design.md` 缺口举例改为指向 `report-format.md`。
+- **赘述**：协调技能开头两段同义合并、「测试体系」一条压成一句、两行 e2e 路由并成一行、控制器数量段只留「Admin 模板模块对照表」一处；`backend-workflow` 配置口径段压成一句指向 `project-creation.md`（并删掉与上一行重复的那条提示）；`frontend-workflow` 的 AskUserQuestion 说明块删除。
+- **过期说法规则**（`scripts/check-layout-rules.mjs`）：`STALE_CLAIM_RULES` 加两条防回归——外部技能「任意 `插件名:` 前缀」、详情接口「`getXxxDetail()` 返回 Item」命中即报（豁免写明历史 / 改判 / 不要 / 禁止的行）；`check-layout.test.mjs` 按现有做法加纯规则例（27 → 28），并把「删掉被链接的参考文件」变异例的期望条数从 3 改成 4（backend-workflow 多了一条指向 `project-creation.md` 的链接）。
+
+### 测试
+
+- `node scripts/check-layout.mjs` 全绿：24 个技能、五处 3.7.1 一致、180 条链接目标存在、过期说法 117 份文档 0 命中。
+- `node --test scripts/check-layout.test.mjs`：27 → 28 通过。
+- `node --test plugins/thirdnet-fullstack/hooks/skill-gate.test.mjs`：60 通过（不受本版影响，复跑确认）。
+- `node --test plugins/thirdnet-fullstack/skills/e2e-testing/scripts/e2e-orchestrator.test.mjs`：60 通过（不受本版影响，复跑确认）。
+
+### 版本同步
+
+- `plugin.json` / marketplace 条目 / 协调技能 frontmatter / 插件 README / 仓库根 `CLAUDE.md`：**3.7.1**；marketplace 顶层 `metadata.version`：0.100.0 → 0.101.0（插件 README 与根 README 的两处引用同步）；根 `README.md` 的插件版本行与 `thirdnet-template-upgrade` 技能版本行同步。
+- 技能版本（改到内容的 16 个各升一档）：`api-typescript-spec` 2.7.4 → 2.7.5、`fullstack-review` 1.8.3 → 1.8.4、`frontend-workflow` 2.11.3 → 2.11.4、`backend-workflow` 1.8.3 → 1.8.4、`net-api-developer` 1.6.2 → 1.6.3、`net-efcore-developer` 1.3.1 → 1.3.2、`design-apple` 1.1.2 → 1.1.3、`admin-template-setup` 1.6.3 → 1.6.4、`thirdnet-doc-generator` 1.7.4 → 1.7.5、`e2e-testing` 1.1.0 → 1.1.1、`thirdnet-template-upgrade` 0.13.1 → 0.13.2、`proto-workflow` 1.3.2 → 1.3.3、`net-microservice-generator` 1.3.0 → 1.3.1、`thirdnet-digital-twin` 2.33.2 → 2.33.3、`vue-enum-dict` 1.1.3 → 1.1.4（协调技能 `thirdnet-fullstack` 随插件 3.7.1）。
+
+## 3.7.0 - 2026-12-14
+
+**e2e-testing 支持微信小程序运行时（技能侧）**。能力与检测都在测试底座（框架仓 `e2e-tests/`，随 Admin 模板下发为项目的 `e2e/`），技能只编排：编排器经底座契约命令（`mp-doctor --quick --json`、`deploy`、`--mp-runtime`）拿状态、传参、转出结果；`detect` 保持只读、零副作用（quick 档不启动开发者工具）。小程序用例的运行时可选、默认微信——产品的最终形态是小程序，H5 只作界面演示；小程序工程默认跑微信运行时，没装开发者工具时先问用户（装工具，还是这一轮改用 H5），用户主动提出或确认才换 H5——`start` 在没装且没显式选 H5 时以退出码 2 拒绝，不悄悄降级（底座 `auto` 只在「没安装」时退 H5 并在输出开头与结尾各打一行提示，技能这一侧不靠这个退路）。依据框架仓设计 `2026-12-14-mp-weixin-devtools-e2e-design.md` §5.9；与 §5.9 的「没安装只记 note——H5 运行时的常规一轮照常可跑」不同，本版在技能侧拦下（框架仓文档不改，两边口径暂不一致）。套件侧（§5.1 ~ 5.8）由框架仓另行实施，本版不含。
+
+### Added
+
+- **编排器 `detect` 输出微信运行时三项**（`skills/e2e-testing/scripts/e2e-orchestrator.mjs`）：`features.mpRuntime`、`prerequisites.wechatDevtools`（与 `docker` 并列）、`mpRuntime`（requested / effective）。能力判定按契约读底座 `package.json`：`mp:doctor` 与 `deploy` 两个脚本**都是字符串**才算带——半升级（只有 `mp:doctor`）判为不带并提示升级模板，而不是调到不存在的命令。能力为真且项目有小程序前端时，在 `e2e` 目录下执行 `mp-doctor --quick --json`（无副作用、退出码 0）并原样透传 `devtools` 四字段（state / cliPath / hint / downloadUrl）与 `mpRuntime`；探测失败或输出形状不对落 `state: error` 并记 note，不猜。新纯函数 `describeMpRuntime`（四态：能力缺失 / 无小程序前端不算缺口 / 探测失败 / 正常透传）；`capture` 加可选 `cwd`。没有小程序前端的项目不提示升级模板（能力仍如实为 `false`）；老底座那条 note 补一句：没升级之前小程序用例只能在 H5 上跑，先问用户这一轮怎么跑。开发者工具未安装时记一条 note（本地配置指定 `h5` 时不记——视作长期确认）：小程序工程默认跑微信运行时，不会悄悄退到 H5，先问用户（引导安装，还是这一轮改用 `--mp-runtime h5`）；用 H5 跑的轮次报告须写明运行时并记缺口。
+- **`start --mp-runtime wechat|h5`**：只认「选项 + 值」两段写法（`--mp-runtime=wechat` 是底座脚本的形态，编排器按无法识别的参数报出）；两种写法（`--mp-runtime h5` / `--mp-runtime=h5`）写在 `--` 之后都报用法错误并指出「要放在 -- 之前」（那是透传给 Playwright 的位置）。四条校验（`validateOptionsForChannel` 加可选 `info` 入参，`startRun` 在 detect 之后补做）：只适用于 TS 通道；底座不带该能力 → 「底座版本不含微信小程序运行时：升级模板后可用」；要微信但 quick 探测为 `not-installed` → 附下载页与「或改用 --mp-runtime h5」；没装开发者工具、又没显式选 H5（本地配置也不是 `h5`）且这一轮会跑到小程序（没写 `--project`，或写了 `--project=minigram`）→ 拒绝并要求先问用户：装工具，还是这一轮改用 `--mp-runtime h5`（只跑后台子集 `--project=admin` 不拦）。编排器不做完整探测（那会启动开发者工具主进程）——登录与端口由底座 `up` 预检负责，`not-logged-in` / `port-disabled` 的中文引导经 `output.log` 原样保留。`buildBaseArgs` 把 `--mp-runtime=<值>` 放在透传参数之前。
+- **`deploy` 一键部署子命令**：`parseDeployArgs`（缺省 `wechat`，`auto` 按 `wechat` 处理，其它值报中文用法错误）；`deployProject` 只支持 TS 底座，转调底座 `node env/e2e-env.mjs deploy --mp-runtime=<值>`（`stdio: 'inherit'`，同步长命令——发布后端、构建小程序、打开开发者工具都在前台走完），人读卡片原样到达终端，退出码原样返回。老底座（没有 `deploy` 脚本）→ 抛「底座版本不支持一键部署：升级模板后可用」，**不去调 `env:up` 凑合**；`not-installed` → 抛错附下载页与「或改用 deploy --mp-runtime h5」。成功（退出码 0）后打印「一键部署完成：环境保持运行，没有执行任何用例。测完请执行 cleanup。」——一键部署不是跑测试。`main` 在通用参数解析之前分流 `deploy`（`start` 的取值校验不认 `auto`），不做 detect 阻断项前置——环境检查交给底座 `deploy` 自己的预检，老底座的『不支持一键部署』不会被别的阻断项盖住。
+- **新参考文档 `references/wechat-devtools.md`**：八节——为什么默认微信与不许悄悄降级、一次性准备三步（下载 → 扫码登录 → 开服务端口；非默认安装路径写 `E2E_WECHAT_DEVTOOLS_CLI`）、六种状态 → 引导话术表、引导流程（用户点名要在微信开发者工具里测或要一键部署才走：detect → 引导安装 → 重新探测 → 问「自动跑还是一键部署」；普通一轮不走这条，没装时按状态表先问用户）、一键部署后要转述的卡片四样与人工测微信登录的配置（`E2E_MP_APPID`）、耗时与并发预期（微信下小程序用例串行、`deploy` 是同步命令）、微信下失败现场位置、仍只能真机人工的两项（微信一键登录、手机号授权）。
+- **SKILL.md 加要点**（1.0.0 → 1.1.0）：description 触发词（在微信开发者工具里跑小程序 / 一键部署小程序测试环境 / 微信开发者工具没装）；工作流总览点明两个运行时、默认微信；阶段 0 表加三行（能力缺失 / `not-installed` 引导 / 点名微信走引导流程）；阶段 1、阶段 3、速查表、参考索引、输出形态各补一处；正文新增 12 行，细节全在参考文档。`evals/evals.json` 追加第 9 例（没装开发者工具的引导路径）。阶段 0 表三行与阶段 3 注释按「默认微信、没装先问用户、确认才换 H5」定稿，评测用例加到 10 条。
+
+### Changed
+
+- **报告格式写明运行时**（`references/report-format.md`）：「范围与环境」加必填项——小程序用例的运行时（`wechat` / `h5` / 无小程序，取自 `e2e/.e2e-runtime/meta/meta.json` 的 `mpRuntime`），底座退到 H5 的两行提示原样带上；「风险分级与阻断结论」加一条——运行时是 `h5` 时「未在产品的最终形态上验证小程序界面」记为缺口，写进交付说明的「未覆盖项与原因」，不管结果是否全绿。编排器同步把运行时带出来——结果附录的环境表多一行「小程序运行时」（`meta.json` 记了才有），`report` 的 `next` 在运行时为 `h5` 时提醒记进未覆盖项。
+- **业务用例的写法补小程序骨架**（`references/case-design.md`）：第 5 节尾新增「小程序业务用例骨架」（spec 与页面对象两段骨架 + `MpRuntime` 操作清单，注明以底座 `minigram/runtime/types.ts` 为准）；「写法约定」加小程序四条（只写一份、新操作加到 `MpRuntime` 并同时实现两端、仅微信功能用 `wechatOnly(mp, '<原因>')` 声明、页面对象放 `business/pages/minigram/`）；「先定范围」小程序行补「运行时可选、默认微信」。`scripts/skeleton-typecheck.mjs` 的检查范围随之扩到小程序骨架（临时目录清理扩 `business/pages/minigram` / `business/minigram`）——对真实底座的类型检查待底座就绪，见「未验证」。
+- **其它技能的最小同步**：协调技能「测试阶段」、`frontend-workflow` / `backend-workflow` 的测试阶段行各加一句「小程序工程默认跑微信运行时；没装微信开发者工具时先问用户（按 `thirdnet-fullstack:e2e-testing` 引导安装，或这一轮改用 `--mp-runtime h5`），用户主动提出或确认后才用 H5」；`uniapp-template-setup` 前置条件的「微信开发者工具」行补 E2E 一句（默认是底座 `auto`，不是 `--mp-runtime wechat`）；`frontend-workflow/references/e2e-test-index.md` 去掉「小程序 H5」的说法（`minigram/` 行与四个项目行改为「运行时可选、默认微信」）。
+- **过期说法规则**（`scripts/check-layout-rules.mjs`）：`STALE_CLAIM_RULES` 加一条——「小程序用例（界面用例）只/仅跑（在）H5」与「微信运行时自动化不做/不采用」命中即报（豁免写明 CHANGELOG / 原口径 / 改判 / 历史的行）；`check-layout.test.mjs` 按现有做法加纯规则例与仓库副本变异例。
+
+### 测试
+
+- `node --test plugins/thirdnet-fullstack/skills/e2e-testing/scripts/e2e-orchestrator.test.mjs`：45 → 60 通过（`describeMpRuntime` 四态与「没装先问」note + `detectProject` 能力判定与探测桩、`--mp-runtime` 解析 / 校验 / 透传、没装且没显式选 H5 的拒绝、`parseDeployArgs` + `deployProject` 注入 `spawnImpl` 全路径、`main deploy` 不被阻断项盖住、结果附录与 `next` 带出运行时）。
+- `node --test scripts/check-layout.test.mjs`：25 → 27 通过。
+- `node --test plugins/thirdnet-fullstack/hooks/skill-gate.test.mjs`：60 通过（不受本版影响，复跑确认）。
+- `node scripts/check-layout.mjs` 全绿：24 个技能、五处 3.7.0 一致、链接目标存在、过期说法 116 份文档 0 命中。
+
+### 未验证
+
+- 小程序业务用例骨架对真实底座的类型检查（`skeleton-typecheck.mjs`）——待框架仓测试底座完成套件侧升级（`minigram/runtime/types.ts`、`mp` 夹具就绪）后执行；`wechatOnly` 与 `MpRuntime` 操作清单同样以届时底座实际接口为准。
+- 干净会话实测（设计 §5.9 验收）——同上，另需本机安装并登录微信开发者工具后按「引导流程」与「一键部署」各走一遍。
+
+### 版本同步
+
+- `plugin.json` / marketplace 条目 / 协调技能 frontmatter / 插件 README / 仓库根 `CLAUDE.md`：**3.7.0**；marketplace 顶层 `metadata.version`：0.99.0 → 0.100.0。
+- 技能版本：`e2e-testing` 1.0.0 → 1.1.0；改到内容各升一档——`frontend-workflow` 2.11.3、`backend-workflow` 1.8.3、`uniapp-template-setup` 1.2.1。
+- 编排器 `VERSION`：0.2.0 → 0.3.0。
+
+## 3.6.0 - 2026-12-14
+
+测试技能合并：`test-automation` 与 `e2e-test-generator` 并为统一的 **`e2e-testing`**（技能 1.0.0，编排器 0.1.0 → 0.2.0）。12-12 交接文档的原始需求是「新增**一个**自动化测试的 skill……也可以单独使用，针对老项目……后端组件通过本地 docker 部署」，当时的决策 D3 把 Python 通道留成了独立技能，造成两个测试入口；本版并回一个入口。两条通道（ThirdNet TS 底座 / 非 ThirdNet Python 套件）共用「探测 → 环境 → 补用例 → 执行 → 报告 → 修复闭环」，报告格式、风险分级、修复闭环同一套标准；**环境 Docker 优先**——Docker 不可用时按三态（没装 / 没启动 / 超时）引导安装，或改配外部测试组件。
+
+### Added
+
+- **编排器支持 Python 通道**（`channel=python`，`skills/e2e-testing/scripts/e2e-orchestrator.mjs`）：探测（解释器按 `testing/.venv` → `python` → `python3` → `py -3`，`--python` 可指定；`import playwright.sync_api` 探活；`run_all.py` 契约检查——缺 `[run_all] 退出码：N` 行阻断、不认 `E2E_START` / `E2E_ONLY` 时拒绝 `--stage` / `--only`）；后台执行（环境固定 `E2E_MODE=3`，并强制 `PYTHONIOENCODING=utf-8` / `PYTHONUTF8=1`——Windows 下 Python 的 stdout 重定向默认走本地代码页 GBK，退出码行会被 UTF-8 读取打碎，实跑抓出；`--stage` / `--only` / `--compose` / `--env KEY=VALUE` / `--python`）；报告（读 `reports/findings.json` + `reports/plan.json`，新纯函数 `summarizePythonResults` 按阶段归集成与 TS 相同结构，「项目」维变「阶段」维、未执行按模块计）；`cleanup` 只停本轮接管的 compose 服务（`run.json` 记 `startedByRun`），**永不 `down`、永不 `-v`**。选项按通道校验：TS 与 Python 的子集写法互不认，给错报用法错误而不是静默跑成全量。
+- **`env external` 子命令**：用户提供了测试专用的 PostgreSQL 与 Redis 时由编排器代写 `e2e/.e2e-runtime/e2e.local.env`——两组必须都给（底座见任一 `*_HOST` 即整体进入外部模式，缺的一组会落回本机默认地址）；拒绝换行 / 首尾空白 / 首尾引号（与底座解析行为不一致的写法）；文件已存在时拒绝，`--force` 先备份再只覆盖给定的键（`mergeLocalEnvLines` 保留注释与其它键）；写入前 `git check-ignore` 确认会被忽略（没装依赖时拒绝，先 `npm install`）；输出密码打码。配套纯函数 `renderLocalEnv`。
+- **Docker 三态与外部模式前置校验**：`describeDockerProblem` 按 capture 结果区分 not-installed（ENOENT）/ daemon-down（非零退出）/ timeout，阻断文案各给各的路（装 Docker 的平台指引，或 `env external`）；`externalModeProblem` 在 `detect` 就拦「只给一组 HOST、库名不是 `thirdnet_e2e`、Redis 库号越界、端口非法」（底座要到 `env:up` 才拒，那时排查更绕）；`overlayProcessEnv` 把进程环境里的 `E2E_*` 叠加进本地文件值（底座优先级是「文件 < 进程环境」，编排器原先只读文件，shell 里 export 过变量时两边会不一致）。
+- **新参考文档**：`references/environment.md`（两条通道的环境决策树、外部组件要求、compose 接管三点确认、底座只隔离 PG/Redis 的边界）；`references/python-bootstrap.md`（Python 首次生成四步、迭代补用例、变体选择、骨架正确落点）。
+- **Python 骨架非交互化**（`assets/lib-skeletons/run_all.py.tpl`）：读 `E2E_MODE` / `E2E_START` / `E2E_ONLY`（接口沿用 `ThirdNet.AI.Harness` 真实项目已有的非交互参数，现成套件不用改即可被调度）；开跑前写 `reports/plan.json`（编排器判「声明了但没跑到」的依据）；每条结果带 `module`；结尾打印 `[run_all] 退出码：N`（与 TS 底座同一约定）；顶层异常打印 traceback 后以退出码 2 结束；`harness.py` 做加法（attach 记录页面、失败尽力截图进 `rec["artifacts"]`）；新增 `assets/testing.gitignore`（`.e2e-runtime/`、`artifacts/`、`__pycache__/`、`.venv/`、`run_state.json` 不入库，`reports/` 入库）。
+- **单测**：`e2e-orchestrator.test.mjs` 23 → 45 例（Docker 三态、外部模式校验、env 文件渲染与合并、进程环境叠加、`summarizePythonResults`、`parsePythonRunOutput`、`classifyRisk` 异常退出、compose 文件识别、解释器探测、按通道选项校验、Python 轮次 `collectStatus` + `writeReport` 端到端含异常退出不分级）；新 `scripts/skeleton-python.test.py`（标准库 unittest，4 例：非交互运行 / `plan.json` / `module` 字段 / 退出码行 / 全骨架临时副本 `py_compile`；注入假 playwright 与假登录驱动，由 Node 侧包装调用，无 Python 时跳过）。
+
+### Changed
+
+- **统一入口与路由**：全仓 `thirdnet-fullstack:test-automation` / `e2e-test-generator` → `thirdnet-fullstack:e2e-testing`（协调技能、两个工作流、`e2e-test-index.md`、`fullstack-review`、`thirdnet-doc-generator`、两个子代理定义、Stop 测试门提示词），删掉「两条通道不要混用」「不要调 e2e-test-generator」类提醒。Stop 测试门的 Python 通道报告路径改为 `<套件目录>/.e2e-runtime/orchestrator/<轮次>/`（保留手动直接跑套件时的 `testing/reports/TEST_REPORT.md` 兜底，避免卡死老项目）；`skill-gate.test.mjs` 断言同步并钉住旧名不再出现。
+- **异常退出不分级（两通道共用修正）**：`classifyRisk` 加 `abnormalExit`——退出码缺失或不是 0/1 时一律「未分级」，哪怕带着一份时间窗内的结果文件（原先只有「无退出码且无报告」才不分级；Python 套件退出码 2 / 进程被杀 / 模块导入失败时可能带着旧的 `findings.json`，会被误分级）。
+- **`renderResultsMarkdown` 通道参数**：Python 通道「按项目」变「按阶段」、环境节显示解释器与 compose 接管情况、未执行按模块列出、无 HTML 报告；`nextStepOf` 按通道给排障路；`results.md` 落款、`USAGE`、文件头改通道中性。
+- **骨架落点修正**：`state.py` / `data_factory.py` 的正确落点是 `lib/`（`harness.py` 里 `from lib import state`）——旧文档写成套件根，照抄会 `ImportError`，由新 Python 单测抓出；`architecture.md`、`python-bootstrap.md`、`README.md.tpl` 同步并注明旧落点作废。
+- **`README.md.tpl` 重写**：`TEST_MODULES`（实际是 `STAGES`）、`artifacts/findings.json`（实际在 `reports/`）、「生成阶段只跑 py_compile」（与活校准门矛盾）三处与骨架对不上的事实改正，补编排器命令、三个环境变量、`plan.json`、`.gitignore` 说明。
+- `evals/evals.json`：`skill_name` 改名；原 4 条按新流程改期望；新增 4 条（ThirdNet 项目跑回归、Docker 没装、非 ThirdNet 项目带 compose、给 `testing/` 项目补用例）。
+
+### 文档与断言
+
+- **仓库级文档**：根 `CLAUDE.md`（计数 25 → 24、「测试（2）」并成「测试（1）」、常用命令与脚本路径改 `e2e-testing`）；根 `README.md`（插件版本行、计数明细「2 测试」→「1 测试」）；`全栈开发手册.md`（计数、4.4 两个测试技能两行并一行并补 Python 通道与外部组件说明、3.4.3 的技能名、更新日志加 V2.7 行）；插件 `README.md`（版本、计数、测试节并一行、Stop 描述）。
+- **清单**：`plugin.json` / `marketplace.json` 条目 description（「测试编排 / E2E 测试」并为「E2E 测试」，「等 25 个自有技能」→ 24）；技能目录改名后 frontmatter `name: e2e-testing` 等于目录名。
+- **发版断言**：`scripts/check-layout-rules.mjs` 的 `STALE_CLAIM_RULES` 加一条——旧技能名 `test-automation` / `e2e-test-generator` 命中即报（豁免更新日志的日期行，V2.4 历史行保留原文）；`scripts/check-layout.test.mjs` 补命中与豁免用例，自有技能计数的变异测试改为反向（24 → 25）。
+
+### 测试
+
+- `node --test plugins/thirdnet-fullstack/skills/e2e-testing/scripts/e2e-orchestrator.test.mjs`：45 通过（23 旧 + 22 新）。
+- `node --test plugins/thirdnet-fullstack/hooks/skill-gate.test.mjs`：60 通过。
+- `node --test scripts/check-layout.test.mjs`：25 通过。
+- `python plugins/thirdnet-fullstack/skills/e2e-testing/scripts/skeleton-python.test.py`：4 通过。
+- `node scripts/check-layout.mjs` 全绿：24 个技能、五处 3.6.0 一致、167 条链接、过期说法 115 份文档 0 命中。
+- 本机实跑：见「未验证」外的实跑记录——`detect` 对带 `e2e/` 的项目返回 `channel=ts` 且 Docker 三态正确、对带 `testing/` 的目录返回 `channel=python` 并逐条报契约缺口；`env external` 在临时目录演练全部拒绝路径与 `--force` 备份合并、打码（假凭据，不落真实项目）。
+
+### 未验证
+
+- 外部模式（`env external` 配好后）真跑一轮 ThirdNet 项目——需要测试专用的 PostgreSQL 与 Redis。
+- Python 通道 `--compose` 接管真跑一轮——需要同时带 compose 与 `testing/` 的真实项目；`ThirdNet.AI.Harness` 是候选，但其运行器每个模块是 `mod.CASES` 列表，与插件骨架的单用例 `ID/NAME/run` 契约不同，兼容性只能真跑确认（编排器对它的「声明了但没跑到」按「未知」处理，不会误报）。
+- 合并后的技能经插件加载后的触发与路由：需在新会话里用「跑一下 e2e」「给这个项目生成 E2E 测试」「Docker 没装」各走一遍。
+- Stop 测试门在真实收尾流程中的表现（prompt 型钩子本就仅 Claude Code 生效）。
+
+### 版本同步
+
+- `plugin.json` / marketplace 条目 / 协调技能 frontmatter / 插件 README / 仓库根 `CLAUDE.md`：**3.6.0**；marketplace 顶层 `metadata.version`：0.98.0 → 0.99.0。
+- 技能版本：`e2e-testing` 1.0.0（新立）；改到内容的各升一档——`backend-workflow` 1.8.2、`frontend-workflow` 2.11.2、`fullstack-review` 1.8.3、`thirdnet-doc-generator` 1.7.4。
+- **改名须知**：更新插件后旧技能名（`test-automation` / `e2e-test-generator`）不再可用；按技能名配置的权限、自定义命令或个人指令需改成 `thirdnet-fullstack:e2e-testing`。凭据经 `env external` 命令行传入会留在会话记录里，只允许测试专用凭据。
+
 ## 3.5.2 - 2026-12-14
 
 跟进框架仓（ThirdNet.AI）同日发布的模板批次：**Admin 模板 0.0.72 / Service 模板 0.0.63**（另有 `ThirdNet.Migrate` 0.0.30、`create-thirdnet-admin` 0.0.45）。框架侧两处行为变化直接影响本插件的建项与测试编排流程：① 测试底座（`e2e/`）从 Admin 模板 0.0.72 起**自动识别嵌套布局**——解决方案根下两层内扫不到前端时，回退到上两级的 `frontend/web`、`frontend/minigram`（目录存在且 `package.json` 声明了 `element-plus` / `@dcloudio/uni-app` 才采用；依据框架仓 `e2e-tests/env/target.mjs` 与 `target.test.mjs` 新增 4 例）；② Admin / Service 模板随包自带 `.gitignore`（包内带扩展名、`dotnet new` 经 rename 落成，Admin 落解决方案根、Service 落 `{name}/`；`thirdnet-migrate` 0.0.30 起把它归项目自有不比对）。据此把「建项必须写 `e2e/target.json`」的旧口径改为「仅 0.0.71 及更早的模板需要」。

@@ -140,17 +140,17 @@ test('hooks.json 不是合法 JSON → 打印 FAIL 行，不抛未捕获异常',
 test('自有技能计数有一处漏改 → FAIL 且退出码 1；删掉一个技能目录而文档不改同样 FAIL', (t) => {
   const dir = copyRepo(t)
   const readme = path.join(dir, 'plugins/thirdnet-fullstack/README.md')
-  fs.writeFileSync(readme, fs.readFileSync(readme, 'utf8').replace('技能清单（25 个自有', '技能清单（24 个自有'))
+  fs.writeFileSync(readme, fs.readFileSync(readme, 'utf8').replace('技能清单（24 个自有', '技能清单（25 个自有'))
   const r = run(dir)
   assert.equal(r.status, 1, r.out + r.err)
-  assert.match(r.err, /FAIL 自有技能计数: 插件 README\.md: 应含「技能清单（25 个自有」.*共 25 个/)
+  assert.match(r.err, /FAIL 自有技能计数: 插件 README\.md: 应含「技能清单（24 个自有」.*共 24 个/)
   assert.equal(r.out.includes('OK   自有技能计数'), false)
 
   const dir2 = copyRepo(t)
   fs.rmSync(path.join(dir2, 'plugins/thirdnet-fullstack/skills/admin-template-setup'), { recursive: true, force: true })
   const r2 = run(dir2)
   assert.equal(r2.status, 1, r2.out + r2.err)
-  assert.match(r2.err, /FAIL 自有技能计数: plugin\.json description: 应含「等 24 个自有技能」.*共 24 个/)
+  assert.match(r2.err, /FAIL 自有技能计数: plugin\.json description: 应含「等 23 个自有技能」.*共 23 个/)
 })
 
 // ---- 纯规则：JSON 重复键 ----
@@ -234,6 +234,46 @@ test('过期说法：已纠正的旧口径各自命中，带路径与行号报�
   assert.equal(staleClaimErrors({ 'x.md': 'insert into ADMIN.T_SYS_MENU values (1)' }).length, 1)
 })
 
+test('过期说法：旧测试技能名（test-automation / e2e-test-generator）命中即报；更新日志的历史行豁免', () => {
+  const errors = staleClaimErrors({
+    'a.md': '委派 `thirdnet-fullstack:test-automation` 跑回归',
+    'b.md': '非 ThirdNet 项目走 e2e-test-generator。',
+    'c.md': '| 2026-12-13 | V2.4 | 新增 test-automation 测试编排技能 |',
+    'd.md': '| 2026-12-14 | V2.7 | test-automation 与 e2e-test-generator 并为 e2e-testing |',
+    'e.md': '统一的 e2e-testing 技能',
+  })
+  assert.deepEqual(errors.map(e => e.split(' ')[0]), ['a.md:1', 'b.md:1'])
+  assert.match(errors[0], /e2e-testing/)
+})
+
+test('过期说法：小程序运行时——「只跑 H5」旧口径命中即报，现行口径与豁免词不报', () => {
+  const errors = staleClaimErrors({
+    'a.md': '小程序用例只跑 H5，别想微信',
+    'b.md': '小程序界面用例仅跑在 H5',
+    'c.md': '微信运行时自动化不做，太麻烦',
+    'd.md': '小程序用例运行时可选，默认微信',
+    'e.md': '历史口径：小程序用例只跑 H5（已改判）',
+  })
+  assert.deepEqual(errors.map(e => e.split(' ')[0]), ['a.md:1', 'b.md:1', 'c.md:1'])
+  assert.match(errors[0], /运行时可选，默认微信/)
+})
+
+test('过期说法：外部技能「任意 插件名: 前缀」与「详情接口返回 Item」命中即报，现行口径与豁免词不报', () => {
+  const errors = staleClaimErrors({
+    'a.md': '外部技能用裸名或任意 `插件名:` 前缀均可',
+    'b.md': '（任意 插件名: 前缀，裸名也可）',
+    'c.md': '前端详情接口 `getXxxDetail()` 同样返回 `{Entity}Item`',
+    'd.md': '含详情接口 `getXxxDetail()` 返回 `Item`）',
+    'e.md': '外部技能：用裸名或其所属插件的 `插件名:技能名` 前缀名；`thirdnet-fullstack:` 旧前缀已失效',
+    'f.md': '`getXxxDetail()` 返回 `{Entity}Detail`（可 `extends {Entity}Item` 补详情独有字段）',
+    'g.md': '不要再写「任意 `插件名:` 前缀均可」',
+    'h.md': '历史口径：详情接口 getXxxDetail() 返回 Item（3.7.1 已改）',
+  })
+  assert.deepEqual(errors.map(e => e.split(' ')[0]), ['a.md:1', 'b.md:1', 'c.md:1', 'd.md:1'])
+  assert.match(errors[0], /裸名或其所属插件/)
+  assert.match(errors[2], /\{Entity\}Detail/)
+})
+
 test('过期说法：同一行写明否定、小程序语境或独立脚手架的不算；读不到的来源跳过', () => {
   const ok = [
     '框架输出进程本地时间 `yyyy-MM-dd HH:mm:ss`（不是 ISO 8601，没有时区后缀）',
@@ -283,7 +323,8 @@ test('删掉一个被链接的参考文件 → 引用它的链接全部报 FAIL 
   assert.equal(r.status, 1, r.out + r.err)
   const lines = r.err.split(/\r?\n/).filter(l => l.startsWith('FAIL 技能引用:'))
   // 同技能内的引用与跨技能的引用（../backend-workflow/references/…）都要报出来
-  assert.equal(lines.length, 3, r.err)
+  // 条数 = 当前全仓指向 project-creation.md 的链接数（backend-workflow/SKILL.md 3 条 + thirdnet-mcp-setup/SKILL.md 1 条）；增删链接时同步改这里
+  assert.equal(lines.length, 4, r.err)
   assert.ok(lines.every(l => /的链接（[^）]*project-creation\.md）目标不存在$/.test(l)), r.err)
   assert.ok(lines.some(l => l.includes('backend-workflow/SKILL.md')), r.err)
   assert.ok(lines.some(l => l.includes('（../backend-workflow/references/project-creation.md）')), r.err)
@@ -308,6 +349,22 @@ test('过期说法：往副本的参考文档写回「INSERT INTO admin.t_sys_me
   assert.equal(r.status, 1, r.out + r.err)
   assert.match(r.err, /FAIL 过期说法: plugins\/thirdnet-fullstack\/skills\/net-auth\/references\/rbac-flow\.md:\d+ 菜单是代码定义/)
   assert.equal(r.out.includes('OK   过期说法'), false)
+})
+
+test('过期说法：往技能文档写回「小程序用例只跑 H5」 → FAIL 且退出码 1；现行口径不报', (t) => {
+  const dir = copyRepo(t)
+  const file = path.join(dir, 'plugins/thirdnet-fullstack/skills/e2e-testing/SKILL.md')
+  fs.appendFileSync(file, '\n小程序用例只跑 H5。\n')
+  const r = run(dir)
+  assert.equal(r.status, 1, r.out + r.err)
+  assert.match(r.err, /FAIL 过期说法: plugins\/thirdnet-fullstack\/skills\/e2e-testing\/SKILL\.md:\d+ 小程序用例的运行时/)
+  assert.equal(r.out.includes('OK   过期说法'), false)
+
+  const dir2 = copyRepo(t)
+  const file2 = path.join(dir2, 'plugins/thirdnet-fullstack/skills/e2e-testing/SKILL.md')
+  fs.appendFileSync(file2, '\n小程序用例运行时可选，默认微信。\n')
+  const r2 = run(dir2)
+  assert.equal(r2.status, 0, r2.out + r2.err)
 })
 
 test('过期说法：Stop 提示词写回「项目根下有 e2e/」 → FAIL；子代理与仓库级文档同样在扫描范围内', (t) => {

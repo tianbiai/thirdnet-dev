@@ -8,7 +8,7 @@ description: >
   timestamp with time zone/DateTime.UtcNow/UtcNow/统计/聚合/原生 SQL/SqlQueryRaw/分组统计"等时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.3.1"
+  version: "1.3.2"
   author: thirdnet
 ---
 
@@ -100,7 +100,7 @@ builder.Property(x => x.last_active_time).HasColumnType("timestamptz");
 
 - **不创建外键**，通过对应 id 关联（理由与边界见文末「设计取舍说明」）
 - 新模块新增实体时按 backend-workflow 功能开发流程默认创建迁移文件（migrations add）；未经用户确认不擅自生成破坏性迁移（expand/contract 场景，如删列/改类型需两阶段）；生产迁移须遵循 expand/contract，见 [postgres-best-practices.md](references/postgres-best-practices.md)「七、迁移安全性」
-- **每个 .cs 文件只定义一个类型**（Model、Configuration、View 各自独立成文件）
+- **每个 .cs 文件只定义一个顶级类型**（class / enum / interface / record；EF 生成的 Designer / ModelSnapshot 除外；Model、Configuration、View 各自独立成文件）
 
 ### Schema 隔离
 

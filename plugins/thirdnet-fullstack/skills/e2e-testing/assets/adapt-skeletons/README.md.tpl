@@ -2,7 +2,7 @@
 
 纯 UI 驱动的 Playwright（Python）端到端测试。**测试代码不直连后端**——所有业务操作通过驱动真实 UI（开弹窗 → 按 label 填表 → 提交 → 从 DOM 文本回验），请求一律由被测前端自身发出。
 
-> **这套件在哪跑**：生成这台机器不假设能连通待测系统。真实 URL/账号/密码由**执行者**在运行时用环境变量提供，在**可连通测试环境的机器**上跑（`run_all.py` 先健康检查轮询，再驱动真实 UI）。生成阶段只跑 `py_compile`，真正的 pass/fail 在运行阶段发生。
+> **这套件在哪跑**：真实 URL/账号/密码由执行者在运行时用环境变量或 `config.py` 默认值提供（生成阶段已做活校准的，校准状态见下方「产物」与 `reports/calibration.md`）。`run_all.py` 先健康检查轮询，再驱动真实 UI；分阶段执行，单个失败不中断后续。
 
 ## 环境与安装
 
@@ -11,7 +11,7 @@ pip install playwright
 playwright install chromium
 ```
 
-配置（改 `config.py` 或用环境变量覆盖）：
+配置（改 `config.py` 或用环境变量覆盖，环境变量优先）：
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
@@ -23,21 +23,40 @@ playwright install chromium
 
 ## 运行
 
-```bash
-# 后端已起好（健康检查跳过）
-python run_all.py --skip-ready
+交互式（本机手动跑，启动时选运行模式与起始阶段）：
 
-# 让脚本轮询后端就绪后再跑
-python run_all.py
+```bash
+python run_all.py                # 菜单选模式与起始阶段；健康检查轮询后开跑
+python run_all.py --skip-ready   # 服务已起好时跳过健康检查
 ```
 
-用例按 `run_all.py` 的 `TEST_MODULES` 顺序执行；单个失败不中断后续。
+非交互（CI / e2e-testing 的编排器后台执行）：
+
+```bash
+E2E_MODE=3 python run_all.py                                  # 一气跑完，不暂停
+E2E_MODE=3 E2E_START=2 python run_all.py                      # 从阶段 2 开始（前置主数据在 run_state.json）
+E2E_MODE=3 E2E_ONLY=tests.test_s2_10_a,tests.test_s2_11_b python run_all.py   # 只跑列出的模块
+```
+
+或经 e2e-testing 的编排器统一调度（产物落 `testing/.e2e-runtime/orchestrator/<轮次>/`，与 ThirdNet 通道同一套 start / wait / report / cleanup）：
+
+```bash
+node e2e-orchestrator.mjs start <项目根>                       # 全量
+node e2e-orchestrator.mjs start <项目根> --stage 2             # 从阶段 2 开始
+node e2e-orchestrator.mjs start <项目根> --only tests.test_s2_10_a   # 只跑一个模块
+node e2e-orchestrator.mjs start <项目根> --compose             # 先用项目 compose 起依赖再跑（见技能 environment.md 的确认三点）
+```
 
 ## 产物
 
-- `TEST_REPORT.md` —— 用例概览 + 自动捕获的潜在问题（意外 4xx/5xx、console/pageerror）+ 失败详情
-- `artifacts/findings.json` —— 原始结果 + findings + state
-- `artifacts/screenshots/*.png` —— 回验/失败截图
+- `reports/stage_NN.md` —— 各阶段报告
+- `reports/TEST_REPORT.md` —— 滚动总报告（截至当前全部已跑阶段；手动跑完看这份）
+- `reports/plan.json` —— 本轮声明的阶段与模块（编排器判定「声明了但没跑到」的依据）
+- `reports/findings.json` —— 原始结果（每条带 module 字段）+ findings + state（编排器 report 读这份）
+- `reports/calibration.md` —— 活校准报告（生成阶段跑过 `lib/calibrate.py` 才有）
+- `artifacts/screenshots/*.png` —— 回验/失败截图（不入库）
+
+运行产物目录（`.e2e-runtime/`、`artifacts/`、`__pycache__/`、`.venv/`、`run_state.json`）已由套件自带的 `.gitignore` 忽略；`reports/` 入库。
 
 ## 5 条原则（每条用例都遵守）
 
@@ -49,7 +68,7 @@ python run_all.py
 
 ## 校准点（首次真跑需重点核对）
 
-这些交互在「无后端/无真机」生成阶段无法完全验证，首次接入真实环境时请优先核对：
+这些交互天生脆弱，换环境复跑时优先核对（生成阶段做过活校准的会少一批）：
 
 - **原生 `<picker>`（日期/时间/单选滚轮）**：H5 渲染为 `<uni-picker>` 滚轮，列数/项文本/确认按钮 class 随版本变化。首次可能落点偏一格 → 微调 `lib/minigram_ui.py` 的 `_select_in_column` 或改用键盘输入兜底。
 - **文件上传（如照片/文件）**：`expect_file_chooser` 机制稳健，但触发器（按钮 / ActionSheet / 头像点击）与成功提示文案随页而异 → 核对触发方式与 toast 文案。

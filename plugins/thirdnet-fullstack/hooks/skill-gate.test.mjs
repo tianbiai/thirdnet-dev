@@ -891,6 +891,10 @@ test('hooks.json：Stop 收尾门含测试门——有底座才查、以工作�
   // 既有的「仅测试修改」豁免保持；用户明示跳过 / 延后可放行
   assert.ok(prompt.includes('仅文档/注释/配置/测试修改'))
   assert.ok(prompt.includes('先不跑测试'))
-  assert.ok(prompt.includes('thirdnet-fullstack:test-automation'))
+  // 3.6.0 测试技能合并：统一指到 e2e-testing；旧技能名不得再出现
+  assert.ok(prompt.includes('thirdnet-fullstack:e2e-testing'))
+  assert.ok(prompt.includes('testing/reports/TEST_REPORT.md'))
+  assert.equal(prompt.includes('thirdnet-fullstack:test-automation'), false)
+  assert.equal(prompt.includes('e2e-test-generator'), false)
   assert.ok(hooks.description.includes('文档门+注释门+审查门+测试门'))
 })

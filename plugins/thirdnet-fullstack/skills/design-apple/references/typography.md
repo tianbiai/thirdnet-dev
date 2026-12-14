@@ -1,7 +1,5 @@
 # Apple 设计规范 · 排版
 
-> 本文件是 `design-apple` 技能的排版参考资料。核心设计原则见本技能正文（Skill 已注入的 SKILL.md）§1 视觉主题。
-
 ## 字体
 
 - **标题（20px+）**：`SF Pro Display`，回退：`SF Pro Icons, Helvetica Neue, Helvetica, Arial, sans-serif`

@@ -1,0 +1,1220 @@
+// e2e-orchestrator.mjs 纯函数的单测：node --test skills/e2e-testing/scripts/e2e-orchestrator.test.mjs
+// 起环境、派生进程这类有副作用的入口不在单测里跑，由技能的验收在真实项目上走通。
+// 报告样例的形状对着 Playwright 1.60 的 JSON 报告器写：spec.line 从 1 起；没执行的用例 status 是 skipped 且没有运行记录。
+// 读文件的几个（isRunAlive / collectStatus / writeReport）用临时目录搭最小的轮次目录。
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+import {
+  buildBaseArgs,
+  buildExternalValues,
+  classifyRisk,
+  collectStatus,
+  deployProject,
+  describeDockerProblem,
+  describeMpRuntime,
+  detectProject,
+  e2ePaths,
+  externalModeProblem,
+  extractTestId,
+  findComposeFile,
+  isRunAlive,
+  judgeVerdict,
+  main,
+  mergeLocalEnvLines,
+  nestedFrontendDir,
+  nextStepOf,
+  overlayProcessEnv,
+  parseArgs,
+  parseDeployArgs,
+  parseLocalEnv,
+  parsePythonRunOutput,
+  parseRunOutput,
+  processStartedAt,
+  renderLocalEnv,
+  renderResultsMarkdown,
+  resolvePythonInterpreter,
+  resolvePorts,
+  stripAnsi,
+  summarizePythonResults,
+  summarizeResults,
+  validateOptionsForChannel,
+  writeReport,
+} from './e2e-orchestrator.mjs'
+
+const E2E = path.resolve('D:/proj/e2e')
+const artifact = name => path.join(E2E, 'test-results', 'a', name)
+
+const SAMPLE_LOG = [
+  '\u001b[1A\u001b[2K[505/506] [admin] › 09-permission-matrix\\x.spec.ts:88:3 › 组 › FLOW-X-001: 用例',
+  '\u001b[2m  1 failed\u001b[22m',
+  '    [admin] › 02\\a.spec.ts:10:3 › 组 › FLOW-X-002: 失败用例',
+  '  \u001b[2m1 skipped\u001b[22m',
+  '  \u001b[2m10 did not run\u001b[22m',
+  '  \u001b[2m494 passed\u001b[22m (8.5m)',
+  '[test:isolated] Playwright 退出码：1',
+].join('\r\n')
+
+const SAMPLE_REPORT = {
+  stats: { startTime: '2026-12-13T12:00:00.000Z', duration: 360000, expected: 2, skipped: 3, unexpected: 1, flaky: 1 },
+  suites: [
+    {
+      title: '02/a.spec.ts',
+      file: '02/a.spec.ts',
+      column: 0,
+      line: 0,
+      suites: [
+        {
+          title: '组',
+          file: '02/a.spec.ts',
+          column: 1,
+          line: 1,
+          specs: [
+            {
+              title: 'FLOW-X-001: 通过的用例',
+              ok: true,
+              line: 9,
+              column: 3,
+              tests: [{ projectName: 'admin', status: 'expected', results: [{ status: 'passed', duration: 5, attachments: [] }] }],
+            },
+            {
+              title: 'FLOW-X-002: 失败的用例',
+              ok: false,
+              line: 19,
+              column: 3,
+              tests: [
+                {
+                  projectName: 'admin',
+                  status: 'unexpected',
+                  results: [
+                    {
+                      status: 'failed',
+                      duration: 9000,
+                      errors: [{ message: 'Error: expect 失败\n第二行' }],
+                      errorLocation: { file: 'pages/system/RoleManagementPage.ts', line: '372', column: '16' },
+                      attachments: [
+                        { name: 'screenshot', path: artifact('test-failed-1.png'), contentType: 'image/png' },
+                        { name: 'error-context', path: artifact('error-context.md'), contentType: 'text/markdown' },
+                        { name: 'trace', path: artifact('trace.zip'), contentType: 'application/zip' },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+            {
+              title: '没有编号的业务用例',
+              ok: true,
+              line: 29,
+              column: 3,
+              tests: [
+                {
+                  projectName: 'admin',
+                  status: 'flaky',
+                  results: [
+                    { status: 'passed', duration: 9, attachments: [] },
+                    { status: 'passed', duration: 4, attachments: [] },
+                  ],
+                },
+              ],
+            },
+            {
+              title: 'FLOW-X-003: 隔离的用例',
+              ok: true,
+              line: 39,
+              column: 3,
+              tests: [
+                {
+                  projectName: 'admin',
+                  status: 'skipped',
+                  annotations: [{ type: 'fixme', description: '产品缺陷 D14' }],
+                  results: [{ status: 'skipped', duration: 1, attachments: [] }],
+                },
+              ],
+            },
+            {
+              title: 'FLOW-X-004: 跑了但没写原因的跳过',
+              ok: true,
+              line: 49,
+              column: 3,
+              tests: [{ projectName: 'admin', status: 'skipped', annotations: [], results: [{ status: 'skipped', duration: 0 }] }],
+            },
+          ],
+        },
+      ],
+    },
+    {
+      title: '01/config.spec.ts',
+      file: '01/config.spec.ts',
+      column: 0,
+      line: 0,
+      specs: [
+        {
+          title: 'FLOW-C-001: 没跑的用例',
+          ok: true,
+          line: 3,
+          column: 3,
+          tests: [{ projectName: 'admin-config', status: 'skipped', annotations: [], results: [] }],
+        },
+      ],
+    },
+  ],
+}
+
+test('stripAnsi：去掉颜色码与光标码', () => {
+  assert.equal(stripAnsi('\u001b[2m  1 failed\u001b[22m'), '  1 failed')
+  assert.equal(stripAnsi('\u001b[1A\u001b[2K[1/2]'), '[1/2]')
+  assert.equal(stripAnsi(null), '')
+})
+
+test('parseRunOutput：从带控制序列的日志里取汇总与退出码', () => {
+  const { summary, envExitCode } = parseRunOutput(SAMPLE_LOG)
+  assert.deepEqual(summary, { passed: 494, failed: 1, skipped: 1, flaky: 0, didNotRun: 10 })
+  assert.equal(envExitCode, 1)
+})
+
+test('parseRunOutput：环境脚本没走到 Playwright 时退出码为 null', () => {
+  const { summary, envExitCode } = parseRunOutput('[预检] 服务端口被占用：5100\n[env:up] 失败')
+  assert.deepEqual(summary, { passed: 0, failed: 0, skipped: 0, flaky: 0, didNotRun: 0 })
+  assert.equal(envExitCode, null)
+})
+
+test('extractTestId：按底座的编号规范取标题开头的完整编号', () => {
+  assert.equal(extractTestId('FLOW-GW-003-CIDR: 外链菜单'), 'FLOW-GW-003-CIDR')
+  assert.equal(extractTestId('APP-001-a: 子用例'), 'APP-001-a')
+  assert.equal(extractTestId('FLOW-VLOG-001d: 字母后缀'), 'FLOW-VLOG-001d')
+  assert.equal(extractTestId('  MP-SESS-001: 前面有空格'), 'MP-SESS-001')
+  assert.equal(extractTestId('BIZ-SAMPLE-001: 夹具可用'), 'BIZ-SAMPLE-001')
+  assert.equal(extractTestId('没有编号的用例'), null)
+  assert.equal(extractTestId('x FLOW-X-001 不在开头'), null)
+})
+
+test('parseLocalEnv：每行 KEY=VALUE，忽略注释与空行，去掉成对引号', () => {
+  const env = parseLocalEnv([
+    '# 测试服务器的库',
+    'E2E_PG_HOST=10.0.0.9',
+    '  E2E_PG_PORT = 15432 ',
+    `E2E_REDIS_PASSWORD="p@ss=word"`,
+    "E2E_REDIS_KEY_PREFIX='proj.e2e'",
+    '',
+    '没有等号的行',
+  ].join('\r\n'))
+  assert.deepEqual(env, {
+    E2E_PG_HOST: '10.0.0.9',
+    E2E_PG_PORT: '15432',
+    E2E_REDIS_PASSWORD: 'p@ss=word',
+    E2E_REDIS_KEY_PREFIX: 'proj.e2e',
+  })
+  assert.deepEqual(parseLocalEnv(''), {})
+  assert.deepEqual(parseLocalEnv(null), {})
+})
+
+test('resolvePorts：默认端口；e2e.local.env 覆盖；没有小程序不查 5273；外部模式不查库与 Redis', () => {
+  const names = ports => ports.map(item => `${item.name}:${item.port}`)
+  assert.deepEqual(names(resolvePorts({})), ['后端:5100', '管理后台:3100', '小程序 H5:5273', 'PostgreSQL:55432', 'Redis:56379'])
+  assert.deepEqual(names(resolvePorts({ E2E_WEB_PORT: '13100', E2E_REDIS_PORT: 'abc' })), ['后端:5100', '管理后台:13100', '小程序 H5:5273', 'PostgreSQL:55432', 'Redis:56379'])
+  assert.deepEqual(names(resolvePorts({}, { withMinigram: false })), ['后端:5100', '管理后台:3100', 'PostgreSQL:55432', 'Redis:56379'])
+  assert.deepEqual(names(resolvePorts({ E2E_REDIS_HOST: '10.0.0.9' })), ['后端:5100', '管理后台:3100', '小程序 H5:5273'])
+})
+
+test('summarizeResults：按项目统计，失败带 1 起的行号 / 出错处 / 现场文件，跳过区分原因与是否执行过', () => {
+  const results = summarizeResults(SAMPLE_REPORT, { rootDir: E2E })
+  assert.equal(results.total, 6)
+  assert.deepEqual(results.projects, {
+    admin: { passed: 1, failed: 1, skipped: 2, flaky: 1 },
+    'admin-config': { passed: 0, failed: 0, skipped: 1, flaky: 0 },
+  })
+  assert.equal(results.failures.length, 1)
+  assert.deepEqual(results.failures[0], {
+    id: 'FLOW-X-002',
+    title: 'FLOW-X-002: 失败的用例',
+    project: 'admin',
+    location: '02/a.spec.ts:19',
+    error: 'Error: expect 失败',
+    at: 'pages/system/RoleManagementPage.ts:372',
+    duration: 9000,
+    // trace 不算现场文件；e2e/ 下的绝对路径转成相对路径
+    artifacts: ['screenshot: test-results/a/test-failed-1.png', 'error-context: test-results/a/error-context.md'],
+  })
+  assert.deepEqual(
+    results.skipped.map(item => [item.id, item.reason, item.ran, item.location]),
+    [
+      ['FLOW-X-003', '产品缺陷 D14', true, '02/a.spec.ts:39'],
+      ['FLOW-X-004', '', true, '02/a.spec.ts:49'],
+      ['FLOW-C-001', '', false, '01/config.spec.ts:3'],
+    ],
+  )
+})
+
+test('summarizeResults：报告缺失或结构不对时给空结构，不抛错', () => {
+  for (const report of [null, undefined, 'x', {}, { suites: 'nope' }]) {
+    const results = summarizeResults(report)
+    assert.equal(results.total, 0)
+    assert.deepEqual(results.projects, {})
+  }
+})
+
+test('classifyRisk：四级只看客观结果', () => {
+  assert.equal(classifyRisk({ failures: 2 }).level, 'P0')
+  assert.equal(classifyRisk({ didNotRun: 10 }).level, 'P1')
+  assert.equal(classifyRisk({ unexplainedSkips: 1 }).level, 'P1')
+  // 没写原因的跳过优先于带说明的跳过：只要有一条说不清就是 P1
+  assert.equal(classifyRisk({ unexplainedSkips: 1, explainedSkips: 2 }).level, 'P1')
+  assert.equal(classifyRisk({ explainedSkips: 2 }).level, 'P2')
+  assert.equal(classifyRisk({}).level, 'P3')
+  // 有失败时别的数字不改变级别
+  assert.equal(classifyRisk({ failures: 1, didNotRun: 10 }).level, 'P0')
+})
+
+test('classifyRisk：没跑到测试的轮次不分级，全是 0 不等于通过', () => {
+  const risk = classifyRisk({ notRun: true })
+  assert.equal(risk.level, '—')
+  assert.equal(risk.label, '未分级')
+  // 分不分级优先于别的数字
+  assert.equal(classifyRisk({ notRun: true, failures: 3 }).level, '—')
+})
+
+test('judgeVerdict：退出码与汇总得出结论', () => {
+  const zero = { passed: 0, failed: 0, skipped: 0, flaky: 0, didNotRun: 0 }
+  assert.equal(judgeVerdict({ envExitCode: 0, summary: { ...zero, passed: 506 } }), 'green')
+  assert.equal(judgeVerdict({ envExitCode: 0, summary: { ...zero, skipped: 1 } }), 'amber')
+  assert.equal(judgeVerdict({ envExitCode: 0, summary: { ...zero, flaky: 1 } }), 'amber')
+  assert.equal(judgeVerdict({ envExitCode: 1, summary: { ...zero, failed: 2, didNotRun: 10 } }), 'red')
+  // 退出码是 1 却没有任何失败：不当作全绿
+  assert.equal(judgeVerdict({ envExitCode: 1, summary: zero }), 'red')
+  // 环境脚本自己失败（非 0 / 1）或没打印退出码
+  assert.equal(judgeVerdict({ envExitCode: 2, summary: zero }), 'error')
+  assert.equal(judgeVerdict({ envExitCode: null, summary: zero }), 'error')
+})
+
+test('renderResultsMarkdown：五节齐全，表格里的竖线与换行被转义', () => {
+  const { summary, envExitCode } = parseRunOutput(SAMPLE_LOG)
+  const results = summarizeResults(SAMPLE_REPORT, { rootDir: E2E })
+  const risk = classifyRisk({ failures: summary.failed })
+  const markdown = renderResultsMarkdown({
+    run: { runId: '20261213-200000', startedAt: '2026-12-13T12:00:00.000Z', finishedAt: '2026-12-13T12:06:00.000Z', args: ['--grep=FLOW-X'] },
+    output: { summary, envExitCode },
+    results,
+    risk,
+    meta: {
+      mode: 'project',
+      templates: { admin: '0.0.71', service: null, web: null, minigram: null },
+      os: 'win32 x64',
+      node: 'v24.13.0',
+      excluded: ['90-env-specific'],
+    },
+  })
+  for (const heading of ['## 1 概览', '## 2 环境', '## 3 按项目', '## 4 失败明细', '## 5 跳过与未执行']) {
+    assert.ok(markdown.includes(heading), `缺 ${heading}`)
+  }
+  assert.ok(markdown.includes('| 结论 | 有失败或有未执行 |'))
+  assert.ok(markdown.includes('| 结束 | 2026-12-13T12:06:00.000Z |'))
+  assert.ok(markdown.includes('`--grep=FLOW-X`'))
+  assert.ok(markdown.includes('admin 0.0.71'))
+  assert.ok(markdown.includes('| admin | 1 | 1 | 2 | 1 |'))
+  assert.ok(markdown.includes(
+    '| FLOW-X-002 | FLOW-X-002: 失败的用例 | admin | 02/a.spec.ts:19 | pages/system/RoleManagementPage.ts:372 | Error: expect 失败 |'
+    + ' screenshot: test-results/a/test-failed-1.png；error-context: test-results/a/error-context.md |',
+  ))
+  assert.ok(markdown.includes('| 产品缺陷 D14 |'))
+  assert.ok(markdown.includes('没有写原因的跳过'))
+  assert.ok(markdown.includes('未执行（没有运行记录）'))
+  // 汇总说 10 条未执行，报告里只有 FLOW-C-001 一条没有运行记录、对得上
+  assert.ok(markdown.includes('另有 9 条未执行'))
+
+  const allGreen = renderResultsMarkdown({
+    run: { runId: 'g', startedAt: 's', args: [] },
+    output: { summary: { passed: 506, failed: 0, skipped: 0, flaky: 0, didNotRun: 0 }, envExitCode: 0 },
+    results: { projects: { admin: { passed: 506, failed: 0, skipped: 0, flaky: 0 } }, failures: [], skipped: [] },
+    risk: classifyRisk({}),
+    meta: null,
+  })
+  assert.ok(allGreen.includes('| 结论 | 全绿 |'))
+  assert.ok(allGreen.includes('| 运行参数 | `（全量）` |'))
+  assert.ok(allGreen.includes('| - | （无） | | |'))
+
+  const escaped = renderResultsMarkdown({
+    run: { runId: 'r', startedAt: 's', args: [] },
+    output: { summary: { ...summary, failed: 1 }, envExitCode: 1 },
+    results: {
+      projects: {},
+      failures: [{ id: null, title: '标题带|竖线\n换行', project: 'p', location: 'f:1', error: 'a|b' }],
+      skipped: [],
+    },
+    risk: classifyRisk({ failures: 1 }),
+    meta: null,
+  })
+  assert.ok(escaped.includes('| 标题带\\|竖线 换行 |'))
+  assert.ok(escaped.includes('| a\\|b |'))
+  assert.ok(escaped.includes('这一轮没有写出 meta.json'))
+
+  // 没跑到测试的一轮：全是 0，不能读成「没有失败」
+  const notRun = renderResultsMarkdown({
+    run: { runId: 'n', startedAt: 's', finishedAt: 'e', args: ['--grep=BIZ-DEPT', '--project=admin'] },
+    output: { summary: { passed: 0, failed: 0, skipped: 0, flaky: 0, didNotRun: 0 }, envExitCode: null },
+    results: { projects: {}, failures: [], skipped: [] },
+    risk: classifyRisk({ notRun: true }),
+    meta: null,
+  })
+  assert.ok(notRun.includes('| 通过 / 失败 / 跳过 / 偶发 / 未执行 | 0 / 0 / 0 / 0 / 0（这一轮没有测试结果，这组 0 不表示通过） |'))
+  assert.ok(notRun.includes('| 自动风险分级 | — 未分级 — '))
+  assert.ok(notRun.includes('| （没有可用的 JSON 报告） | - | - | - | - |'))
+  assert.ok(!markdown.includes('这组 0 不表示通过'))
+})
+
+test('renderResultsMarkdown：环境表带出小程序运行时（meta.json 记了才有；Python 通道不带）', () => {
+  const base = {
+    run: { runId: 'r', startedAt: 's', args: [] },
+    output: { summary: { passed: 1, failed: 0, skipped: 0, flaky: 0, didNotRun: 0 }, envExitCode: 0 },
+    results: { projects: { admin: { passed: 1, failed: 0, skipped: 0, flaky: 0 } }, failures: [], skipped: [] },
+    risk: classifyRisk({}),
+  }
+  const meta = { mode: 'project', templates: { admin: '0.0.71' }, os: 'win32 x64', node: 'v24.13.0', excluded: [] }
+  assert.ok(renderResultsMarkdown({ ...base, meta: { ...meta, mpRuntime: 'h5' } }).includes('| 小程序运行时 | h5 |'))
+  assert.ok(renderResultsMarkdown({ ...base, meta: { ...meta, mpRuntime: 'wechat' } }).includes('| 小程序运行时 | wechat |'))
+  assert.ok(!renderResultsMarkdown({ ...base, meta }).includes('小程序运行时'))
+  assert.ok(!renderResultsMarkdown({ ...base, meta: { ...meta, mpRuntime: 'h5' }, channel: 'python' }).includes('小程序运行时'))
+})
+
+const HOUR = 3_600_000
+
+/** 一个已经退出的子进程的进程号：拿来当「已经不在」的进程 */
+const deadPid = () => spawnSync(process.execPath, ['-e', 'process.exit(0)']).pid
+
+/** 在临时目录里搭一轮：日志内容、日志的修改时间、进程号、开始时间都能指定 */
+function makeRun({ log = '', pid = process.pid, startedAgoMs = HOUR, logAgeMs = 0 } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-orchestrator-test-'))
+  const logFile = path.join(dir, 'output.log')
+  fs.writeFileSync(logFile, log)
+  const at = new Date(Date.now() - logAgeMs)
+  fs.utimesSync(logFile, at, at)
+  const run = { runId: '20261214-010944', pid, startedAt: new Date(Date.now() - startedAgoMs).toISOString(), logFile }
+  return { run, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) }
+}
+
+test('isRunAlive：进程号被别的进程复用后，不再当成这一轮还在跑', () => {
+  // 预检就失败的轮次：日志里没有退出码那一行，只看进程号在不在就会一直「在跑」
+  const { run, cleanup } = makeRun({ log: '[env:up] 失败：端口被占用' })
+  try {
+    const own = () => Date.parse(run.startedAt) - 50
+    assert.equal(isRunAlive(run, { bornAt: own }), true)
+    // 起始时间有误差：晚 0.5 秒之内仍算这一轮的进程
+    assert.equal(isRunAlive(run, { bornAt: () => Date.parse(run.startedAt) + 500 }), true)
+    assert.equal(isRunAlive(run, { bornAt: () => Date.parse(run.startedAt) + 60_000 }), false)
+    // 查不到创建时间：照旧只看进程号
+    assert.equal(isRunAlive(run, { bornAt: () => null }), true)
+  } finally {
+    cleanup()
+  }
+})
+
+test('isRunAlive：退出码已打印且日志 2 分钟没动，按已结束处理，不再去问进程的创建时间', () => {
+  const { run, cleanup } = makeRun({ log: SAMPLE_LOG, logAgeMs: 120_000 })
+  try {
+    assert.equal(isRunAlive(run, { bornAt: () => { throw new Error('不应该走到这里') } }), false)
+  } finally {
+    cleanup()
+  }
+})
+
+test('isRunAlive：进程已经不在就是结束', () => {
+  const { run, cleanup } = makeRun({ pid: deadPid() })
+  try {
+    assert.equal(isRunAlive(run, { bornAt: () => { throw new Error('不应该走到这里') } }), false)
+  } finally {
+    cleanup()
+  }
+})
+
+test('processStartedAt：查得到本进程的创建时间', { skip: process.platform !== 'win32' && '只在 Windows 上验证过' }, () => {
+  const bornAt = processStartedAt(process.pid)
+  assert.equal(Number.isFinite(bornAt), true)
+  assert.ok(bornAt <= Date.now(), '创建时间不该晚于现在')
+  assert.ok(Date.now() - bornAt < 60_000, '本进程是这次测试才开始跑的')
+})
+
+test('collectStatus / writeReport：JSON 报告落在本轮起止之间才算这一轮的，结束后在轮次目录留副本', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-orchestrator-test-'))
+  const paths = {
+    e2eDir: dir,
+    results: path.join(dir, 'test-results', 'results.json'),
+    htmlReport: path.join(dir, 'playwright-report', 'index.html'),
+    meta: path.join(dir, '.e2e-runtime', 'meta', 'meta.json'),
+    runsDir: path.join(dir, '.e2e-runtime', 'orchestrator'),
+  }
+  fs.mkdirSync(path.dirname(paths.results), { recursive: true })
+  fs.mkdirSync(path.dirname(paths.meta), { recursive: true })
+  fs.writeFileSync(paths.results, JSON.stringify(SAMPLE_REPORT))
+  fs.writeFileSync(paths.meta, JSON.stringify({ mode: 'project', templates: { admin: '0.0.71' } }))
+  // 各文件的时间都相对这一轮的开始算
+  const t0 = Date.now() - HOUR
+  const setMtime = (file, offsetMs) => {
+    const at = new Date(t0 + offsetMs)
+    fs.utimesSync(file, at, at)
+  }
+  const logFile = path.join(dir, 'output.log')
+  fs.writeFileSync(logFile, '[env:up] 失败：端口被占用')
+  setMtime(logFile, 1000)
+  const run = { runId: 'r1', pid: deadPid(), startedAt: new Date(t0).toISOString(), finishedAt: null, args: [], logFile }
+  fs.mkdirSync(path.join(paths.runsDir, run.runId), { recursive: true })
+  try {
+    // 预检就失败的一轮（1 秒退出），test-results/results.json 是之后哪一轮写的
+    setMtime(paths.results, 30 * 60_000)
+    setMtime(paths.meta, 30 * 60_000)
+    const later = await collectStatus(paths, run)
+    assert.equal(later.reportAvailable, false)
+    assert.deepEqual(later.projects, {})
+    const notRun = await writeReport(paths, run, later)
+    assert.equal(notRun.risk.level, '—')
+    const markdown = fs.readFileSync(notRun.reportFile, 'utf8')
+    assert.ok(markdown.includes('这组 0 不表示通过'))
+    assert.ok(markdown.includes('| 自动风险分级 | — 未分级 — '))
+    assert.ok(!markdown.includes('| admin | 1 | 1 | 2 | 1 |'))
+    assert.ok(nextStepOf(later).includes('不要用 --force'))
+
+    // 上一轮留下的旧报告同样不算
+    setMtime(paths.results, -10 * 60_000)
+    setMtime(paths.meta, -10 * 60_000)
+    assert.equal((await collectStatus(paths, run)).reportAvailable, false)
+
+    // 正常跑完的一轮：报告写在起止之间
+    fs.writeFileSync(logFile, SAMPLE_LOG)
+    setMtime(logFile, 6 * 60_000)
+    setMtime(paths.results, 5 * 60_000)
+    setMtime(paths.meta, 5 * 60_000)
+    const fresh = await collectStatus(paths, run)
+    assert.equal(fresh.reportAvailable, true)
+    assert.deepEqual(Object.keys(fresh.projects), ['admin', 'admin-config'])
+    assert.equal(fresh.meta?.templates?.admin, '0.0.71')
+    const ran = await writeReport(paths, run, fresh)
+    assert.equal(ran.risk.level, 'P0')
+    assert.ok(fs.readFileSync(ran.reportFile, 'utf8').includes('| admin | 1 | 1 | 2 | 1 |'))
+
+    // 这一轮被看到结束时，共享的那份在轮次目录里留了副本
+    const runDir = path.join(paths.runsDir, run.runId)
+    assert.ok(fs.existsSync(path.join(runDir, 'results.json')) && fs.existsSync(path.join(runDir, 'meta.json')))
+
+    // 之后别的轮次跑过：共享的那份被覆盖，再给这一轮补 report，拿的是副本
+    fs.writeFileSync(paths.results, JSON.stringify({ ...SAMPLE_REPORT, suites: [SAMPLE_REPORT.suites[1]] }))
+    setMtime(paths.results, 30 * 60_000)
+    setMtime(paths.meta, 30 * 60_000)
+    fs.mkdirSync(path.dirname(paths.htmlReport), { recursive: true })
+    fs.writeFileSync(paths.htmlReport, '<html></html>')
+    const archived = await collectStatus(paths, run)
+    assert.equal(archived.reportAvailable, true)
+    assert.deepEqual(Object.keys(archived.projects), ['admin', 'admin-config'])
+    assert.equal(archived.meta?.templates?.admin, '0.0.71')
+    // HTML 报告没有副本；共享的那份已经不属于这一轮
+    assert.equal(archived.htmlReport, null)
+    const again = await writeReport(paths, run, archived)
+    assert.ok(fs.readFileSync(again.reportFile, 'utf8').includes('| admin | 1 | 1 | 2 | 1 |'))
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('nextStepOf：三种结论各指各的路', () => {
+  assert.ok(nextStepOf({ verdict: 'green' }).includes('cleanup'))
+  assert.ok(nextStepOf({ verdict: 'error', reportAvailable: false }).includes('不要用 --force'))
+  assert.ok(nextStepOf({ verdict: 'error', reportAvailable: true }).includes('收尾阶段'))
+  assert.ok(nextStepOf({ verdict: 'red' }).includes('fix-loop.md'))
+  assert.ok(nextStepOf({ verdict: 'amber' }).includes('fix-loop.md'))
+})
+
+test('nextStepOf：运行时是 h5 时四种结论都提醒写明运行时并记缺口；wechat 与老底座不加', () => {
+  const gap = '未在产品的最终形态上验证小程序界面'
+  for (const status of [
+    { verdict: 'green' },
+    { verdict: 'red' },
+    { verdict: 'amber' },
+    { verdict: 'error', reportAvailable: true },
+    { verdict: 'error', reportAvailable: false },
+  ]) {
+    assert.ok(nextStepOf({ ...status, meta: { mpRuntime: 'h5' } }).includes(gap), status.verdict)
+    assert.ok(!nextStepOf({ ...status, meta: { mpRuntime: 'wechat' } }).includes(gap))
+    assert.ok(!nextStepOf(status).includes(gap))
+  }
+  // 后缀接在句末，原文案仍在
+  assert.ok(nextStepOf({ verdict: 'green', meta: { mpRuntime: 'h5' } }).includes('执行 cleanup 收尾'))
+  assert.ok(nextStepOf({ verdict: 'red', meta: { mpRuntime: 'h5' } }).includes('fix-loop.md'))
+  assert.ok(nextStepOf({ verdict: 'error', reportAvailable: true, meta: { mpRuntime: 'h5' } }).includes('收尾阶段'))
+  assert.ok(nextStepOf({ verdict: 'error', reportAvailable: false, meta: { mpRuntime: 'h5' } }).includes('不要用 --force'))
+})
+
+test('parseArgs：子命令、选项与透传', () => {
+  const options = parseArgs(['start', 'D:/proj', '--grep', 'PERM-DYN', '--grep=FLOW-X', '--project', 'admin', '--workers=4', '--with-service', '--', '--trace', 'on'])
+  assert.equal(options.command, 'start')
+  assert.equal(options.projectRoot, 'D:/proj')
+  assert.deepEqual(options.grep, ['PERM-DYN', 'FLOW-X'])
+  assert.deepEqual(options.project, ['admin'])
+  assert.equal(options.workers, 4)
+  assert.equal(options.withService, true)
+  assert.deepEqual(options.passthrough, ['--trace', 'on'])
+  assert.deepEqual(buildBaseArgs(options), ['--grep=PERM-DYN|FLOW-X', '--project=admin', '--workers=4', '--with-service', '--trace', 'on'])
+  assert.deepEqual(buildBaseArgs(parseArgs(['start', 'D:/proj'])), [])
+  assert.equal(parseArgs(['wait', 'D:/proj', '--timeout', '540']).timeoutSec, 540)
+})
+
+test('parseArgs：用法错误都说清楚怎么办', () => {
+  const bad = args => assert.throws(() => parseArgs(args), error => error.code !== 'ERR_ASSERTION' && typeof error.message === 'string')
+  bad([])
+  bad(['run', 'D:/proj'])
+  bad(['start'])
+  bad(['start', 'D:/proj', '--grep'])
+  bad(['start', 'D:/proj', '--workers', 'abc'])
+  bad(['start', 'D:/proj', 'D:/other'])
+  bad(['start', 'D:/proj', '--unknown'])
+  // -- 之后的任何参数都透传，不报错
+  assert.deepEqual(parseArgs(['start', 'D:/proj', '--', '--unknown']).passthrough, ['--unknown'])
+})
+
+test('parseArgs：后台轮次拒绝要人盯着的调试参数', () => {
+  for (const flag of ['--debug', '--ui']) {
+    assert.throws(
+      () => parseArgs(['start', 'D:/proj', '--', flag]),
+      error => error.message.includes('后台轮次不能带') && error.message.includes('--trace on'),
+      flag,
+    )
+  }
+})
+
+// ---- nestedFrontendDir：嵌套布局的前端回退（底座 0.0.72 起契约同款）----
+// 项目根指 Admin 解决方案根（backend/{名称}.Admin/），前端在它上两级的 frontend/{web,minigram}
+
+test('nestedFrontendDir：上两级 frontend/<名> 存在且声明依赖时返回该目录', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-nested-'))
+  try {
+    const root = path.join(tmp, 'backend', 'Demo.Admin')
+    fs.mkdirSync(path.join(tmp, 'frontend', 'web'), { recursive: true })
+    fs.writeFileSync(
+      path.join(tmp, 'frontend', 'web', 'package.json'),
+      JSON.stringify({ dependencies: { 'element-plus': '^2.13.0' } }),
+    )
+    assert.equal(nestedFrontendDir(root, 'web', 'element-plus'), path.join(tmp, 'frontend', 'web'))
+    // 没声明的依赖不采用
+    assert.equal(nestedFrontendDir(root, 'minigram', '@dcloudio/uni-app'), null)
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true })
+  }
+})
+
+test('nestedFrontendDir：目录不存在或换成了普通文件时返回 null', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-nested-'))
+  try {
+    const root = path.join(tmp, 'backend', 'Demo.Admin')
+    // frontend/ 整个不存在
+    assert.equal(nestedFrontendDir(root, 'web', 'element-plus'), null)
+    // frontend/web 是个普通文件不是目录
+    fs.mkdirSync(path.join(tmp, 'frontend'), { recursive: true })
+    fs.writeFileSync(path.join(tmp, 'frontend', 'web'), 'not a dir')
+    assert.equal(nestedFrontendDir(root, 'web', 'element-plus'), null)
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true })
+  }
+})
+
+// ---- describeDockerProblem：Docker 不可用时的三态文案 ----
+
+test('describeDockerProblem：spawn ENOENT 报「没有安装」并给出两条路', () => {
+  const problem = describeDockerProblem({ ok: false, stdout: '', stderr: 'spawn docker ENOENT' })
+  assert.equal(problem.state, 'not-installed')
+  assert.ok(problem.message.includes('没有安装 Docker'))
+  assert.ok(problem.message.includes('Docker Desktop'))
+  assert.ok(problem.message.includes('env external'))
+})
+
+test('describeDockerProblem：命令在但非零退出报「守护进程没有响应」', () => {
+  const problem = describeDockerProblem({ ok: false, code: 1, stdout: '', stderr: 'error during connect: docker daemon is not running' })
+  assert.equal(problem.state, 'daemon-down')
+  assert.ok(problem.message.includes('已安装但守护进程没有响应'))
+  assert.ok(problem.message.includes('启动 Docker Desktop'))
+})
+
+test('describeDockerProblem：探测超时单独成态', () => {
+  const problem = describeDockerProblem({ ok: false, stdout: '', stderr: '超过 15000 毫秒没有返回' })
+  assert.equal(problem.state, 'timeout')
+  assert.ok(problem.message.includes('超时'))
+  assert.ok(problem.message.includes('重跑 detect'))
+})
+
+test('describeDockerProblem：正常、外部模式跳过、空输入都返回 null', () => {
+  assert.equal(describeDockerProblem({ ok: true, stdout: '27.x' }), null)
+  assert.equal(describeDockerProblem({ ok: false, skipped: true }), null)
+  assert.equal(describeDockerProblem(null), null)
+})
+
+// ---- externalModeProblem：外部模式配置的完整性（detect 提前拦）----
+
+test('externalModeProblem：只给一组 HOST 时报缺的那组会落回默认地址', () => {
+  const onlyRedis = externalModeProblem({ E2E_REDIS_HOST: '10.0.0.8' })
+  assert.equal(onlyRedis.length, 1)
+  assert.ok(onlyRedis[0].includes('E2E_PG_HOST'))
+  assert.ok(onlyRedis[0].includes('127.0.0.1:55432'))
+  const onlyPg = externalModeProblem({ E2E_PG_HOST: '10.0.0.8' })
+  assert.equal(onlyPg.length, 1)
+  assert.ok(onlyPg[0].includes('E2E_REDIS_HOST'))
+  assert.ok(onlyPg[0].includes('127.0.0.1:56379'))
+})
+
+test('externalModeProblem：库名防呆、Redis 库号范围、端口范围', () => {
+  const problems = externalModeProblem({
+    E2E_PG_HOST: '10.0.0.8',
+    E2E_REDIS_HOST: '10.0.0.8',
+    E2E_PG_DB: 'prod',
+    E2E_REDIS_DB: '16',
+    E2E_PG_PORT: 'abc',
+    E2E_WEB_PORT: '70000',
+  })
+  assert.equal(problems.length, 4)
+  assert.ok(problems.some(text => text.includes('thirdnet_e2e')))
+  assert.ok(problems.some(text => text.includes('E2E_REDIS_DB') && text.includes('0–15')))
+  assert.ok(problems.some(text => text.includes('E2E_PG_PORT') && text.includes('1–65535')))
+  assert.ok(problems.some(text => text.includes('E2E_WEB_PORT') && text.includes('1–65535')))
+})
+
+test('externalModeProblem：没配外部模式或配置完整时返回空数组', () => {
+  assert.deepEqual(externalModeProblem({}), [])
+  assert.deepEqual(externalModeProblem({ E2E_PG_HOST: '10.0.0.8', E2E_REDIS_HOST: '10.0.0.8', E2E_PG_DB: 'thirdnet_e2e' }), [])
+})
+
+// ---- overlayProcessEnv：进程环境里的 E2E_* 覆盖本地文件 ----
+
+test('overlayProcessEnv：进程环境覆盖文件值，空字符串不算设置', () => {
+  const merged = overlayProcessEnv(
+    { E2E_PG_HOST: 'from-file', E2E_PG_PORT: '55432' },
+    { E2E_PG_HOST: 'from-env', E2E_REDIS_HOST: '', OTHER_KEY: 'x' },
+  )
+  assert.equal(merged.E2E_PG_HOST, 'from-env')
+  assert.equal(merged.E2E_REDIS_HOST, undefined)
+  assert.equal(merged.E2E_PG_PORT, '55432')
+  assert.equal(merged.OTHER_KEY, undefined)
+})
+
+// ---- renderLocalEnv / mergeLocalEnvLines：e2e.local.env 的生成与合并 ----
+
+test('renderLocalEnv：注释头 + 固定顺序的键，没给的键不写', () => {
+  const content = renderLocalEnv(
+    { E2E_REDIS_HOST: '10.0.0.8', E2E_PG_HOST: '10.0.0.9', E2E_PG_PASSWORD: 'p@ss' },
+    { now: new Date('2026-12-14T10:30:00') },
+  )
+  const lines = content.split('\n')
+  assert.ok(lines[0].includes('e2e-testing 的编排器'))
+  assert.ok(content.includes('写入时间：2026-12-14 10:30:00'))
+  assert.ok(content.includes('thirdnet_e2e'))
+  const keys = lines.filter(line => /^[A-Z0-9_]+=/.test(line)).map(line => line.split('=')[0])
+  assert.deepEqual(keys, ['E2E_PG_HOST', 'E2E_PG_PASSWORD', 'E2E_REDIS_HOST'])
+  assert.ok(content.includes('E2E_PG_PASSWORD=p@ss'))
+})
+
+test('mergeLocalEnvLines：替换给定键、保留注释与其它键、新键追加', () => {
+  const merged = mergeLocalEnvLines(
+    ['# 注释', 'E2E_PG_HOST=old', 'E2E_BACKEND_PORT=5100', '', 'E2E_PG_USER=olduser'],
+    { E2E_PG_HOST: 'new', E2E_REDIS_HOST: '10.0.0.8' },
+  )
+  assert.deepEqual(merged, ['# 注释', 'E2E_PG_HOST=new', 'E2E_BACKEND_PORT=5100', '', 'E2E_PG_USER=olduser', 'E2E_REDIS_HOST=10.0.0.8'])
+})
+
+// ---- buildExternalValues：env external 的值校验 ----
+
+test('buildExternalValues：缺任一 HOST 直接报错并点名两个必填项', () => {
+  assert.throws(() => buildExternalValues({ pgHost: '10.0.0.9' }), error => {
+    assert.ok(error.message.includes('--redis-host'))
+    return true
+  })
+  assert.throws(() => buildExternalValues({}), error => {
+    assert.ok(error.message.includes('--pg-host'))
+    assert.ok(error.message.includes('--redis-host'))
+    return true
+  })
+})
+
+test('buildExternalValues：换行、首尾空白、首尾引号都拒绝', () => {
+  const base = { pgHost: '10.0.0.9', redisHost: '10.0.0.8' }
+  assert.throws(() => buildExternalValues({ ...base, pgPassword: 'a\nb' }), /换行/)
+  assert.throws(() => buildExternalValues({ ...base, pgPassword: ' abc ' }), /空白/)
+  assert.throws(() => buildExternalValues({ ...base, pgPassword: '"abc"' }), /引号/)
+  assert.throws(() => buildExternalValues({ ...base, redisPassword: "'abc'" }), /引号/)
+})
+
+test('buildExternalValues：端口与库号范围、默认值、密码打码', () => {
+  const base = { pgHost: '10.0.0.9', redisHost: '10.0.0.8' }
+  assert.throws(() => buildExternalValues({ ...base, pgPort: '70000' }), /1–65535|0–65535|整数/)
+  assert.throws(() => buildExternalValues({ ...base, redisDb: '16' }), /0–15/)
+  const good = buildExternalValues({ ...base, pgPassword: 'ab', redisPassword: 'secret-password' })
+  assert.equal(good.values.E2E_PG_DB, 'thirdnet_e2e')
+  assert.equal(good.values.E2E_REDIS_DB, '0')
+  assert.equal(good.masked.E2E_PG_PASSWORD, '***')
+  assert.equal(good.masked.E2E_REDIS_PASSWORD, 'se***rd')
+})
+
+// ---- Python 通道：输出解析、结果归集、compose / 解释器探测、选项校验 ----
+
+test('parsePythonRunOutput：取 [run_all] 退出码行；没有就 null', () => {
+  assert.equal(parsePythonRunOutput('输出里有一堆东西\n[run_all] 退出码：0\n').exitCode, 0)
+  assert.equal(parsePythonRunOutput('\u001b[2m[run_all] 退出码：1\u001b[22m').exitCode, 1)
+  assert.equal(parsePythonRunOutput('Traceback，没有任何标记行').exitCode, null)
+})
+
+test('summarizePythonResults：按阶段归集，at 取 traceback 末帧，没跑到按模块计', () => {
+  const findings = {
+    results: [
+      { id: 'TC-01', name: '引导通过', status: 'pass', error: '', duration: 1, stage_idx: 1, stage_name: '基础', module: 'tests.test_00_bootstrap' },
+      { id: 'TC-02', name: '用例失败', status: 'fail', duration: 2, stage_idx: 2, stage_name: '业务', module: 'tests.test_s2_a',
+        error: 'AssertionError: 不通过\nTraceback (most recent call last):\n  File "D:/proj/testing/lib/harness.py", line 10, in run\n  File "D:/proj/testing/tests/test_s2_a.py", line 42, in run\n',
+        artifacts: ['screenshot: artifacts/screenshots/fail_TC-02.png'] },
+    ],
+  }
+  const plan = { stages: [
+    { stage_idx: 1, stage_name: '基础', modules: ['tests.test_00_bootstrap'] },
+    { stage_idx: 2, stage_name: '业务', modules: ['tests.test_s2_a', 'tests.test_s2_b_never'] },
+  ] }
+  const out = summarizePythonResults(findings, plan, { rootDir: 'D:/proj/testing' })
+  assert.equal(out.total, 2)
+  assert.deepEqual(out.projects['基础'], { passed: 1, failed: 0, skipped: 0, flaky: 0 })
+  assert.deepEqual(out.projects['业务'], { passed: 0, failed: 1, skipped: 0, flaky: 0 })
+  assert.equal(out.failures.length, 1)
+  assert.equal(out.failures[0].at, 'D:/proj/testing/tests/test_s2_a.py:42')
+  assert.equal(out.failures[0].error, 'AssertionError: 不通过')
+  assert.ok(out.failures[0].artifacts[0].includes('fail_TC-02.png'))
+  assert.deepEqual(out.notRunModules, ['业务 tests.test_s2_b_never'])
+})
+
+test('summarizePythonResults：缺 module 字段算不出未执行；输入不对返回空结构不抛错', () => {
+  const oldSkeleton = summarizePythonResults({ results: [{ id: 'TC-01', name: 'x', status: 'pass', stage_name: 's' }] }, { stages: [{ stage_name: 's', modules: ['m1'] }] })
+  assert.equal(oldSkeleton.moduleKnown, false)
+  assert.deepEqual(oldSkeleton.notRunModules, [])
+  const empty = summarizePythonResults(null, null)
+  assert.equal(empty.total, 0)
+  assert.deepEqual(empty.projects, {})
+  assert.deepEqual(empty.failures, [])
+  assert.deepEqual(empty.notRunModules, [])
+})
+
+test('classifyRisk：退出码不是 0/1 → 未分级（两通道同判），正常分级不受影响', () => {
+  const risk = classifyRisk({ abnormalExit: true })
+  assert.equal(risk.level, '—')
+  assert.ok(risk.reason.includes('退出码'))
+  assert.equal(classifyRisk({ failures: 2 }).level, 'P0')
+  assert.equal(classifyRisk({}).level, 'P3')
+})
+
+test('findComposeFile：compose.yaml 优先于 docker-compose.yml；没有返回 null', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-compose-'))
+  try {
+    assert.equal(findComposeFile(tmp), null)
+    fs.writeFileSync(path.join(tmp, 'docker-compose.yml'), 'services: {}')
+    assert.equal(findComposeFile(tmp), path.join(tmp, 'docker-compose.yml'))
+    fs.writeFileSync(path.join(tmp, 'compose.yaml'), 'services: {}')
+    assert.equal(findComposeFile(tmp), path.join(tmp, 'compose.yaml'))
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true })
+  }
+})
+
+test('resolvePythonInterpreter：--python 指定优先，否则按 .venv → python → python3 → py -3，全失败 null', async () => {
+  const suite = path.join(os.tmpdir(), 'orch-interp-not-exist')
+  const fakeRun = async (command, args) => (command === 'python' && args[0] === '--version' ? { ok: true, stdout: 'Python 3.13.14' } : { ok: false, stdout: '', stderr: 'nope' })
+  const interp = await resolvePythonInterpreter(suite, '', fakeRun)
+  assert.equal(interp.command, 'python')
+  assert.ok(interp.version.includes('3.13'))
+  const custom = await resolvePythonInterpreter(suite, 'D:/py/python.exe', async command => (command === 'D:/py/python.exe' ? { ok: true, stdout: 'Python 3.12.0' } : { ok: false, stdout: '' }))
+  assert.equal(custom.command, 'D:/py/python.exe')
+  assert.equal(await resolvePythonInterpreter(suite, '', async () => ({ ok: false, stdout: '' })), null)
+})
+
+test('validateOptionsForChannel：两边的子集选项互不认，契约缺失时拒绝 --stage / --only', () => {
+  assert.throws(() => validateOptionsForChannel('ts', { stage: 2 }), /Python 通道/)
+  assert.throws(() => validateOptionsForChannel('ts', { compose: true }), /Python 通道/)
+  assert.throws(() => validateOptionsForChannel('python', { grep: ['x'] }), /TS 底座/)
+  assert.throws(() => validateOptionsForChannel('python', { withService: true }), /TS 底座/)
+  assert.throws(() => validateOptionsForChannel('none', {}), /通道/)
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-contract-'))
+  try {
+    const testing = path.join(tmp, 'testing')
+    fs.mkdirSync(testing, { recursive: true })
+    const badRunAll = path.join(testing, 'run_all.py')
+    fs.writeFileSync(badRunAll, 'print("旧骨架的运行器")\n')
+    assert.throws(() => validateOptionsForChannel('python', { stage: 2, projectRoot: tmp }), /E2E_START/)
+    assert.throws(() => validateOptionsForChannel('python', { only: 'tests.x', projectRoot: tmp }), /E2E_ONLY/)
+    fs.writeFileSync(badRunAll, 'os.getenv("E2E_START")\nos.getenv("E2E_ONLY")\n')
+    validateOptionsForChannel('python', { stage: 2, only: 'tests.x', projectRoot: tmp })
+    validateOptionsForChannel('python', { projectRoot: tmp })
+    validateOptionsForChannel('ts', {})
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true })
+  }
+})
+
+test('Python 通道 collectStatus / writeReport：findings/plan 落在本轮起止之间才算这一轮的，异常退出不分级', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-python-run-'))
+  try {
+    const suiteDir = path.join(dir, 'testing')
+    const reportsDir = path.join(suiteDir, 'reports')
+    const runDir = path.join(suiteDir, '.e2e-runtime', 'orchestrator', '20261214-030000')
+    fs.mkdirSync(reportsDir, { recursive: true })
+    fs.mkdirSync(runDir, { recursive: true })
+    const startedAt = new Date(Date.now() - 60_000).toISOString()
+    const findings = {
+      results: [
+        { id: 'TC-01', name: '引导通过', status: 'pass', error: '', duration: 1, stage_idx: 1, stage_name: '基础', module: 'tests.test_00_bootstrap' },
+        { id: 'TC-02', name: '用例失败', status: 'fail', duration: 2, stage_idx: 2, stage_name: '业务', module: 'tests.test_s2_a',
+          error: 'AssertionError: 不通过\n  File "D:/proj/testing/tests/test_s2_a.py", line 42, in run\n', artifacts: ['screenshot: artifacts/screenshots/fail_TC-02.png'] },
+      ],
+      findings: [],
+      state: {},
+    }
+    const plan = { stages: [
+      { stage_idx: 1, stage_name: '基础', modules: ['tests.test_00_bootstrap'] },
+      { stage_idx: 2, stage_name: '业务', modules: ['tests.test_s2_a', 'tests.test_s2_b_never'] },
+    ] }
+    fs.writeFileSync(path.join(reportsDir, 'findings.json'), JSON.stringify(findings))
+    fs.writeFileSync(path.join(reportsDir, 'plan.json'), JSON.stringify(plan))
+    const logFile = path.join(runDir, 'output.log')
+    fs.writeFileSync(logFile, '===== [TC-01] 引导通过 =====\n[run_all] 退出码：0\n')
+    const at = new Date()
+    fs.utimesSync(logFile, at, at)
+    const run = {
+      runId: '20261214-030000',
+      pid: 999_999_999,   // 不存在的进程号 → 已结束
+      startedAt,
+      finishedAt: null,
+      channel: 'python',
+      interpreter: 'python',
+      compose: { file: 'D:/proj/compose.yaml', startedByRun: true, startedServices: ['db', 'redis'] },
+      args: ['--stage 2'],
+      logFile,
+    }
+    const paths = e2ePaths(suiteDir)
+    const status = await collectStatus(paths, run)
+    assert.equal(status.channel, 'python')
+    assert.equal(status.state, 'finished')
+    assert.equal(status.verdict, 'red')
+    assert.equal(status.envExitCode, 0)
+    assert.equal(status.summary.passed, 1)
+    assert.equal(status.summary.failed, 1)
+    assert.equal(status.summary.didNotRun, 1)
+    assert.deepEqual(status.notRunModules, ['业务 tests.test_s2_b_never'])
+    assert.equal(status.failures[0].at, 'D:/proj/testing/tests/test_s2_a.py:42')
+    // findings / plan 落在本轮起止之间 → 轮次目录留了副本
+    assert.ok(fs.existsSync(path.join(runDir, 'findings.json')))
+    assert.ok(fs.existsSync(path.join(runDir, 'plan.json')))
+    const { reportFile, risk } = await writeReport(paths, run, status)
+    assert.equal(risk.level, 'P0')
+    const md = fs.readFileSync(reportFile, 'utf8')
+    assert.ok(md.includes('## 3 按阶段'))
+    assert.ok(md.includes('| 解释器 | python |'))
+    assert.ok(md.includes('本轮起了 db、redis'))
+    assert.ok(md.includes('声明了但没有任何结果（按模块计）'))
+    // 异常退出：退出码 2 + 带着一份结果 → 结论 error 且不分级（不能读成通过）
+    fs.writeFileSync(logFile, 'Traceback...\n[run_all] 退出码：2\n')
+    fs.utimesSync(logFile, at, at)
+    const statusBad = await collectStatus(paths, run)
+    assert.equal(statusBad.envExitCode, 2)
+    assert.equal(statusBad.verdict, 'error')
+    const { risk: riskBad } = await writeReport(paths, run, statusBad)
+    assert.equal(riskBad.level, '—')
+    assert.ok(riskBad.reason.includes('退出码'))
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+// ---- 微信运行时：describeMpRuntime 与 detect 的底座能力判定 ----
+
+const MP_DOCTOR_STUB = {
+  devtools: { state: 'not-installed', cliPath: null, detail: '测试桩：没装', hint: '测试桩：去下载页安装', downloadUrl: 'https://example.com/devtools' },
+  mpRuntime: { requested: 'auto', effective: null },
+  minigram: { dir: null },
+}
+
+test('describeMpRuntime：底座不带能力 → mpRuntime false，note 提示升级模板', () => {
+  const out = describeMpRuntime({ feature: false, doctor: MP_DOCTOR_STUB, minigramDir: 'frontend/minigram' })
+  assert.equal(out.features.mpRuntime, false)
+  assert.equal(out.prerequisites.wechatDevtools, null)
+  assert.deepEqual(out.mpRuntime, { requested: 'auto', effective: null })
+  assert.ok(out.notes.some(n => n.includes('底座版本不含微信小程序运行时')))
+  assert.ok(out.notes.some(n => n.includes('升级模板')))
+  assert.ok(out.notes.some(n => n.includes('先问用户这一轮怎么跑')))
+})
+
+test('describeMpRuntime：项目没有小程序前端 → 不算缺口，wechatDevtools 为 null 且无 note', () => {
+  const out = describeMpRuntime({ feature: true, doctor: null, minigramDir: null })
+  assert.equal(out.features.mpRuntime, true)
+  assert.equal(out.prerequisites.wechatDevtools, null)
+  assert.deepEqual(out.notes, [])
+  // 老底座 + 没有小程序前端：能力如实为 false，但不劝升级——项目里没有小程序可跑
+  const legacy = describeMpRuntime({ feature: false, doctor: MP_DOCTOR_STUB, minigramDir: null })
+  assert.equal(legacy.features.mpRuntime, false)
+  assert.equal(legacy.prerequisites.wechatDevtools, null)
+  assert.deepEqual(legacy.notes, [])
+})
+
+test('describeMpRuntime：quick 探测失败或输出不是底座约定的形状 → state error，不猜', () => {
+  for (const doctor of [null, { oops: true }, { devtools: { state: 'ok' } }]) {
+    const out = describeMpRuntime({ feature: true, doctor, minigramDir: 'frontend/minigram' })
+    assert.equal(out.features.mpRuntime, true)
+    assert.equal(out.prerequisites.wechatDevtools.state, 'error')
+    assert.equal(out.prerequisites.wechatDevtools.downloadUrl, 'https://developers.weixin.qq.com/miniprogram/dev/devtools/download.html')
+    assert.ok(out.notes.some(n => n.includes('无法读取底座的 mp-doctor 输出')))
+    assert.deepEqual(out.mpRuntime, { requested: 'auto', effective: null })
+  }
+})
+
+test('describeMpRuntime：底座带能力且有探测结果 → 原样透传 devtools 四字段与 mpRuntime', () => {
+  const out = describeMpRuntime({ feature: true, doctor: MP_DOCTOR_STUB, minigramDir: 'frontend/minigram' })
+  assert.equal(out.features.mpRuntime, true)
+  assert.deepEqual(out.prerequisites.wechatDevtools, {
+    state: 'not-installed',
+    cliPath: null,
+    hint: '测试桩：去下载页安装',
+    downloadUrl: 'https://example.com/devtools',
+  })
+  assert.deepEqual(out.mpRuntime, { requested: 'auto', effective: null })
+})
+
+test('describeMpRuntime：没装开发者工具（auto / wechat）→ 记一条「默认跑微信、先问用户」的 note；h5 与已安装不记', () => {
+  for (const requested of ['auto', 'wechat']) {
+    const out = describeMpRuntime({ feature: true, doctor: { ...MP_DOCTOR_STUB, mpRuntime: { requested, effective: null } }, minigramDir: 'frontend/minigram' })
+    assert.ok(out.notes.some(n => n.includes('先问用户') && n.includes('--mp-runtime h5')), requested)
+    assert.ok(out.notes.some(n => n.includes('记进缺口')), requested)
+  }
+  const variants = [
+    { ...MP_DOCTOR_STUB, mpRuntime: { requested: 'h5', effective: null } },
+    { ...MP_DOCTOR_STUB, devtools: { ...MP_DOCTOR_STUB.devtools, state: 'installed' } },
+  ]
+  for (const doctor of variants) {
+    assert.deepEqual(describeMpRuntime({ feature: true, doctor, minigramDir: 'frontend/minigram' }).notes, [])
+  }
+})
+
+/** 给夹具项目补一个最小的小程序前端（frontend/minigram，package.json 声明 @dcloudio/uni-app） */
+function addMinigramFrontend(root) {
+  fs.mkdirSync(path.join(root, 'frontend', 'minigram'), { recursive: true })
+  fs.writeFileSync(path.join(root, 'frontend', 'minigram', 'package.json'),
+    JSON.stringify({ name: 'minigram', dependencies: { '@dcloudio/uni-app': '^3.0.0' } }))
+}
+
+/** 临时目录里搭一份最小 TS 底座：env/e2e-env.mjs 可指定桩行为 */
+function makeTsBase({ withDeploy = true, stubDoctor = null } = {}) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-mpbase-'))
+  const e2e = path.join(tmp, 'e2e')
+  fs.mkdirSync(path.join(e2e, 'env'), { recursive: true })
+  const scripts = {
+    'test:isolated': 'node env/e2e-env.mjs run-isolated',
+    'env:down': 'node env/e2e-env.mjs down',
+    'mp:doctor': 'node env/e2e-env.mjs mp-doctor',
+  }
+  if (withDeploy) scripts.deploy = 'node env/e2e-env.mjs deploy'
+  fs.writeFileSync(path.join(e2e, 'package.json'), JSON.stringify({ name: 'e2e', version: '0.98.0', scripts }))
+  if (stubDoctor === 'json') {
+    fs.writeFileSync(path.join(e2e, 'env', 'e2e-env.mjs'),
+      `if (process.argv[2] === 'mp-doctor') { console.log(JSON.stringify(${JSON.stringify(MP_DOCTOR_STUB)})); process.exit(0) }\nprocess.exit(1)\n`)
+  } else {
+    fs.writeFileSync(path.join(e2e, 'env', 'e2e-env.mjs'), 'process.exit(1)\n')
+  }
+  return { root: tmp, cleanup: () => fs.rmSync(tmp, { recursive: true, force: true }) }
+}
+
+test('detectProject：两个脚本都在才算带微信运行时能力；quick 探测在有小程序前端时才做且结果透传', async () => {
+  // 半升级：只有 mp:doctor 没有 deploy → 不带该能力
+  const half = makeTsBase({ withDeploy: false })
+  try {
+    // 没有小程序前端：不劝升级（项目里没有小程序可跑），能力如实为 false
+    const bare = await detectProject(half.root)
+    assert.equal(bare.channel, 'ts')
+    assert.equal(bare.features.mpRuntime, false)
+    assert.equal(bare.prerequisites.wechatDevtools, null)
+    assert.deepEqual(bare.notes.filter(n => n.includes('底座版本不含微信小程序运行时')), [])
+    // 补上小程序前端再探测：这时才提示升级模板
+    addMinigramFrontend(half.root)
+    const detected = await detectProject(half.root)
+    assert.equal(detected.features.mpRuntime, false)
+    assert.equal(detected.prerequisites.wechatDevtools, null)
+    assert.equal(detected.notes.filter(n => n.includes('底座版本不含微信小程序运行时')).length, 1)
+  } finally { half.cleanup() }
+
+  // 全有但没有小程序前端：能力为真，不做 quick 探测（wechatDevtools 为 null，无缺口 note）
+  const noMini = makeTsBase({})
+  try {
+    const detected = await detectProject(noMini.root)
+    assert.equal(detected.features.mpRuntime, true)
+    assert.equal(detected.prerequisites.wechatDevtools, null)
+    assert.deepEqual(detected.mpRuntime, { requested: 'auto', effective: null })
+    assert.deepEqual(detected.notes.filter(n => n.includes('mp-doctor')), [])
+  } finally { noMini.cleanup() }
+
+  // 全有 + 有小程序前端 + 桩返回契约 JSON：quick 探测执行且透传（未安装不算 H5 的阻断）
+  const mini = makeTsBase({ stubDoctor: 'json' })
+  try {
+    addMinigramFrontend(mini.root)
+    const detected = await detectProject(mini.root)
+    assert.equal(detected.features.mpRuntime, true)
+    assert.equal(detected.prerequisites.wechatDevtools.state, 'not-installed')
+    assert.equal(detected.prerequisites.wechatDevtools.downloadUrl, 'https://example.com/devtools')
+    assert.deepEqual(detected.mpRuntime, { requested: 'auto', effective: null })
+  } finally { mini.cleanup() }
+})
+
+test('parseArgs：--mp-runtime 两段写法取值，非法值报错列出两个合法值，写在 -- 之后报用法错误', () => {
+  const options = parseArgs(['start', 'X', '--mp-runtime', 'wechat', '--grep', 'A'])
+  assert.equal(options.mpRuntime, 'wechat')
+  assert.deepEqual(options.grep, ['A'])
+  assert.equal(parseArgs(['start', 'X', '--mp-runtime', 'h5']).mpRuntime, 'h5')
+  assert.equal(parseArgs(['start', 'X']).mpRuntime, undefined)
+  assert.throws(() => parseArgs(['start', 'X', '--mp-runtime', 'wx']), error =>
+    error.message.includes('wechat') && error.message.includes('h5'))
+  // 等号写法是底座脚本的形态，编排器选项只认两段：按无法识别的参数报出
+  assert.throws(() => parseArgs(['start', 'X', '--mp-runtime=wechat']), /无法识别的参数/)
+  // -- 之后是透传给 Playwright 的位置：报用法错误并指出要放在 -- 之前
+  assert.throws(() => parseArgs(['start', 'X', '--', '--mp-runtime', 'h5']), error => error.message.includes('要放在 -- 之前'))
+  // 等号写法写在 -- 之后同样要拦：透传之后它会原样到达底座（底座的 run-isolated 认这个旗标），绕过编排器的三条校验
+  assert.throws(() => parseArgs(['start', 'X', '--', '--mp-runtime=wechat', '--trace', 'on']), error => error.message.includes('要放在 -- 之前'))
+})
+
+test('validateOptionsForChannel：--mp-runtime 三条校验——通道、底座能力、开发者工具未安装', () => {
+  // ① 只适用于 ts 通道
+  assert.throws(() => validateOptionsForChannel('python', { mpRuntime: 'wechat' }), /只适用于 TS/)
+  assert.throws(() => validateOptionsForChannel('none', { mpRuntime: 'h5' }), /只适用于 TS/)
+  // ② 底座不带该能力 → 指向升级模板
+  const noFeature = { features: { mpRuntime: false }, prerequisites: { wechatDevtools: null } }
+  assert.throws(() => validateOptionsForChannel('ts', { mpRuntime: 'wechat' }, noFeature), error => {
+    assert.ok(error.message.includes('底座版本不含微信小程序运行时'))
+    assert.ok(error.message.includes('thirdnet-template-upgrade'))
+    return true
+  })
+  // ③ 要微信但 quick 探测为 not-installed → 附下载页与「或改用 --mp-runtime h5」
+  const notInstalled = { features: { mpRuntime: true }, prerequisites: { wechatDevtools: { state: 'not-installed' } } }
+  assert.throws(() => validateOptionsForChannel('ts', { mpRuntime: 'wechat' }, notInstalled), error => {
+    assert.ok(error.message.includes('developers.weixin.qq.com'))
+    assert.ok(error.message.includes('或改用 --mp-runtime h5'))
+    return true
+  })
+  // 放行的组合：已安装、选 h5、没给 --mp-runtime、未带探测结果的老调用形态
+  validateOptionsForChannel('ts', { mpRuntime: 'wechat' }, { features: { mpRuntime: true }, prerequisites: { wechatDevtools: { state: 'installed' } } })
+  validateOptionsForChannel('ts', { mpRuntime: 'h5' }, notInstalled)
+  validateOptionsForChannel('ts', {}, noFeature)
+  validateOptionsForChannel('ts', { mpRuntime: 'wechat' })
+})
+
+test('validateOptionsForChannel：没装开发者工具且没显式选 H5 → 拒绝并要求先问用户（不悄悄退到 H5）', () => {
+  const notInstalled = requested => ({
+    features: { mpRuntime: true },
+    prerequisites: { wechatDevtools: { state: 'not-installed' } },
+    mpRuntime: { requested, effective: null },
+  })
+  // 默认一轮与本地配置指定微信：都会跑到小程序，没装就该先问用户（装工具，还是这一轮改用 H5）
+  for (const requested of ['auto', 'wechat']) {
+    for (const options of [{}, { project: [] }, { project: ['minigram'] }]) {
+      assert.throws(() => validateOptionsForChannel('ts', options, notInstalled(requested)), error => {
+        assert.ok(error.message.includes('先问用户'), requested)
+        assert.ok(error.message.includes('--mp-runtime h5'), requested)
+        assert.ok(error.message.includes('developers.weixin.qq.com'), requested)
+        return true
+      })
+    }
+  }
+  // 放行：用户显式选 H5、本地配置指定 h5（长期确认）、只跑后台子集、已安装、探测结果里没有开发者工具这一项
+  validateOptionsForChannel('ts', { mpRuntime: 'h5' }, notInstalled('auto'))
+  validateOptionsForChannel('ts', {}, notInstalled('h5'))
+  validateOptionsForChannel('ts', { project: ['admin'] }, notInstalled('auto'))
+  validateOptionsForChannel('ts', {}, { features: { mpRuntime: true }, prerequisites: { wechatDevtools: { state: 'installed' } }, mpRuntime: { requested: 'auto', effective: null } })
+  validateOptionsForChannel('ts', {}, { features: { mpRuntime: true }, prerequisites: { wechatDevtools: null } })
+})
+
+test('buildBaseArgs：--mp-runtime=wechat 排在透传参数之前', () => {
+  const args = buildBaseArgs(parseArgs(['start', 'X', '--mp-runtime', 'wechat', '--', '--trace', 'on']))
+  assert.deepEqual(args, ['--mp-runtime=wechat', '--trace', 'on'])
+  assert.deepEqual(buildBaseArgs(parseArgs(['start', 'X'])), [])
+})
+
+test('parseDeployArgs：缺省 wechat，auto 按 wechat，非法值报错列出两个合法值', () => {
+  assert.deepEqual(parseDeployArgs(['deploy', 'X']), { root: 'X', mpRuntime: 'wechat' })
+  assert.deepEqual(parseDeployArgs(['deploy', 'X', '--mp-runtime', 'h5']), { root: 'X', mpRuntime: 'h5' })
+  assert.deepEqual(parseDeployArgs(['deploy', 'X', '--mp-runtime', 'auto']), { root: 'X', mpRuntime: 'wechat' })
+  assert.throws(() => parseDeployArgs(['deploy', 'X', '--mp-runtime', 'wx']), error =>
+    error.message.includes('wechat') && error.message.includes('h5'))
+})
+
+test('deployProject：转调底座 deploy 原样转出退出码；能力缺失与未安装各自抛错；成功后提示环境保持运行', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-deploy-'))
+  try {
+    const info = { channel: 'ts', e2eDir: tmp, features: { mpRuntime: true }, prerequisites: { wechatDevtools: { state: 'installed' } } }
+    const spawn7 = (command, args, opts) => {
+      assert.equal(command, process.execPath)
+      assert.deepEqual(args, ['env/e2e-env.mjs', 'deploy', '--mp-runtime=wechat'])
+      assert.equal(opts.cwd, tmp)
+      assert.equal(opts.stdio, 'inherit')
+      return { on: (event, cb) => { if (event === 'close') queueMicrotask(() => cb(7)) } }
+    }
+    assert.equal(await deployProject(info, { mpRuntime: 'wechat', spawnImpl: spawn7 }), 7)
+
+    // 老底座（没有 deploy 脚本）→ 指向升级模板，不去调 env:up 凑合
+    await assert.rejects(
+      deployProject({ ...info, features: { mpRuntime: false } }, { spawnImpl: spawn7 }),
+      error => error.message.includes('不支持一键部署') && error.message.includes('thirdnet-template-upgrade'),
+    )
+    // 要微信但没装 → 附下载页与「或改用 deploy --mp-runtime h5」
+    const noTools = { ...info, prerequisites: { wechatDevtools: { state: 'not-installed' } } }
+    await assert.rejects(
+      deployProject(noTools, { mpRuntime: 'wechat', spawnImpl: spawn7 }),
+      error => error.message.includes('developers.weixin.qq.com') && error.message.includes('或改用 deploy --mp-runtime h5'),
+    )
+    // h5 不看开发者工具状态
+    const spawn0 = () => ({ on: (event, cb) => { if (event === 'close') queueMicrotask(() => cb(0)) } })
+    assert.equal(await deployProject(noTools, { mpRuntime: 'h5', spawnImpl: spawn0 }), 0)
+    // 非 ts 通道不支持
+    await assert.rejects(deployProject({ ...info, channel: 'python' }, { spawnImpl: spawn0 }), /只支持 TS/)
+
+    // 退出码 0 时标准输出声明「没有执行任何用例」；非 0 不打
+    const original = process.stdout.write
+    let captured = ''
+    process.stdout.write = chunk => { captured += String(chunk); return true }
+    try {
+      await deployProject(info, { mpRuntime: 'wechat', spawnImpl: spawn0 })
+      assert.ok(captured.includes('没有执行任何用例'))
+      assert.ok(captured.includes('cleanup'))
+      captured = ''
+      await deployProject(info, { mpRuntime: 'wechat', spawnImpl: spawn7 })
+      assert.ok(!captured.includes('没有执行任何用例'))
+    } finally {
+      process.stdout.write = original
+    }
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }) }
+})
+
+test('main deploy：不做 detect 阻断项前置——老底座报「不支持一键部署」、未安装报下载页，都不被阻断项盖住', async () => {
+  const old = makeTsBase({ withDeploy: false })
+  const fresh = makeTsBase({ stubDoctor: 'json' })
+  try {
+    // 老底座 + 项目不完整（detect 必有阻断项）：该报能力缺失，不是「项目还不具备一键部署条件」
+    await assert.rejects(main(['deploy', old.root]), /不支持一键部署/)
+    // 新底座 + 有小程序前端 + 未安装：附下载页与「或改用 deploy --mp-runtime h5」（都在派生进程之前抛错）
+    addMinigramFrontend(fresh.root)
+    await assert.rejects(main(['deploy', fresh.root]), error =>
+      error.message.includes('developers.weixin.qq.com') && error.message.includes('deploy --mp-runtime h5'))
+  } finally {
+    old.cleanup()
+    fresh.cleanup()
+  }
+})
+
+// ---- Python 骨架单测（skeleton-python.test.py）的包装：python 不可用时跳过 ----
+
+test('Python 骨架单测：非交互运行 / plan.json / module 字段 / 退出码行 / 全骨架 py_compile', t => {
+  const python = process.platform === 'win32' ? 'python' : 'python3'
+  let probe = spawnSync(python, ['--version'], { windowsHide: true })
+  if (probe.status !== 0) {
+    probe = spawnSync('py', ['-3', '--version'], { windowsHide: true })
+    if (probe.status !== 0) { t.skip('本机没有可用的 Python，跳过骨架单测'); return }
+  }
+  const script = new URL('./skeleton-python.test.py', import.meta.url)
+  const result = spawnSync(probe.status === 0 ? python : 'py', probe.status === 0 ? [fileURLToPath(script)] : ['-3', fileURLToPath(script)], {
+    encoding: 'utf8', windowsHide: true, timeout: 300_000,
+  })
+  assert.equal(result.status, 0, `Python 骨架单测失败：\n${result.stdout}\n${result.stderr}`)
+})
+

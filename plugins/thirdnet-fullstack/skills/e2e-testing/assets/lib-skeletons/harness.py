@@ -135,6 +135,9 @@ class Harness:
 
     def attach(self, page, tag):
         """给页面挂上被动捕获监听器。tag 用于区分来源（如 web/admin、mobile/visitor）。"""
+        if not hasattr(self, "_pages"):
+            self._pages = []
+        self._pages.append(page)   # 记录页面：TestRunner 失败时对最近的页面截图留现场
         page.on("console", lambda m: self.findings.on_console(tag, m))
         page.on("pageerror", lambda e: self.findings.on_pageerror(tag, e))
         page.on("response", lambda r: self.findings.on_response(tag, r))
@@ -190,12 +193,12 @@ class TestRunner:
         if not self.stage_order or self.stage_order[-1][0] != idx:
             self.stage_order.append((idx, name))
 
-    def run(self, tc_id, name, fn):
+    def run(self, tc_id, name, fn, module=""):
         stage_idx, stage_name = self.cur_stage or (0, "")
         print(f"\n===== [{tc_id}] {name} =====")
         start = time.time()
         rec = {"id": tc_id, "name": name, "status": "pass", "error": "", "duration": 0,
-               "stage_idx": stage_idx, "stage_name": stage_name}
+               "stage_idx": stage_idx, "stage_name": stage_name, "module": module}
         try:
             fn(self.h)
             rec["status"] = "pass"
@@ -203,6 +206,14 @@ class TestRunner:
         except Exception as e:
             rec["status"] = "fail"
             rec["error"] = f"{e}\n{traceback.format_exc()}"
+            # 失败现场：对最近的页面尽力截一张全页截图（截图本身失败不影响记录）
+            shots = []
+            for page in getattr(self.h, "_pages", [])[-2:]:
+                shot = self.h.screenshot(page, f"fail_{tc_id}")
+                if shot:
+                    shots.append(f"screenshot: {shot}")
+            if shots:
+                rec["artifacts"] = shots
             self.h.findings.add("test-failure", "error", f"{tc_id} {name} 失败：{e}", tag=tc_id)
             print(f"[{tc_id}] 失败：{e}")
         finally:

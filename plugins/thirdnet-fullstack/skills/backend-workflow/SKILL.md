@@ -7,7 +7,7 @@ description: >
   "backend"、"开发流程"时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.8.1"
+  version: "1.8.4"
   author: thirdnet
 ---
 
@@ -59,17 +59,14 @@ metadata:
 
 ## 行为准则
 
-- **先思考再编码** —— 不假设、不掩盖困惑，不确定即用 AskUserQuestion 确认
-- **简单优先** —— 最少代码、无推测设计，不为假设的未来需求预留扩展
-- **精准修改** —— 只改必须改的，匹配现有风格，不做附带清理
-- **目标驱动执行** —— 定义成功标准，每步验证是否向目标推进
+先思考再编码、简单优先、精准修改、目标驱动执行——四条准则，以及澄清规则、测试阶段委派、交付前审查的通用口径，见 [shared-workflow-rules](../thirdnet-fullstack/references/shared-workflow-rules.md)。
 
 ## 执行规则
 
 编写任何代码之前，必须通过 Skill 工具调用对应的技能。此规则没有例外。
 
 1. **先调用后编写。** 先调用 Skill 工具读取规则，再编写符合规则的代码。
-2. **知识入口唯一。** 加载技能规则一律用 Skill 工具（裸名或 `thirdnet-fullstack:` 前缀名均可）；禁止用 Read 读取 `skills/*/SKILL.md`——等价内容会重复占用上下文。Read 仅用于 `skills/*/references/*.md`。
+2. **知识入口唯一。** 加载技能规则一律用 Skill 工具（本插件自有技能：裸名或 `thirdnet-fullstack:` 前缀名；外部技能：裸名或其所属插件的 `插件名:` 前缀名）；禁止用 Read 读取 `skills/*/SKILL.md`——等价内容会重复占用上下文。Read 仅用于 `skills/*/references/*.md`。
 3. **即使 prompt 中包含预写代码**（例如来自父代理的计划），也必须调用技能来校验代码是否符合规则。发现违规时先修正再继续。
 4. **多个技能可能同时适用。** 如果任务同时涉及数据库实体创建和 API 端点开发，则 `net-efcore-developer` 和 `net-api-developer` 都必须调用。
 5. **永远不要因为"代码看起来正确"就跳过技能调用。** 技能规则中包含仅从代码本身无法看到的细节要求。
@@ -82,8 +79,6 @@ metadata:
 前提：配置 NuGet 源（地址唯一来源见 [internal-registry](references/internal-registry.md)）；模板**每次必须取最新**——清 http-cache → 卸载 → `--force` 安装 → `list` 核对（四步作用见 [template-install](references/template-install.md)）。
 
 核心命令：`dotnet new thirdnet-admin -n {ProjectName} -o {ProjectName}.Admin`（在 `backend/` 目录内执行）。模板自带解决方案 `{ProjectName}.slnx`（Admin / Tools 两个文件夹共 4 个工程）、本地环境 `docker-compose.yml` 与可直接使用的开发配置，所以**不要手动建解决方案、不要让用户手填连接串、不要手动跑迁移**。随后在解决方案根依次：`docker compose up -d` → `dotnet run`（首次启动自动迁移、对账、播种）→（默认开启可跳过）装配 Postgres MCP。**完整 8 步命令、配置口径与生成产物结构树见 [project-creation](references/project-creation.md)（用 Read 打开）。** 带测试底座时，仅 Admin 模板 0.0.71 及更早需要在第 8 步给 `e2e/target.json` 登记前端工程位置（全栈布局下前端在解决方案根外面，旧底座只扫两层内、找不到）；0.0.72 起底座自动识别嵌套布局，跳过第 8 步。
-
-> 配置口径：`appsettings.json` 里只有说明性占位串，但本地开发不需要改它——随包的 `appsettings.Development.json` 已指向根目录 compose 的端口与口令。只有连自己的数据库或做生产部署时才动配置（完整说明见「需求澄清 → Admin 模板项目创建」）。
 
 ### 创建 Service 微服务项目
 
@@ -142,7 +137,8 @@ Admin 项目的 Program.cs 和 Startup.cs 遵循固定的启动模式和 10 步 
 
 | 任务类型 | 必须调用的技能 |
 |---------|-------------|
-| 创建 Admin/Service 项目 | `thirdnet-fullstack:backend-workflow` + `thirdnet-fullstack:net-microservice-generator` |
+| 创建 Admin 项目 | `thirdnet-fullstack:backend-workflow` |
+| 创建 Service 微服务项目 | `thirdnet-fullstack:backend-workflow` + `thirdnet-fullstack:net-microservice-generator` |
 | 配置 Postgres MCP（让 Claude 直查数据库）/ Admin 创建时默认装配 | `thirdnet-fullstack:thirdnet-mcp-setup` |
 | 创建或修改数据库实体、DbContext、迁移、批量操作，以及统计 / 聚合 / 原生 SQL 查询 | `thirdnet-fullstack:net-efcore-developer` |
 | 创建或修改 Redis 缓存域；判断某类数据要不要缓存 | `thirdnet-fullstack:net-cache-use` |
@@ -150,7 +146,7 @@ Admin 项目的 Program.cs 和 Startup.cs 遵循固定的启动模式和 10 步 
 | 认证（IAccountValidator/Token/JWT）与授权（权限/角色/菜单 RBAC） | `thirdnet-fullstack:net-auth` |
 | 后台任务（BackgroundRunner）：定时 / 批量工作，以及日志、埋点等非关键写入的异步批量落库 | `thirdnet-fullstack:net-background-job` |
 | 新增下拉选项枚举、[SystemDict] 字典 | `thirdnet-fullstack:net-enum-dict` |
-| 功能开发完成后、审查前补用例并跑绿（Admin 解决方案根带测试底座 `e2e/` 时） | 委派 `thirdnet-fullstack:test-automation`（协调技能「测试阶段」的执行者）：探测 → 往 `e2e/business/` 补用例 → 后台执行 → 报告 → 修复闭环。底座在 Admin 解决方案根（`backend/{ProjectName}.Admin/e2e/`），技能只编排、不重写底座 |
+| 功能开发完成后、审查前补用例并跑绿（Admin 解决方案根带测试底座 `e2e/` 时） | 委派 `thirdnet-fullstack:e2e-testing`（流程与小程序运行时口径见 [shared-workflow-rules](../thirdnet-fullstack/references/shared-workflow-rules.md)「测试阶段委派」） |
 | 功能开发完成后 / 交付前全栈审查（编码后；带测试底座时先过「测试阶段」） | `thirdnet-fullstack:fullstack-review`（Stop Hook 强制） |
 
 ### 编码前检查清单
@@ -172,7 +168,7 @@ Admin 项目的 Program.cs 和 Startup.cs 遵循固定的启动模式和 10 步 
 
 **替代操作**：使用一次 `AskUserQuestion` 仅确认项目名称（`{ProjectName}`，用于 `dotnet new thirdnet-admin -n {ProjectName} -o {ProjectName}.Admin`）。NuGet 源地址见 [internal-registry](references/internal-registry.md)（默认内网，不可达改外网）。
 
-> 配置口径（创建阶段不需要向用户确认任何配置值）：模板生成的 `appsettings.json` 只有说明性占位串（`DefaultConnectionString`/`ConnectionString` 是中文描述串、`RedisExtension.Connection` 为 `"Redis连接地址（host:port,password=xxx）"`、`JwtOptions` 的 `public_key`/`private_key` 为 `"JWT公钥（SM2）"`/`"JWT私钥（SM2）"`、`AdminSecret` 为空串、`CryptoOptions` 的 `sm4_key`/`sm3_pepper` 为占位串），**本地开发不靠它**——随包下发的 `appsettings.Development.json` 指向根目录 `docker-compose.yml`，连接串、开发用 JWT 密钥对、`sm4_key`/`sm3_pepper` 都是填好的，`docker compose up -d` 之后直接 `dotnet run`，首次启动自动迁移、对账、播种。生产部署才需要用真实值替换占位串：占位串没替换时启动会被拒绝（`Startup.ConfigureServices` 内 `PhoneCipher.Configure` 读到空值或占位串直接抛异常）；`sm4_key` 是国密 SM4 对称密钥（手机号密文与渠道凭据共用，建议 16 字符以上随机串），`sm3_pepper` 是 `phone_hash` 查重哈希的库外秘密（建议 32 字符以上随机串）。若本次只想生成代码、暂不运行，起环境与运行两步跳过即可。
+> 配置口径（创建阶段不需要向用户确认任何配置值）：本地开发不靠 `appsettings.json`（只有说明性占位串），随包下发的 `appsettings.Development.json` 已指向根目录 compose；只有连自己的数据库或做生产部署时才动配置。完整说明见 [project-creation](references/project-creation.md)「配置口径」。
 
 确认后直接跳转至「开发阶段」的阶段 2（项目框架：使用模板创建标准化项目结构）。
 
@@ -189,9 +185,8 @@ Admin 项目的 Program.cs 和 Startup.cs 遵循固定的启动模式和 10 步 
 
 ### 澄清规则
 
-1. **必须使用 `AskUserQuestion` 工具提问，禁止以纯文字形式输出问题。**
-2. 每次 AskUserQuestion 调用最多 4 个问题，每个问题提供 2-4 个选项。
-3. 按以下优先级逐轮澄清：
+1. 提问方式（必须用 `AskUserQuestion` 工具、禁止纯文字提问）、每次题数与选项上限，见 [shared-workflow-rules](../thirdnet-fullstack/references/shared-workflow-rules.md)「澄清规则」。
+2. 按以下优先级逐轮澄清：
 
 | 轮次 | 优先级 | 问题示例 |
 |------|--------|----------|
@@ -199,7 +194,7 @@ Admin 项目的 Program.cs 和 Startup.cs 遵循固定的启动模式和 10 步 
 | 2 | 数据与接口 | 核心数据模型？需要哪些 API 接口？ |
 | 3 | 架构与约束 | 认证方式？缓存需求？后台任务？ |
 
-4. 最多 3 轮，超过后用合理默认值填充并让用户确认。
+3. 最多 3 轮，超过后用合理默认值填充并让用户确认。
 
 ## 文档驱动开发
 
@@ -261,7 +256,7 @@ Admin 项目的 Program.cs 和 Startup.cs 遵循固定的启动模式和 10 步 
 - [ ] Controller 方法有 `/// <summary>` + `<param>` XML 注释
 - [ ] 核心业务流程有中文行内注释
 - [ ] Fluent API 配置有字段约束说明注释
-- [ ] 每个 .cs 文件只包含一个 class/enum/interface 定义
+- [ ] 每个 .cs 文件只定义一个顶级类型（class / enum / interface / record；EF 生成的 Designer / ModelSnapshot 除外）
 - [ ] 引用数据（字典 / 配置 / 权限 / 菜单 / 部门等）与请求内重复读取走缓存域 / `OperatorContext`，未在请求路径上直接查库
 - [ ] 汇聚接口（如有）：互不依赖的数据并行取、未共用同一 DbContext，返回结果有短 TTL 缓存且按数据范围隔离
 - [ ] 统计 / 聚合在数据库内一次算完（原生 SQL / 分组查询构建器 / CTE），没有拉明细后在内存聚合
@@ -274,7 +269,7 @@ Admin 项目的 Program.cs 和 Startup.cs 遵循固定的启动模式和 10 步 
 - [ ] 项目可编译且无警告
 - [ ] 服务可正常启动
 - [ ] 所有 API 接口可通过 Swagger 正常调用
-- [ ] Admin 解决方案根带测试底座 `e2e/`（ThirdNet Admin 模板下发，位于 `backend/{ProjectName}.Admin/e2e/`）时：本次新增 / 变更的端点在 `e2e/business/` 有对应用例且已跑通（由 `thirdnet-fullstack:test-automation` 编排执行：先子集、后全量，后台执行并清理）；不带时不做，也不要为此引入底座
+- [ ] Admin 解决方案根带测试底座 `e2e/`（ThirdNet Admin 模板下发，位于 `backend/{ProjectName}.Admin/e2e/`）时：本次新增 / 变更的端点在 `e2e/business/` 有对应用例且已跑通（由 `thirdnet-fullstack:e2e-testing` 编排执行：先子集、后全量，后台执行并清理）；不带时不做，也不要为此引入底座
 
 ### 文档一致性
 
@@ -283,7 +278,7 @@ Admin 项目的 Program.cs 和 Startup.cs 遵循固定的启动模式和 10 步 
 
 **发现不合规项时，先修正再交付，不要遗留问题。**
 
-> **交付前最后一步（全栈审查）**：完成上述自检后，调用 `thirdnet-fullstack:fullstack-review` 对本次变更做一次全栈代码审查——覆盖后端规范、前端规范、跨端契约一致性、业务正确性、性能、安全、文档，产出 `review-report.md`（问题清单 + 严重级别 + 修改方案）。本插件 Stop Hook 会在存在未审查或仍有 Critical/Major 的功能性变更时强制阻断完成。
+> **交付前最后一步（全栈审查）**：完成上述自检后，调用 `thirdnet-fullstack:fullstack-review` 审查本次变更并产出 `review-report.md`；Stop 收尾检查器在未审查或仍有 Critical/Major 时阻断完成。审查覆盖范围见 [shared-workflow-rules](../thirdnet-fullstack/references/shared-workflow-rules.md)「交付前最后一步（全栈审查）」。
 
 ## 代码规范速查
 

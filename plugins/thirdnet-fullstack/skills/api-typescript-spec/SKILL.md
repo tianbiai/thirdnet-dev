@@ -6,7 +6,7 @@ description: >
   仅适用于 ThirdNet 模板生成的项目（工程根目录有 .template-version.json）或使用 ThirdNet.Vibe 框架的项目。
 license: MIT
 metadata:
-  version: "2.7.4"
+  version: "2.7.5"
   author: thirdnet
 ---
 
@@ -208,7 +208,7 @@ interface ApiError {
 
 **App 端（小程序工程）规则**：业务端点**仅 POST + JSON body**——列表、详情也是（如 `POST /api/app/announcement/list`、`POST /api/app/announcement/detail`），上表的 GET 列表 / 路径段详情只适用于管理后台工程。登录前可调的端点（`auth/login`、`auth/refresh`、`auth/methods`、`config/info`）由 `adapter.uni.ts` 的 `isBasicEndpoint(url)` 自动加 AppBasic 签名，模块内不手写签名；新增此类端点要同步该函数。
 
-#### DTO 命名：`{Entity}QueryParams`、`{Entity}CreateParams`、`{Entity}UpdateParams`、`{Entity}Item`
+#### DTO 命名：`{Entity}QueryParams`、`{Entity}CreateParams`、`{Entity}UpdateParams`、`{Entity}Item`、`{Entity}Detail`（详情接口的返回类型，对应后端 `{Entity}Detail{Endpoint}Map`）
 
 #### 3.1 类型定义 — `api/types/order.ts`
 
@@ -252,6 +252,11 @@ export interface OrderItem {
   status: OrderStatusEnum
   created_at: string
 }
+
+/** 订单详情：列表项 + 详情独有的字段 */
+export interface OrderDetail extends OrderItem {
+  address: string
+}
 ```
 
 **要点**：
@@ -262,12 +267,12 @@ export interface OrderItem {
 #### 3.2 接口契约 — `api/interfaces/order.ts`
 
 ```typescript
-import type { OrderQueryParams, OrderCreateParams, OrderItem } from '@/api/types/order'
+import type { OrderQueryParams, OrderCreateParams, OrderItem, OrderDetail } from '@/api/types/order'
 import type { PaginatedResponse } from '@/api/types/common'
 
 export interface IOrderApi {
   getOrderList(params: OrderQueryParams): Promise<PaginatedResponse<OrderItem>>
-  getOrderDetail(id: number): Promise<OrderItem>
+  getOrderDetail(id: number): Promise<OrderDetail>
   createOrder(data: OrderCreateParams): Promise<OrderItem>
 }
 ```
@@ -283,7 +288,7 @@ export interface IOrderApi {
 import { request } from '@/api/request'
 import { MOCK_ENABLED } from '@/config'
 import type { IOrderApi } from '@/api/interfaces/order'
-import type { OrderQueryParams, OrderCreateParams, OrderItem } from '@/api/types/order'
+import type { OrderQueryParams, OrderCreateParams, OrderItem, OrderDetail } from '@/api/types/order'
 import type { PaginatedResponse } from '@/api/types/common'
 import { MockOrderApi } from '@/mock/api/manager/order'
 
@@ -296,7 +301,7 @@ class RealOrderApi implements IOrderApi {
     })
   }
   async getOrderDetail(id: number) {
-    return request<OrderItem>({ url: `/api/manager/order/${id}`, method: 'GET' })
+    return request<OrderDetail>({ url: `/api/manager/order/${id}`, method: 'GET' })
   }
   async createOrder(data: OrderCreateParams) {
     return request<OrderItem>({ url: '/api/manager/order/create', method: 'POST', data })
@@ -323,7 +328,7 @@ export const orderApi = createOrderApi()
 #### 3.4 Mock 数据 — `mock/data/manager/order.ts`
 
 ```typescript
-import type { OrderItem } from '@/api/types/order'
+import type { OrderItem, OrderDetail } from '@/api/types/order'
 import { OrderStatusEnum } from '@/api/types/order'
 
 export const mockOrderList: OrderItem[] = [
@@ -333,11 +338,18 @@ export const mockOrderList: OrderItem[] = [
     created_at: '2024-01-15 10:30:00',   // 口径同后端输出：yyyy-MM-dd HH:mm:ss（本地时间，不是 ISO 串）
   },
   {
-    order_id: 2, order_no: 'ORD202401002', product_id: 205,
+    order_id: 2, order_no: 'ORD202401002', product_id: 102,
     quantity: 1, amount: 299.00, status: OrderStatusEnum.Pending,
     created_at: '2024-01-16 14:20:00',
   },
 ]
+
+export const mockOrderDetail: OrderDetail = {
+  order_id: 1, order_no: 'ORD202401001', product_id: 101,
+  quantity: 2, amount: 598.00, status: OrderStatusEnum.Paid,
+  created_at: '2024-01-15 10:30:00',
+  address: '北京市朝阳区示例路 1 号',
+}
 ```
 
 **要点**：
@@ -350,10 +362,10 @@ export const mockOrderList: OrderItem[] = [
 
 ```typescript
 import type { IOrderApi } from '@/api/interfaces/order'
-import type { OrderQueryParams, OrderCreateParams, OrderItem } from '@/api/types/order'
+import type { OrderQueryParams, OrderCreateParams, OrderItem, OrderDetail } from '@/api/types/order'
 import type { PaginatedResponse } from '@/api/types/common'
 import { OrderStatusEnum } from '@/api/types/order'
-import { mockOrderList } from '@/mock/data/manager/order'
+import { mockOrderList, mockOrderDetail } from '@/mock/data/manager/order'
 
 export class MockOrderApi implements IOrderApi {
   async getOrderList(params: OrderQueryParams): Promise<PaginatedResponse<OrderItem>> {
@@ -361,10 +373,9 @@ export class MockOrderApi implements IOrderApi {
     const start = (page_index - 1) * page_size
     return { list: mockOrderList.slice(start, start + page_size), total: mockOrderList.length, index: page_index, pages: Math.ceil(mockOrderList.length / page_size) }
   }
-  async getOrderDetail(id: number): Promise<OrderItem> {
-    const item = mockOrderList.find(i => i.order_id === id)
-    if (!item) throw new Error(`Order ${id} not found`)
-    return item
+  async getOrderDetail(id: number): Promise<OrderDetail> {
+    if (id !== mockOrderDetail.order_id) throw new Error(`Order ${id} not found`)
+    return mockOrderDetail
   }
   async createOrder(data: OrderCreateParams): Promise<OrderItem> {
     return {

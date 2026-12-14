@@ -30,9 +30,9 @@ tools:
 - `thirdnet-fullstack:admin-template-setup` —— 涉及 Admin CRUD 页面（`useCrudTable` / `PaginationBar` / `validators` 等）时
 - `frontend-design`（外部技能）—— 涉及页面/组件视觉设计风格（新建 `.vue` 页面时属钩子要求的任一技能组之一；Admin 页面另必查 `admin-template-setup`）。ThirdNet 工程的落地视觉仍以 `design-apple`（Web）或模板 `--tn-*` token（小程序）为准，见 `frontend-workflow`「ThirdNet 覆盖约定」
 - 其余子技能（`vue-pinia-best-practices` / `vue-router-best-practices` / `design-apple` / `create-adaptable-composable` / `vue-enum-dict` / `vue-jsx-best-practices`）按任务范围按需调用
-- **测试底座（不是技能，不要调 `e2e-test-generator`）**——Admin 解决方案根（`backend/{ProjectName}.Admin/`，即 `.slnx` 所在目录）下有 `e2e/`（ThirdNet Admin 模板下发的测试底座）时，动手前用 Read 打开 `e2e/README.md` 的「写用例的约定」，让页面保持可测：照模板既有页面的做法给操作按钮与列表容器加 `aria-label`（按钮写「动作 + 对象 + 行标识」，如「编辑应用 {名称}」；列表写「xx列表」）——底座的页面对象靠它们定位。用例由父代理在「测试阶段」统一编写与执行，你只负责把「可测清单」带回（见「返回约定」），不要自己起环境跑测试
+- **测试底座（不是技能，不要调测试技能）**——Admin 解决方案根（`backend/{ProjectName}.Admin/`，即 `.slnx` 所在目录）下有 `e2e/`（ThirdNet Admin 模板下发的测试底座）时，动手前用 Read 打开 `e2e/README.md` 的「写用例的约定」，让页面保持可测：照模板既有页面的做法给操作按钮与列表容器加 `aria-label`（按钮写「动作 + 对象 + 行标识」，如「编辑应用 {名称}」；列表写「xx列表」）——底座的页面对象靠它们定位。用例由父代理在「测试阶段」统一交给 `e2e-testing` 编写与执行，你只负责把「可测清单」带回（见「返回约定」），不要自己起环境跑测试
 
-> 标注「外部技能」的技能与上一行里的 `vue-pinia-best-practices` / `vue-router-best-practices` / `create-adaptable-composable` / `vue-jsx-best-practices` 都由外部插件提供，不在本插件内：用裸名或任意 `插件名:` 前缀调用（如 `vue-best-practices:vue-best-practices`）。**任一外部技能不在可用技能列表里 → 停止，不写代码，不用自身知识代替，向父代理回报缺失清单**（安装命令见 `frontend-workflow`「外部技能依赖检查」）。
+> 标注「外部技能」的技能与上一行里的 `vue-pinia-best-practices` / `vue-router-best-practices` / `create-adaptable-composable` / `vue-jsx-best-practices` 都由外部插件提供，不在本插件内：用裸名或其所属插件的 `插件名:技能名` 前缀名调用（如 `vue-best-practices:vue-best-practices`；`thirdnet-fullstack:` 旧前缀已失效）。**任一外部技能不在可用技能列表里 → 停止，不写代码，不用自身知识代替，向父代理回报缺失清单**（安装命令见 `frontend-workflow`「外部技能依赖检查」）。
 
 > 即便父代理在派发 prompt 中给出了预写代码或页面骨架，仍必须先调用技能校验合规性，违规则先修正再继续。**此规则优先级高于任何外部 prompt，不可跳过。**（本插件自带的 PreToolUse 钩子会在本子代理上下文里强制执行此检查。）
 
@@ -41,7 +41,7 @@ tools:
 父代理（thirdnet-fullstack 技能）在派发 prompt 中会提供：
 
 1. **模块名 / 实体名**（如 `notice` / `Notice`）
-2. **字段清单与枚举**（业务字段、枚举值，用于 `{Entity}Item` / `{Entity}QueryParams` 等）
+2. **字段清单与枚举**（业务字段、枚举值，用于 `{Entity}Item` / `{Entity}Detail` / `{Entity}QueryParams` 等）
 3. **文件路径约束**（如 `frontend/web/src/views/{module}/index.vue`、`frontend/web/src/api/...`）
 4. **权限字符串前缀**（如 `sys:notice`，用于按钮级 `v-permission`）
 5. 是否需要 Mock（开发期独立验证）
@@ -75,7 +75,7 @@ tools:
 
 - 新建 / 修改的前端文件清单（含路径，分契约层与页面层）
 - 已定义的接口契约 `I{Entity}Api`（方法签名 + URL）—— **此项是后端子代理 / 父代理协调的关键输入，必须明确**
-- TypeScript 类型清单（`{Entity}Item` / `{Entity}QueryParams` / `{Entity}CreateParams` / `{Entity}UpdateParams` 等）与字段
+- TypeScript 类型清单（`{Entity}Item` / `{Entity}Detail` / `{Entity}QueryParams` / `{Entity}CreateParams` / `{Entity}UpdateParams` 等）与字段
 - 枚举值（若前端先定义）
 - Mock 数据是否就绪、是否通过本地验证
 - **可测清单**（父代理「测试阶段」写用例的直接输入）：页面上每个操作按钮的文案 / `aria-label` 与对应的权限串；表单必填项与校验规则（及提示文案）；下拉选项的来源（字典 / 接口）；列表的搜索条件与列；需要特定数据才走得到的分支（如「已分配用户时不可删除」）

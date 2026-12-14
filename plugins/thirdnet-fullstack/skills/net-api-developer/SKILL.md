@@ -7,7 +7,7 @@ description: >
   "HttpPost"、"App 端"、"AppUserPolicy"时，必须使用此技能。
 license: MIT
 metadata:
-  version: "1.6.2"
+  version: "1.6.3"
   author: thirdnet
 ---
 
@@ -88,9 +88,7 @@ AdminControllerBase 提供：
 
 #### 命名 ↔ 文件夹 ↔ 路由 统一对照
 
-以 `User` 模块为例，端类型在三个维度上一一对齐——只需知道其中一处，即可推出另两处：
-
-以模板里两端都有的「公告」模块为例（管理端维护、用户端只读）：
+以模板里两端都有的「公告」模块为例（管理端维护、用户端只读），端类型在三个维度上一一对齐——只需知道其中一处，即可推出另两处：
 
 | 端 | URL 路由前缀 | Controller | Service（按业务域归档） | 列表 DTO |
 |----|------------|-----------|---------|---------|
@@ -288,7 +286,7 @@ Controller 层**禁止直接返回 EF Core 实体**。Entity → DTO 转换必�
 
 - 所有映射均手写：Service 层使用 `new XxxMap { ... }` 构造 DTO
 - 复杂映射：将映射逻辑封装为私有方法或扩展方法，保持手写风格
-- 分页结果：使用 `PageListInfo<T>`
+- 分页结果：使用 `PageListInfo<List<T>>`（经 `ToPageListAsync` 得到）
 - **禁止引入 AutoMapper、Mapster 等映射框架**
 
 ### ProducesResponseType 声明
@@ -438,7 +436,7 @@ queryable = queryable.Where(x => visibleDeptIds.Contains(x.dept_id));
 - [ ] 请求路径内没有大批量写入 / 循环外部调用 / 全表统计；日志 / 埋点 / 审计类数据经后台批量写入器入队
 
 ### 文件组织
-- [ ] 每个 .cs 文件只包含一个 class 定义
+- [ ] 每个 .cs 文件只定义一个顶级类型（class / enum / interface / record；EF 生成的 Designer / ModelSnapshot 除外）
 
 ## 框架类型速查
 
