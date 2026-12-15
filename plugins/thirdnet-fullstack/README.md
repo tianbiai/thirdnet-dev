@@ -4,7 +4,7 @@ ThirdNet 全栈 Admin 开发插件—— Claude Code 插件，为后端 .NET 10 
 
 是 ThirdNet 自有前后端开发技能的**唯一来源**：后端 .NET 微服务与 ThirdNet 前端工程规范收录于此，统一 `thirdnet-fullstack:` 命名空间；通用 Vue 规范与设计方向技能不内置，经插件市场引用 6 个外部技能（见下「外部技能（引用，6 个）」），安装本插件后需另行安装。
 
-- **版本**：3.7.2（目录清单 `thirdnet-plugins` v0.102.0）
+- **版本**：3.7.3（目录清单 `thirdnet-plugins` v0.103.0）
 - **许可**：MIT（仅指 ThirdNet 自有技能；外部技能沿用各自上游许可）
 
 ## 技术栈
@@ -77,7 +77,7 @@ ThirdNet 全栈 Admin 开发插件—— Claude Code 插件，为后端 .NET 10 
 ### 测试（1 个）
 | 技能 | 用途 |
 |------|------|
-| `e2e-testing` | 统一 E2E 测试（两条通道，`detect` 自动识别）：ThirdNet 项目自带测试底座 `e2e/` 时编排——往 `e2e/business/` 补业务用例 → 起隔离环境 → 后台执行（先子集后全量）→ 报告与风险分级 → 修复闭环，只编排、不改底座；非 ThirdNet 项目——探索代码库生成纯 UI 驱动的 Playwright（Python）套件 `testing/`（多角色 + 数据范围 + 越权负向，不直连后端），迭代往里补用例。环境 Docker 优先，装不了改配外部测试组件。小程序用例的运行时可选、默认微信——含微信开发者工具的探测、安装引导与一键部署（`deploy`） |
+| `e2e-testing` | 统一 E2E 测试（两条通道，`detect` 自动识别）：ThirdNet 项目的 Admin 解决方案根带测试底座 `e2e/` 时编排——往 `e2e/business/` 补业务用例 → 起隔离环境 → 后台执行（先子集后全量）→ 报告与风险分级 → 修复闭环，只编排、不改底座；非 ThirdNet 项目——探索代码库生成纯 UI 驱动的 Playwright（Python）套件 `testing/`（多角色 + 数据范围 + 越权负向，不直连后端），迭代往里补用例。环境 Docker 优先，装不了改配外部测试组件。小程序用例的运行时可选、默认微信——含微信开发者工具的探测、安装引导与一键部署（`deploy`） |
 
 ### 文档交付（1 个）
 | 技能 | 用途 |
@@ -115,9 +115,9 @@ ThirdNet 全栈 Admin 开发插件—— Claude Code 插件，为后端 .NET 10 
 
 ## 钩子（插件根 `hooks/hooks.json`，2 个 prompt 钩子 + 3 个 command 钩子）
 
-- **PreToolUse**：①`Write|Edit` 技能合规门（command 型 `hooks/skill-gate.mjs --pre`，零模型 token：按会话 transcript（主记录 ∪ 同会话 `subagents/` 子代理记录）核验必需技能的 Skill 调用记录，带错误结果的失败调用不计，裸名/所属插件的 `插件名:技能名` 前缀名均认；外部技能接受任意 `插件名:` 前缀，不认已失效的 `thirdnet-fullstack:` 旧名，缺失则阻断（阻断原因同时写 stdout JSON 与 stderr：Claude Code 取前者，ZCode 在 exit 2 路径上只取后者）；主 transcript 不可读 / 为空时 fail-open；小程序工程的新建页面与样式路由到 `uniapp-template-setup`）；②`Skill` 重复调用守卫（prompt 型：技能正文仍完整可见时阻断重复注入，防上下文等量重复占用；已被压缩/摘要化则放行重调）；③`Read` 拦截（command 型 `hooks/skill-gate.mjs --read`，零模型 token：工作区外的本插件自有技能与 6 个外部技能的 `skills/<名>/SKILL.md` 禁止 Read，改走 Skill 工具；其他插件的技能与用户级技能不受限；工作区内放行以支持插件源码维护；阻断原因同样走 stdout JSON + stderr 双通道）。
+- **PreToolUse**：①`Write|Edit` 技能合规门（command 型 `hooks/skill-gate.mjs --pre`，零模型 token：按会话 transcript（主记录 ∪ 同会话 `subagents/` 子代理记录）核验必需技能的 Skill 调用记录，带错误结果的失败调用不计，自有技能认裸名与 `thirdnet-fullstack:` 前缀名；外部技能的调用名是裸名或其所属插件的 `插件名:技能名` 前缀名（实现兼容其他 `插件名:` 别名），不认已失效的 `thirdnet-fullstack:` 旧名，缺失则阻断（阻断原因同时写 stdout JSON 与 stderr：Claude Code 取前者，ZCode 在 exit 2 路径上只取后者）；主 transcript 不可读 / 为空时 fail-open；小程序工程的新建页面要求 `uniapp-template-setup` / `admin-template-setup` / `frontend-design` / `design-apple` 任一，样式要求 `uniapp-template-setup`）；②`Skill` 重复调用守卫（prompt 型：技能正文仍完整可见时阻断重复注入，防上下文等量重复占用；已被压缩/摘要化则放行重调）；③`Read` 拦截（command 型 `hooks/skill-gate.mjs --read`，零模型 token：工作区外的本插件自有技能与 6 个外部技能的 `skills/<名>/SKILL.md` 禁止 Read，改走 Skill 工具；其他插件的技能与用户级技能不受限；工作区内放行以支持插件源码维护；阻断原因同样走 stdout JSON + stderr 双通道）。
 - **PostToolUse**（command 型 `--post`，零模型 token）：编辑功能性代码后输出软规范告警（仅 GET/POST、类型化 DTO、Fluent API、单文件单类型、契约层五件套配套检查、文档同步提醒），不阻断。
-- **Stop**（1 个 prompt 型，四门合一）：文档门（功能性变更须同步前后端 spec/changelog，脚手架产物与纯 Bug 修复/重构豁免）+ 注释门（中文注释完整性）+ 审查门（功能性变更须通过 `fullstack-review` 且无 Critical/Major；用户明确要求跳过则豁免）+ 测试门（项目有 `e2e/` 或 `testing/` 才查：以工作副本变更集为准，功能性变更须有对应用例与晚于它的测试报告，且没有未归因的失败；用户明确要求跳过或延后则放行；由 `e2e-testing` 产出）。
+- **Stop**（1 个 prompt 型，四门合一）：文档门（功能性变更须同步前后端 spec/changelog，脚手架产物与纯 Bug 修复/重构豁免）+ 注释门（中文注释完整性）+ 审查门（功能性变更须通过 `fullstack-review` 且无 Critical/Major；用户明确要求跳过则豁免）+ 测试门（Admin 解决方案根有 `e2e/` 或项目里有 `testing/` 才查：以工作副本变更集为准，功能性变更须有对应用例与晚于它的测试报告，且没有未归因的失败、没有已隔离的 Critical / Major 产品缺陷；用户明确要求跳过或延后则放行；由 `e2e-testing` 产出）。
 
 ## 安装
 
@@ -146,5 +146,5 @@ claude --plugin-dir /path/to/thirdnet-dev/plugins/thirdnet-fullstack
 ## 开发约定
 
 - 所有文档与 commit message 使用中文。
-- 修改插件内容后，**同步更新版本号于五处**并保持一致：`plugin.json`、协调技能 `SKILL.md` 的 `metadata.version`、`marketplace.json` 中 `thirdnet-fullstack` 条目 `version`、本 `README.md` 版本行、仓库根 `CLAUDE.md` 的版本引用；每次改动在 `CHANGELOG.md` 记录条目，marketplace 顶层 `metadata.version` 与之锁步。发版前在仓库根运行 `node scripts/check-layout.mjs`，断言钩子位置、版本号五处一致、自有技能计数、外部技能条目与「过期说法」——框架 / 模板侧已改掉、技能里却照旧口径写回去的说法（菜单对账方式、日期时间格式、类型检查命令、代理占位符位置、Service 目录组织、`e2e/` 所在目录等）会直接 FAIL，命中式、豁免词与现行口径逐条列在 `scripts/check-layout-rules.mjs` 的 `STALE_CLAIM_RULES`。
+- 修改插件内容后，**同步更新版本号于五处**并保持一致：`plugin.json`、协调技能 `SKILL.md` 的 `metadata.version`、`marketplace.json` 中 `thirdnet-fullstack` 条目 `version`、本 `README.md` 版本行、仓库根 `CLAUDE.md` 的版本引用；每次改动在 `CHANGELOG.md` 记录条目，marketplace 顶层 `metadata.version` 与之锁步。发版前在仓库根运行 `node scripts/check-layout.mjs`，断言钩子位置、版本号五处一致（插件 README 版本行按格式断言，含目录清单版本；CHANGELOG 首个版本标题须等于 plugin.json 的版本）、自有技能计数、外部技能条目与「过期说法」——框架 / 模板侧已改掉、技能里却照旧口径写回去的说法（菜单对账方式、日期时间格式、类型检查命令、代理占位符位置、Service 目录组织、`e2e/` 所在目录、小程序 web-view 取址、Mock 开关常量、e2e 请求写法等）会直接 FAIL；扫描范围是技能目录下的 `.md`、子代理、仓库级文档、插件 README、清单与钩子的 description、prompt 型钩子的提示词，命中式、豁免词与现行口径逐条列在 `scripts/check-layout-rules.mjs` 的 `STALE_CLAIM_RULES`。
 - 变更历史见 [`.claude-plugin/CHANGELOG.md`](.claude-plugin/CHANGELOG.md)。

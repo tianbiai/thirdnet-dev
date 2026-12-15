@@ -888,6 +888,8 @@ test('hooks.json：Stop 收尾门含测试门——有底座才查、以工作�
   assert.ok(prompt.includes('e2e/business/'))
   assert.ok(prompt.includes('report.md'))
   assert.ok(prompt.includes('没有未归因的失败'))
+  // 3.7.3：隔离了 Critical / Major 产品缺陷同样阻断——只看「没有失败」会把已隔离的严重缺陷放过去
+  assert.ok(prompt.includes('没有已隔离的 Critical / Major 产品缺陷'))
   // 既有的「仅测试修改」豁免保持；用户明示跳过 / 延后可放行
   assert.ok(prompt.includes('仅文档/注释/配置/测试修改'))
   assert.ok(prompt.includes('先不跑测试'))

@@ -5,11 +5,13 @@ description: >
   （C# enum + 特性，dict_source=0，value=int，启动时反射幂等同步）与自定义字典（运营手建，
   dict_source=1，value=string，后端无需写 C#）。覆盖响应 DTO 带 *_label、EnumHelper/DictCache
   用法、int vs string 决策、业务判断用枚举成员（禁魔法数字）。当用户提到"枚举字典"、"自定义字典"、"dict_source"、"SystemDict"、
-  "EnumHelper"、"DictCache"、"字典类型"、"新增枚举"、"加个下拉"、"int 还是 string"、
-  "*_label"、"魔法数字"、"枚举判断"时，必须使用此技能。
+  "EnumHelper"、"DictCache"、"字典类型"、"新增枚举"、"*_label"、"魔法数字"、"枚举判断"时，必须使用此技能。
+  只管后端 C#；前端 TS enum、`useDict` / 下拉选项、表格列取 `*_label` 归 `vue-enum-dict`。"加个下拉"、"int 还是 string"先看要改哪端：
+  只动前端选项来源走 `vue-enum-dict`，要新增 C# 枚举或自定义字典类型才走本技能（两端都要动时先定后端、再接前端）。
+  仅适用于 ThirdNet 模板生成的项目（Admin 解决方案根有 .template-version.json）或使用 ThirdNet.Vibe 框架的后端。
 license: MIT
 metadata:
-  version: "1.2.1"
+  version: "1.2.2"
   author: thirdnet
 ---
 
@@ -118,7 +120,7 @@ namespace {ProjectName}.Common.Enums
 | 特性 | 标注位置 | 作用 |
 |------|----------|------|
 | `[SystemDict(dictTypeKey, displayName)]` | 枚举类 | 声明该枚举为系统字典。`dictTypeKey` 是前后端约定的字典类型编码，使用 **snake_case** 且与字段名一致（如 `status`、`menu_type`、`business_type`）；`displayName` 是字典管理页显示名 |
-| `[EnumMeta(label)]` | 枚举成员 | `label`（构造参数，必填）：该成员的中文显示文字。每个成员都标，并从 0 开始**显式赋值**。另有可选属性 `DbValue`（`string?`）：当某枚举成员需在数据库中以**字符串**而非数值存储时，用它指定入库字符串值（如 `[EnumMeta("男", DbValue = "M")]`）；不设 `DbValue` 则按枚举数值（int）入库。 |
+| `[EnumMeta(label)]` | 枚举成员 | `label`（构造参数，必填）：该成员的中文显示文字。每个成员都标，并从 0 开始**显式赋值**。当前基线（`EnumMetaAttribute` / `EnumHelper` / `SystemEnumDictSync`）未读取 `DbValue`，字典入库值固定为 `value.ToString()`；不要依赖 `DbValue` 做字符串入库（需要字符串存储时在 DTO/实体层另行映射）。 |
 
 完成后 `GET /api/manager/dict/options/priority` 立即可用：
 
@@ -130,9 +132,9 @@ namespace {ProjectName}.Common.Enums
 ]
 ```
 
-## §2 自动注册与同步（无需手写注册代码）
+## §2 自动注册与同步（仅 Admin 启动链路）
 
-应用启动时自动发生两件事：
+**Admin 项目**启动时由 `MigrateHelper.InitializeDatabasesAsync()` 自动发生两件事（无需改 Startup、手动注册或手写迁移）：
 
 1. **注册发现**：`SystemEnumRegistry` 反射 `{ProjectName}.Common` 程序集中所有带 `[SystemDict]` 的枚举，自动加入注册表（按 `dict_type` 排序）。
 2. **字典表同步**：`SystemEnumDictSync.SyncAsync(dbContext)` 每次启动幂等地把枚举同步到 `t_sys_dict_type`（`dict_source=0`）和 `t_sys_dict_data`（`dict_value = 数值.ToString()`）：
@@ -141,18 +143,18 @@ namespace {ProjectName}.Common.Enums
    - **删除**：表中有、代码已移除 → 硬删除
    - 所有变更用单次 `SaveChangesAsync` 提交
 
-**无需手动操作**：不需要改 Startup.cs、不需要手动注册、不需要手动写迁移。
+> **Service 微服务不自动同步**：Service 模板的 `MigrateHelper` 只迁移 `ServiceDbContext` 并执行 `ServiceMenuSync`，不调用 `SystemEnumDictSync`。`SystemEnumRegistry` 只反射 **Admin 自己的** `{ProjectName}.Common` 程序集，Service 自带的 Common 副本里新增的 `[SystemDict]` 枚举不会进入 Admin 的启动同步——要进字典表的枚举定义在 Admin 的 Common；Service 侧不要假定启动即入库。
 
 ### 程序集约束
 
-枚举必须定义在 `{ProjectName}.Common` 程序集中（`SystemEnumRegistry` 只扫描 `typeof(SystemEnumRegistry).Assembly`）。不要在其他项目中定义 `[SystemDict]` 枚举。
+枚举必须定义在 **Admin 的** `{ProjectName}.Common` 程序集中（`SystemEnumRegistry` 只扫描 `typeof(SystemEnumRegistry).Assembly`，即 Admin 那一份 Common）。不要在 APIService / Database / Cache 或 Service 的 Common 副本里定义 `[SystemDict]` 枚举。
 
-### 启动路径
+### 启动路径（Admin）
 
 ```
 Program.cs → MigrateHelper.InitializeDatabasesAsync()
             └── SystemEnumDictSync.SyncAsync(dbContext)
-                └── SystemEnumRegistry.All（反射 {ProjectName}.Common 程序集）
+                └── SystemEnumRegistry.All（反射 Admin 的 {ProjectName}.Common 程序集）
 ```
 
 ## §3 响应 DTO：必须带 `<field>` + `<field>_label`（枚举字典）

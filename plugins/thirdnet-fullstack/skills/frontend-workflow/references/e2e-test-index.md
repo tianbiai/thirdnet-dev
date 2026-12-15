@@ -2,7 +2,7 @@
 
 > 何时需要读：Admin 解决方案根（`backend/{ProjectName}.Admin/`，`.slnx` 所在目录）带测试底座 `e2e/`（ThirdNet Admin 模板下发），要给新增业务模块补用例、或要弄清某条框架行为由哪条用例守护时再读。
 
-ThirdNet Admin 模板生成的项目自带测试底座 `e2e/`：TypeScript + Playwright，接口与界面混合口径——框架内置模块的全栈回归用例、页面对象、夹具、环境编排脚本，加上项目自维护的 `e2e/business/`。下表的数字按 2026-12-13 的模板快照统计（84 个 spec、506 条用例、24 个目录），以项目内实际文件为准。写法与跑法以项目内 `e2e/README.md` 为准，它是底座与技能之间的契约。
+ThirdNet Admin 模板生成的项目自带测试底座 `e2e/`（位于 Admin 解决方案根 `backend/{ProjectName}.Admin/`）：TypeScript + Playwright，接口与界面混合口径——框架内置模块的全栈回归用例、页面对象、夹具、环境编排脚本，加上项目自维护的 `e2e/business/`。下表的数字按 2026-12-13 的模板快照统计（84 个 spec、506 条用例、24 个目录），以项目内实际文件为准。写法与跑法以项目内 `e2e/README.md` 为准，它是底座与技能之间的契约。
 
 ## 框架用例（归模板所有，项目不要改）
 

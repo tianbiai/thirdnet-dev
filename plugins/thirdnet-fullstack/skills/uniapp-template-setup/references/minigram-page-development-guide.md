@@ -9,7 +9,7 @@
 2. **注册路由与页面名**
    - `src/pages.json` 增加页面条目（`path` 形如 `pages/{name}/index`）。
    - 同步 `src/tracker/pageTitles.ts` 的 `PAGE_TITLES`（路由 → 名称，与 `pages.json` 同源维护；漏了 PV 事件就没有 `page_title`）。
-   - 需要帮助文案时加到 `src/config/helpTexts.ts`，模板里用 `v-if="MOCK_ENABLED"` 守卫，生产构建剥离。
+   - 需要帮助文案时加到 `src/config/helpTexts.ts` 并导出 `XXX_HELP` 常量（值用 `MOCK_ENABLED` 守卫，生产为 null）；页面里用 `v-if="XXX_HELP"` 控制帮助入口，不要在页面直接写 `MOCK_ENABLED` 或文案字面量，生产构建剥离。
 
 3. **API 五件套**：`api/types/{e}.ts`、`api/interfaces/{e}Api.ts`、`api/modules/{e}Api.ts`、`mock/api/{e}Api.ts`、`mock/data/{e}.ts`；URL 前缀 `/api/app`。
    - 业务端点**一律 POST + JSON body**，列表与详情也是（如 `POST /api/app/announcement/list`、`/detail`）。
@@ -66,7 +66,7 @@ types 与 mock-data 层用 `{e}.ts`、契约与实现层用 `{e}Api.ts` 是既�
 | D2 请求纪律 | 仅 GET / POST、snake_case、无信封、错误走状态码；portal 5 分钟节流 |
 | D3 双端兼容 | `uni.xxx` 优先于 window / document；平台分支优先条件编译（H5 专有 DOM 操作用 `#ifdef H5` + 运行时守卫共存） |
 | D4 容错降级 | portal 失败回退并静默重试；退出登录无论服务端成败必清本地会话 |
-| D5 外部输入校验 | web-view 只渲染 https 且命中 `config/webviewAllowlist.ts` 的地址，不合法 toast + 返回；host 提取排除反斜杠 |
+| D5 外部输入校验 | web-view 页不接收 url 参数：只收 `?app_id=`，经 `utils/appJump.resolveWebviewUrl` 从门户应用数据反查，命中 https 地址才渲染，否则 toast + 返回（无域名白名单） |
 | D6 埋点 SDK | 队列上限 100、30s 定时批量 + onHide flush、会话 30 分钟滚动、`track/batch` 自身豁免错误上报、单批 ≤ 50 且 at-most-once 不重试、`launch` 只在 onLaunch 记一次、无 token / Mock 模式整体 no-op |
 
 ## 防回归锚点（spec §10 Review Focus）
@@ -82,7 +82,7 @@ types 与 mock-data 层用 `{e}.ts`、契约与实现层用 `{e}Api.ts` 是既�
 | #6 | 手动主题值覆盖系统变化（仅 system 模式跟随） | `themeStore.test.ts` TH-002 |
 | #7 | 协议未勾选 → 确认框点「确定」自动勾选并放行本次登录；点「取消」不发登录请求 | `loginPage.test.ts` LP-027 / 028 / 032 / 033 / 036 |
 | #8 | 绑定手机号入口仅在应用启用 `wechat_phone` 时存在，且仅微信小程序端渲染（`getPhoneNumber` 为微信专属能力，其他平台不产生授权码） | `minePage.test.ts` MINE-004~008、`homePage.test.ts` HOME-008/009、`userStore.test.ts` US-006 |
-| B7 | web-view 白名单 host 提取排除反斜杠（`evil.com\.example.com` 的实际 host 是 evil.com） | `webviewAllowlist.test.ts` WV-004 / 005 |
+| B7 | web-view 取址只走 `app_id` 反查：伪造 id / 非 Web 类型 / 无地址 / 非 https 一律拒绝（`evil.com\.example.com` 这类靠后缀匹配的绕过面已随白名单移除而不存在） | `appJump.test.ts` WV-101~106（原 `webviewAllowlist.test.ts` 已随白名单删除） |
 | #12 | 需改密会话**绝不进首页**：密码登录响应 `must_change_password=true`、冷启动 profile 同标志、业务端点 403 `password_change_required`（adapter 兜底、不 toast）三者都 `reLaunch` 改密页；改密成功新令牌落本地并回首页，「退出登录」后下次登录仍须改密 | `loginPage.test.ts` LP-050、`userStore.test.ts` US-020~022 / BS-011~012、`adapter.test.ts` AD-PWD-001~003、`passwordPage.test.ts` PW-001~008、`navigation.test.ts` NV-001~003 |
 
 ## 模板内置模块不要改

@@ -3,12 +3,13 @@ name: admin-template-setup
 description: >
   Admin 管理后台前端模板安装与使用指南。模板预置完整后台与 API 管理功能，采用真实 API + Mock
   并行开发模式（环境变量切换数据来源，无需改业务代码），覆盖 npm exec --registry 安装、品牌定制、
-  项目结构生成与安装后验证。当用户需要创建新的管理后台前端项目时必须使用此技能——禁止从零手动搭建。
-  触发关键词：新建管理后台、创建 admin 前端、thirdnet-admin、create-thirdnet-admin、
-  模板安装、品牌定制、初始化 admin 项目。
+  项目结构生成与安装后验证。当用户需要只创建管理后台前端工程（`frontend/web/`，项目名固定 `web`）时必须使用此技能——禁止从零手动搭建。
+  触发关键词：新建管理后台、创建 admin 前端、create-thirdnet-admin、模板安装、品牌定制、初始化 admin 项目。
+  后端 `dotnet new thirdnet-admin` 走 `backend-workflow`；前后端一起建项走 `thirdnet-fullstack`；已有工程跟模板新版走 `thirdnet-template-upgrade`。
+  仅适用于 ThirdNet Admin 模板（`create-thirdnet-admin`）生成的工程。
 license: MIT
 metadata:
-  version: "1.6.4"
+  version: "1.6.5"
   author: thirdnet
 ---
 # Admin 管理后台前端模板安装指南
@@ -108,8 +109,7 @@ frontend/web/
 │   └── utils/            # 工具函数（token、tree、permission、richText、sensitiveMask 等）
 ├── public/               # changelog.md + viewer.html + marked.min.js
 ├── .env                  # 共享默认值：VITE_MOCK_ENABLED（默认 false 连真实 API；设 true 走 Mock）、VITE_API_BASE_URL、VITE_AUTH_CLIENT_ID、VITE_API_TARGET（--api-target 写入）、VITE_LOGIN_SCOPE
-├── .env.production       # 生产构建覆盖项
-├── .env.local            # 本地覆盖（不入库），如 VITE_MOCK_ENABLED
+├── .env.local / .env.production   # 模板不下发；按需自建的 Vite mode 覆盖文件（.env.local 不入库）
 ├── vite.config.ts        # override 文件：API 代理 target 取 .env 的 VITE_API_TARGET（为空才回退默认地址）；生产构建经 mockDataStripPlugin 剥离 Mock 数据
 └── package.json          # 项目名称已替换
 ```

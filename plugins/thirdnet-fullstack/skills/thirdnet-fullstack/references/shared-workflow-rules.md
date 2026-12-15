@@ -22,9 +22,11 @@
 
 Admin 解决方案根（`backend/{ProjectName}.Admin/`，即 `.slnx` 所在目录）下有 `e2e/`（ThirdNet 测试底座）才做这一阶段；没有就跳过，并在交付说明里写明「项目无测试底座，未补用例」——不要为了跑测试去引入底座。
 
-功能开发完成后、审查前，整体委派 `thirdnet-fullstack:e2e-testing`（协调技能「测试阶段」的执行者）：探测 → 往 `e2e/business/` 补业务用例 → 起隔离环境 → 后台执行（先子集、后全量，同一台机器同一时间只跑一轮）→ 报告与风险分级 → 没全绿时走修复闭环。技能只编排、不重写底座；用例写法以项目内 `e2e/README.md`、`e2e/business/README.md` 为准。
+功能开发完成后、审查前，整体委派 `thirdnet-fullstack:e2e-testing`（协调技能「测试阶段」的执行者）：探测 → 往 `e2e/business/` 补业务用例 → 起隔离环境（一次性 PostgreSQL / Redis，每轮空库）→ 后台执行（先子集、后全量，同一台机器同一时间只跑一轮）→ 报告与风险分级 → 没全绿时走修复闭环。要改产品代码的，它带着证据回来过确认门，再交回 `backend-workflow` / `frontend-workflow` 修。技能只编排、不重写底座；用例写法以项目内 `e2e/README.md`、`e2e/business/README.md` 为准。测试结论（范围、通过 / 失败 / 隔离数、风险级别、未覆盖项与原因、隔离中的产品缺陷清单、报告路径）原样写进交付说明，`fullstack-review` 与 Stop 测试门据此核对。
 
 小程序工程默认跑微信运行时；没装微信开发者工具时先问用户（按 `thirdnet-fullstack:e2e-testing` 引导安装，或这一轮改用 `--mp-runtime h5`），用户主动提出或确认后才用 H5。
+
+旧版模板生成的 ThirdNet 项目没有 `e2e/` 时：先建议用 `thirdnet-template-upgrade` 升级模板获得底座；用户不升级就跳过测试阶段，并在交付说明里写明「项目无测试底座，未补用例」——不要手工拷入底座，也不要为 ThirdNet 项目另建 `testing/` 走 Python 通道。
 
 ## 交付前最后一步（全栈审查）
 

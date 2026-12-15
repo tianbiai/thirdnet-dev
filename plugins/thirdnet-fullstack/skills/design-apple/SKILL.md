@@ -1,11 +1,14 @@
 ---
 name: design-apple
 description: >
-  Apple 风格设计系统与 CSS/SCSS 规范——所有 thirdnet Web 前端项目（Admin / 用户 Web）强制落地的默认视觉参考：色板（Apple Blue + 纯黑/浅灰）、SF Pro 排版、组件（药丸 CTA/卡片/玻璃导航）、布局与响应式、Element Plus 主题覆盖。
-  当用户要"编写 CSS/SCSS"、"落地 Apple 风格视觉规范"、"配色/排版/布局/圆角/阴影"，或在 Admin 模板写样式时，必须使用此技能。与 frontend-design 分工：本技能为强制规范，frontend-design 仅作创意探索参考。
+  Apple 风格设计系统与 CSS/SCSS 规范——ThirdNet 模板生成的 Web 前端项目（Admin / 用户 Web）默认落地的视觉参考：色板（Apple Blue + 纯黑/浅灰）、
+  Apple 风格排版（Admin 模板未加载 SF Pro，沿用 Element Plus 默认字体栈）、组件（药丸 CTA/卡片/玻璃导航）、布局与响应式、Element Plus 主题覆盖。
+  当用户在 ThirdNet 模板工程里"编写 CSS/SCSS"、"落地 Apple 风格视觉规范"、"配色/排版/布局/圆角/阴影"，或在 Admin 模板写样式时，必须使用此技能。
+  与 frontend-design 分工按页面类型定：模板 Admin / Web 页面以本技能 + 模板既有 token 为准；非模板的 C 端创意页面（营销页、官网、海报）由 frontend-design 主导设计方向，本技能只作色彩 / 间距 / 排版原则的参考。
+  仅适用于 ThirdNet 模板生成的项目（工程根目录有 .template-version.json）、使用 ThirdNet.Vibe 框架的项目，以及用户明确要求 Apple 风格的页面。
 license: MIT
 metadata:
-  version: "1.1.3"
+  version: "1.1.4"
   author: thirdnet
 ---
 
@@ -13,7 +16,7 @@ metadata:
 
 Web 前端项目（Admin / 用户 Web）的默认视觉参考，基于 Apple 官网设计系统提炼。小程序工程（`frontend/minigram/`，ThirdNet 小程序模板）的落地视觉以模板 `--tn-*` 双主题 token 为准（详见 `uniapp-template-setup`），本技能仅作色彩 / 间距 / 排版**原则**的参考；references/components.md 的 Element Plus 主题覆盖不适用于小程序。
 
-**何时使用**：Web 前端页面的样式实现，或用户明确要求 Apple 风格设计时。与 `frontend-design` 同时触发时，本技能为**强制默认**视觉规范——`frontend-design` 仅作创意探索参考，冲突以本技能为准（偏离须经用户确认并记录在页面 spec）。
+**何时使用**：模板生成的 Web 工程（Admin / 用户 Web）的样式实现，或用户明确要求 Apple 风格设计时。**与 `frontend-design` 的分工按页面类型定**：模板 Admin / Web 页面以本技能 + 模板既有 token 为准，`frontend-design` 只作创意参考；非模板的 C 端创意页面（营销页、官网、海报）由 `frontend-design` 主导设计方向，本技能仅作色彩 / 间距 / 排版原则的参考。偏离记录在页面 spec 并经用户确认。
 
 **Admin 模板例外**：模板既有类的样式以模板为准——`.page-container` 的边框与阴影、`el-table` 的 `border stripe`、`.page-title` 的 18px（见 `admin-template-setup` 的 CRUD 指南）。§7 的 Don'ts（不加边框、不用重阴影等）只约束从零搭建的页面，不用来改模板既有类。
 

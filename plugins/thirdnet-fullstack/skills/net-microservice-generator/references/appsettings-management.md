@@ -9,7 +9,7 @@
 | 文件 | 用途 | 是否提交 |
 |------|------|---------|
 | `appsettings.json` | 配置模板 — 包含所有配置项的结构定义，值使用说明性字符串或注释标识用途，不包含任何真实环境信息 | ✅ 提交至版本库 |
-| `appsettings.Development.json` | 开发环境配置 — 包含本地开发用的真实连接字符串、密钥等，会覆盖模板中的对应项（模板随包下发一份，见第 4 节） | ❌ 不提交（模板不带 `.gitignore`，忽略规则要自己加，见第 6 节） |
+| `appsettings.Development.json` | 开发环境配置 — 包含本地开发用的真实连接字符串、密钥等，会覆盖模板中的对应项（模板随包下发一份，见第 4 节） | ❌ 不提交（Admin 模板 0.0.72 起解决方案根自带 `.gitignore`；更早模板或独立工程见第 6 节自行添加规则） |
 | 生产环境配置 | 运行时注入 — 由 CI/CD 流水线在部署时直接替换 JSON 属性值为生产配置 | ❌ 不提交 |
 
 ## 2. 模板值格式
@@ -137,13 +137,15 @@
 
 ### .gitignore 配置
 
-模板生成的项目不带解决方案根的 `.gitignore`（生成出来的目录里没有这个文件），所以下面两条要自己加进工程的 `.gitignore`：
+Admin 模板 0.0.72 起，解决方案根自带 `.gitignore`（模式不带前导斜杠，覆盖同在根下生成的微服务子目录里的 `appsettings.Development.json` / `appsettings.Production.json`）。**更早的 Admin 模板（≤ 0.0.71）、独立创建的 Service 工程、或生成的目录里确实没有 `.gitignore` 时**，把下面两条加进版本库根的 `.gitignore`：
 
 ```gitignore
 # 环境配置（包含敏感信息，不提交）
 **/appsettings.Development.json
 **/appsettings.Production.json
 ```
+
+> 创建后先看解决方案根有没有 `.gitignore` 再决定是否补；模板版本与基线说明见 [project-creation](../../backend-workflow/references/project-creation.md)「事实依据」。
 
 ### 安全规则
 

@@ -9,14 +9,14 @@ description: >
   以保证分支命名、双向合并纪律、不污染主干历史。
 license: MIT
 metadata:
-  version: "1.3.3"
+  version: "1.3.4"
   author: thirdnet
 ---
 # 原型驱动迭代 · SVN 原型分支同步编排
 
 本技能维护固定命名的原型分支 `{Project}.Proto`，把它与 main（主干）做**双向同步**：开新功能原型时，把 main 最新代码（或指定 revision）拉取进 `{Project}.Proto` 作为初始基线，原型做完再把 `{Project}.Proto` 合并回 main，随后基于 main 做真实功能开发。**多个功能并行原型时**，从 `{Project}.Proto` 派生原型功能分支 `{Project}.Proto.{Feature}`，每支承载一个功能的 Mock 原型；功能完成时把该功能分支**选择性**合并回 main（只带该功能、其它功能分支不动）。适用于所有用 thirdnet 全栈技能开发的项目，项目名与路径在首次交互自动探测、不硬编码。
 
-分支承载的工作由别的技能/角色负责，**不在本技能范围**：原型分支上跑以 Mock 模式运行的前端原型（`VITE_MOCK_ENABLED=true`），编码委托 `frontend-workflow` + `api-typescript-spec`；真实后端实现在 main 上由 `backend-workflow` 补齐；测试与发布由 `fullstack-review` 与人完成。
+分支承载的工作由别的技能/角色负责，**不在本技能范围**：原型分支上跑以 Mock 模式运行的前端原型（`VITE_MOCK_ENABLED=true`），编码委托 `frontend-workflow` + `api-typescript-spec`；真实后端实现在 main 上由 `backend-workflow` 补齐；测试由 `thirdnet-fullstack:e2e-testing` 执行，代码审查由 `thirdnet-fullstack:fullstack-review` 完成，发布由人负责。
 
 > **三个不可偏离的设计决策**
 > 1. **执行式但不自动提交**：本技能实际执行 svn 命令——`svn info` / `svn status` 探测与检查、`svn copy` 建原型分支（确认门 A）/ 建原型功能分支（确认门 D）、`svn merge` 把变更应用到工作副本（可 `svn revert` 回退、不产生仓库版本）。**唯独 `svn commit`（提交）不自动执行**，由技能给出确切命令、用户手动运行。每个操作前必有确认门。
@@ -47,14 +47,15 @@ metadata:
 |------|---------|
 | 原型分支上的前端编码（契约 + Mock + 页面） | `thirdnet-fullstack:frontend-workflow` + `thirdnet-fullstack:api-typescript-spec` |
 | main 上的真实后端实现 | `thirdnet-fullstack:backend-workflow` + `thirdnet-fullstack:api-typescript-spec` |
-| 功能完成全栈审查 | `thirdnet-fullstack:fullstack-review` |
+| 功能完成后的代码审查 | `thirdnet-fullstack:fullstack-review` |
+| 功能开发完成后的测试（带测试底座时） | `thirdnet-fullstack:e2e-testing` |
 | 全栈协调（前后端类型映射、RBAC） | `thirdnet-fullstack` |
 
 ## 边界 / 不做
 
-- **不自动提交 svn（硬性）**：不执行 `svn commit`（提交）——提交命令由技能给出、用户手动执行。技能执行 `svn info` / `svn status` / `svn copy`（建分支，门 A）/ `svn merge`（非提交）。
+- **不自动提交 svn（硬性）**：不执行 `svn commit`（提交）——提交命令由技能给出、用户手动执行。技能执行 `svn info` / `svn status` / `svn copy`（建分支，门 A 建 `.Proto`、门 D 建 `.Proto.{Feature}`）/ `svn merge`（非提交）。
 - **不写业务代码**：前端契约 / Mock、后端 Real 实现交给上表技能。
-- **不做测试 / 验收 / Bug 分流判定**：由 `fullstack-review` 与人工负责。
+- **不做测试 / 验收 / Bug 分流判定**：测试走 `thirdnet-fullstack:e2e-testing`，代码审查走 `thirdnet-fullstack:fullstack-review`，验收由人负责。
 - **不做发布**：不触发 Jenkins / Octopus，不生成发布清单与环境构建参数。
 - **不删除原型分支**：`{Project}.Proto` 长期存在、跨迭代复用。原型功能分支 `{Project}.Proto.{Feature}` 合并进 main 并验证后**可删除**（避免分支堆积）。
 - **不管线上 bug 分支**：本技能聚焦原型↔main 双向同步，不含 BF 等其它分支流程。

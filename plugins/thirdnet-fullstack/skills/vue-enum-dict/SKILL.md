@@ -2,10 +2,13 @@
 name: vue-enum-dict
 description: >
   ThirdNet 前端枚举字典与自定义字典使用规范：枚举字典（dict_source=0，int，useDict）与自定义字典（dict_source=1，string，getDictDataByType），覆盖表单下拉、表单提交（禁止提交 label）、表格列（直接用后端 *_label）、筛选下拉、业务分支判断（镜像 TS enum，禁裸数字）场景。
-  当用户涉及"下拉选项"、"枚举字典"、"自定义字典"、"useDict"、"getDictDataByType"、"el-select"、"*_label"、"dict_type"、"int 还是 string"、"加个下拉"、"魔法数字"、"枚举判断"时，必须使用此技能。
+  当用户涉及"下拉选项"、"枚举字典"、"自定义字典"、"useDict"、"getDictDataByType"、"el-select"、"*_label"、"dict_type"、"魔法数字"、"枚举判断"时，必须使用此技能。
+  只管前端 TS / Vue 侧；后端 C# 枚举定义、`[EnumMeta]`、`EnumHelper` / `DictCache`、字典表落库归 `net-enum-dict`。"加个下拉"、"int 还是 string"先看要改哪端：
+  只动前端选项来源走本技能，要新增 C# 枚举或自定义字典类型走 `net-enum-dict`（两端都要动时先定后端、再接前端）。
+  仅适用于 ThirdNet 模板生成的项目（工程根目录有 .template-version.json）或使用 ThirdNet.Vibe 框架的项目。
 license: MIT
 metadata:
-  version: "1.1.4"
+  version: "1.1.5"
   author: thirdnet
 ---
 
@@ -184,21 +187,21 @@ onMounted(async () => {
 ```vue
 <script setup lang="ts">
 import { computed } from 'vue'
-import { UserStatusEnum } from '@/api/types/user'   // 镜像后端 StatusEnum，数值与 [EnumMeta] 显式值一致
+import { StatusEnum } from '@/api/types/enums'   // 模板已有的通用状态枚举，镜像后端 StatusEnum，数值与 [EnumMeta] 显式值一致
 
 // ✅ 枚举成员判断：读得懂，后端调值时 TS enum 同步改、漏改有类型/评审兜底
-const canDisable = computed(() => row.value.status === UserStatusEnum.Normal)
+const canDisable = computed(() => row.value.status === StatusEnum.Normal)
 </script>
 
 <template>
-  <el-button :disabled="row.status !== UserStatusEnum.Normal">禁用</el-button>
+  <el-button :disabled="row.status !== StatusEnum.Normal">禁用</el-button>
   <!-- ❌ 禁止：row.status !== 0 —— 魔法数字：读不懂语义，后端枚举调整赋值/插值时静默错位 -->
 </template>
 ```
 
 镜像 TS enum 的约定：
 
-- 命名 `{Entity}{Property}Enum`（如 `UserStatusEnum` 镜像后端 `StatusEnum`），**成员数值与后端 `[EnumMeta]` 显式赋值逐一一致**，每个成员加 JSDoc 并标注「镜像后端 XxxEnum，调整须两端同步」；放 `api/types/enums.ts`（通用）或 `api/types/{module}.ts`（模块专属）。
+- 优先复用模板已有的通用枚举（`api/types/enums.ts`：`StatusEnum`、`MenuTypeEnum`、`VisibleEnum` 等），不够用时再新建。新建的命名 `{Entity}{Property}Enum`（如 `OrderStatusEnum` 镜像后端 `OrderStatusEnum`），**成员数值与后端 `[EnumMeta]` 显式赋值逐一一致**，每个成员加 JSDoc 并标注「镜像后端 XxxEnum，调整须两端同步」；放 `api/types/enums.ts`（通用）或 `api/types/{module}.ts`（模块专属）。
 - 仅**参与业务判断**的字段才需要镜像 enum；纯展示 / 提交 / 筛选场景维持 `number` + `useDict` 即可（与 `api-typescript-spec` 核心约定 #7 一致）。
 - 表格列的显示**仍走后端 `*_label`**，不要因为有了镜像 enum 就改回前端翻译。
 

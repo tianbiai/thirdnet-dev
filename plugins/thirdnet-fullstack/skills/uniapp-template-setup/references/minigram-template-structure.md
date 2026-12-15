@@ -57,13 +57,14 @@ frontend/minigram/
 │   ├── composables/useTheme.ts
 │   ├── tracker/
 │   │   ├── tracker.ts                  # 埋点 SDK
+│   │   ├── pageViewMixin.ts            # 全局 PV mixin（页面 onShow 自动采 page_view）
 │   │   └── pageTitles.ts               # 路由 → 页面名称映射（与 pages.json 同源维护）
 │   ├── bootstrap/authBootstrap.ts      # 启动认证时序
 │   ├── config/
 │   │   ├── brand.ts                    # APP_NAME（品牌，创建项目时替换）
 │   │   ├── version.ts                  # APP_VERSION
 │   │   ├── helpTexts.ts                # 各页帮助文案（MOCK_ENABLED 守卫）
-│   │   └── webviewAllowlist.ts         # web-view 域名白名单
+│   │   └── (无 webviewAllowlist：web-view 取址见 utils/appJump.ts)
 │   ├── utils/
 │   │   ├── token.ts  basicAuth.ts  appJump.ts  platform.ts  datetime.ts  richText.ts
 │   │   ├── navigation.ts               # relaunchToPasswordPage：改密页收口导航（闩锁去重、已在改密页不重复跳）
@@ -87,7 +88,7 @@ frontend/minigram/
 | 页面 | `pages/password` | 强制改密页：密码登录响应 `must_change_password=true`、冷启动 `authBootstrap` 读到该标志、或任一请求 403 `password_change_required` 时，经 `utils/navigation.ts` 的 `relaunchToPasswordPage` 以 `uni.reLaunch` 打开（页面栈仅本页，不能跳过——只能改密或「退出登录」，退出后下次登录仍须改密）；提交调 `userApi.changePassword`，成功后新令牌落本地并 `reLaunch` 首页 |
 | 页面 | `pages/apps` | 全部应用页（金刚区第 9 格进入） |
 | 页面 | `pages/mine` | 我的（用户卡 / 绑定入口 / 主题 / 适老化 / 三段文档 / 退出），tabBar 页 |
-| 页面 | `pages/webview` | 通用 web-view 包装页（白名单校验） |
+| 页面 | `pages/webview` | 通用 web-view 包装页：只收 `?app_id=`，按 id 从门户应用数据反查 https 地址后渲染（无域名白名单） |
 | 页面 | `pages/announcement/list`、`detail` | 公告列表（滚动分页）与详情（正文全文） |
 | 页面 | `pages/doc` | 文档页（关于我们 / 隐私政策 / 用户协议，`?type=` 区分） |
 | 状态 | `stores/user` | 会话状态与登录 / 绑定 / 登出动作 |
@@ -106,17 +107,17 @@ frontend/minigram/
 | 文件 | 导出 |
 |---|---|
 | `tracker/tracker.ts` | `initTracker`、`trackEvent(type, props)`、`trackApiError`、`flushTracker`、`TrackEventType`、`TrackEventProps` |
+| `tracker/pageViewMixin.ts` | `pageViewMixin`（全局 mixin，`main.ts` 注册）、`reportPageView(page)` |
 | `tracker/pageTitles.ts` | `resolvePageTitle(route)` |
 | `bootstrap/authBootstrap.ts` | `authBootstrap` |
-| `utils/appJump.ts` | `jumpToApp(item)`——按 `jump_type` 分派内部页 / web-view 包装页 / 其他小程序 |
+| `utils/appJump.ts` | `jumpToApp(item)`——按 `jump_type` 分派内部页 / web-view 包装页 / 其他小程序；`resolveWebviewUrl(apps, appId)`——web-view 页唯一取址途径（命中门户应用的 https 地址才返回，否则 null） |
 | `utils/platform.ts` | `isWeixinMp` |
 | `utils/richText.ts` | `normalizeRichTextContent`、`normalizeRichTextHtml`、`plainTextToHtml`、`isRichTextEmpty`、`isLegacyPlainText` |
 | `utils/datetime.ts` | `formatMonthDay`、`formatDateTime` |
 | `utils/token.ts` | `getToken`、`setToken`、`getRefreshToken`、`setRefreshToken`、`clearToken`（`uni.*StorageSync`） |
 | `utils/navigation.ts` | `relaunchToPasswordPage()`——`uni.reLaunch` 到强制改密页（闩锁去重、已在改密页不重复跳）；页面路径常量 `PASSWORD_PAGE_PATH`（`/pages/password/index`）在 `stores/user.ts` |
 | `utils/password.ts` | `meetsComplexity(password)`（≥ 8 位且含字母、数字、符号）、`PASSWORD_COMPLEXITY_MSG`——改密页预检与 Mock 共用，与后端 `ValidatePasswordComplexity` 同一规则 |
-| `config/webviewAllowlist.ts` | `WEBVIEW_ALLOWED_SUFFIXES`（域名后缀数组）、`isAllowedWebUrl(url)` |
-| `config/helpTexts.ts` | `INDEX_HELP`、`LOGIN_HELP`、`APPS_HELP`、`MINE_HELP`、`ANNOUNCEMENT_HELP`、`DOC_HELP`、`WEBVIEW_HELP` |
+| `config/helpTexts.ts` | `INDEX_HELP`、`LOGIN_HELP`、`APPS_HELP`、`MINE_HELP`、`ANNOUNCEMENT_HELP`、`DOC_HELP`、`WEBVIEW_HELP`（值由 `MOCK_ENABLED` 守卫，生产为 null） |
 | `config/version.ts` | `APP_VERSION`（与 `static/changelog.md` 最新条目同步） |
 | `config/brand.ts` | `APP_NAME` |
 | `composables/useTheme.ts` | `useTheme`（`themeClass`、`elderMode`、`setElderMode` 等） |
@@ -147,5 +148,5 @@ frontend/minigram/
 |---|---|
 | AppID | `src/manifest.json` 的 `mp-weixin.appid`（模板留空，发布前填入小程序的 AppID） |
 | 调试 | `npm run dev:mp-weixin` 产出 `dist/dev/mp-weixin/`，用微信开发者工具「导入项目」选择该目录 |
-| 业务域名 | web-view 只能打开小程序后台「业务域名」里配置过的 https 域名；同时把域名**主域名后缀**加进 `src/config/webviewAllowlist.ts` 的 `WEBVIEW_ALLOWED_SUFFIXES`（子域名自动共享放行） |
+| 业务域名 | web-view 只能打开小程序后台「业务域名」里配置过的 https 域名（微信平台限制，发布前配好）。工程内**没有**域名白名单：web-view 页只收 `?app_id=`，地址由 `utils/appJump.ts` 的 `resolveWebviewUrl` 从门户应用数据（`home/init` 下发、管理后台维护）反查，查无此 id / 非 Web 类型 / 非 https 一律拒绝。运营新增外部链接只需在后台门户应用里登记，不改代码 |
 | 手机号授权 | `getPhoneNumber` 为微信小程序专属能力，其他平台不渲染绑定入口 |

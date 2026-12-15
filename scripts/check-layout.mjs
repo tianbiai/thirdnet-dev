@@ -3,20 +3,22 @@
 // .claude-plugin/ 只放 plugin.json 清单。thirdnet-fullstack ≤2.55.1 曾因钩子放在
 // .claude-plugin/hooks/ 而整组静默失效（Claude Code 从不读取该位置），此脚本防止复发。
 // 另断言 thirdnet-fullstack 版本号在 plugin.json / marketplace 条目 / 协调技能 frontmatter /
-// README.md / 仓库根 CLAUDE.md 五处一致（2.55.3 曾出现 CLAUDE.md 版本引用滞后）。
+// README.md / 仓库根 CLAUDE.md 五处一致（2.55.3 曾出现 CLAUDE.md 版本引用滞后）；插件 README 的版本行按格式断言
+// （插件版本与 marketplace 顶层 metadata.version 各占一位，根 README 的两处引用同步），CHANGELOG 首个版本标题
+// 须等于 plugin.json 的版本、同一版本不得有两个标题（2.20.0 曾记了两次）。
 // 另断言清单里对象形 source 的条目结构合法（规则见 check-layout-rules.mjs，带测试 check-layout.test.mjs），
 // 以及合规门放行的外部技能名单 ↔ marketplace 外部条目 ↔ 插件内无残留副本。
 // 另断言自有技能计数：skills/ 目录数 ↔ 六处文档里的「N 个自有技能」（新增技能时漏改此前不会报错）。
 // 另断言 JSON 无重复键（marketplace.json、plugin.json、hooks.json）、技能入口 frontmatter 的 name 等于目录名、
 // 技能正文与 references/ 里指向 .md 的相对链接目标存在、仓库根 README 的技能版本行与技能版本一致。
-// 另断言过期说法：技能 / 子代理 / 仓库级文档与 Stop 提示词里不得再出现已纠正的旧口径（框架改了、插件没跟上的那几类，
-// 规则见 check-layout-rules.mjs 的 STALE_CLAIM_RULES）。
+// 另断言过期说法：技能 / 子代理 / 仓库级文档、清单与钩子的 description、prompt 型钩子的提示词里不得再出现
+// 已纠正的旧口径（框架改了、插件没跟上的那几类，规则见 check-layout-rules.mjs 的 STALE_CLAIM_RULES）。
 // 用法：在仓库根运行 node scripts/check-layout.mjs；失败时退出码 1。
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { EXTERNAL_SKILLS } from '../plugins/thirdnet-fullstack/hooks/skill-gate.mjs';
-import { externalSourceError, skillCountErrors, duplicateJsonKeys, frontmatterNameError, frontmatterVersion, markdownDocLinks, readmeSkillVersionErrors, staleClaimErrors } from './check-layout-rules.mjs';
+import { externalSourceError, skillCountErrors, duplicateJsonKeys, frontmatterNameError, frontmatterVersion, markdownDocLinks, readmeSkillVersionErrors, versionRefErrors, changelogVersionErrors, staleClaimErrors } from './check-layout-rules.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const marketplace = JSON.parse(fs.readFileSync(path.join(repoRoot, '.claude-plugin/marketplace.json'), 'utf8'));
@@ -68,14 +70,21 @@ if (tf) {
     const fmVer = fm && fm[1].match(/version:\s*"([^"]+)"/);
     if (!fmVer || fmVer[1] !== v) mism.push(`协调技能 frontmatter metadata.version=${fmVer ? fmVer[1] : '未找到'}`);
     const readme = fs.readFileSync(path.join(dir, 'README.md'), 'utf8');
-    if (!readme.includes(v)) mism.push(`README.md 版本行未包含 ${v}`);
+    const marketplaceVersion = (marketplace.metadata || {}).version;
+    if (typeof marketplaceVersion !== 'string') mism.push('marketplace.json 顶层 metadata.version 缺失');
+    else mism.push(...versionRefErrors(
+      { pluginReadme: readme, rootReadme: fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8') },
+      { plugin: v, marketplace: marketplaceVersion },
+    ));
     const claudeMd = fs.readFileSync(path.join(repoRoot, 'CLAUDE.md'), 'utf8');
     if (!claudeMd.includes(`（v${v}）`)) mism.push(`仓库根 CLAUDE.md 版本引用未更新（应含「（v${v}）」）`);
+    const changelogFile = path.join(dir, '.claude-plugin/CHANGELOG.md');
+    if (fs.existsSync(changelogFile)) mism.push(...changelogVersionErrors(fs.readFileSync(changelogFile, 'utf8'), v));
     if (mism.length) {
       console.error(`FAIL 版本同步: plugin.json=${v}，不一致 → ${mism.join('；')}`);
       fail++;
     } else {
-      console.log(`OK   版本同步: thirdnet-fullstack ${v}（plugin.json / marketplace 条目 / 协调技能 frontmatter / README / CLAUDE.md）`);
+      console.log(`OK   版本同步: thirdnet-fullstack ${v}（plugin.json / marketplace 条目 / 协调技能 frontmatter / README / CLAUDE.md / CHANGELOG 首版本；目录清单 ${marketplaceVersion} 的引用同步）`);
     }
   } catch (e) {
     console.error(`FAIL 版本同步: 读取失败 ${e.message}`);
@@ -163,18 +172,33 @@ if (tf) {
     for (const file of ['CLAUDE.md', 'README.md', '全栈开发手册.md', `${tf.source}/README.md`]) {
       if (fs.existsSync(path.join(repoRoot, file))) sources[relPosix(path.join(repoRoot, file))] = fs.readFileSync(path.join(repoRoot, file), 'utf8');
     }
-    // Stop 提示词是 JSON 字符串（换行是转义的），按解码后的段落逐行查；hooks.json 不是合法 JSON 时已由钩子位置断言报过，这里跳过
+    // hooks.json 的 description 与各 prompt 型钩子的提示词、plugin.json 与 marketplace 条目 / 顶层的 description
+    // 都是对外口径，同样逐行查（JSON 字符串的换行是转义的，按解码后的文本查）；hooks.json 不是合法 JSON 时已由钩子位置断言报过，这里跳过
+    // description 是没有换行的整段文本：按句切开再查，否则一处豁免词（如前半句的「Admin 解决方案根」）会放过同一行后面的错口径
+    const bySentence = text => String(text).split(/(?<=[。；])/).map(s => s.trim()).filter(Boolean).join('\n');
     const hooksFile = path.join(pluginDir, 'hooks/hooks.json');
     if (fs.existsSync(hooksFile)) {
       try {
         const hooks = JSON.parse(fs.readFileSync(hooksFile, 'utf8'));
-        for (const group of hooks.hooks?.Stop || []) {
-          for (const h of group.hooks || []) {
-            if (typeof h.prompt === 'string') sources[`${relPosix(hooksFile)}（Stop 提示词）`] = h.prompt;
+        if (typeof hooks.description === 'string') sources[`${relPosix(hooksFile)}（description，按句）`] = bySentence(hooks.description);
+        for (const [event, groups] of Object.entries(hooks.hooks || {})) {
+          for (const group of groups || []) {
+            for (const h of (group && group.hooks) || []) {
+              if (typeof h.prompt === 'string') sources[`${relPosix(hooksFile)}（${event} 提示词）`] = h.prompt;
+            }
           }
         }
       } catch { /* 已由上面的钩子断言报错 */ }
     }
+    const manifestFile = path.join(pluginDir, '.claude-plugin/plugin.json');
+    if (fs.existsSync(manifestFile)) {
+      try {
+        const { description } = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+        if (typeof description === 'string') sources[`${relPosix(manifestFile)}（description，按句）`] = bySentence(description);
+      } catch { /* 已由 JSON 重复键 / 版本同步断言报错 */ }
+    }
+    if (typeof tf.description === 'string') sources['.claude-plugin/marketplace.json（thirdnet-fullstack 条目 description，按句）'] = bySentence(tf.description);
+    if (typeof (marketplace.metadata || {}).description === 'string') sources['.claude-plugin/marketplace.json（metadata.description，按句）'] = bySentence(marketplace.metadata.description);
     for (const e of staleClaimErrors(sources)) { console.error(`FAIL 过期说法: ${e}`); staleFail++; }
     if (staleFail === 0) console.log(`OK   过期说法: ${Object.keys(sources).length} 份文档里没有已纠正的旧口径`);
   } catch (e) {

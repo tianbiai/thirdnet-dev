@@ -11,15 +11,15 @@
          │  （能保密应用密钥的机对机客户端改走 /login：Basic Auth + HMAC-SM3 签名；
          │    两条路径共用同一认证服务，签发的令牌结构一致）
          │
-         ├── AdminAccountValidator.Validate()
+         ├── AdminAccountValidator.Validate(account, password) → Task<List<Claim>>
          │     ├── 从 AdminDbContext 查询用户
          │     ├── PBKDF2 验证密码
          │     ├── 检查账户锁定状态
-         │     └── 返回 AccountValidationResult { user_id, admin_roles }
+         │     └── 返回 Claims：user_id、user_type=admin、dept_id、admin_roles、name
          │
-         ├── 生成 JWT（包含 user_id claim）
+         ├── 生成 JWT（包含上述 Claims；需改密时应用层再追加 pwd_change_required）
          ├── 缓存用户权限到 Redis
-         └── 返回 { access_token, refresh_token }
+         └── 返回 { access_token, refresh_token, must_change_password }
 ```
 
 ### 2. 带 Token 的请求到达 Controller
@@ -56,14 +56,15 @@
          │     │           └── RoleCache.GetRolePermissions(roleKeys)
          │     │                 │
          │     │                 ├── Redis 命中 → 直接返回
-         │     │                 └── Redis 未命中 → DB 回退查询
-         │     │                       └── SQL: SELECT DISTINCT permission_string
-         │     │                             FROM t_sys_role_menu rm
-         │     │                             JOIN t_sys_user_role ur ON ...
-         │     │                             WHERE ur.user_id = {userId}
-         │     │                             → 写入 Redis (TTL 8h) → 返回
+         │     │                 └── Redis 未命中 → DB 回退查询（按 role_key 查角色权限，不按 user_id）
+         │     │                       └── SQL: SELECT r.role_key, rm.permission_string
+         │     │                             FROM admin.t_sys_role_menu rm
+         │     │                             JOIN admin.t_sys_role r ON r.id = rm.role_id AND r.status = 0
+         │     │                             JOIN admin.t_sys_menu m ON m.id = rm.menu_id AND m.status = 0
+         │     │                             WHERE r.role_key = ANY(@roleKeys)
+         │     │                             → 写回 Redis（key: admin.role.perm.{roleKey}）→ 返回
          │     │
-         │     └── PermissionMatcher.Match(requiredPermission, userPermissions)
+         │     └── PermissionMatcher.Matches(userPermissions, requiredPermission)
          │           │
          │           ├── 精确匹配: "sys:user:list" == "sys:user:list" → ✅
          │           ├── 模块通配: "sys:*" 包含 "sys:user:list" → ✅
@@ -92,22 +93,22 @@ public class CachePermissionProvider(RoleCache roleCache) : IPermissionProvider
     }
 }
 
-// 3. RoleCache 内部
+// 3. RoleCache 内部（QueryRolePermissionsBatch）
 // Redis key: admin.role.perm.{roleKey}
 // SQL fallback:
-//   SELECT DISTINCT rm.permission_string
+//   SELECT r.role_key, rm.permission_string
 //   FROM admin.t_sys_role_menu rm
-//   INNER JOIN admin.t_sys_user_role ur ON rm.role_id = ur.role_id
-//   INNER JOIN admin.t_sys_role r ON r.id = ur.role_id
-//   INNER JOIN admin.t_sys_menu m ON m.id = rm.menu_id
-//   WHERE ur.user_id = {userId}
-//     AND r.status = 0 AND m.status = 0    ← 0 = StatusEnum.Normal（此为框架实际 SQL 的行为记录）
+//   INNER JOIN admin.t_sys_role r ON r.id = rm.role_id AND r.status = 0
+//   INNER JOIN admin.t_sys_menu m ON m.id = rm.menu_id AND m.status = 0
+//   WHERE r.role_key = ANY(@roleKeys)
 //     AND rm.permission_string IS NOT NULL AND rm.permission_string != ''
+//   （0 = StatusEnum.Normal；按角色 key 批量查，不按 user_id 查询）
 ```
 
 ## PermissionMatcher 通配符匹配
 
 ```csharp
+// PermissionMatcher.Matches(List<string> userPermissions, string requiredPermission)
 // 匹配规则（简化版）：
 // 1. 全局通配: "*" → 匹配一切
 // 2. 模块通配: "sys:*" → 匹配 "sys:" 开头的所有权限

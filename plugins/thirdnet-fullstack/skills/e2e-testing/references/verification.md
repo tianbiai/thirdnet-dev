@@ -6,8 +6,10 @@
 
 ```bash
 cd <project>/testing
-python -m py_compile config.py state.py data_factory.py run_all.py lib/*.py tests/*.py
+python -m py_compile config.py run_all.py lib/*.py tests/*.py
 ```
+
+`config.py` / `run_all.py` 在套件根，其余骨架（`state.py`、`data_factory.py`、`harness.py` 等）都在 `lib/` 下，所以只列这两个根文件再配 `lib/*.py`（落点见 [architecture.md](architecture.md)「落点」）。
 退出 0 = 所有文件都是语法合法的 Python。这能抓出拼写错、缩进错、import 语法坏——最常见的生成缺陷——而不需要浏览器、服务器或真实环境。**每个文件都必须过。** 有不过的就修了重跑；别在部分通过时就宣布完成。
 
 （通常你没法完整 import 这些模块——它们 `import playwright`，本地可能没装。`py_compile` 只解析不导入，所以无所谓能不能 import。这就是它作为基线检查的原因。）

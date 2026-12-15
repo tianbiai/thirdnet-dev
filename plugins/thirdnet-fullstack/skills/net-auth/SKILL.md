@@ -9,9 +9,11 @@ description: >
   password_change_required）与框架全局守卫。当用户提到"认证"、"登录"、"Token"、"JWT"、"ApiKey"、"X-API-Key"、
   "permission"、"public-login"、"小程序认证"、"App 登录"、"AppUserPolicy"、"需改密"、"强制改密"、
   "pwd_change_required"、"password_change_required"等时，必须使用此技能。
+  只管后端 C# 侧（校验器 / 过滤器 / 策略 / 权限表）；前端按钮级 `v-permission`、路由与登录页写法按 `admin-template-setup` / `uniapp-template-setup` 的模板约定。
+  仅适用于 ThirdNet 模板生成的项目（Admin 解决方案根有 .template-version.json）或使用 ThirdNet.Vibe 框架的后端。
 license: MIT
 metadata:
-  version: "1.2.1"
+  version: "1.2.2"
   author: thirdnet
 ---
 
@@ -136,7 +138,7 @@ Admin 项目中的 `AdminAccountValidator` 查询 `AdminDbContext`，用 PBKDF2 
 - 查 `SysUsers` → 校验 `status`（禁用抛错）→ 检查账户锁定状态
 - 用 `IPasswordHasher.Verify` 校验密码；失败时**原子递增**失败次数（防并发竞态），达上限抛锁定错误；成功时**原子重置**
 - 从 `UserCache`/`RoleCache` 查用户关联的启用角色 key 集合
-- 构造 Claims：`user_id`、`dept_id`、`admin_roles`（逗号分隔）、`name`
+- 构造 Claims：`user_id`、`user_type=admin`（`UserClaimTypes.UserType`，与 miniapp 域隔离的关键声明）、`dept_id`、`admin_roles`（逗号分隔）、`name`
 - `BuildClaimsAsync(long userId)`：不校验密码，按 userId 重建同一套 Claims——供 `POST /api/manager/auth/reissue` 无密码重签自己的令牌（用户自改角色后令牌立即反映新角色）；Admin 的 `AdminAccountValidator` 已覆写，框架默认实现抛 `NotSupportedException`。需改密声明（`pwd_change_required`）**不在**其产物里——Admin 服务层的 `Login` 与 `ReissueSelfTokenAsync` 按 DB 现值（`SecurityHelper.MustChangePassword`）计算后追加（见下文「需改密令牌服务端强制」）
 
 > 完整源码（含 `AtomicIncrementFailedAttempts`/`AtomicResetFailedAttempts` 等原子 SQL）见生成项目 `Admin/{ProjectName}.Admin.APIService/Auth/AdminAccountValidator.cs`。上例用到的 `SystemConfigKeys`（`{ProjectName}.Common.Constants`）对应 `t_sys_config.config_key`，避免硬编码字符串；本处相关键：`MaxLoginAttempts`（默认 5）、`LockoutDurationHours`（默认 12）、`ShowLoginErrorDetail`，经 `ConfigCache.GetConfigInt/GetConfigBool` 读取，完整键清单见 [能力目录](../backend-workflow/references/framework-and-template-catalog.md)。
@@ -183,6 +185,7 @@ Web 前端**只走** `public-login` / `public-refresh`（浏览器无法保密�
 | 方法 | 说明 |
 |-----|------|
 | `User.FindFirst("user_id")?.Value` | 用户 ID（long） |
+| `User.FindFirst("user_type")?.Value` | 用户域（管理员固定 `admin`，小程序为 `miniapp`） |
 | `User.FindFirst("dept_id")?.Value` | 用户部门 ID |
 | `User.FindFirst("admin_roles")?.Value` | 角色标识（逗号分隔） |
 | `User.FindFirst("name")?.Value` | 用户名 |
@@ -204,7 +207,7 @@ Web 前端**只走** `public-login` / `public-refresh`（浏览器无法保密�
 
 ### App 用户认证体系（`/api/app/*`）
 
-面向小程序 / App 终端用户的独立认证模块（模板 `Services/AppAuth/`），与管理员认证体系**双向隔离**。事实源：`backend/src/Admin/spec.md` §4.16、`Controllers/App/*`、`Services/AppAuth/`、`Filters/App*Attribute.cs`（端点与键值以模板实际为准）。
+面向小程序 / App 终端用户的独立认证模块（模板 `Services/AppAuth/`），与管理员认证体系**双向隔离**。事实源：框架仓 `ThirdNet.AI/backend/src/Admin/spec.md` §4.16（参考实现路径，不是生成项目路径）、`Controllers/App/*`、`Services/AppAuth/`、`Filters/App*Attribute.cs`（端点与键值以模板实际为准）。
 
 **两层认证**（常量在 `AppAuthSchemes`，控制器与 Startup 一律引用常量、不写字面量）：
 
@@ -231,13 +234,13 @@ App 端认证与用户端点（`/api/app/auth`、`/api/app/user`）：
 | `/api/app/auth/bind_phone` | POST | AppUserPolicy + AppAuthGate | 403 `password_change_required` | 绑定手机号（`source=wechat_phone_code` + `credential=phone_code`；查重合并，统一重签） |
 | `/api/app/user/profile` | POST | AppUserPolicy + AppAuthGate | 白名单 `[AllowDuringPasswordChange]` | 用户信息（手机号密文 / 哈希 / unionid 不下发） |
 | `/api/app/user/password` | POST | AppUserPolicy + AppAuthGate | 白名单 `[AllowDuringPasswordChange]` | 自助改密（`old_password` / `new_password`（≥ 8 位）/ 可选 `captcha_id` / `captcha_code`）：旧密码错误与登录共用 `AppPasswordThrottle` 计数（≥3 次须带验证码）；成功先作废该用户其他会话，再直接返回重签的、不含需改密声明的令牌对（与登录同构，`must_change_password=false`），客户端覆盖本地令牌后继续使用；错误码 `password_not_set`（渠道静默注册、未设过密码的账号）/ `captcha_required` / `captcha_invalid` / `invalid_old_password` / `password_reused`（`app_password_allow_reuse=false` 时新密码与旧密码相同） |
-| `/api/app/user/logout` | POST | AppUserPolicy + AppAuthGate | 白名单 `[AllowDuringPasswordChange]` | 登出（当前用户全部 access + refresh 作废） |
+| `/api/app/user/logout` | POST | AppUserPolicy + AppAuthGate | 白名单 `[AllowDuringPasswordChange]` | 登出（写 miniapp 维度会话级失效时间戳，作废当前会话 `sid` 的 access + refresh；多端并存只登出当前设备；存量无 `sid` 令牌退回用户级作废全部会话） |
 
 App 端控制器的完整写法（直接继承 `ControllerBase`、业务端点仅 POST、类级 `[AppAuthGate]` + `[AppUserActive]`）见 **net-api-developer** 的「App 端（用户端）端点模板」。
 
 ### 需改密令牌服务端强制（后台与小程序同一套机制）
 
-事实源：模板 `backend/src/Admin/spec.md` §4.16.4、§7.2；守卫与选项在框架库 `ThirdNet.Vibe.WebAPI/Filters/`（库 README「全局守卫」）。
+事实源：框架仓 `ThirdNet.AI/backend/src/Admin/spec.md` §4.16.4、§7.2（参考实现路径，不是生成项目路径）；守卫与选项在框架库 `ThirdNet.Vibe.WebAPI/Filters/`（库 README「全局守卫」）。
 
 - **触发**：登录时用同一判定函数 `SecurityHelper.MustChangePassword(password_changed_time, expiry_days)`——`password_changed_time` 为 null（首次登录 / 管理员重置后）或密码超过有效期天数 → 响应 `must_change_password=true`，access + refresh 均签入 `pwd_change_required` 声明。有效期两端各自配置：后台 `password_expiry_days`、小程序 `app_password_expiry_days`（0 = 不过期，默认 0）；只在登录时判定，已登录会话不受影响；小程序仅 password 登录方式签入。
 - **拦截**：全局 Action 过滤器 `PasswordChangeRequiredAttribute`——令牌含该声明且端点未标 `[AllowDuringPasswordChange]` → 403 `password_change_required`（「请先修改密码后再继续操作」）。白名单按**端点特性**判定、不按路径；匿名端点（`[AllowAnonymous]`）自动豁免——`public-login` / `public-refresh` 走的是匿名豁免，不是白名单。现白名单：后台 `POST /api/manager/user/password`、`auth/login`、`auth/refresh`、`auth/logout`；小程序 `user/password`、`user/logout`、`user/profile`（冷启动 `authBootstrap` 先拉 profile）。`auth/info`、`auth/reissue`、`auth/bind_phone` 等其余登录后端点一律拦截；新增自服务端点默认也在拦截之列。

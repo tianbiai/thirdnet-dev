@@ -8,10 +8,10 @@
 
 下面是一份完整、可直接运行的通用实现——含 `fs` 读文件、`@/` 别名解析、导出名提取、空桩生成、`loadEnv` 读 Mock 开关、`command === 'build' && !mockEnabled` 双守卫、`.filter(Boolean)` 挂载。它**不是** `frontend/web/vite.config.ts` 的逐字拷贝，与真实文件的差异如下：
 
-- **桩值**：本块为空数组 `[]`；`frontend/web/vite.config.ts` 为空对象 `{}`；脚手架生成项目所用的 `frontend/create-thirdnet-admin/overrides/vite.config.ts` 为 `[]`（与本块一致）。
+- **桩值**：本块为空数组 `[]`；`frontend/web/vite.config.ts` 与脚手架所用 `frontend/create-thirdnet-admin/overrides/vite.config.ts` 均为空对象 `{}`（空数组会破坏消费方对导出的对象访问类型）。
 - **`resolveId`**：本块对 `@/` 别名基于 `srcDir` 解析；两处真实文件均为 `source.replace('@/', '')` 后按 importer 目录解析。
 - **`loadEnv`**：本块为 `loadEnv(mode, process.cwd())`（默认只读 `VITE_` 前缀）；两处真实文件均为 `loadEnv(mode, process.cwd(), '')`。
-- **额外插件**：`frontend/web/vite.config.ts` 另配有 `stripMockPublicFilesPlugin`（Mock 关闭的构建删除 `dist/` 中来自 `public/` 的文件）与 `viteCompression`（gzip 预压缩）；本块与脚手架 override 均没有。
+- **额外插件**：两处真实文件（参考工程与脚手架 override）都另配有 `stripMockPublicFilesPlugin`（Mock 关闭的构建删除 `dist/` 中来自 `public/` 的文件）与 `viteCompression`（gzip 预压缩）；只有下面这份通用粘贴示例没有。
 
 照抄本块即可运行；要与现有工程逐字一致时，以该工程的 `vite.config.ts` 为准：
 
@@ -67,7 +67,9 @@ function mockDataStripPlugin(): Plugin {
         .map(m => m[1])
       if (names.length === 0) return 'export {}'
 
-      // 生成空数组桩 —— 桩值不影响正确性：该分支为死代码（MOCK_ENABLED=false 时永不执行），仅为占位
+      // 生成空桩 —— 桩值不影响正确性：该分支为死代码（MOCK_ENABLED=false 时永不执行），仅为占位。
+      // 这里用空数组是通用示例；真实模板（web 参考工程与 create-thirdnet-admin override）用空对象 {}，
+      // 因为消费方会按对象访问导出（空数组会破坏类型），与现有工程逐字一致时以工程文件为准
       return names.map(n => `export const ${n} = []`).join('\n')
     },
   }
@@ -97,14 +99,14 @@ export default defineConfig(({ command, mode }) => {
 
 插件**只拦截 `/mock/data/`**（Mock 数据文件），**不拦截 `/mock/api/`**。
 
-- `/mock/data/**`：被替换为空数组桩，真实 Mock 数据不进生产包。
+- `/mock/data/**`：被替换为空桩模块（真实模板为空对象 `{}`，上文通用示例为 `[]`），真实 Mock 数据不进生产包。
 - `/mock/api/**`（`MockXxxApi` 类）：不靠本插件。它通过 `MOCK_ENABLED=false` 让工厂函数中 `new MockXxxApi()` 所在分支不可达，再由 Rollup tree-shaking 移除整个类。
 
 开发模式（`command !== 'build'`）插件不启用，Mock 模块正常加载。**Mock 开启的生产构建**（`command === 'build'` 且 `VITE_MOCK_ENABLED=true`，即原型/演示构建）也不启用——此时 Mock 分支存活，需保留真实 Mock 数据。
 
 ## 原理
 
-生产构建**且 Mock 关闭**时（`command === 'build' && !mockEnabled`），所有 `/mock/data/**` 的导入被 `mockDataStripPlugin` 拦截，替换为「每个具名导出 = 空数组 `[]`」的虚拟桩模块。由于 `MOCK_ENABLED` 静态为 `false`，工厂函数中 `new MockXxxApi()` 所在分支不可达，Rollup tree-shaking 移除该分支；Mock 数据本身已被桩替换为空数组，最终产物中不含真实 Mock 数据。若 Mock 开启（原型/演示构建），插件不挂载，`/mock/data/**` 原样保留供演示。
+生产构建**且 Mock 关闭**时（`command === 'build' && !mockEnabled`），所有 `/mock/data/**` 的导入被 `mockDataStripPlugin` 拦截，替换为「每个具名导出 = 空桩（模板为 `{}`）」的虚拟桩模块。由于 `MOCK_ENABLED` 静态为 `false`，工厂函数中 `new MockXxxApi()` 所在分支不可达，Rollup tree-shaking 移除该分支；Mock 数据本身已被桩替换，最终产物中不含真实 Mock 数据。若 Mock 开启（原型/演示构建），插件不挂载，`/mock/data/**` 原样保留供演示。
 
 **切换流程**：通过环境变量 `VITE_MOCK_ENABLED`（开发期 `.env`）控制，无需手动改配置。工厂函数在模块初始化时执行一次，运行期间不再切换。
 

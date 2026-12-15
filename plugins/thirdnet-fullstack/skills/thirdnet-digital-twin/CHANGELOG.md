@@ -4,6 +4,14 @@
 
 ---
 
+## v2.33.4（2026-12-15）
+
+frontmatter 收敛：`author` 改为 thirdnet，删除 `compatibility`（适用环境并入 description），description 去掉 Markdown 粗体；`SKILL.md` 的钩子提示补 `admin-template-setup` / `design-apple`、删去不存在的 `dataviz`；`references/scene-recipe.md` / `references/park-scene-impl.md` 的视觉风格数由 6 种 / 4 种更正为 3 种（赛博 / 写实日景 / 写实夜景），与 SKILL.md 对齐。生成逻辑不变。
+
+## v2.33.3（2026-12-15）
+
+`SKILL.md`「主出入口」统一为「出入口」（插件 3.7.1 技能文档一致性修订）。生成逻辑不变。
+
 ## v2.33.2（2026-11-29）
 
 `assets/api/request.ts`：`catch` 不再把自身抛出的 `ApiError` 重新包成状态码 0（HTTP 错误码恢复透传，超时改用标记判定）；`SKILL.md` 中 Admin 模板宿主的 dev 端口更正为 3000。生成逻辑不变。

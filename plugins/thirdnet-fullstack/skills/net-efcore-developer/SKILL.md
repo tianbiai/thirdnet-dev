@@ -6,9 +6,10 @@ description: >
   migration/xmin/schema/创建实体/建张表/加个字段/数据库迁移/EF Core/CTE/批量/导入/同步/大数据量/
   Excel 导入/数据迁移/Upsert/Merge/CopyToServer/BulkCopy/时间字段/时间类型/时区/timestamptz/
   timestamp with time zone/DateTime.UtcNow/UtcNow/统计/聚合/原生 SQL/SqlQueryRaw/分组统计"等时，必须使用此技能。
+  仅适用于 ThirdNet 模板生成的项目（Admin 解决方案根有 .template-version.json）或使用 ThirdNet.Vibe 框架的后端。
 license: MIT
 metadata:
-  version: "1.3.2"
+  version: "1.3.3"
   author: thirdnet
 ---
 
@@ -319,7 +320,7 @@ dotnet ef migrations add AddXxxEntity \
   --project Admin/{ProjectName}.Admin.Database \
   --startup-project Admin/{ProjectName}.Admin.APIService
 
-dotnet ef database update                 # 应用迁移
+dotnet ef database update                 # 仅本地调试 / 显式回滚用：正常启动会由 InitializeDatabasesAsync 自动应用
 dotnet ef database update <MigrationName> # 回滚到指定迁移
 ```
 

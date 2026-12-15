@@ -22,7 +22,7 @@
 | 批量 | `IDbAsyncBulk` | PostgreSQL 批量操作（Transient） |
 | 其他 | `ICheckClient`/`IAccountTokenTimeCache` 等 | 客户端签名、Token 检测 |
 
-> **Redis 不在此方法内注册**。Redis 需通过 `AddRedisExtensionService` 单独注册，且必须在 `AddThirdNetMvcWithPostgresql` 之前调用。
+> **Redis 不在此方法内注册**。Admin / Service 经 `AddAdminCommonInfrastructure` 间接调用本方法时，`AddAdminCommonInfrastructure` 内部会先调用 `AddRedisExtensionService`，业务 Startup **不要**再重复注册；只有直接单独调用 `AddThirdNetMvcWithPostgresql` 时才需自己先调 `AddRedisExtensionService`，顺序必须先于这里。
 
 ## 中间件执行顺序
 
@@ -31,7 +31,7 @@
 | 序号 | 中间件 | 说明 |
 |-----|-------|------|
 | 1 | `UseForwardedHeaders` | 处理反向代理头 |
-| 2 | `UseRateLimiter` | 限流（`AddThirdNetIpAndApplicationPathRateLimiting` 注册的固定窗口） |
+| 2 | `UseRateLimiter` | 限流中间件（消费 `AddThirdNetIpAndApplicationPathRateLimiting` 注册的策略；`RateLimiting:Enabled` 默认 `false`，显式开启后全局生效，或端点加 `[EnableRateLimiting]` 消费） |
 | 3 | `UseThirdNetUseExceptionHandler` | 全局异常处理 |
 | 4 | `UseRouting` | 路由匹配 |
 | 5 | `RequestLoggerMiddleware` | 访问日志记录 |

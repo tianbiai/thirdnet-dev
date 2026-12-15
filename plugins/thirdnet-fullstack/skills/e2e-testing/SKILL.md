@@ -1,7 +1,7 @@
 ---
 name: e2e-testing
 description: >
-  统一的 E2E 测试技能，两条通道由探测自动识别：ThirdNet 模板生成的项目自带测试底座 e2e/ 时只编排
+  统一的 E2E 测试技能，两条通道由探测自动识别：ThirdNet 模板生成的项目自带测试底座 e2e/（在 Admin 解决方案根）时只编排
   （补用例 → 隔离环境，Docker 优先 → 后台执行 → 报告与风险分级 → 修复闭环）；非 ThirdNet 项目（含老项目）
   从代码库生成纯 UI 驱动的 Playwright（Python）套件 testing/ 并迭代补用例。当用户说"跑一下 e2e /
   跑全量 / 回归一遍 / 起测试环境 / 出测试报告 / 给这次改动补用例 / 生成 E2E 测试套件 / generate UI tests /
@@ -10,7 +10,7 @@ description: >
   交付用测试文档（thirdnet-doc-generator）、一次性页面可用性检查（webapp-testing）、单元 / 组件测试。
 license: MIT
 metadata:
-  version: "1.1.2"
+  version: "1.1.3"
   author: thirdnet
 ---
 

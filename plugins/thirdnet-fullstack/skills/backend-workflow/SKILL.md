@@ -1,13 +1,15 @@
 ---
 name: backend-workflow
 description: >
-  ThirdNet 后端开发入口与路由器：项目创建、功能开发全流程（entity → controller → DI 注册）、
+  ThirdNet 后端开发入口与路由器：仅后端的项目创建、功能开发全流程（entity → controller → DI 注册）、
   文档驱动开发（plan/changelog/spec → 编码 → 校验）、技能路由表。当用户提到"后端开发"、
-  "创建 admin"、"thirdnet-admin"、"thirdnet-service"、"后端工作流"、"新模块"、
+  "创建 admin"（`dotnet new thirdnet-admin`）、"thirdnet-admin"、"thirdnet-service"、"后端工作流"、"新模块"、
   "backend"、"开发流程"时，必须使用此技能。
+  前后端一起建项走 `thirdnet-fullstack`（本技能是其「后端阶段」的执行者，不自行接全栈任务）；管理后台前端工程走 `admin-template-setup`。
+  仅适用于 ThirdNet 模板生成的项目（Admin 解决方案根有 .template-version.json）或使用 ThirdNet.Vibe 框架的后端。
 license: MIT
 metadata:
-  version: "1.8.4"
+  version: "1.8.5"
   author: thirdnet
 ---
 
@@ -33,7 +35,9 @@ metadata:
 
 ## 框架内置能力（开箱即用，无需自研）
 
-下列能力已由框架提供，遇到对应需求**直接用**，不要自己实现：分页（`ToPageListAsync`）、限流（`AddThirdNetIpAndApplicationPathRateLimiting`，超限 429）、文件上传（`MultipartData`）、IP 黑/白名单（`BlackIpMiddleware` + CIDR）、访问日志（`RequestLoggerMiddleware`）、分布式锁（`RedisLock`）、模板升级（`thirdnet-migrate`，**非数据库迁移工具**）。各项命名空间、方法签名与配置详见 [能力目录](references/framework-and-template-catalog.md)。
+下列能力已由框架提供，遇到对应需求**直接用**，不要自己实现：分页（`ToPageListAsync`）、文件上传（`MultipartData`）、访问日志（`RequestLoggerMiddleware`）、分布式锁（`RedisLock`）、模板升级（`thirdnet-migrate`，**非数据库迁移工具**）。各项命名空间、方法签名与配置详见 [能力目录](references/framework-and-template-catalog.md)。
+
+> **需要显式开启／接入的能力**：限流（`AddThirdNetIpAndApplicationPathRateLimiting` 只注册命名策略，`RateLimiting:Enabled` 默认 `false`——显式置 `true` 才启用全局限流，或给端点加 `[EnableRateLimiting]` 消费命名策略）；IP 黑名单（`BlackIpMiddleware` 需显式接入中间件管道，现行模板 `UseThirdNetMvc` 未自动挂载）。不要把它们当成默认已生效的防护。
 
 ### 框架过滤器（由 `AddThirdNetDefaultMvc` 自动注册）
 
@@ -104,7 +108,7 @@ Admin 项目的 Program.cs 和 Startup.cs 遵循固定的启动模式和 10 步 
    └── 创建 EntityConfiguration（如 NoticeConfiguration）
 
 2. 数据库迁移
-   └── dotnet ef migrations add AddNotice --project Database --startup-project APIService
+   └── dotnet ef migrations add AddNotice --project Admin/{ProjectName}.Admin.Database --startup-project Admin/{ProjectName}.Admin.APIService
 
 3. 缓存层 — thirdnet-fullstack:net-cache-use（是否新建缓存域按该技能「缓存决策」判定）
    ├── 引用数据 / 读多写少的热点实体 / 首页汇聚结果：创建 View 模型（如 NoticeView）+ Cache 域（如 NoticeCache : RedisCacheManager），注册 Singleton
@@ -206,7 +210,7 @@ Admin 项目的 Program.cs 和 Startup.cs 遵循固定的启动模式和 10 步 
 
 ### 强制规则
 
-1. **编码前必须先生成项目级 plan.md 和 changelog.md**（全栈布局下位于 `backend/{ProjectName}.Admin/` 内，结构树见 [project-creation](references/project-creation.md)）
+1. **编码前项目级 plan.md 和 changelog.md 必须存在**（全栈布局下位于 `backend/{ProjectName}.Admin/` 内，结构树见 [project-creation](references/project-creation.md)）。模板创建的项目首次进入功能开发时三件套尚未生成，先在「文档先行」步骤补建。plan.md 平时不用每次更新，**仅当本次变更影响服务拆分 / 开发顺序 / 里程碑时**才要求同步（与 Stop 文档门同一口径）
 2. **编码前，`backend/{ProjectName}.Admin/spec.md` 必须存在且已完整阅读**
 3. **代码必须与 spec 保持一致**；大变更须更新 changelog.md
 4. **需求变更时先更新 spec 再改代码**

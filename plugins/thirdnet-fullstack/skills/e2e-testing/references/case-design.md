@@ -17,7 +17,7 @@
 | 输入 | 在哪 | 用来确定 |
 |---|---|---|
 | 可测清单 | `backend-developer` / `frontend-developer` 的返回摘要 | 端点、权限串、有校验的字段——清单的起点 |
-| 模块规格 | `backend/src/Admin/spec.md`、前端流程产出的页面规格（`specs/*.md`，有就读） | 业务规则、状态流转、页面该有的交互 |
+| 模块规格 | Admin 解决方案根的 `spec.md`（`backend/{ProjectName}.Admin/spec.md`）、前端流程产出的页面规格（`specs/*.md`，有就读） | 业务规则、状态流转、页面该有的交互 |
 | Controller | `[Route]` / `[Http*]`、`[PermissionAuthorize("…")]`、`[OperLog]`、`[ProducesResponseType]` | 端点清单、权限串（可写多个——**任一满足即通过**）、哪些写接口落操作日志 |
 | Service | 创建 / 更新 / 删除里的每个校验分支（抛 400 / 403 / 404 的每一处）、事务、缓存失效 | 负向用例；并发与缓存相关的用例 |
 | 前端页面 | `v-permission`、表单校验规则、路由与菜单 | 界面入口是否可见、提交前有没有界面拦截 |
@@ -65,21 +65,15 @@
 
 ```ts
 // e2e/business/order-api.ts —— 订单模块的业务接口封装。helpers/ 归模板所有，不要往里加方法；
-// 项目的业务端点在这里包。ApiClient 没覆盖的用 getRaw / postRaw（路径相对后端基地址），
-// PUT / DELETE 用 Playwright 的 request 夹具带 adminApi.getAccessToken() 自己发。
-import type { APIRequestContext } from '@playwright/test'
-import { buildConfig } from '../env/e2e.config.mjs'
+// 项目的业务端点在这里包。ApiClient 没覆盖的用 getRaw / postRaw（路径相对后端基地址）。
+// 后端只允许 GET / POST（删除也是 POST /delete/{id}），不需要 PUT / DELETE。
 import type { ApiClient } from '../helpers/api-client'
 
-export function orderApi(adminApi: ApiClient, request: APIRequestContext) {
-  const base = buildConfig().backend.baseUrl
-  const auth = { Authorization: `Bearer ${adminApi.getAccessToken()}` }
+export function orderApi(adminApi: ApiClient) {
   return {
     create: (payload: object) => adminApi.postRaw('/api/manager/order/create', payload),
     detail: (id: number) => adminApi.getRaw(`/api/manager/order/${id}`),
-    async remove(id: number): Promise<void> {
-      await request.delete(`${base}/api/manager/order/delete/${id}`, { headers: auth })
-    },
+    remove: (id: number) => adminApi.postRaw(`/api/manager/order/delete/${id}`, {}),
   }
 }
 ```
@@ -102,7 +96,7 @@ test.describe('BIZ-ORDER — 订单管理', () => {
   })
 
   test('BIZ-ORDER-001: 新增订单后详情回读一致', async ({ adminApi, request }) => {
-    const api = orderApi(adminApi, request)
+    const api = orderApi(adminApi)
     const orderNo = `E2E-${uniqueId()}`
     const created = await api.create({ order_no: orderNo, amount: 100 })
     expect(created.status()).toBe(200)
@@ -113,7 +107,7 @@ test.describe('BIZ-ORDER — 订单管理', () => {
   })
 
   test('BIZ-ORDER-002: 界面新增订单后，按编号搜出来只有这一条', async ({ adminApi, adminPage, request }) => {
-    const api = orderApi(adminApi, request)
+    const api = orderApi(adminApi)
     const orderNo = `E2E-${uniqueId()}`
     await new AdminLayout(adminPage).navigateToMenuByText('订单管理') // 等路由落地、菜单激活才返回
     const page = new OrderPage(adminPage)

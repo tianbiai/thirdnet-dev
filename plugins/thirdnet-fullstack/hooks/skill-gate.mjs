@@ -5,7 +5,7 @@
 //   skill-gate.mjs --post  PostToolUse(Write|Edit)：机械规范告警（systemMessage，不阻断）
 //   skill-gate.mjs --read  PreToolUse(Read)：工作区外的本插件自有技能 / 外部技能的 skills/<名>/SKILL.md 禁止 Read，block
 // stdin：hook 输入 JSON {tool_name, tool_input:{file_path,...}, cwd, transcript_path}
-// 约定：任何异常静默放行（fail-open），与 prompt 版误判放行等价；裸名与 thirdnet-fullstack: 前缀名视为同一技能。外部技能（`EXTERNAL_SKILLS`）另认任意 `插件名:` 前缀，唯独不认已失效的 `thirdnet-fullstack:` 旧名。
+// 约定：任何异常静默放行（fail-open），与 prompt 版误判放行等价；裸名与 thirdnet-fullstack: 前缀名视为同一技能。外部技能（`EXTERNAL_SKILLS`）的指引口径是「裸名或其所属插件的 `插件名:技能名` 前缀名」；实现上为兼容不同市场名，任意 `插件名:` 前缀都算已加载（别名兼容），唯独不认已失效的 `thirdnet-fullstack:` 旧名。
 // 阻断原因走双通道 + exit 2（见 block()）：stdout JSON 供 Claude Code 取 reason，stderr 供 ZCode 等 exit-2 路径。
 import fs from 'fs';
 import path from 'path';
@@ -186,7 +186,7 @@ const EXTERNAL_SKILLS = new Set([
 function has(called, name) {
   if (called.has(name)) return true;
   if (EXTERNAL_SKILLS.has(name)) {
-    // 外部技能：任意 `插件名:技能名` 前缀都算已加载；唯独不认已失效的 thirdnet-fullstack: 旧名——
+    // 外部技能：指引口径是「裸名或其所属插件的 插件名:技能名 前缀名」；这里对任意 插件名: 前缀都放行（兼容不同市场的别名），唯独不认已失效的 thirdnet-fullstack: 旧名——
     // 按旧名调用会失败；带错误结果的调用解析层已剔除，走正则兜底（拿不到 id）的剔除不了，这里再排除一层
     for (const s of called) {
       if (s === 'thirdnet-fullstack:' + name) continue;

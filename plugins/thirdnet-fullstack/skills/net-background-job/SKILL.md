@@ -7,9 +7,10 @@ description: >
   当用户提到"定时"、"后台任务"、"Job"、"Worker"、"每隔"、"自动执行"、
   "BackgroundRunner"、"循环任务"、"心跳检测"、"批量写入"、"批量落库"、
   "非关键写入"、"请求路径"时，必须使用此技能。
+  仅适用于 ThirdNet 模板生成的项目（Admin 解决方案根有 .template-version.json）或使用 ThirdNet.Vibe 框架的后端。
 license: MIT
 metadata:
-  version: "1.1.0"
+  version: "1.1.1"
   author: thirdnet
 ---
 
@@ -38,7 +39,7 @@ metadata:
 | `Name` | string | null | 任务名称，用于日志标识 |
 | `Check` | bool | - | 抽象属性，判断是否执行任务 |
 | `Logger` | ILogger | - | 标准日志记录器 |
-| `BackgroundLogger` | IBackgroundLogger | - | 后台任务自身的运行日志：`BackgroundRunner` 每次执行经它记一行（任务名 / 状态 / 备注）。它记录任务跑得怎么样，**不是**业务日志的批量写入通道（批量落库见下文「非关键写入：异步批量落库」） |
+| `BackgroundLogger` | IBackgroundLogger | - | 后台任务自身的运行日志：`BackgroundRunner` 只在执行抛异常时由基类经它记一行（任务名 / 状态 / 备注）；正常成功的记录需子类自行调用 `BackgroundLogger.Log`（如清理 Runner）。它记录任务跑得怎么样，**不是**业务日志的批量写入通道（批量落库见下文「非关键写入：异步批量落库」） |
 
 ## 核心方法
 
@@ -360,4 +361,3 @@ public class LogCleanupTask : BackgroundRunner
 - **net-efcore-developer**: 数据库实体（后台任务常操作数据库；统计聚合用原生 SQL 下推）
 - **net-cache-use**: 缓存功能（后台任务常刷新缓存；缓存决策与聚合结果缓存）
 - **net-api-developer**: API 接口开发（请求路径内不做的事交到这里）
-- **net-api-developer**: API 接口开发

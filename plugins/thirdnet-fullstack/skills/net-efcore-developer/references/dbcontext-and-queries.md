@@ -17,9 +17,9 @@ AdminDbContext 使用 `HasDefaultSchema("admin")`，所有表自动归属 admin 
 
 ```csharp
 using Microsoft.EntityFrameworkCore;
-using {ProjectName}.Admin.Database.Configurations;
+using {ProjectName}.Admin.Database.Models;
 
-namespace {ProjectName}.Admin.Database
+namespace {ProjectName}.Admin.Database.DbContext
 {
     /// <summary>
     /// Admin 主数据库上下文。
@@ -49,17 +49,17 @@ namespace {ProjectName}.Admin.Database
 
 ## ServiceDbContext 模板
 
-微服务项目使用自定义 schema（如 `contract`、`product`），需要在每个 `ToTable()` 中显式指定：
+微服务项目使用自定义 schema（如 `contract`、`product`），在 `OnModelCreating` 中调用 `HasDefaultSchema("...")` 后，各 EntityConfiguration 的 `ToTable("t_xxx")` 无需逐个重复写 schema：
 
 ```csharp
 using Microsoft.EntityFrameworkCore;
-using ContractService.Database.Configurations;
+using ContractService.Database.Models;
 
-namespace ContractService.Database
+namespace ContractService.Database.DbContext
 {
     /// <summary>
     /// 合同服务数据库上下文。
-    /// <para>自定义 schema: contract。每个 EntityConfiguration 的 ToTable 必须显式指定。</para>
+    /// <para>自定义 schema: contract。HasDefaultSchema 自动作用于所有 ToTable。</para>
     /// </summary>
     public class ContractDbContext : DbContext
     {
@@ -69,7 +69,6 @@ namespace ContractService.Database
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
-            // Service 项目可使用 HasDefaultSchema，也可在每个 ToTable 中分别指定
             modelBuilder.HasDefaultSchema("contract");
             modelBuilder.ApplyConfigurationsFromAssembly(typeof(ContractDbContext).Assembly);
         }
@@ -77,7 +76,7 @@ namespace ContractService.Database
 }
 ```
 
-> **Admin vs Service 的 schema 区别**：Admin 项目使用 `HasDefaultSchema("admin")` 后，EntityConfiguration 的 `ToTable("t_xxx")` 无需再写 schema 名称。Service 项目使用自定义 schema 时同理——设置了 `HasDefaultSchema` 后就无需在每个配置中重复。仅在需要跨 schema 访问时才在 `ToTable` 中显式指定第二个参数。
+> **Admin vs Service 的 schema 区别**：Admin 项目使用 `HasDefaultSchema("admin")` 后，EntityConfiguration 的 `ToTable("t_xxx")` 无需再写 schema 名称；Service 项目在 `OnModelCreating` 中设置 `HasDefaultSchema("<业务 schema>")` 后同样无需在每个配置中重复。仅在需要跨 schema 访问时才在 `ToTable` 中显式指定第二个参数。
 
 ## DbContext 注册
 
@@ -195,9 +194,9 @@ return await _db.Database.SqlQueryRaw<UserView>(
     sql, new NpgsqlParameter("ids", ids)).AsNoTracking().ToListAsync();
 
 // 多表 JOIN
-var sql = $@"SELECT u.id, u.user_name, d.name as department_name
+var sql = $@"SELECT u.id, u.user_name, d.dept_name as department_name
             FROM admin.t_sys_user u
-            LEFT JOIN admin.t_sys_department d ON u.department_id = d.id
+            LEFT JOIN admin.t_sys_dept d ON u.dept_id = d.id
             WHERE u.status = {(int)StatusEnum.Normal}";
 return await _db.Database.SqlQueryRaw<UserWithDeptView>(sql)
     .AsNoTracking().ToListAsync();

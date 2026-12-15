@@ -1,9 +1,9 @@
 ---
 name: thirdnet-template-upgrade
-description: 把用 ThirdNet 模板生成的旧项目（.NET Admin/Service 后端、Vue 前端、uni-app 小程序）升级到模板最新版本——工具只做 diff 对比，由 AI 全量判定并直接升级文件（Edit/Write，不走 apply/import-merge）。当用户说"升级/更新/同步模板""模板出新版了""迁移模板项目""thirdnet-migrate"、"升级小程序"、"create-thirdnet-uniapp"、"uniapp"，或要调和自己的改动与模板变更、新版 ThirdNet 包发布后想让老项目跟随时，使用本技能。覆盖后端 `thirdnet-migrate`（dotnet 工具）与前端 `create-thirdnet-admin` / `create-thirdnet-uniapp`（npx，后者对应小程序工程 `frontend/minigram/`）。默认前后端齐升 + 内网优先（连接失败自动转外网）+ AI 直接改文件，禁止就范围/网络询问用户。
+description: 把用 ThirdNet 模板生成的旧项目（.NET Admin/Service 后端、Vue 前端、uni-app 小程序）升级到模板最新版本——工具只做 diff 对比，由 AI 全量判定并直接升级文件（Edit/Write，不走 apply/import-merge）。当用户说"升级/更新/同步模板""模板出新版了""迁移模板项目""thirdnet-migrate"、"升级小程序"、"小程序模板跟新"、"老项目跟随新包"，或要调和自己的改动与模板变更、新版 ThirdNet 包发布后想让老项目跟随时，使用本技能。覆盖后端 `thirdnet-migrate`（dotnet 工具）与前端 `create-thirdnet-admin` / `create-thirdnet-uniapp`（npx，后者对应小程序工程 `frontend/minigram/`）。默认前后端齐升 + 内网优先（连接失败自动转外网）+ AI 直接改文件，禁止就范围/网络询问用户。仅适用于 ThirdNet 模板生成的项目；不用于首次创建项目或在模板里做业务开发（全栈建项走 `thirdnet-fullstack`，小程序模板走 `uniapp-template-setup`，管理后台模板走 `admin-template-setup`）。
 license: MIT
 metadata:
-  version: "0.13.2"
+  version: "0.13.3"
   author: thirdnet
 ---
 
@@ -138,6 +138,7 @@ AI 读 Phase 1 的 `diff` 输出（必要时读 `.tw/units/*/` 的 base/mine/the
 
 按 Phase 2 的计划，AI 用 Edit/Write 直接改项目文件。**严格按下面顺序，先备份后改**：
 
+0. **先加载编码技能（合规门）**：升级会用 Edit/Write 改源码，本插件的 PreToolUse 合规门按文件类型强制校验对应技能是否已加载——**即使升级流程没要求写业务代码，也要先按 diff 涉及的文件类型把技能调齐**，否则写入会被拦截：`.cs` 按 `backend-workflow` 技能路由表（Controller/Service/DTO → `net-api-developer`，Models/DbContext/迁移 → `net-efcore-developer`，认证/权限/菜单 → `net-auth`，`cache/` → `net-cache-use`，`jobs/` → `net-background-job`，`Enums/` → `net-enum-dict`，`Program.cs` → `net-microservice-generator`）；前端 `.vue` / `.ts` → `vue-best-practices`（外部），`api/` / `mock/` → `api-typescript-spec`，`stores/` → `vue-pinia-best-practices`（外部），`router/` → `vue-router-best-practices`（外部），新建 `views/` 页面 → `admin-template-setup` 或 `uniapp-template-setup`，`styles/` → `design-apple`。只升一端就只加载那一端涉及的；外部技能缺失时先按 `frontend-workflow`「外部技能依赖检查」处理。
 1. **改前必备份**：把即将改动的文件复制到 `.thirdnet-backup/<时间戳>/`（复刻原 import-merge 的备份行为）。项目在 git/svn 下时，先确认工作区干净或做一个 commit-checkpoint，VCS 是兜底安全网。
 2. **改前必重读**：编辑每个文件前**重新 Read 一遍**（防 diff 之后用户又改了），再 Edit/Write——这替代了原工具的陈旧哈希检查。
 3. **逐文件执行**：
@@ -191,15 +192,24 @@ npm run build:h5 && npm run build:mp-weixin   # 双端构建通过
 
 ## 升级后回归（带测试底座时）
 
-Admin 解决方案根（`backend/{ProjectName}.Admin/`，`.slnx` 所在目录）带测试底座 `e2e/`（ThirdNet Admin 模板下发）时，编译通过不等于升级兼容——按「两轮协议」跑项目内自己的用例：
+Admin 解决方案根（`backend/{ProjectName}.Admin/`，`.slnx` 所在目录）带测试底座 `e2e/`（ThirdNet Admin 模板下发）时，编译通过不等于升级兼容——按「两轮协议」跑项目内自己的用例。**两轮都经 `thirdnet-fullstack:e2e-testing` 的编排器执行**（`start` → `wait` → `report` → `cleanup`，后台执行、统一出报告并清理环境），不在本技能里手跑 `npm run test:isolated`——手跑没有编排器报告，Stop 测试门认不出这一轮：
 
 0. **先接线（仅升到 Admin 模板 0.0.71 时）**：`e2e/` 第一次随升级进项目、且本次升到的 Admin 模板版本是 0.0.71 及更早（`e2e/` 自 0.0.71 起随包下发，所以实际只有 0.0.71）时，项目若是协调技能建的嵌套布局（前端在 Admin 解决方案根外面两层），先在 `e2e/target.json` 写 `{ "webDir": "../../frontend/web" }`（有小程序且 `frontend/minigram/` 存在时加 `"minigramDir": "../../frontend/minigram"`），否则旧底座只扫两层内、找不到前端工程；升到 0.0.72 起底座自动识别嵌套布局，跳过这一步。`target.json` 归项目所有，升级不覆盖；已经写过的跳过。
-1. **第一轮（模板文件更新前）**：`cd e2e && npm install && npx playwright install chromium && npm run test:isolated`。此时跑的是旧版套件对升级后的项目——**红 = 升级不兼容**，逐条归因后写进升级报告。
-2. **更新模板文件**：`e2e/` 下除 `business/` 与 `target.json` 外归模板所有——没改的按模板整体覆盖，改了的按 Conflict 流程合并；`e2e/package.json` 与 `package-lock.json` 按 Conflict 合并（项目可以为业务用例追加 devDependency）。
-3. **第二轮（模板文件更新后）**：再跑一次全量——**红 = 本地适配与新版框架行为冲突**。把失败用例与 `thirdnet-migrate diff` 的 userModified 清单交叉引用：失败用例涉及的文件恰好在 userModified 里，就是本地改动与新行为冲突；不在，则多半是用例或框架行为本身变了。
-4. **写报告**：升级报告附回归结论（两轮各自的通过 / 失败 / 隔离数）与版本对照（升级前后的模板版本）。
+1. **第一轮（模板文件更新前）**：委派 `e2e-testing` 跑全量——此时跑的是旧版套件对升级后的项目，**红 = 升级不兼容**，逐条归因后写进升级报告。
+2. **更新模板文件**：`e2e/` 下除 `business/` 与 `target.json` 外归模板所有——没改的按模板整体覆盖，改了的按 Conflict 流程合并。`e2e/package.json` / `package-lock.json` 默认按模板版采纳，但**项目为业务用例追加的 devDependency 要保留**（合并后在报告里列出保留了哪些）。
+3. **第二轮（模板文件更新后）**：再委派 `e2e-testing` 跑一次全量——**红 = 本地适配与新版框架行为冲突**。把失败用例与 `thirdnet-migrate diff` 的 userModified 清单交叉引用：失败用例涉及的文件恰好在 userModified 里，就是本地改动与新行为冲突；不在，则多半是用例或框架行为本身变了。
+4. **写报告**：升级报告附回归结论（两轮各自的通过 / 失败 / 隔离数、风险级别、报告路径）与版本对照（升级前后的模板版本）。
 
-全量一次约 6 ~ 8 分钟，逼近单条命令时限：**后台执行 + 轮询日志**，不要前台阻塞；结束必清理（`npm run env:down`）。不带测试底座（旧版模板生成的项目）时跳过本节，在报告里写明「无测试底座，未做运行期回归」——不要主动把底座拷进项目。
+全量一次约 6 ~ 8 分钟，由编排器后台执行，不要在前台阻塞等待。不带测试底座（旧版模板生成的项目）时跳过本节，在报告里写明「无测试底座，未做运行期回归」——不要主动把底座拷进项目。
+
+## 升级收尾与 Stop 收尾门的衔接
+
+升级改动的是模板文件（`.cs` / `.vue` / `.ts` 等），在本插件的收尾门看来与功能性变更同类，四道门都会查。升级流程的收尾按下面做，收尾才不会被拦：
+
+- **文档门**：升级后由 AI 在项目 changelog 记一条升级条目（后端 `backend/{ProjectName}.Admin/changelog.md`、前端 `public/changelog.md` 或 `src/static/changelog.md`：版本、升级前后模板版本、主要变化、回归结论）。`spec.md` 随模板一并更新，项目自有的页面规格不动。**存量项目缺 `plan.md` / `changelog.md` / `spec.md` 时**（老项目常这样），先按 `backend-workflow` / `frontend-workflow`「文档先行」补建再收尾，不要绕过。
+- **审查门**：回归全绿或只剩已说明的隔离项后，对本次升级的落地文件跑一次 `thirdnet-fullstack:fullstack-review`（范围选最近的变更集），结论写进升级报告；用户明确说「不审查了」才跳过。
+- **测试门**：两轮回归经编排器执行后自然满足（报告在 `e2e/.e2e-runtime/orchestrator/<轮次>/`）；无测试底座的项目本门不查。
+- **注释门**：模板文件自带的注释照原样保留；合并时新写的代码块补中文注释。
 
 ## Phase 4 — 出具修改清单 + 合并后风险（让用户看清改了什么、哪里可能出问题）
 

@@ -7,7 +7,8 @@
 | 优先级 | 技能 | 适用场景 |
 |--------|------|----------|
 | ⭐⭐⭐ | `vue-best-practices` | Vue 组件设计原则 |
-| ⭐⭐ | `frontend-design` | 界面设计规范 |
+| ⭐⭐ | `design-apple` | 落地视觉与 CSS/SCSS 规范（模板 Admin / Web 工程强制） |
+| ⭐⭐ | `frontend-design` | 仅非模板的 C 端创意页面（营销页、官网、海报）确定设计方向时；Admin 模板页面不需要 |
 
 ---
 
@@ -29,9 +30,8 @@
 
 > ⚠️ 页面右上角必须有帮助说明气泡（仅演示模式显示），点击显示页面说明。
 
-**帮助气泡规范**（由 `MOCK_ENABLED` 控制）：
-- **条件渲染**：使用 `v-if="isMockEnabled"`，演示模式显示，生产模式完全移除（DOM 中无残留）
-- **位置**：页面可视区域右上角（固定定位）
+**帮助气泡规范**（由 `MOCK_ENABLED` 控制；Admin 模板用现成的 `HelpBubble` / `ModuleHelp` 组件，放在 `page-header` 里，照 `src/views/api/blacklist/index.vue` 写）：
+- **条件渲染**：`HelpBubble` 组件内部已用 `v-if="MOCK_ENABLED"`（`@/config` 导出的常量）守卫，演示模式显示，生产模式完全移除（DOM 中无残留）
 - **图标**：`QuestionFilled` 或类似图标
 - **交互**：点击弹出帮助内容（气泡/Popover/Drawer）
 - **小程序工程的做法**：右上角帮助入口是 `<view v-if="XXX_HELP" @tap="onHelpTap">?</view>`，点击用 `uni.showModal` 弹出；文案集中在 `src/config/helpTexts.ts`（`INDEX_HELP`、`LOGIN_HELP` 等常量，同样用 `MOCK_ENABLED` 守卫）——小程序新增页面时在该文件登记文案，不在页面里写字面量（见 `uniapp-template-setup`）

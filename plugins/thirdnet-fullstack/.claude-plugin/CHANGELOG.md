@@ -1,5 +1,74 @@
 # Changelog
 
+## 3.7.3 - 2026-12-15
+
+**技能整体审核修订**——对照本地框架仓源码（`ThirdNet.AI`：Admin 模板 0.0.70 / Service 0.0.62 / create-thirdnet-admin 0.0.44 / create-thirdnet-uniapp 0.0.6；基线说明只写在 `backend-workflow/references/project-creation.md` 一处）把 24 个技能逐条过了一遍：修掉 3 处会让人照着做错的 Critical、16 处说法与源码对不上的 Major，以及一批触发边界与措辞问题。全是文档、description 与断言的改动，技能脚本与钩子实现未动；影响行为的只有 Stop 测试门的判据一句。
+
+### Fixed
+
+**后端（与框架源码对不上的说法）**
+
+- **限流与 IP 黑名单不是开箱即用**（`backend-workflow` SKILL 与 `framework-and-template-catalog.md`、`net-microservice-generator`）：`RateLimiting:Enabled` 默认 `false`（`UseRateLimiter` 在 `UseThirdNetMvc` 管道内），`BlackIpMiddleware` 未挂载——从「框架内置能力」移到「需要显式开启 / 接入」。
+- **Redis 注册位置**（`net-microservice-generator`、`di-pipeline-and-startup.md`）：`AddAdminCommonInfrastructure` 内部已调 `AddRedisExtensionService`，Startup 无需另写；`AddAdminCommonInfrastructure`（ConfigureServices）与 `UseThirdNetMvc`（Configure，经 `UseAdminCommonMiddleware`）分开表述。
+- **登录与权限回源**（`net-auth`、`rbac-flow.md`）：`AdminAccountValidator.Validate` 返回 `Task<List<Claim>>`，Claims 含 `user_type=admin`（`UserClaimTypes.UserType` / `UserClaimTypes.Admin`，HttpContext 表同步补行）；角色权限按 `role_key = ANY(@roleKeys)` 批量回源，Redis 键 `admin.role.perm.{roleKey}`，匹配走 `PermissionMatcher.Matches(userPermissions, requiredPermission)`；App 登出为会话级（同 sid）；框架仓里的参考路径标明不是生成项目路径。
+- **枚举字典同步只在 Admin 启动链路**（`net-enum-dict`、`framework-and-template-catalog.md`）：`SystemEnumRegistry` 只反射 Admin 自己的 `{ProjectName}.Common`，Service 的 `MigrateHelper` 不调 `SystemEnumDictSync`；`DbValue` 未被读取，`[EnumMeta]` 能力表删去这一项。
+- **缓存**（`net-cache-use`、`framework-and-template-catalog.md`）：缓存键格式补存量例外（`token.time.*`、`app:wechat_token:*`、内部簿记键 `cache.stamp.*`——受保护、不对管理员展示）；`RedisLock.Lock` 返回 `Task<bool>`。
+- **EF Core**（`net-efcore-developer`）：DbContext 命名空间 `{ProjectName}.Admin.Database.DbContext`，`ServiceDbContext` 示例改 `HasDefaultSchema`，示例 SQL 表名 `admin.t_sys_dept`；可空字段 `string?`；`database update` 注明仅本地调试 / 显式回滚。
+- **后台任务**（`net-background-job`）：`BackgroundLogger` 仅异常时由基类记录，成功日志需子类自行调用；删重复行。
+- **文档强制规则与迁移命令**（`backend-workflow`、`frontend-workflow` 与 Stop 文档门）：`plan.md` / `changelog.md` 须存在（项目首次功能开发时先补建）；`plan.md` 仅在影响服务拆分 / 开发顺序 / 里程碑时要求本次已更新；迁移命令的 `--project` / `--startup-project` 路径改为 `Admin/{ProjectName}.Admin.Database` / `Admin/{ProjectName}.Admin.APIService`。
+
+**前端（与模板源码对不上的说法）**
+
+- **小程序 web-view 没有域名白名单**（`uniapp-template-setup` 三处、`frontend-workflow/references/project-structure.md`、`fullstack-review/references/review-rules.md`）：只收 `?app_id=`，经 `utils/appJump.ts` 的 `resolveWebviewUrl(apps, appId)` 从门户应用数据反查、命中 https 才渲染（锚定测试 `appJump.test.ts` WV-101~106）；`webviewAllowlist` / `isAllowedWebUrl` 的说法全部清除。另：帮助入口为 `XXX_HELP`，结构树补 `tracker/pageViewMixin.ts`。
+- **Admin 模板的环境文件与目录**（`admin-template-setup`、`api-typescript-spec`）：模板只下发单一 `.env`，`.env.production` / `.env.local` 标为按需自建；删去不存在的 `src/types/`；CRUD 页依赖以生成的 `package.json` 为准（已含 wangeditor / echarts）。
+- **Mock 剥离与开关**（`mock-stripping.md`、`api-typescript-spec`、`frontend-template-structure.md`）：桩模块统一为 `export const xxx = {}`，补 `stripMockPublicFilesPlugin` / `viteCompression`；开关是 `@/config` 导出的常量 `MOCK_ENABLED`（框架里没有 `isMockEnabled`），HelpBubble 用模板现成组件。
+- **视觉与枚举**：`design-apple` 与 `frontend-design` 按页面类型分工（模板 Admin / Web 页面以 `design-apple` + 模板既有 token 为准，非模板的 C 端创意页由 `frontend-design` 主导），Admin 模板未加载 SF Pro（规格模板同步）；`vue-enum-dict` 示例改 `StatusEnum`（`@/api/types/enums`），约定补「优先复用模板已有通用枚举」；`frontend-workflow`「禁止 `.js`」限定 `src/` 业务代码，受保护模块补 `api/interfaces/`、`api/types/`、`mock/api/`。
+
+**流程、测试与工具技能**
+
+- **测试门判据**（`hooks.json` Stop 提示词、`fullstack-review`、根 `CLAUDE.md`、插件 README、`e2e-testing/references/report-format.md`）：统一为「没有未归因的失败，也没有已隔离的 Critical / Major 产品缺陷」——隔离了 Critical / Major 仍是阻断。
+- **模板升级**（`thirdnet-template-upgrade`）：升级前先加载编码技能（否则被合规门拦截）；两轮回归都经 `e2e-testing` 编排器；`e2e/package.json` 默认归模板、保留项目追加的依赖；收尾与 Stop 四道门衔接（changelog 记升级条目、过 `fullstack-review`、存量项目缺文档先补齐）；`merge-protocol.md` / `report-template.md` 的 2-way 合并等级统一为 🟡（坐实破坏才升 🔴）。
+- **e2e 参考文档**（`e2e-testing`）：`case-design.md` 骨架改 POST（`adminApi.postRaw(url, body)`）与正确的 spec 路径；`verification.md` 改 `python -m py_compile config.py run_all.py lib/*.py tests/*.py`；`fix-loop.md` 路径表述；`report-format.md` 的 P0 行补「隔离的 Critical / Major」。
+- **工具技能**：`md-to-word` 的格式支持表按脚本实际能力重写；`thirdnet-doc-generator` 的 Admin / 小程序启动表分列、自定义文档输出 `docs/{文档类型}-{YYYYMMDD}.md`；`thirdnet-digital-twin` 删不存在的 `dataviz`、视觉风格数 6 种 / 4 种更正为 3 种；`proto-workflow` 测试归属 `e2e-testing`、补「门 D」；`fullstack-review/references/report-format.md` 删两处 `HasColumnType("timestamptz")`。
+- **去重**：测试阶段委派与交付前审查以 `thirdnet-fullstack/references/shared-workflow-rules.md` 为唯一详细源，协调技能「测试阶段」只留「交给它 / 拿回来」的摘要；建项步骤注明默认调用 `thirdnet-mcp-setup` 装配；旧项目无 `e2e/` 时的决策顺序（先建议升级模板，不升级就跳过）只写一处。
+- **测试底座位置**：根 README、插件 README、手册统一为「Admin 解决方案根 `e2e/`（或项目内 `testing/`）」；不写位置的「项目有 / 项目自带 e2e/」全部补上位置（`e2e-testing` 与 `thirdnet-doc-generator` 的 description、`frontend-workflow/references/e2e-test-index.md`）。
+
+### Changed
+
+- **技能 description**（17 个）：`fullstack-review` 改为正文实际的七大维度（后端规范、前端规范、跨端契约一致性、业务功能正确性、性能、安全性、文档与流程）并补「不用于」；协调技能由「本插件唯一入口技能」改为「全栈场景唯一入口技能」；重叠触发词各归其位——`net-enum-dict` ↔ `vue-enum-dict`（后端 C# / 前端 TS）、`api-typescript-spec` ↔ `net-api-developer`（`.ts` 契约层 / `.cs`）、`uniapp-template-setup` ↔ `thirdnet-template-upgrade`（新建 / 已有工程跟版，后者删去 `create-thirdnet-uniapp`、`uniapp` 两个与新建重叠的触发词）、`admin-template-setup` 删去与后端同名的 `thirdnet-admin`；三个「创建」类技能（`backend-workflow` / `admin-template-setup` / `net-microservice-generator`）都限定为单端创建并把全栈建项引导到协调技能；后端 8 技能、`vue-enum-dict`、`design-apple`、`uniapp-template-setup`、`thirdnet-template-upgrade` 补适用域（ThirdNet 模板生成的项目 / ThirdNet.Vibe）。
+- **`thirdnet-digital-twin` frontmatter**：`author` 改为 `thirdnet`，删 `compatibility`（适用环境并入 description），description 去掉 Markdown 粗体；技能级 CHANGELOG 补 v2.33.3（3.7.1 时漏记）与 v2.33.4。
+- **外部技能调用名**：文档统一为「裸名或所属插件的 `插件名:技能名` 前缀名」（`hooks.json` description、插件 README、根 `CLAUDE.md`、`skill-gate.mjs` 注释），`skill-gate.mjs` 的宽松实现不变；插件 README 的小程序路由说明按源码的 anyOf 结构改写。
+- **`全栈开发手册.md`**：新增 V2.9；slash 命令补 `/thirdnet-fullstack:` 命名空间；辅助技能表对齐 marketplace；4.4 补小程序用例的微信运行时与 `deploy`；4.5 文档名对齐四类；4.6 自动检查更正为「合规门 + 规范告警 + 四道收尾门」并注明 ZCode 不加载 prompt 型钩子；V2.5 的 `e2e/target.json` 说法加版本限定。
+- 本文件：合并两个重复的 `## 2.20.0 - 2026-07-23` 标题（同一次发版分两段记录；git 历史确认 `2.21.0` 从未发布）。
+
+### 断言
+
+- `scripts/check-layout-rules.mjs`：`STALE_CLAIM_RULES` 加四条——`webviewAllowlist` / `isAllowedWebUrl`、`isMockEnabled`、`request.delete(` / `request.put(`、不写位置的「项目有 / 项目自带 e2e/」；「任意 `插件名:` 前缀」一条的豁免词改为须出现在命中之前（跟在后面的「旧 / 已失效」可能只是句子的另一半）。新增纯规则 `versionRefErrors`（插件 README 版本行按格式断言，含目录清单版本与根 README 两处引用）与 `changelogVersionErrors`（CHANGELOG 首版本 = plugin.json、同版本不得有两个标题）。
+- `scripts/check-layout.mjs`：过期说法的扫描范围扩到 `hooks.json` description、各 prompt 型钩子的提示词（此前只扫 Stop）、`plugin.json` 与 marketplace 条目 / 顶层的 description——description 是没有换行的整段文本，按句切开再查，否则一处豁免词会放过同一行后面的错口径；版本同步改用上面两条纯规则。
+- `CLAUDE.md` 与插件 README「开发约定」的断言范围说明同步。
+- `hooks/skill-gate.test.mjs`：Stop 用例补「没有已隔离的 Critical / Major 产品缺陷」断言。
+
+### 测试
+
+- `node scripts/check-layout.mjs` 全绿：24 个技能、版本同步全过（plugin.json / marketplace 条目 / 协调技能 frontmatter / README / CLAUDE.md / CHANGELOG 首版本，目录清单 0.103.0 的引用同步）、184 条链接目标存在、过期说法 122 份文档 0 命中。
+- `node --test scripts/check-layout.test.mjs`：28 → 38 通过（新增四条过期说法规则与豁免位置、版本引用、CHANGELOG 标题的纯规则例，以及清单 / 钩子 description 与提示词写回旧口径、CHANGELOG 标题重复、README 版本引用漏改的变异例；「删掉被链接的参考文件」的期望条数 4 → 5）。
+- `node --test plugins/thirdnet-fullstack/hooks/skill-gate.test.mjs`：60 通过（Stop 用例补一条断言）。
+- `node --test plugins/thirdnet-fullstack/skills/e2e-testing/scripts/e2e-orchestrator.test.mjs`：65 通过（编排器代码未改，复跑确认）。
+- `python plugins/thirdnet-fullstack/skills/e2e-testing/scripts/skeleton-python.test.py`：6 通过（骨架未改，复跑确认）。
+
+### 未验证
+
+- 框架仓基线：审核期间 `ThirdNet.AI` 工作区有并发改动（`frontend/e2e-tests/` 已不在工作区），测试底座的源码未能逐文件对照；发版前请确认基线提交。
+- 版本化说法（Admin 0.0.71 / 0.0.72、Service 0.0.63）沿用 `project-creation.md` 既有的事实依据，本次没有重新生成产物核对。
+- 前端只读了模板源码（`create-thirdnet-admin` 的 overrides 与 `frontend/minigram`），没有实际跑脚手架生成工程核对落盘结构。
+- description 的触发词调整（删去 `thirdnet-admin`、`create-thirdnet-uniapp` / `uniapp` 等重叠词并补边界句）没有在真实会话里做触发召回验证。
+- 新增的四条过期说法规则只对已知旧写法做了命中例，没有穷举其他历史写法。
+
+### 版本同步
+
+- `plugin.json` / marketplace 条目 / 协调技能 frontmatter / 插件 README / 仓库根 `CLAUDE.md`：**3.7.3**；marketplace 顶层 `metadata.version`：0.102.0 → 0.103.0（插件 README 与根 README 的引用同步）；根 `README.md` 的插件版本行与 `md-to-word`、`thirdnet-template-upgrade` 两条技能版本行同步。
+- 技能版本（改到内容的 21 个各升一档）：`admin-template-setup` 1.6.4 → 1.6.5、`api-typescript-spec` 2.7.5 → 2.7.6、`backend-workflow` 1.8.4 → 1.8.5、`design-apple` 1.1.3 → 1.1.4、`e2e-testing` 1.1.2 → 1.1.3、`frontend-workflow` 2.11.4 → 2.11.5、`fullstack-review` 1.8.4 → 1.8.5、`md-to-word` 0.1.1 → 0.1.2、`net-api-developer` 1.6.3 → 1.6.4、`net-auth` 1.2.1 → 1.2.2、`net-background-job` 1.1.0 → 1.1.1、`net-cache-use` 1.2.1 → 1.2.2、`net-efcore-developer` 1.3.2 → 1.3.3、`net-enum-dict` 1.2.1 → 1.2.2、`net-microservice-generator` 1.3.1 → 1.3.2、`proto-workflow` 1.3.3 → 1.3.4、`thirdnet-digital-twin` 2.33.3 → 2.33.4、`thirdnet-doc-generator` 1.7.5 → 1.7.6、`thirdnet-template-upgrade` 0.13.2 → 0.13.3、`uniapp-template-setup` 1.2.1 → 1.2.2、`vue-enum-dict` 1.1.4 → 1.1.5。
+
 ## 3.7.2 - 2026-12-15
 
 **e2e-testing 修复**——评审 3.3.0 → 3.7.1 引入的内容后，修掉 Python 通道 `--compose` 的两处实质缺陷（3.6.0 并入时未真跑验证的路径，上游 CHANGELOG 3.6.0「未验证」自认）、编排器三处一行级修正与 Python 骨架两处，共 7 项。TS 通道与两条通道的默认路径不受影响。
@@ -1241,13 +1310,9 @@ ZCode 线上回归需等插件发布 / 更新并重启会话后进行（在非�
 
 ## 2.20.0 - 2026-07-23
 
-### Changed (v2.12.1 增量)
-- **thirdnet-digital-twin v2.12.1 文档+脚本+夹具增量**：① **`references/intake.md` 新增「模式 E 建筑施工平面图」+ 政务园区调色指引**（建筑制图 intake 路径：制图轴 1-7/A-H → world 坐标 + 楼栋/房间/车位识别 + 「首层平面图 = 所有 POI floorIndex: 0」语义 + 政务/工业/办公 3 类调色对照表）。② **`references/park-spec.md` 加 3 段文档**：`PoiSpec.tooltip.meta` 标准键名约定（政务/物业/通用 3 组推荐键名 + 注 v2.12 优先 `roomSpec`）；**「阶梯裙楼建模」**段（方案 A 拆多栋 + `connects` 豁免 AABB 即可；方案 B `floorProfile?` v2.13+ 远期）；**PoiType 政务类型扩展表**（警务室/指挥所/武装部/医械库/党群中心映射到 `service`/`custom` + 远期专属 type 计划）。③ **`scripts/generate_data.py` 透传 3 个 v2.12 字段**：`ScaffoldBuilding.connects?`（v2.9 字段补回静态脚手架类型）+ `ParkScaffold.previewStyles?` + `mockPois[].room_spec?`（从 `spec.pois[].roomSpec` 派生），重跑后不再丢字段。④ **`scripts/validate_spec.py` 加车位密度 WARN**（`stalls × 72 / (boundary.x × boundary.z × 4) > 20%` 触发；提示扩 boundary 或拆 multi-lot）。⑤ **`SKILL.md` 验证 checklist 拆 6 个分支**（基础 30 条必查 + POI 条件 4 条 + 地下条件 6 条 + 写实条件 3 条 + 航拍条件 6 条 + 多风格条件 4 条 + 连廊条件 4 条 + 阶梯裙楼条件 2 条），按 spec 实际配置勾选对应子清单。⑥ **新增 `evals/files/generality/government.json` 政务单位模板夹具**（演示 `spec.unitTemplate` 政务单位字段：入驻单位/所属部门/在编人数/服务范围/主要职责/联系电话 + 3 类部门池：综合管理/公共服务/专项职能）。
-
-## 2.20.0 - 2026-07-23
-
 ### Changed
 - **thirdnet-digital-twin v2.12.0 建筑平面图与多风格预览支持**：① **schema 扩 `poi.roomSpec`**（`area/capacity/dept/duty` 结构化字段，政务/功能房间用例；`PoiRuntimeItem` 同步增 `room_spec`，`PoiOverlay` 优先渲染 `roomSpec` 块，部门/职责/面积/容纳 4 字段 + 暗色 tile-bg 底色）。② **schema 扩顶层 `previewStyles?: Style[]`** — 允许 spec 一次性声明多套待切换风格；配合新增 `assets/components/StyleSwitcher.vue`（左上角 v-switch + 全 `--twin-*` 配色 + a11y `aria-pressed`）与 `assets/composables/useStyle.ts`（current/setStyle 单例 + applyTheme/applyCssVars 联动），`GlobalTwin.vue` 顶部叠加切换器、`watch(current) → scene.setStyle` 单向推回。③ **政府/政务园区 token 调色指引** + 新增 `evals/files/generality/government-complex.json` 夹具（11F 主楼 + 5F 裙楼 `connects` + 6 个功能房间 POI 带 `roomSpec` + 246 地面车位 + `previewStyles: 6 风格` 演示）。④ 顺手修：`ParkScaffold` 接口增 `connects?: string[]`（`v2.9` 字段补回到静态脚手架类型）、`previewStyles?: string[]`；`generate_data.py` 后续将透传这些字段（v2.12 当前由项目侧手动补）。
+- **（v2.12.1 增量）thirdnet-digital-twin v2.12.1 文档+脚本+夹具增量**：① **`references/intake.md` 新增「模式 E 建筑施工平面图」+ 政务园区调色指引**（建筑制图 intake 路径：制图轴 1-7/A-H → world 坐标 + 楼栋/房间/车位识别 + 「首层平面图 = 所有 POI floorIndex: 0」语义 + 政务/工业/办公 3 类调色对照表）。② **`references/park-spec.md` 加 3 段文档**：`PoiSpec.tooltip.meta` 标准键名约定（政务/物业/通用 3 组推荐键名 + 注 v2.12 优先 `roomSpec`）；**「阶梯裙楼建模」**段（方案 A 拆多栋 + `connects` 豁免 AABB 即可；方案 B `floorProfile?` v2.13+ 远期）；**PoiType 政务类型扩展表**（警务室/指挥所/武装部/医械库/党群中心映射到 `service`/`custom` + 远期专属 type 计划）。③ **`scripts/generate_data.py` 透传 3 个 v2.12 字段**：`ScaffoldBuilding.connects?`（v2.9 字段补回静态脚手架类型）+ `ParkScaffold.previewStyles?` + `mockPois[].room_spec?`（从 `spec.pois[].roomSpec` 派生），重跑后不再丢字段。④ **`scripts/validate_spec.py` 加车位密度 WARN**（`stalls × 72 / (boundary.x × boundary.z × 4) > 20%` 触发；提示扩 boundary 或拆 multi-lot）。⑤ **`SKILL.md` 验证 checklist 拆 6 个分支**（基础 30 条必查 + POI 条件 4 条 + 地下条件 6 条 + 写实条件 3 条 + 航拍条件 6 条 + 多风格条件 4 条 + 连廊条件 4 条 + 阶梯裙楼条件 2 条），按 spec 实际配置勾选对应子清单。⑥ **新增 `evals/files/generality/government.json` 政务单位模板夹具**（演示 `spec.unitTemplate` 政务单位字段：入驻单位/所属部门/在编人数/服务范围/主要职责/联系电话 + 3 类部门池：综合管理/公共服务/专项职能）。
 - **版本同步**：`plugin.json` / 协调技能 `SKILL.md` `metadata.version` / `marketplace.json` `thirdnet-fullstack` 条目 `version` 三处 `2.19.0 → 2.20.0`；`marketplace.json` 顶层 `metadata.version` `0.56.0 → 0.57.0`；digital-twin 技能 `metadata.version` `2.11.0 → 2.12.0`；`CLAUDE.md` 版本引用同步。
 
 ## 2.19.0 - 2026-07-23

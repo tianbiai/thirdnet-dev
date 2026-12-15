@@ -36,7 +36,7 @@ src/
     ParkScene.ts          ← 从 assets/park-scene.impl.ts「拷贝-改」（单例；见 §9、§12 水合 API）
     building-geometry.ts  ← 从 assets/building-geometry.ts 原样拷贝（楼栋几何装配单一事实来源）
     shaders/gridGround.glsl   ← 从 assets/ 拷贝
-    themes/*.tokens.json  ← 从 assets/themes/ 拷贝 6 个（theme.ts 静态 import；tsconfig 需 resolveJsonModule）
+    themes/*.tokens.json  ← 从 assets/themes/ 拷贝 3 个（cyber / realistic / night-realistic；theme.ts 静态 import；tsconfig 需 resolveJsonModule）
   data/<park>.ts          ← generate_data.py 生成（静态脚手架：占地几何 + 环境驱动 + tokens）
   composables/{useSelection,useScaleBoard,useTwinData,useTour,useStyle}.ts   ← 从 assets/components/ 拷贝
   utils/theme.ts          ← applyTheme + applyCssVars（从 assets/components/ 拷贝）

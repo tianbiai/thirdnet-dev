@@ -30,7 +30,7 @@
 | **描述** | 一句话说清问题 | 应用层用 `DateTime.Now` 赋值 `login_date` |
 | **违反规则** | 原文摘录或规则陈述 | 应用层对时间字段赋值必须用 `DateTime.UtcNow`，禁止 `DateTime.Now` |
 | **来源技能** | 规则出处 | `net-efcore-developer` §时间字段类型 |
-| **修改方案** | 具体改法（改哪、怎么改） | 改为 `user.login_date = DateTime.UtcNow;`；确认该列已映射 `timestamptz` |
+| **修改方案** | 具体改法（改哪、怎么改） | 改为 `user.login_date = DateTime.UtcNow;`（列类型由 Npgsql 10 默认映射为 `timestamptz`，无需再显式配置） |
 
 **清单展示样式**（Markdown）：
 
@@ -39,7 +39,7 @@
 - **问题**：应用层用 `DateTime.Now` 赋值 `login_date`
 - **违反规则**：时间字段赋值必须用 `DateTime.UtcNow`，禁止 `DateTime.Now`（`timestamptz` 要求 `Kind==Utc`，否则 Npgsql 抛 `InvalidCastException`）
 - **来源**：`net-efcore-developer` §时间字段类型
-- **修改方案**：改为 `user.login_date = DateTime.UtcNow;`，并确认该列已 `.HasColumnType("timestamptz")`
+- **修改方案**：改为 `user.login_date = DateTime.UtcNow;`（列类型由 Npgsql 10 默认映射为 `timestamptz`，不必逐列标注）
 ```
 
 ---

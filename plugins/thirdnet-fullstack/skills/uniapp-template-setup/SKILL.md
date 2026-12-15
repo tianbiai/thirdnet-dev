@@ -4,12 +4,14 @@ description: >
   ThirdNet 小程序（uni-app，微信小程序 mp-weixin + H5 双端）模板安装与使用指南。模板预置登录（微信静默 /
   手机号 / 账号密码）、首页门户、全部应用、我的、web-view 包装页、公告列表与详情、法务文档页，以及埋点 SDK、
   双主题（浅色 / 深色黑金）与适老化、App Basic + JWT 请求层、三模式 Mock（development / prototype / production）。
-  当用户需要创建小程序或 C 端移动应用项目，或在模板里新增页面、API 模块、埋点、主题样式时必须使用——
+  当用户需要只创建小程序 / C 端移动应用项目（`frontend/minigram/`），或在已有模板工程里新增页面、API 模块、埋点、主题样式时必须使用——
   禁止用官方 uni-preset-vue、原生小程序或 Taro 从零搭建。触发关键词：小程序、微信小程序、miniprogram、uniapp、
   uni-app、create-thirdnet-uniapp、minigram、frontend/minigram、C 端、移动端、应用门户、mp-weixin、H5。
+  前后端一起建项走 `thirdnet-fullstack`；已有工程跟模板新版走 `thirdnet-template-upgrade`（本技能不处理升级合并）。
+  仅适用于 ThirdNet 小程序模板（`ThirdNet.Uniapp.Minigram`）生成的工程。
 license: MIT
 metadata:
-  version: "1.2.1"
+  version: "1.2.2"
   author: thirdnet
 ---
 
@@ -73,7 +75,7 @@ frontend/minigram/
 │   ├── mock/                  # api / data
 │   ├── stores/                # user / portal / theme / appConfig
 │   ├── tracker/  bootstrap/   # 埋点 SDK、启动认证时序
-│   ├── config/                # brand、helpTexts、webviewAllowlist、version
+│   ├── config/                # brand、helpTexts、version
 │   ├── styles/                # tokens.ts、themes.scss
 │   ├── composables/           # useTheme.ts
 │   ├── static/                # changelog.md + viewer.html + marked.min.js（文档三件套）+ logo.png
@@ -98,7 +100,7 @@ frontend/minigram/
 | `npm exec` 报 404 或连接超时 | registry 不可达：按 [internal-registry](../backend-workflow/references/internal-registry.md) 换外网地址重试 |
 | 登录 401 | appkey / Key 与后端「API 应用管理」不一致；或后端 `AppAuth:Enabled=false`（此时返回 503 `app_auth_disabled`） |
 | H5 能打开、请求被浏览器拦截（CORS） | 小程序工程没有 dev 代理，请求直连 `VITE_API_TARGET`。Admin 后端 appsettings 的 `Cors:AllowedOrigins`（字符串数组，支持 `*` 通配）为空时不放行任何来源（框架 `CorsOriginMatcher` 对空数组返回 false）——把 H5 开发地址（默认 `http://localhost:5173`）加进去 |
-| 微信端 web-view 不显示 | 业务域名未配：小程序后台配置业务域名，并把域名后缀加进 `src/config/webviewAllowlist.ts` |
+| 微信端 web-view 不显示 | 先确认小程序后台「业务域名」已配置该 https 域名（微信平台限制）。模板没有域名白名单：web-view 页只收 `?app_id=`，地址由 `utils/appJump.ts` 的 `resolveWebviewUrl` 从门户应用数据（`home/init` 下发）反查，查无此 id、非 Web 类型或非 https 一律拒绝——外部链接要先在管理后台的门户应用里登记 |
 
 ## 开发指引入口
 

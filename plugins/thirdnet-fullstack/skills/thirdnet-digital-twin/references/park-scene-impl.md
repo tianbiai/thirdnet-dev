@@ -37,7 +37,7 @@ v2.2 以前选中楼层只有一圈亮金描边（`selectionOverlay` 线框）�
 - **配色按风格**：`updateSelectionColors()` 在 `applyProfile()`（构造 + 每次 `setStyle`）读取主题 `ui.selectionBorder` / `ui.selectionFill` / `ui.selectionFillOpacity`，应用到两层材质；缺省回退 `FLOOR_HIGHLIGHT_COLOR`/`FLOOR_FILL_COLOR`/`FLOOR_FILL_OPACITY` 常量。冷调/暗底风格用暖琥珀撞色、亮底风格用红橙描边 + 蓝填充互补。
 - `clearSceneGroup` 的 `keep` 集保留两层（切风格不丢选中）；`dispose` 释放填充 geometry + 材质数组。
 
-> 4 个主题 token 已各加 `ui.selectionBorder/Fill/Opacity`；`assets/tokens.schema.json` 的 `ui.properties` 已登记（非 required，可选）。
+> 3 个主题 token 已各加 `ui.selectionBorder/Fill/Opacity`；`assets/tokens.schema.json` 的 `ui.properties` 已登记（非 required，可选）。
 
 ## 怎么用（生成器工作流）
 

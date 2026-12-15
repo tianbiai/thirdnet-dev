@@ -37,9 +37,9 @@ namespace {ProjectName}.Admin.Database.Models
         public string user_name { get; set; }         // 登录名，唯一
         public string password_hash { get; set; }      // PBKDF2 自包含格式
         public string nick_name { get; set; }          // 昵称
-        public string email { get; set; }              // 可选
-        public string phone { get; set; }              // 可选
-        public string avatar { get; set; }             // 头像路径
+        public string? email { get; set; }             // 可选
+        public string? phone { get; set; }             // 可选
+        public string? avatar { get; set; }            // 头像路径
         public long dept_id { get; set; }              // 所属部门
         public bool include_sub_depts { get; set; }    // 是否包含子部门数据
         public StatusEnum status { get; set; }         // 0=正常 1=禁用

@@ -3,11 +3,13 @@ name: net-api-developer
 description: >
   ThirdNet API 接口开发规范：Controller/Service/DTO 按端分层（Manager/App/Cockpit/Third/Shared）、
   AdminControllerBase（自动 OperatorContext）、OperLog 操作日志。当用户提到"controller"、
-  "AdminControllerBase"、"service"、"DTO"、"OperLog"、"API"、"接口开发"、"写接口"、"CRUD"、"HttpGet"、
+  "AdminControllerBase"、"service"、"DTO"、"OperLog"、"接口开发"、"写接口"、"CRUD"、"HttpGet"、
   "HttpPost"、"App 端"、"AppUserPolicy"时，必须使用此技能。
+  只管后端 C# 的 Controller / Service / DTO；前端 `api/`、`mock/` 的 TypeScript 契约层（IXxxApi / Real / Mock / 工厂）归 `api-typescript-spec`。
+  仅适用于 ThirdNet 模板生成的项目（Admin 解决方案根有 .template-version.json）或使用 ThirdNet.Vibe 框架的后端。
 license: MIT
 metadata:
-  version: "1.6.3"
+  version: "1.6.4"
   author: thirdnet
 ---
 

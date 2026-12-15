@@ -81,7 +81,7 @@
 | 类 | 文件 | 用途 |
 |----|------|------|
 | `RedisCacheManager` | `.../redis/RedisCacheManager.cs` | 缓存域基类（**非抽象**）。构造 `(IRedisDatabase redis, ILogger log)`。内置：Polly 熔断（`ExceptionAllowed` 默认 3、`Duration` 默认 5 分钟，熔断期返回默认值）、防击穿（每 key `SemaphoreSlim` + double-check）、TTL ±10% 抖动防雪崩。方法：`GetSingle<TResult>(key, func, timespan?, default_value)`、`GetMultiple<TResult>(keys, func, offset?, default_value)`、`RemoveSingle(key)`、`RemoveMultiple(keys)`、`AddOrUpdate<TResult>(key, model, timespan?)`、`AddOrUpdateMultiple<TResult>(Tuple<string,TResult>[], offset?)`。 |
-| `RedisLock` | `.../redis/RedisLock.cs` | 分布式锁，`IAsyncDisposable`。`Lock(key, timespan)`/`UnLock()`，`StringSet When.NotExists` + Lua 原子释放，`await using` 自动释放。 |
+| `RedisLock` | `.../redis/RedisLock.cs` | 分布式锁，`IAsyncDisposable`。`Lock(key, timespan?)` 返回 `Task<bool>`（是否抢到）、`UnLock()` 返回 `Task<bool>`，`StringSet When.NotExists` + Lua 原子释放，`await using` 自动释放。 |
 | `RedisExtension` | `.../redis/RedisExtension.cs` | DI：`AddRedisExtensionService(services, config)` 注册 `RedisLock`/`IRedisClient`/`IRedisDatabase`/`RedisOptions` 等；`AddRedisHealthCheck()`。配置节 `"RedisExtension"`。 |
 | `RedisOptions` / `RedisHealthCheck` | 同目录 | `Connection`/`KeyPrefix`/`DefaultDatabase`；健康检查。 |
 
@@ -157,11 +157,11 @@
 
 #### 中间件（Middleware/）
 
-`AccountTokenCheckMiddleware`（Token `nbf` 与缓存失效时间比对，过期抛 `WebApiException(Unauthorized,"token_need_change")`）、`BlackIpMiddleware`（CIDR 黑名单，403）、`RequestLoggerMiddleware`（经 `IVisitLogger` 记访问日志）；配套 `IAccountTokenTimeCache`/`DefaultAccountTokenTimeCache`、`IGetAccountTokenKey`/`DefaultGetAccountTokenKey`。
+`AccountTokenCheckMiddleware`（Token `nbf` 与缓存失效时间比对，过期抛 `WebApiException(Unauthorized,"token_need_change")`）、`BlackIpMiddleware`（CIDR 黑名单，403——**需显式接入中间件管道**，现行模板的 `UseThirdNetMvc` 未自动挂载）、`RequestLoggerMiddleware`（经 `IVisitLogger` 记访问日志）；配套 `IAccountTokenTimeCache`/`DefaultAccountTokenTimeCache`、`IGetAccountTokenKey`/`DefaultGetAccountTokenKey`。
 
 #### 限流（ratelimit/）
 
-`ThirdNetRateLimitingExtensions`：`AddThirdNetIpRateLimiting()` / `AddThirdNetIpAndApplicationRateLimiting()` / `AddThirdNetIpAndApplicationPathRateLimiting()`（基于 ASP.NET Core 内置 `RateLimiter`，固定窗口/分钟，超限 429）。配置 `"RateLimiting": { "Times": 500 }`。**Admin 模板在 `AddAdminCommonInfrastructure` 内实际注册的是 `AddThirdNetIpAndApplicationPathRateLimiting(config)`（IP+应用+路径 变体），而非 IP-only 版本。**
+`ThirdNetRateLimitingExtensions`：`AddThirdNetIpRateLimiting()` / `AddThirdNetIpAndApplicationRateLimiting()` / `AddThirdNetIpAndApplicationPathRateLimiting()`（基于 ASP.NET Core 内置 `RateLimiter`，固定窗口/分钟，超限 429）。配置 `"RateLimiting": { "Enabled": true, "Times": 500 }`——`Enabled` 默认 `false`：历史版本只注册命名策略、没有 `[EnableRateLimiting]` 消费点，因此默认不生效；显式置 `true` 后按 `Times` 启用全局 IP 限流（`/health` 豁免），或给端点加 `[EnableRateLimiting("<策略名>")]` 消费命名策略。**Admin 模板在 `AddAdminCommonInfrastructure` 内实际注册的是 `AddThirdNetIpAndApplicationPathRateLimiting(config)`（IP+应用+路径 变体），而非 IP-only 版本。**
 
 #### Multipart 上传（multipart/）
 
@@ -244,10 +244,10 @@
 
 | 类 | 命名空间 | 用途 |
 |----|---------|------|
-| `[SystemDict]`（`SystemDictAttribute`） | `{ProjectName}.Common.Enums` | 标记枚举为系统字典：`DictTypeKey`/`DisplayName`，启动自动同步到 `t_sys_dict_type`/`t_sys_dict_data`。 |
-| `[EnumMeta]`（`EnumMetaAttribute`） | 同上 | 标记枚举成员：`Label`（显示名）、可选 `DbValue`。 |
-| `SystemEnumRegistry` | 同上 | 反射扫描带 `[SystemDict]` 的枚举。 |
-| `SystemEnumDictSync` | `{ProjectName}.Admin.APIService.Data` | `SyncAsync(AdminDbContext)`，幂等同步代码枚举到库。 |
+| `[SystemDict]`（`SystemDictAttribute`） | `{ProjectName}.Common.Enums` | 标记枚举为系统字典：`DictTypeKey`/`DisplayName`，**仅 Admin** 启动时自动同步到 `t_sys_dict_type`/`t_sys_dict_data`（Service 的 `MigrateHelper` 不调用）。 |
+| `[EnumMeta]`（`EnumMetaAttribute`） | 同上 | 标记枚举成员：`Label`（显示名）。属性上另有 `DbValue`，但当前基线的 `EnumHelper` / `SystemEnumDictSync` 不读取它，字典入库值固定为数值 `ToString()`——不要依赖它做字符串入库。 |
+| `SystemEnumRegistry` | 同上 | 反射扫描带 `[SystemDict]` 的枚举——只扫 `typeof(SystemEnumRegistry).Assembly`，即 **Admin 自己的** `{ProjectName}.Common`；Service 的 Common 副本不在此列。 |
+| `SystemEnumDictSync` | `{ProjectName}.Admin.APIService.Data` | `SyncAsync(AdminDbContext)`，幂等同步代码枚举到库（触发点只有 Admin 的 `MigrateHelper`）。 |
 
 > 同步触发点：`Program.cs` 调 `host.InitializeDatabasesAsync()`（即 `MigrateHelper.InitializeDatabasesAsync(this IHost)` 扩展，`Admin/{ProjectName}.Admin.APIService/MigrateHelper.cs`），迁移 `AdminDbContext` 后依次执行：`MenuSync.SyncAsync`（菜单对账，见下节；有变更则 `MenuCache.RemoveMenuTree()`）→ `ConfigSync.SyncAsync(db)`（默认配置：缺则补、不覆盖、不删）→ `SeedData.EnsureAdminSeedData`（首次种子）→ `SystemEnumDictSync.SyncAsync(db)`（本节）。
 

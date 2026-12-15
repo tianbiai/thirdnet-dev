@@ -6,9 +6,11 @@ description: >
   appsettings 管理、健康检查、按 Admin 模式添加业务模块。
   当用户提到"new service"、"微服务"、"thirdnet-service"、"ServiceDbContext"、
   "创建微服务"、"新建服务"、"AddThirdNetMvc"、"appsettings"、"中间件"时，必须使用此技能。
+  "appsettings / 中间件"仅指 Service 工程自己的；Admin 主工程的创建走 `backend-workflow`，前后端一起建项走 `thirdnet-fullstack`。
+  仅适用于 ThirdNet 模板生成的 Admin 解决方案（解决方案根有 .template-version.json）。
 license: MIT
 metadata:
-  version: "1.3.1"
+  version: "1.3.2"
   author: thirdnet
 ---
 
@@ -161,7 +163,7 @@ public void ConfigureServices(IServiceCollection services)
     // 1. 基础设施（与 Admin 完全一致）
     services.AddResponseCompression(options => { options.EnableForHttps = true; });
     services.AddThirdNetCors(Configuration);
-    services.AddRedisExtensionService(Configuration);  // Redis 注册（须先于 AddThirdNetMvcWithPostgresql 调用——AddAdminCommonInfrastructure 内部会调它）
+    // AddAdminCommonInfrastructure 内部会调用 AddRedisExtensionService（先于 AddThirdNetMvcWithPostgresql），此处不要重复注册 Redis
     // 第二参数为主程序集名字符串（与 di-pipeline 的 "{ProjectName}.Admin.APIService" 形式一致，Service 传 "{ServiceName}.API"）
     services.AddAdminCommonInfrastructure(Configuration, "{ServiceName}.API");
 
@@ -213,13 +215,7 @@ public void ConfigureServices(IServiceCollection services)
 
 ## Redis 配置
 
-在 `Startup.ConfigureServices` 中配置：
-
-```csharp
-services.AddRedisExtensionService(Configuration);
-```
-
-`appsettings.json` 配置节：
+Redis 由第 1 步 `AddAdminCommonInfrastructure` 内部的 `AddRedisExtensionService(Configuration)` 注册（先于 `AddThirdNetMvcWithPostgresql`），Startup **无需**再写这一行；只有脱离 `AddAdminCommonInfrastructure` 单独装配框架时才自己调用，且必须先于 `AddThirdNetMvcWithPostgresql`。本项目只需在 `appsettings.json` 配置：
 
 ```json
 {

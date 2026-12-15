@@ -8,7 +8,7 @@ description: >
   仅适用于 ThirdNet 模板生成的项目（工程根目录有 .template-version.json）或使用 ThirdNet.Vibe 框架的项目。
 license: MIT
 metadata:
-  version: "2.11.4"
+  version: "2.11.5"
   author: thirdnet
 ---
 # 前端开发工作流
@@ -55,7 +55,7 @@ metadata:
 
 先思考再编码、简单优先、精准修改、目标驱动执行——四条准则，以及澄清规则、测试阶段委派、交付前审查的通用口径，见 [shared-workflow-rules](../thirdnet-fullstack/references/shared-workflow-rules.md)。
 
-- **模板功能代码保护** —— → 模板内置模块（`src/views/system/`、`src/views/api/`、`src/views/app/`、`src/api/modules/`、`src/mock/data/`、`src/router/`、`src/stores/auth.ts`、`src/utils/token.ts`、`src/api/adapter.web.ts` 等）业务逻辑受保护、不可修改，仅允许 `<style scoped>` 视觉调整；扩展业务应新建独立模块。其中 `src/api/modules/`、`src/mock/data/`：目录内模板已有文件不可修改，新增业务模块文件时可在这些目录内新建文件（见 `admin-template-setup` CRUD 指南）。详见 `admin-template-setup`「核心原则」。小程序模板同理：受保护模块清单（9 个内置页面、5 个内置契约模块、`tracker/`、`bootstrap/`、`api/adapter.uni.ts`、`utils/`、`styles/tokens.ts`）见 `uniapp-template-setup`「核心原则」。
+- **模板功能代码保护** —— 模板内置模块（`src/views/system/`、`src/views/api/`、`src/views/app/`、`src/api/modules/`、`src/mock/`、`src/router/`、`src/stores/auth.ts`、`src/utils/token.ts`、`src/api/adapter.web.ts` 等）业务逻辑受保护、不可修改，仅允许 `<style scoped>` 视觉调整；扩展业务应新建独立模块。其中契约层目录（`src/api/modules/`、`src/api/interfaces/`、`src/api/types/`、`src/mock/api/`、`src/mock/data/`）内**模板已有文件不可修改，新增业务模块的文件可以在这些目录里新建**（见 `admin-template-setup` CRUD 指南）。详见 `admin-template-setup`「核心原则」。小程序模板同理：受保护模块清单（9 个内置页面、5 个内置契约模块、`tracker/`、`bootstrap/`、`api/adapter.uni.ts`、`utils/`、`styles/tokens.ts`）见 `uniapp-template-setup`「核心原则」。
 
 ## 代码注释规范
 
@@ -143,7 +143,7 @@ metadata:
 | `vue-router-best-practices` | 仅 Web 工程；小程序禁止 vue-router（`pages.json` + `uni.navigateTo` 等）；无 `src/router/` 时跳过 | 本文「小程序路由例外」 |
 | `vue-jsx-best-practices` | 默认 SFC；仅模板语法无法表达的动态渲染才用 `.tsx`，且先加载 `vue-best-practices` | 本文「按需技能」 |
 | `create-adaptable-composable` | `MaybeRef` / `MaybeRefOrGetter` 直接从 `'vue'` 导入（Vue 3.3+ 内置），不自定义类型副本 | 本文「按需技能」 |
-| `frontend-design` | 仅作创意探索参考。Web 落地视觉以 `design-apple` 为强制规范，小程序以模板 `--tn-*` token 为准；偏离须记录在页面 spec 并经用户确认。主要适用于 C 端营销页、官网、海报等创意场景 | `design-apple`「何时使用」；`uniapp-template-setup` |
+| `frontend-design` | 非模板 C 端创意页面的设计方向主导（营销页、官网、海报）；模板 Admin / Web 页面不用它，落地视觉以 `design-apple` 为准，小程序以模板 `--tn-*` token 为准；偏离须记录在页面 spec 并经用户确认 | `design-apple`「何时使用」；`uniapp-template-setup` |
 
 ### 技能调用检查清单
 
@@ -222,7 +222,7 @@ metadata:
 
 ### 强制规则
 
-1. **编码前必须先生成子项目级 spec.md** — 覆盖功能架构、技术栈、设计系统
+1. **编码前必须先生成子项目级 spec.md** — 覆盖功能架构、技术栈、设计系统。模板创建的项目首次进入功能开发时，`changelog.md` / `spec.md` 尚未生成（模板创建例外不产出它们），先在「文档先行」步骤补建
 2. **每个页面的编码前，`specs/{页面名}.md` 必须存在且已完整阅读**
 3. **批量页面实现时**：先为所有页面创建 specs，再逐页编码（不要边写 spec 边编码）
 4. **代码必须与 spec 保持一致**；大变更须更新 changelog.md
@@ -247,7 +247,7 @@ metadata:
 
 ## 模板文件索引与技术栈
 
-- **版本原则**：使用稳定生产版本（非 RC/beta/alpha），优先 LTS；**TypeScript 强制**——所有代码 `.ts` 扩展名 + `<script setup lang="ts">`，禁止 `.js`
+- **版本原则**：使用稳定生产版本（非 RC/beta/alpha），优先 LTS；**TypeScript 强制**——业务代码一律 `.ts` 扩展名 + `<script setup lang="ts">`，`src/` 下不写 `.js`（工程根的工具配置如 `eslint.config.js`、`public/` 下的第三方静态资源如 `marked.min.js` 不在此列）
 - **Pinia 版本**：Vue 3.5+ / Vite 8+ 项目用 Pinia 3.x；Vue 3.4 / uniapp 项目用 Pinia 2.x
 - **移动端锁定**：微信小程序一律 ThirdNet 小程序模板（uni-app，由 `create-thirdnet-uniapp` 创建；禁止原生小程序 / Taro / mpvue），开发用 H5 模式、发布 `mp-weixin`，代码须双端兼容；不另引第三方组件库
 - 完整版本矩阵、文档模板索引（project-spec / page-spec / changelog / markdown-viewer / marked-js / SFC 重构六模板）见 [tech-stack-and-templates](references/tech-stack-and-templates.md)（用 Read 打开）
@@ -318,7 +318,7 @@ metadata:
 
 ### 代码规范
 
-- [ ] 所有文件使用 TypeScript（`.ts` / `<script setup lang="ts">`），无 `.js` 文件
+- [ ] 业务代码使用 TypeScript（`.ts` / `<script setup lang="ts">`），`src/` 下无 `.js` 文件（工程根的工具配置与 `public/` 第三方静态资源除外）
 - [ ] 枚举使用 `enum` 关键字 + JSDoc，无 union type 或 const object
 - [ ] API 模块遵循策略工厂模式（`IXxxApi` + `RealXxxApi` + `MockXxxApi` + `createXxxApi()`）
 - [ ] 每个页面右上角有 HelpBubble，使用 `v-if` 而非 `v-show`（小程序模板的帮助入口文案在 `src/config/helpTexts.ts`）

@@ -7,7 +7,8 @@
 | 优先级 | 技能 | 适用场景 |
 |--------|------|----------|
 | ⭐⭐⭐ | `vue-best-practices` | 所有 Vue 开发工作 |
-| ⭐⭐ | `frontend-design` | 任何 UI/界面设计工作 |
+| ⭐⭐ | `design-apple` | 模板 Admin / Web 工程的落地视觉规范 |
+| ⭐⭐ | `frontend-design` | 仅非模板的 C 端创意页面确定设计方向时 |
 | ⭐⭐ | `api-typescript-spec` | 创建 API 接口、Mock 数据、请求类型 |
 
 ---
@@ -70,7 +71,7 @@
 
 ## 设计系统
 
-> Web 工程的落地视觉以 `design-apple` 为强制规范（Apple 风格：SF Pro 排版、Apple Blue 色板、Element Plus 主题覆盖），Admin 模板项目按它填写本节；非模板的 C 端创意页面遵循 `frontend-design` 技能规范、避免通用 AI 美学，并填写下列设计风格项；小程序只用模板的 `--tn-*` token。偏离须记录在本 spec 并经用户确认。
+> Web 工程的落地视觉以 `design-apple` 为强制规范（Apple 风格：Apple Blue 色板、Element Plus 主题覆盖；字体以模板既有字体栈为准），Admin 模板项目照模板既有 token 填写本节；非模板的 C 端创意页面由 `frontend-design` 主导设计方向（`design-apple` 仅作可选原则），并填写下列设计风格项；小程序只用模板的 `--tn-*` token。偏离须记录在本 spec 并经用户确认。
 
 ### 设计风格
 
@@ -80,7 +81,7 @@
 
 ### 严禁使用
 
-- [X] 通用字体（Inter, Roboto, Arial，系统字体）——仅针对采用 `frontend-design` 的创意页面；Admin 模板按 `design-apple` 使用 SF Pro / 系统字体
+- [X] 通用字体（Inter, Roboto, Arial，系统字体）——仅针对采用 `frontend-design` 的创意页面；Admin 模板保持模板既有字体栈
 - [X] 陈词滥调配色（尤其是紫色渐变）
 - [X] 预测性布局和组件模式
 - [X] 缺乏个性的千篇一律设计

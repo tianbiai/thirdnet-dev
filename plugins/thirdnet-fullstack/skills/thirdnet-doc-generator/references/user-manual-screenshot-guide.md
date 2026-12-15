@@ -14,16 +14,20 @@
    - Web Admin（`create-thirdnet-admin` 脚手架生成，优先）：含 `vite.config.ts`、`src/views/`、`src/mock/data/`。
    - uniapp / 移动端：含 `manifest.json`、`src/pages/`、`.env.{mode}` 三文件。
    - 若仓库内**无前端项目代码**（如本仓库只有插件/技能，无实际业务前端），直接走降级（见文末），不要凭空生成截图。
-2. **确认 mock 开关已开**
+2. **确认 mock 开关已开**（两类工程的 env 约定相反，先分清再动）
    - 开关变量：`VITE_MOCK_ENABLED`（字符串 `"true"` / `"false"`，**不是**布尔，也**不存在** `VITE_USE_MOCK`）。读取点 `src/config/index.ts`：`MOCK_ENABLED = import.meta.env.VITE_MOCK_ENABLED === 'true'`。
-   - Admin 模板：检查根 `.env`，`VITE_MOCK_ENABLED` 应为 `true`。
-   - 非 Admin：检查 `.env.development`（dev 模式默认连真实后端，需手动置 `true`）或改用 `prototype` 模式。
-   - 若未开：**不要擅自改源文件**，优先用临时 env 启动：`VITE_MOCK_ENABLED=true npm run dev`；或建议用户修改 `.env` 后重启。
+   - **Admin（Web）模板**：只有单一 `.env`，默认 `VITE_MOCK_ENABLED=false`（连真实 API）。截图需要改 `.env` 置 `true`——不要擅自改源文件，优先用临时 env 启动（见下节），或建议用户改 `.env` 后重启。
+   - **小程序模板**：`.env.development` 本来就置 `true`（dev 模式默认走 Mock），`npm run dev:h5` 直接是 mock 模式，不需要改任何文件；`prototype` 模式（`build:h5:proto`）同样开 Mock。
+   - 非 ThirdNet 的其他前端：按项目自身 env 约定判断，拿不准就读 `vite.config.ts` 与 `.env*` 文件。
 3. **记录截图可行性摘要**（供主上下文判定主路径 vs 降级）：项目类型、`VITE_MOCK_ENABLED` 当前值、dev 启动命令、默认端口、Playwright MCP 是否可用。
 
 ## 启动 dev server
 
-- **命令**：在确认的前端项目根执行 `npm run dev`（Admin 模板默认端口 **3000**，访问 `http://localhost:3000`）。
+| 工程类型 | 启动命令 | 访问地址 | 说明 |
+|---|---|---|---|
+| Admin（Web） | `npm run dev`（需要时前置 `VITE_MOCK_ENABLED=true`） | `http://localhost:3000` | 模板默认端口 3000 |
+| 小程序（H5 调试） | `npm run dev:h5` | 以启动日志打印的地址为准（默认 `http://localhost:5173`） | 小程序模板没有 `dev` 脚本，`dev:*` 都是 development 模式（Mock 开）；截图用 H5 形态 |
+
 - **方式**：后台运行（Bash 工具 `run_in_background: true`），记录任务 ID；轮询基础 URL（如 `curl -s -o /dev/null -w "%{http_code}" http://localhost:3000`）直至返回 200/3xx，再开始截图。
 - **超时**：等待端口就绪超过 ~60s 视为启动失败，走降级。
 - **登录**：mock 模式下登录通常直接放行——导航到登录页，填任意账号密码（按页面实际占位提示），点「登录」进入主界面。
@@ -32,7 +36,7 @@
 
 截图范围严格以 **Step 3 用户确认/裁剪后的模块清单**为准，不要截全量菜单（避免无关模块污染手册）。
 
-**工具首选**：Playwright MCP（`playwright@claude-plugins-official` 插件，会话内已启用，仓库无需任何 npm 依赖）。
+**工具首选**：Playwright MCP（`playwright@claude-plugins-official` 插件，仓库无需任何 npm 依赖；会话内未启用时走文末降级）。
 
 最小调用序列（每个模块）：
 

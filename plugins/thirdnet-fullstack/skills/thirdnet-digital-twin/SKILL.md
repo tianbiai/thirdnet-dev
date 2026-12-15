@@ -1,14 +1,15 @@
 ---
 name: thirdnet-digital-twin
 description: >
-  从文字需求、手绘草图、效果图或 Pencil `.pen` 设计稿，生成**园区数字孪生**（park digital-twin）3D 模块：固定 1920×1080 舞台内的 Vue 3 + TypeScript + Three.js 场景 + 楼栋切换器，Park Spec 驱动、绝不硬编码。
-  只要用户想 构建 / 生成 / 复刻 / 换肤 园区数字孪生、智慧园区驾驶舱、园区 3D 大屏、数字孪生驾驶舱、社区驾驶舱，或提供园区/社区的草图/效果图/`.pen` 想得到可运行前端，**就必须使用本技能**（即使没明说「数字孪生」）；
+  从文字需求、手绘草图、效果图或 Pencil `.pen` 设计稿，生成园区数字孪生（park digital-twin）3D 模块：固定 1920×1080 舞台内的 Vue 3 + TypeScript + Three.js 场景 + 楼栋切换器，Park Spec 驱动、绝不硬编码。
+  只要用户想 构建 / 生成 / 复刻 / 换肤 园区数字孪生、智慧园区驾驶舱、园区 3D 大屏、数字孪生驾驶舱、社区驾驶舱，或提供园区/社区的草图/效果图/`.pen` 想得到可运行前端，就必须使用本技能（即使没明说「数字孪生」）；
   也适用于扩展/修复已存在驾驶舱——加图例、按类别重上色、切换风格（赛博/写实日景/写实夜景）、打 POI、写死数据改走后端 API、加地下场景/连廊等。
+  适用于 Vue 3 + TypeScript + Vite + Three.js 项目（create-thirdnet-admin 项目或最小化的 Vite + Vue + Three 脚手架均可）；赛博风格消费 WebGL 片段着色器。
+  动态数据契约层遵循 api-typescript-spec（IDigitalTwinApi + Real/Mock 工厂，VITE_MOCK_ENABLED 切换）。
 license: MIT
 metadata:
-  version: "2.33.3"
-  author: park-cockpit
-compatibility: Vue 3 + TypeScript + Vite + Three.js 项目；赛博风格消费 WebGL 片段着色器（`gridGround.glsl` 网格地面）。动态数据契约层遵循 `api-typescript-spec`（`IDigitalTwinApi` + Real/Mock 工厂，`VITE_MOCK_ENABLED` 切换）。可在范例仓库、create-thirdnet-admin 项目或任何最小化的 Vite+Vue+Three 脚手架中运行。
+  version: "2.33.4"
+  author: thirdnet
 ---
 
 # 园区数字孪生（Park Digital Twin）
@@ -27,7 +28,7 @@ compatibility: Vue 3 + TypeScript + Vite + Three.js 项目；赛博风格消费 
 ## 何时不要使用
 
 - 通用的 3D 游戏场景、建筑可视化或产品配置器（不是园区运营驾驶舱）。
-- 没有 3D 数字孪生的 图表 / 数据可视化 / 分析仪表盘 → 使用 `dataviz` 技能。
+- 只有图表 / 数据可视化 / 分析仪表盘、没有 3D 场景 → 不用本技能；Admin 模板里图表走 `useECharts`（见 `admin-template-setup` CRUD 指南）。
 - 非园区类运营中心（城市大脑、工厂车间），除非用户明确要求这种布局。
 
 ## 工作流
@@ -47,7 +48,7 @@ python scripts/validate_spec.py spec.json
 
 ### 4. 生成数据层
 
-> 首次 Write `src/` 下任何文件前，先通过 Skill 工具调用 `vue-best-practices` 与 `thirdnet-fullstack:api-typescript-spec`（新建 `.vue` 组件另需 `frontend-design`），满足本插件 PreToolUse 钩子的技能强制要求。`vue-best-practices` 与 `frontend-design` 由外部插件提供（用裸名或其所属插件的 `插件名:技能名` 前缀名，如 `vue-best-practices:vue-best-practices`）；可用技能列表里没有时停止并提示用户安装（`/plugin install <技能名>@thirdnet-plugins`），不要凭自身知识代替。
+> 首次 Write `src/` 下任何文件前，先通过 Skill 工具调用 `vue-best-practices` 与 `thirdnet-fullstack:api-typescript-spec`，满足本插件 PreToolUse 钩子的技能强制要求；**新建 `.vue` 页面组件另需 `frontend-design` 或 `thirdnet-fullstack:admin-template-setup`（任一满足），写 `src/styles/` 下的样式文件（如 `tokens.css`）另需 `thirdnet-fullstack:design-apple`**。`vue-best-practices` 与 `frontend-design` 由外部插件提供（用裸名或其所属插件的 `插件名:技能名` 前缀名，如 `vue-best-practices:vue-best-practices`）；可用技能列表里没有时停止并提示用户安装（`/plugin install <技能名>@thirdnet-plugins`），不要凭自身知识代替。
 
 数据分两层（详见 `references/dynamic-data-api.md`）：**基础信息静态内联**，**动态数据 API 化**。两个数据产物都由脚本确定性生成：
 ```bash

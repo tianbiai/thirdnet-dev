@@ -1,15 +1,16 @@
 ---
 name: fullstack-review
 description: >
-  ThirdNet 全栈代码审查与验证技能：功能开发完成后，对已实现的前端（Vue 3）与后端（.NET）模块
-  进行全方位合规校验——前后端规范遵守、API 规范、数据库规范、跨端契约一致性、业务功能正确性、
-  性能、安全性、文档一致性；严格依据本插件自有规范技能（net-* / api-typescript-spec / vue-enum-dict 等）、经插件市场引用的外部技能（`vue-best-practices` 等，须先安装）
-  与通用工程准则；输出结构化审查报告（问题清单 + 严重级别 + 整体优缺点 + 歧义 + 修改方案）。
-  当用户提到“审查 / 验证 / review / 代码评审 / 上线前检查 / 功能做完了检查一下 / 全栈审查”，
-  或功能开发收尾时，必须使用此技能。支持 SVN（未提交 / 最近提交）与 git 变更范围自动识别。
+  ThirdNet 全栈代码审查与验证技能：功能开发完成后，对已实现的前端（Vue 3）与后端（.NET）模块按七大维度做合规与正确性审查——
+  后端规范、前端规范、跨端契约一致性、业务功能正确性、性能、安全性、文档与流程；依据本插件自有规范技能（net-* / api-typescript-spec /
+  vue-enum-dict 等）、经插件市场引用的外部技能（`vue-best-practices` 等，须先安装）与通用工程准则，规则原文以那些技能为权威源。
+  输出结构化审查报告 review-report.md（问题清单 + 严重级别 + 整体优缺点 + 歧义 + 修改方案 + 阻断结论）。
+  当用户提到“审查 / 验证 / review / 代码评审 / 上线前检查 / 功能做完了检查一下 / 全栈审查”，或功能开发收尾时，必须使用此技能。
+  支持 SVN（未提交 / 最近提交）与 git 变更范围自动识别。
+  不用于：补测试用例并跑回归（`e2e-testing`）、生成交付文档（`thirdnet-doc-generator`）。
 license: MIT
 metadata:
-  version: "1.8.4"
+  version: "1.8.5"
   author: thirdnet
 ---
 
@@ -78,7 +79,7 @@ metadata:
 3. **逐维度检查**——
    - 小范围（单模块）：内联逐维度跑，参照 [review-rules](references/review-rules.md) 的检查方法。
    - 大范围（多模块 / 全项目）：用 Task 工具并行派发审查子代理（后端审查者 / 前端审查者 / 跨端审查者），prompt 与返回 schema 见 [references/report-format](references/report-format.md) 的「子代理派发」。子代理隔离上下文，主上下文只汇总。
-4. **运行校验（必查）**——能跑就跑：`dotnet build`（应为 0 警告）、前端 `npm run type-check`（Web 工程是 `vue-tsc -b`；直接跑 `vue-tsc --noEmit` 对方案式 tsconfig 是空跑，只适用于小程序工程）/ `npm run build`、相关单元测试；编译错误与失败测试一律 Critical。Admin 解决方案根带测试底座 `e2e/` 时另查两件事：本次改动在 `e2e/business/` 有对应用例；交付说明里有最近一次全量结果（通过 / 失败 / 隔离）且没有未归因的失败——缺对应用例、或留着未归因的失败，按 Major 记。全量用例由 `thirdnet-fullstack:e2e-testing` 在「测试阶段」跑（后台执行；报告在 `e2e/.e2e-runtime/orchestrator/<轮次>/report.md`），审查不重复跑，只核对用例、报告与交付说明里的测试结论三者一致。确实无法运行（缺 Docker / .NET SDK 等）则跳过，在报告中注明「未做运行时校验」并写明缺什么。
+4. **运行校验（必查）**——能跑就跑：`dotnet build`（应为 0 警告）、前端 `npm run type-check`（Web 工程是 `vue-tsc -b`；直接跑 `vue-tsc --noEmit` 对方案式 tsconfig 是空跑，只适用于小程序工程）/ `npm run build`、相关单元测试；编译错误与失败测试一律 Critical。项目带测试底座时另查两件事——**TS 通道**（Admin 解决方案根有 `e2e/`）：本次改动在 `e2e/business/` 有对应用例，报告在 `e2e/.e2e-runtime/orchestrator/<轮次>/`；**Python 通道**（项目里有 `testing/`）：本次改动在 `testing/tests/` 有对应用例，报告在 `<套件目录>/.e2e-runtime/orchestrator/<轮次>/`（老项目手动跑的可用 `testing/reports/TEST_REPORT.md`）。两条通道都要求：交付说明里有最近一次全量结果（通过 / 失败 / 隔离），且没有未归因的失败、没有已隔离的 Critical / Major 产品缺陷——缺对应用例、留着未归因的失败、或隔离了 Critical / Major，按 Major 记。全量用例由 `thirdnet-fullstack:e2e-testing` 在「测试阶段」跑（后台执行），审查不重复跑，只核对用例、报告与交付说明里的测试结论三者一致。确实无法运行（缺 Docker / .NET SDK 等）则跳过，在报告中注明「未做运行时校验」并写明缺什么。
 5. **汇总去重**——合并子代理/各维度 findings，同位置问题去重，按严重级别排序。
 6. **写报告 + 摘要**——按 [references/report-format](references/report-format.md) 模板写 `review-report.md`（默认放被审模块 docs 目录或仓库根），并在对话内给一段摘要（总数、各级别数、Top 问题、阻断结论）。
 

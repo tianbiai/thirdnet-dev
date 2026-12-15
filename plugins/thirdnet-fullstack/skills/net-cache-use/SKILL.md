@@ -7,9 +7,10 @@ description: >
   当用户提到"cache"、"缓存域"、"redis"、"RedisCacheManager"、"RedisLock"、
   "分布式锁"、"加缓存"、"CacheDbContext"、"减少查库"、"热点数据"、"缓存穿透"、
   "缓存决策"时，必须使用此技能。
+  仅适用于 ThirdNet 模板生成的项目（Admin 解决方案根有 .template-version.json）或使用 ThirdNet.Vibe 框架的后端。
 license: MIT
 metadata:
-  version: "1.2.1"
+  version: "1.2.2"
   author: thirdnet
 ---
 
@@ -51,6 +52,7 @@ RedisCacheManager（框架基类）
 | **缓存击穿防护** | 进程内 `SemaphoreSlim` 锁 + Double-check，同一 key 只允许一个请求穿透到数据库 |
 | **TTL 抖动** | `GetSingle` 写入时自动添加 ±10% 随机抖动，防止缓存雪崩 |
 | **异常回退** | Redis 不可用时返回 `default_value`，不抛异常影响业务 |
+| **失效标记** | 写失效通过 `cache.stamp.*` 失效标记配合 TTL 防复活（D13 竞态防护）；属内部簿记键、受保护，不对管理员展示业务值 |
 
 ## 基类方法签名
 
@@ -87,7 +89,7 @@ RedisCacheManager（框架基类）
 
 ## 缓存键命名规范
 
-所有缓存键定义在 `AdminCacheKeys` 静态类中，格式为 `admin.{模块}.{标识}`：
+业务缓存键定义在 `AdminCacheKeys` 静态类中，格式为 `admin.{模块}.{标识}`（**存量例外**：令牌失效时间戳 `token.time.{userType}.{userId}`、旧版 `admin.token.time.*`、微信凭据 `app:wechat_token:{appid}`、缓存失效标记 `cache.stamp.*` 等非 `admin.` 前缀的 key 另在常量/框架中维护，不要按本格式改名或清理）：
 
 ```csharp
 public static class AdminCacheKeys
@@ -294,7 +296,7 @@ public class DashboardCache : RedisCacheManager
 
 ## 分布式锁：RedisLock
 
-**命名空间**: `ThirdNet.Vibe.Common`。构造函数 `RedisLock(IDatabase database, ILogger<RedisLock>? log = null)`；`Lock(key, timespan)` 返回 `bool`（是否抢到），`UnLock()` 释放，实现 `IAsyncDisposable`——用 `await using` 自动释放。`IDatabase` 由 `AddRedisExtensionService` 注册到 DI。
+**命名空间**: `ThirdNet.Vibe.Common`。构造函数 `RedisLock(IDatabase database, ILogger<RedisLock>? log = null)`；`Lock(string key, TimeSpan? timespan = null)` 返回 `Task<bool>`（是否抢到，需 `await`），`UnLock()` 返回 `Task<bool>`，实现 `IAsyncDisposable`——用 `await using` 自动释放。`IDatabase` 由 `AddRedisExtensionService` 注册到 DI。
 
 ```csharp
 // 抢锁：StringSet When.NotExists；超时未抢到返回 false，需自行处理

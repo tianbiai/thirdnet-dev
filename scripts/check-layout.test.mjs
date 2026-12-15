@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { externalSourceError, skillCountErrors, duplicateJsonKeys, frontmatterNameError, markdownDocLinks, readmeSkillVersionErrors, staleClaimErrors } from './check-layout-rules.mjs'
+import { externalSourceError, skillCountErrors, duplicateJsonKeys, frontmatterNameError, markdownDocLinks, readmeSkillVersionErrors, versionRefErrors, changelogVersionErrors, staleClaimErrors } from './check-layout-rules.mjs'
 
 const SCRIPT = fileURLToPath(new URL('./check-layout.mjs', import.meta.url))
 const repoRoot = path.resolve(path.dirname(SCRIPT), '..')
@@ -207,6 +207,55 @@ test('根 README 技能版本行：与技能版本不一致才报，不是技能
   assert.deepEqual(readmeSkillVersionErrors('### md-to-word (v0.1.1)', versions), [])
 })
 
+// ---- 纯规则：版本引用与 CHANGELOG 版本标题 ----
+
+const versionDocs = {
+  pluginReadme: '- **版本**：3.7.3（目录清单 `thirdnet-plugins` v0.103.0）\n\n旧版本 2.56.0 起插件不再自包含\n',
+  rootReadme: '│   ├── .claude-plugin/\n│   │   └── marketplace.json   # 插件集合注册清单 (v0.103.0)\n│   └── thirdnet-fullstack/      # 全栈开发插件（v3.7.3）\n',
+}
+const versionRefs = { plugin: '3.7.3', marketplace: '0.103.0' }
+
+test('版本引用：插件 README 版本行与根 README 两处引用都一致时无错', () => {
+  assert.deepEqual(versionRefErrors(versionDocs, versionRefs), [])
+})
+
+test('版本引用：插件版本、目录清单版本各漏改一处各自报出；版本号只是出现在别的句子里不算', () => {
+  // plugin.json 与 marketplace 顶层都升了，README 两处没跟
+  const docs = {
+    pluginReadme: versionDocs.pluginReadme.replace('（目录清单 `thirdnet-plugins` v0.103.0）', '（目录清单 `thirdnet-plugins` v0.102.0）')
+      + '\n- 仓库根 README 与 CLAUDE.md 的版本引用同步（3.7.4 / 0.104.0）\n',
+    rootReadme: versionDocs.rootReadme.replace('（v3.7.3）', '（v3.7.2）'),
+  }
+  assert.deepEqual(versionRefErrors(docs, { plugin: '3.7.4', marketplace: '0.104.0' }), [
+    '插件 README.md: 版本行为 3.7.3，plugin.json 为 3.7.4',
+    '插件 README.md: 版本行引用的目录清单为 v0.102.0，marketplace 顶层 metadata.version 为 0.104.0',
+    '仓库根 README.md: marketplace.json 一行写的是 (v0.103.0)，marketplace 顶层 metadata.version 为 0.104.0',
+    '仓库根 README.md: thirdnet-fullstack/ 一行写的是（v3.7.2），plugin.json 为 3.7.4',
+  ])
+})
+
+test('版本引用：版本行格式不对或读不到时报出原因，不抛异常', () => {
+  const badLine = versionRefErrors({ pluginReadme: '- **版本**：v3.7.3（目录清单 v0.103.0）\n', rootReadme: '' }, versionRefs)
+  assert.match(badLine.join('\n'), /插件 README\.md: 版本行格式应为「- \*\*版本\*\*：X\.Y\.Z（目录清单 `thirdnet-plugins` vA\.B\.C）」，实际为「- \*\*版本\*\*：v3\.7\.3（目录清单 v0\.103\.0）」/)
+  assert.match(badLine.join('\n'), /仓库根 README\.md: 找不到 marketplace\.json 一行的「\(vA\.B\.C\)」/)
+  assert.match(badLine.join('\n'), /仓库根 README\.md: 找不到 thirdnet-fullstack\/ 一行的「（vX\.Y\.Z）」/)
+  assert.deepEqual(versionRefErrors({ pluginReadme: '没有版本行\n', rootReadme: '' }, versionRefs).filter(e => e.startsWith('插件 README.md')),
+    ['插件 README.md: 找不到「- **版本**：X.Y.Z（目录清单 `thirdnet-plugins` vA.B.C）」版本行'])
+  // 不传任何文档也不抛（脚本里读不到的情况由各自的 try/catch 处理）
+  assert.equal(versionRefErrors({}, versionRefs).length, 3)
+})
+
+test('CHANGELOG 版本标题：首版本与 plugin.json 一致、无重复时无错；不一致、重复、找不到各自报出', () => {
+  const text = '# Changelog\n\n## 3.7.3 - 2026-12-15\n\n### Fixed\n\n- x\n\n## 3.7.2 - 2026-12-15\n'
+  assert.deepEqual(changelogVersionErrors(text, '3.7.3'), [])
+  assert.deepEqual(changelogVersionErrors(text, '3.7.4'), ['CHANGELOG.md: 首个版本标题为 3.7.3，plugin.json 为 3.7.4'])
+  // 2.20.0 曾分两段各带一个标题记了两次；只看「## X.Y.Z - 日期」形式的标题，### 小标题不算
+  const dup = '## 3.7.3 - 2026-12-15\n\n### Changed\n## 2.20.0 - 2026-07-23\n\n### Changed (v2.12.1 增量)\n- a\n## 2.20.0 - 2026-07-23\n\n### Changed\n- b\n## 2.19.0 - 2026-07-23\r\n'
+  assert.deepEqual(changelogVersionErrors(dup, '3.7.3'), ['CHANGELOG.md: 版本标题 2.20.0 出现了不止一次'])
+  assert.deepEqual(changelogVersionErrors('# Changelog\n', '3.7.3'), ['CHANGELOG.md: 找不到「## X.Y.Z - YYYY-MM-DD」形式的版本标题'])
+  assert.deepEqual(changelogVersionErrors(null, '3.7.3'), ['CHANGELOG.md: 找不到「## X.Y.Z - YYYY-MM-DD」形式的版本标题'])
+})
+
 // ---- 纯规则：过期说法 ----
 
 test('过期说法：已纠正的旧口径各自命中，带路径与行号报出', () => {
@@ -294,6 +343,44 @@ test('过期说法：同一行写明否定、小程序语境或独立脚手架�
   assert.deepEqual(staleClaimErrors({ 'x.md': null, 'y.md': 42 }), [])
 })
 
+test('过期说法：web-view 白名单、isMockEnabled、request.delete / put、不写位置的「项目有 e2e/」命中即报；现行口径与豁免词不报', () => {
+  const errors = staleClaimErrors({
+    'a.md': 'web-view 只放行命中 `config/webviewAllowlist.ts`（`isAllowedWebUrl`）的地址',
+    'b.md': '- **条件渲染**：使用 `v-if="isMockEnabled"`，演示模式显示',
+    'c.md': 'await request.delete(`${base}/api/manager/order/delete/${id}`)\nawait request.put(`${base}/api/manager/order/${id}`, body)',
+    'd.md': 'ThirdNet 模板生成的项目自带 e2e/ 走 TS 通道\n项目有 `e2e/` 时先过测试阶段\n项目里带测试底座 e2e/ 的走 TS 通道',
+  })
+  assert.deepEqual(errors.map(e => e.split(' ')[0]), ['a.md:1', 'b.md:1', 'c.md:1', 'c.md:2', 'd.md:1', 'd.md:2', 'd.md:3'])
+  assert.match(errors[0], /小程序 web-view 没有域名白名单.*resolveWebviewUrl/)
+  assert.match(errors[1], /Admin 模板的 Mock 开关是 `@\/config` 导出的常量 `MOCK_ENABLED`/)
+  assert.match(errors[2], /ThirdNet 端点只有 GET \/ POST.*adminApi\.postRaw/)
+  assert.match(errors[4], /测试底座 e2e\/ 在 Admin 解决方案根（backend\/\{ProjectName\}\.Admin\/）/)
+  // 写明现行口径、豁免词、或否定 / 别的语境的不算
+  const ok = [
+    'web-view 取址：`?app_id=` 经 `utils/appJump.resolveWebviewUrl` 反查，工程内无域名白名单',
+    '原 `webviewAllowlist.test.ts` 已随白名单删除；结构树里写「(无 webviewAllowlist：…)」',
+    '不要再写 `isMockEnabled`，模板的 Mock 开关是 `@/config` 的 `MOCK_ENABLED`',
+    'HelpBubble 组件内部 `v-if="MOCK_ENABLED"`',
+    '旧口径：await request.delete(url)——现行骨架用 adminApi.postRaw',
+    'Python 通道用 `requests.delete(url)`，不在本规则内',
+    'ThirdNet 模板生成的项目自带测试底座 e2e/（在 Admin 解决方案根）时只编排',
+    '用本插件建项时 e2e/ 在 Admin 解决方案根，不是项目根有 e2e/',
+    '项目没有 `e2e/` 时跳过测试阶段',
+    '带测试底座的项目（Admin 解决方案根有 `e2e/`）才做这一阶段',
+  ].join('\n')
+  assert.deepEqual(staleClaimErrors({ 'x.md': ok }), [])
+})
+
+test('过期说法：「任意 插件名: 前缀」的豁免词须在命中之前——跟在后面的「旧 / 已失效」可能只是句子的另一半', () => {
+  const errors = staleClaimErrors({
+    'a.md': '外部技能用裸名或任意 `插件名:` 前缀均可；`thirdnet-fullstack:` 旧前缀已失效',
+    'b.md': '（原口径）外部技能用任意 `插件名:` 前缀均可——已改判',
+    'c.md': '不要再写「任意 `插件名:` 前缀均可」',
+    'd.md': 'CHANGELOG 历史行：外部技能曾允许任意 `插件名:` 前缀（3.7.1 起收回）',
+  })
+  assert.deepEqual(errors.map(e => e.split(' ')[0]), ['a.md:1'])
+})
+
 // ---- 脚本行为：新断言对仓库副本做变异后运行 ----
 
 test('JSON 重复键：清单里写重一个键 → FAIL 且退出码 1', (t) => {
@@ -323,21 +410,22 @@ test('删掉一个被链接的参考文件 → 引用它的链接全部报 FAIL 
   assert.equal(r.status, 1, r.out + r.err)
   const lines = r.err.split(/\r?\n/).filter(l => l.startsWith('FAIL 技能引用:'))
   // 同技能内的引用与跨技能的引用（../backend-workflow/references/…）都要报出来
-  // 条数 = 当前全仓指向 project-creation.md 的链接数（backend-workflow/SKILL.md 3 条 + thirdnet-mcp-setup/SKILL.md 1 条）；增删链接时同步改这里
-  assert.equal(lines.length, 4, r.err)
+  // 条数 = 当前全仓指向 project-creation.md 的链接数（backend-workflow/SKILL.md 3 条 + thirdnet-mcp-setup/SKILL.md 1 条 + net-microservice-generator/references/appsettings-management.md 1 条）；增删链接时同步改这里
+  assert.equal(lines.length, 5, r.err)
   assert.ok(lines.every(l => /的链接（[^）]*project-creation\.md）目标不存在$/.test(l)), r.err)
   assert.ok(lines.some(l => l.includes('backend-workflow/SKILL.md')), r.err)
   assert.ok(lines.some(l => l.includes('（../backend-workflow/references/project-creation.md）')), r.err)
+  assert.ok(lines.some(l => l.includes('（../../backend-workflow/references/project-creation.md）')), r.err)
   assert.equal(r.out.includes('OK   自有技能入口与引用'), false)
 })
 
 test('根 README 的技能版本行写错 → FAIL 且退出码 1', (t) => {
   const dir = copyRepo(t)
   const file = path.join(dir, 'README.md')
-  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('### md-to-word (v0.1.1)', '### md-to-word (v0.1.0)'))
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('### md-to-word (v0.1.2)', '### md-to-word (v0.1.0)'))
   const r = run(dir)
   assert.equal(r.status, 1, r.out + r.err)
-  assert.match(r.err, /FAIL 仓库根 README 技能版本行: 仓库根 README\.md: 「### md-to-word \(v0\.1\.0\)」与技能 md-to-word 的版本 0\.1\.1 不一致/)
+  assert.match(r.err, /FAIL 仓库根 README 技能版本行: 仓库根 README\.md: 「### md-to-word \(v0\.1\.0\)」与技能 md-to-word 的版本 0\.1\.2 不一致/)
   assert.equal(r.out.includes('OK   仓库根 README 技能版本行'), false)
 })
 
@@ -395,4 +483,98 @@ test('过期说法：Stop 提示词写回「项目根下有 e2e/」 → FAIL；�
   r = run(dir3)
   assert.equal(r.status, 1, r.out + r.err)
   assert.match(r.err, /FAIL 过期说法: CLAUDE\.md:\d+ 测试底座 e2e\/ 在 Admin 解决方案根/)
+})
+
+test('过期说法：清单 description 与钩子的 description / 提示词写回旧口径 → FAIL 且报出来源（此前只扫 Stop 提示词）', (t) => {
+  // ① plugin.json 的 description（整段单行文本，按句切开查）
+  const dir = copyRepo(t)
+  const manifest = path.join(dir, 'plugins/thirdnet-fullstack/.claude-plugin/plugin.json')
+  const j = JSON.parse(fs.readFileSync(manifest, 'utf8'))
+  j.description += '页面用 v-if="isMockEnabled" 控制演示数据。'
+  fs.writeFileSync(manifest, JSON.stringify(j, null, 2) + '\n')
+  let r = run(dir)
+  assert.equal(r.status, 1, r.out + r.err)
+  assert.match(r.err, /FAIL 过期说法: plugins\/thirdnet-fullstack\/\.claude-plugin\/plugin\.json（description，按句）:\d+ Admin 模板的 Mock 开关是/)
+  assert.equal(r.out.includes('OK   过期说法'), false)
+
+  // ② hooks.json 顶层 description 与 Skill 重复调用守卫（PreToolUse × Skill）的提示词
+  // description 前半句本来就有「Admin 解决方案根」这个豁免词——按句切开后，末句的错口径不会被它放过
+  const dir2 = copyRepo(t)
+  const hooksFile = path.join(dir2, 'plugins/thirdnet-fullstack/hooks/hooks.json')
+  const hooks = JSON.parse(fs.readFileSync(hooksFile, 'utf8'))
+  hooks.description += '测试门：项目根下有 e2e/ 才查。'
+  hooks.hooks.PreToolUse[1].hooks[0].prompt += '\n补充：小程序 web-view 只放行命中 config/webviewAllowlist.ts 的地址。'
+  fs.writeFileSync(hooksFile, JSON.stringify(hooks, null, 2) + '\n')
+  r = run(dir2)
+  assert.equal(r.status, 1, r.out + r.err)
+  assert.match(r.err, /FAIL 过期说法: plugins\/thirdnet-fullstack\/hooks\/hooks\.json（description，按句）:\d+ 测试底座 e2e\/ 在 Admin 解决方案根/)
+  assert.match(r.err, /FAIL 过期说法: plugins\/thirdnet-fullstack\/hooks\/hooks\.json（PreToolUse 提示词）:\d+ 小程序 web-view 没有域名白名单/)
+})
+
+test('过期说法：往技能文档写回 request.delete( / isMockEnabled / 不写位置的「项目自带 e2e/」 → FAIL 且退出码 1；写明位置的不报', (t) => {
+  const dir = copyRepo(t)
+  fs.appendFileSync(path.join(dir, 'plugins/thirdnet-fullstack/skills/e2e-testing/references/case-design.md'), '\n      await request.delete(`/api/manager/order/delete/${id}`)\n')
+  let r = run(dir)
+  assert.equal(r.status, 1, r.out + r.err)
+  assert.match(r.err, /FAIL 过期说法: plugins\/thirdnet-fullstack\/skills\/e2e-testing\/references\/case-design\.md:\d+ ThirdNet 端点只有 GET \/ POST/)
+  assert.equal(r.out.includes('OK   过期说法'), false)
+
+  const dir2 = copyRepo(t)
+  fs.appendFileSync(path.join(dir2, 'plugins/thirdnet-fullstack/skills/frontend-workflow/references/page-spec-template.md'), '\n- **条件渲染**：使用 `v-if="isMockEnabled"`，演示模式显示\n')
+  r = run(dir2)
+  assert.equal(r.status, 1, r.out + r.err)
+  assert.match(r.err, /FAIL 过期说法: plugins\/thirdnet-fullstack\/skills\/frontend-workflow\/references\/page-spec-template\.md:\d+ Admin 模板的 Mock 开关是/)
+
+  const dir3 = copyRepo(t)
+  fs.appendFileSync(path.join(dir3, 'plugins/thirdnet-fullstack/skills/e2e-testing/references/verification.md'), '\nThirdNet 模板生成的项目自带 e2e/ 时走 TS 通道。\n')
+  r = run(dir3)
+  assert.equal(r.status, 1, r.out + r.err)
+  assert.match(r.err, /FAIL 过期说法: plugins\/thirdnet-fullstack\/skills\/e2e-testing\/references\/verification\.md:\d+ 测试底座 e2e\/ 在 Admin 解决方案根（backend/)
+
+  const dir4 = copyRepo(t)
+  fs.appendFileSync(path.join(dir4, 'plugins/thirdnet-fullstack/skills/e2e-testing/references/verification.md'), '\nThirdNet 模板生成的项目自带 e2e/（Admin 解决方案根 `backend/{ProjectName}.Admin/`）时走 TS 通道。\n')
+  assert.equal(run(dir4).status, 0)
+})
+
+test('CHANGELOG 版本标题重复 → FAIL 且退出码 1；首个版本与 plugin.json 不一致同样 FAIL', (t) => {
+  const dir = copyRepo(t)
+  const file = path.join(dir, 'plugins/thirdnet-fullstack/.claude-plugin/CHANGELOG.md')
+  const text = fs.readFileSync(file, 'utf8')
+  const first = /^## (\d+\.\d+\.\d+) - \d{4}-\d{2}-\d{2}$/m.exec(text)
+  assert.ok(first, 'CHANGELOG 应有版本标题')
+  // 把首个版本标题原样再写一遍（同版本两个标题，即 2.20.0 当时的记法）
+  fs.writeFileSync(file, text.replace(first[0], `${first[0]}\n\n### Changed\n\n- 重复条目\n${first[0]}`))
+  let r = run(dir)
+  assert.equal(r.status, 1, r.out + r.err)
+  assert.match(r.err, new RegExp(`FAIL 版本同步: .*CHANGELOG\\.md: 版本标题 ${first[1].replace(/\./g, '\\.')} 出现了不止一次`))
+  assert.equal(r.out.includes('OK   版本同步'), false)
+
+  const dir2 = copyRepo(t)
+  const manifest = path.join(dir2, 'plugins/thirdnet-fullstack/.claude-plugin/plugin.json')
+  const m = JSON.parse(fs.readFileSync(manifest, 'utf8'))
+  m.version = '9.9.9'
+  fs.writeFileSync(manifest, JSON.stringify(m, null, 2) + '\n')
+  r = run(dir2)
+  assert.equal(r.status, 1, r.out + r.err)
+  assert.match(r.err, /CHANGELOG\.md: 首个版本标题为 [\d.]+，plugin\.json 为 9\.9\.9/)
+})
+
+test('插件 README 版本行或根 README 的版本引用漏改 → FAIL 且退出码 1', (t) => {
+  // ① 插件 README：目录清单版本没跟 marketplace 顶层（只查「README 里出现过版本号」时这一处不会报）
+  const dir = copyRepo(t)
+  const mv = JSON.parse(fs.readFileSync(path.join(dir, '.claude-plugin/marketplace.json'), 'utf8')).metadata.version
+  const readme = path.join(dir, 'plugins/thirdnet-fullstack/README.md')
+  fs.writeFileSync(readme, fs.readFileSync(readme, 'utf8').replace(`（目录清单 \`thirdnet-plugins\` v${mv}）`, '（目录清单 `thirdnet-plugins` v0.0.1）'))
+  let r = run(dir)
+  assert.equal(r.status, 1, r.out + r.err)
+  assert.match(r.err, new RegExp(`FAIL 版本同步: .*插件 README\\.md: 版本行引用的目录清单为 v0\\.0\\.1，marketplace 顶层 metadata\\.version 为 ${mv.replace(/\./g, '\\.')}`))
+  assert.equal(r.out.includes('OK   版本同步'), false)
+
+  // ② 根 README：marketplace.json 一行的版本没跟
+  const dir2 = copyRepo(t)
+  const rootReadme = path.join(dir2, 'README.md')
+  fs.writeFileSync(rootReadme, fs.readFileSync(rootReadme, 'utf8').replace(/(marketplace\.json[^\n]*\(v)[\d.]+(\))/, (_, before, after) => `${before}0.0.1${after}`))
+  r = run(dir2)
+  assert.equal(r.status, 1, r.out + r.err)
+  assert.match(r.err, new RegExp(`FAIL 版本同步: .*仓库根 README\\.md: marketplace\\.json 一行写的是 \\(v0\\.0\\.1\\)，marketplace 顶层 metadata\\.version 为 ${mv.replace(/\./g, '\\.')}`))
 })

@@ -1,13 +1,13 @@
 ---
 name: thirdnet-fullstack
 description: >
-  全栈 Admin 功能开发协调指南（本插件唯一入口技能）。当同时开发前端页面与后端 API、新增完整
+  全栈 Admin 功能开发协调指南（全栈场景唯一入口技能）。当同时开发前端页面与后端 API、新增完整
   Admin 模块、修改跨前后端 API 契约、排查前后端数据/格式/权限不一致时使用：任务路由（全栈 vs
   仅前端/仅后端）、前端先行开发顺序、前后端类型映射、RBAC 权限桥接、共享 API 约定同步检查清单、
   全新项目创建路径，以及子代理调度（backend-developer / frontend-developer，Task 派发重型阶段）。
 license: MIT
 metadata:
-  version: "3.7.2"
+  version: "3.7.3"
   author: thirdnet
 ---
 
@@ -190,6 +190,8 @@ Task(
 
 6. **README.md**：在项目根创建 `README.md`，记录三端协调说明与目录布局（指向 `backend/` 与 `frontend/{web,minigram}/`）。
 
+7. **Postgres MCP（默认开启）**：后端跑起来后按 `thirdnet-fullstack:thirdnet-mcp-setup` 在**项目根**（用户打开项目的那一层，不是解决方案根）装配 `@bytebase/dbhub`，连接串取自随包的 `appsettings.Development.json`、让用户确认暴露哪个库；用户说不需要就跳过。这一步对应 `backend-workflow`「项目创建」的第 7 步，全栈入口由协调技能负责带上。
+
 模板内置模块功能固定、无需澄清（控制器数量与前后端 Controller↔API 模块映射见 [admin-module-mapping](references/admin-module-mapping.md)）。创建后如需新增**业务模块**，再进入下面的全栈功能开发流程。
 
 ## 全栈功能开发流程
@@ -239,11 +241,9 @@ Task(
 
 Admin 解决方案根（`backend/{ProjectName}.Admin/`）带测试底座 `e2e/`（随 Admin 模板下发）才做这一阶段；没有就跳过，并在交付说明里写明「项目无测试底座，未补用例」——不要为了跑测试去引入底座。
 
-这一阶段整体委派 `thirdnet-fullstack:e2e-testing`，不在本技能里手跑 `npm run test:isolated`：
+这一阶段整体委派 `thirdnet-fullstack:e2e-testing`，不在本技能里手跑 `npm run test:isolated`。流程（探测 → 补用例 → 隔离环境 → 后台执行 → 报告 → 修复闭环）、小程序运行时口径（默认微信、没装先问用户）见 [shared-workflow-rules](references/shared-workflow-rules.md)「测试阶段委派」。本技能只负责协调侧的两件事：
 
 - **交给它**：项目根、本次改动的范围、两个子代理返回的「可测清单」（端点 + 权限串 + 有校验的字段；页面按钮 + 权限串 + 表单校验）。子代理没有带回可测清单时，让它从 Controller 的权限标注与 Service 分支自己推导。要连 Service 微服务一起测时说明。
-- **它会做**：探测 → 往 `e2e/business/` 补业务用例 → 起隔离环境（一次性 PostgreSQL / Redis，每轮空库）→ 后台执行（先子集、后全量，同一台机器同一时间只跑一轮）→ 报告与风险分级 → 没全绿时走修复闭环。要改产品代码的，它会带着证据回来过确认门，再交回 `backend-workflow` / `frontend-workflow` 修。
-- **小程序运行时**：小程序工程默认跑微信运行时；没装微信开发者工具时先问用户（按 `thirdnet-fullstack:e2e-testing` 引导安装，或这一轮改用 `--mp-runtime h5`），用户主动提出或确认后才用 H5。
 - **拿回来**：一段测试结论——范围、通过 / 失败 / 隔离数、风险级别、未覆盖项与原因、隔离中的产品缺陷清单——和报告路径。原样写进交付说明，`fullstack-review` 会核对。
 
 **关键原则**：前端先定义接口契约（`IXxxApi`）和数据类型，后端按契约实现。前端定义了"需要什么"，后端负责"如何提供"。

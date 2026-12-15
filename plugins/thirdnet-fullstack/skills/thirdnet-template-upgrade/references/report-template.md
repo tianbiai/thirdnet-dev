@@ -10,7 +10,7 @@
 # 模板升级报告 · 修改清单
 
 - 项目：<路径>
-- 模板类型：后端 ThirdNet.Admin/Service.Template ｜ 前端 ThirdNet.Admin.Frontend
+- 模板类型：后端 ThirdNet.Admin/Service.Template ｜ 前端 ThirdNet.Admin.Frontend ｜ 小程序 ThirdNet.Uniapp.Minigram
 - 升级前版本 <X> → 升级后版本 <Y>
 - 模式：AI 主导（工具仅 diff）｜ 3-way / 2-way（基线降级）｜ 清单 / 离线
 - 备份位置：.thirdnet-backup/<时间戳>/
@@ -73,7 +73,7 @@
 | src/package.json | 🏷️ Brand·merge | 🟡 中 | vue 3.4→3.5，存在未声明子依赖 → npm i 后跑 vue-tsc + 回归关键页面 |
 | Admin/appsettings.json | 🔄 take-template | 🟢 低 | 仅新增健康检查配置项，无破坏性 |
 
-**风险等级判定**：🔴 公开签名/方法重命名（破坏调用方）、DI 注册或中间件顺序变更、依赖 major 升级、删除对外 API、2-way 不确定块 ｜ 🟡 依赖 minor/patch 升级、配置键或默认值语义变化、brand 结构吸收影响构建产物 ｜ 🟢 纯新增（配置项/文件）、注释/格式、非破坏性补全
+**风险等级判定**：🔴 公开签名/方法重命名（破坏调用方）、DI 注册或中间件顺序变更、依赖 major 升级、删除对外 API、2-way 不确定块且已坐实破坏调用方 ｜ 🟡 依赖 minor/patch 升级、配置键或默认值语义变化、brand 结构吸收影响构建产物、2-way 不确定块（未坐实破坏） ｜ 🟢 纯新增（配置项/文件）、注释/格式、非破坏性补全
 
 **本节统计**：🔴 高 <N> ｜ 🟡 中 <N> ｜ 🟢 低 <N> ｜ 无明显风险 <N>
 

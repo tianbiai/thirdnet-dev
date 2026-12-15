@@ -34,7 +34,7 @@ frontend/
         ├── pages/                # index login apps mine webview announcement doc + 业务页面
         ├── static/               # changelog.md + viewer.html + marked.min.js
         ├── tracker/  bootstrap/  # 埋点 SDK + pageTitles / 启动认证时序
-        ├── config/               # brand、helpTexts、webviewAllowlist、version
+        ├── config/               # brand、helpTexts、version
         ├── composables/  stores/  styles/  utils/
         ├── api/
         │   ├── types/{entity}.ts

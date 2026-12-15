@@ -175,10 +175,61 @@ function readmeSkillVersionErrors(readmeText, versionsBySkill) {
 
 export { readmeSkillVersionErrors }
 
+// 版本引用的格式断言：只查「README 里出现过这个版本号」太松——旧版本号留在别的句子里也算通过。
+//   插件 README：  「- **版本**：X.Y.Z（目录清单 `thirdnet-plugins` vA.B.C）」——插件版本与 marketplace 顶层 metadata.version 各占一位
+//   仓库根 README：marketplace.json 一行的「(vA.B.C)」、thirdnet-fullstack/ 一行的「（vX.Y.Z）」
+// versionRefErrors({ pluginReadme, rootReadme }, { plugin, marketplace })：全部一致返回 []，否则返回每处的原因。
+function versionRefErrors(docs, versions) {
+  const errors = []
+  const pluginReadme = String(docs?.pluginReadme ?? '')
+  const rootReadme = String(docs?.rootReadme ?? '')
+  const semver = '(\\d+\\.\\d+\\.\\d+)'
+  const expected = '- **版本**：X.Y.Z（目录清单 `thirdnet-plugins` vA.B.C）'
+  const pluginLine = pluginReadme.match(/^- \*\*版本\*\*：[^\n]*/m)
+  if (!pluginLine) {
+    errors.push(`插件 README.md: 找不到「${expected}」版本行`)
+  } else {
+    const m = new RegExp(`^- \\*\\*版本\\*\\*：${semver}（目录清单 \`thirdnet-plugins\` v${semver}）[ \\t]*$`).exec(pluginLine[0])
+    if (!m) errors.push(`插件 README.md: 版本行格式应为「${expected}」，实际为「${pluginLine[0].trim()}」`)
+    else {
+      if (m[1] !== versions.plugin) errors.push(`插件 README.md: 版本行为 ${m[1]}，plugin.json 为 ${versions.plugin}`)
+      if (m[2] !== versions.marketplace) errors.push(`插件 README.md: 版本行引用的目录清单为 v${m[2]}，marketplace 顶层 metadata.version 为 ${versions.marketplace}`)
+    }
+  }
+  const rootMarketplace = rootReadme.match(new RegExp(`^[^\\n]*marketplace\\.json[^\\n]*\\(v${semver}\\)[^\\n]*$`, 'm'))
+  if (!rootMarketplace) errors.push('仓库根 README.md: 找不到 marketplace.json 一行的「(vA.B.C)」')
+  else if (rootMarketplace[1] !== versions.marketplace) errors.push(`仓库根 README.md: marketplace.json 一行写的是 (v${rootMarketplace[1]})，marketplace 顶层 metadata.version 为 ${versions.marketplace}`)
+  const rootPlugin = rootReadme.match(new RegExp(`^[^\\n]*thirdnet-fullstack/[^\\n]*（v${semver}）[^\\n]*$`, 'm'))
+  if (!rootPlugin) errors.push('仓库根 README.md: 找不到 thirdnet-fullstack/ 一行的「（vX.Y.Z）」')
+  else if (rootPlugin[1] !== versions.plugin) errors.push(`仓库根 README.md: thirdnet-fullstack/ 一行写的是（v${rootPlugin[1]}），plugin.json 为 ${versions.plugin}`)
+  return errors
+}
+
+export { versionRefErrors }
+
+// CHANGELOG 的版本标题：首个标题须等于 plugin.json 的版本（发版只改了一边时拦住），同一版本不得有两个标题
+// （2.20.0 曾分两段各带一个标题记了两次）。changelogVersionErrors(text, pluginVersion)：无问题返回 []。
+function changelogVersionErrors(changelogText, pluginVersion) {
+  const errors = []
+  const headings = [...String(changelogText ?? '').matchAll(/^## (\d+\.\d+\.\d+) - \d{4}-\d{2}-\d{2}[ \t]*\r?$/gm)].map(m => m[1])
+  if (headings.length === 0) return ['CHANGELOG.md: 找不到「## X.Y.Z - YYYY-MM-DD」形式的版本标题']
+  if (headings[0] !== pluginVersion) errors.push(`CHANGELOG.md: 首个版本标题为 ${headings[0]}，plugin.json 为 ${pluginVersion}`)
+  const seen = new Set()
+  for (const v of headings) {
+    if (seen.has(v)) errors.push(`CHANGELOG.md: 版本标题 ${v} 出现了不止一次`)
+    seen.add(v)
+  }
+  return errors
+}
+
+export { changelogVersionErrors }
+
 // 过期说法：框架 / 模板侧已经改掉、技能里却容易照旧口径再写回去的地方（3.5.1 整体审查修过一批，
 // 根因都是同一事实在多个技能里各写一份，框架改了插件没跟上）。每条规则给三样：
 //   hit    命中正则（行内出现即命中）
 //   exempt 豁免正则（同一行出现即不算——写明否定的句子可以提旧说法）；null 表示没有豁免
+//   exemptBefore  true 时豁免词须出现在命中之前（默认整行任一位置都算）：豁免词跟在命中后面的，
+//                 可能只是句子的另一半（「任意 前缀均可；旧前缀已失效」——整句仍是错口径）
 //   why    报出的原因（写清现行口径，改的人不用再翻别处）
 // staleClaimErrors(sources)：sources 是 { 路径: 文本 }，逐行判断，返回「路径:行号 原因」。
 const NOT_ISO = /不是|非(?=\s*ISO)|没有|不带|不含|不用|不要|不使用|禁止|而非/
@@ -200,6 +251,10 @@ const STALE_CLAIM_RULES = [
   { hit: /项目根[^，。；、\n]{0,12}?有\s*`?e2e\/|根目录有\s*`?e2e\/|项目根[^，。；、\n]{0,12}?e2e\/\s*目录/,
     exempt: /解决方案根|不是项目根|不在\s*\**项目根/,
     why: '测试底座 e2e/ 在 Admin 解决方案根（.slnx 所在目录），不在项目根（用本插件建项的嵌套布局）' },
+  // 「项目有 / 项目自带 e2e/」不写位置同样会被当成在项目最外层（3.7.3）：同一行写了「解决方案根」才算
+  { hit: /项目\s*(?:自|里|内)?\s*的?\s*(?:有|带)\s*(?:测试底座\s*)?`?e2e\//,
+    exempt: /解决方案根|不是项目根|不在\s*\**项目根/,
+    why: '测试底座 e2e/ 在 Admin 解决方案根（backend/{ProjectName}.Admin/）：写「项目有 / 项目自带 e2e/」须在同一行写明位置' },
   { hit: /指路|登记前端工程位置|\.\.\/\.\.\/frontend\/(web|minigram)|用\s*`?webDir`?[^\n]{0,30}指向前端/,
     exempt: /0\.0\.72|0\.0\.71\s*(及更早|才|需要)|仅 0\.0\.71|更早|旧模板/,
     why: '测试底座从 Admin 模板 0.0.72 起自动识别嵌套布局（两层内扫不到时回退上两级 frontend/），建项不再写 e2e/target.json——只有 0.0.71 及更早的模板才需要；提「target.json 指路」必须带版本限定' },
@@ -211,11 +266,22 @@ const STALE_CLAIM_RULES = [
     why: '小程序用例的运行时可选，默认微信（3.7.0 起，H5 只作界面演示）：不要再写「小程序用例只跑 H5」的旧口径；提旧说法须在同一行写明是历史口径或已改判' },
   // 外部技能的调用名（3.7.1）：只认「裸名或其所属插件的 `插件名:技能名` 前缀名」，`thirdnet-fullstack:` 旧前缀已失效——
   // 「任意 `插件名:` 前缀均可」会让代理按可用技能列表里没有的调用名去调，Skill 调用直接失败
-  { hit: /任意\s*`?插件名:`?\s*前缀/, exempt: /不要|禁止|不再|删掉|删去|旧|失效|历史|改判|原口径|CHANGELOG/,
+  // 豁免词须在命中之前：跟在后面的「旧 / 失效」往往只是句子的另一半（「任意 前缀均可；旧前缀已失效」整句仍是错口径）
+  { hit: /任意\s*`?插件名:`?\s*前缀/, exempt: /不要|禁止|不再|删掉|删去|旧|失效|历史|改判|原口径|CHANGELOG/, exemptBefore: true,
     why: '外部技能的调用名是「裸名或其所属插件的 `插件名:技能名` 前缀名」（协调技能「技能加载纪律」、hooks/skill-gate.mjs）；`thirdnet-fullstack:` 旧前缀已失效——不要再写「任意 `插件名:` 前缀均可」' },
   // 详情接口的返回类型（3.7.1）：前端 `{Entity}Detail` ↔ 后端 `{Entity}Detail{Endpoint}Map`；写「返回 Item」会让前端契约少一个类型
   { hit: /get\w*Detail\(\)[^\n。]{0,10}返回\s*`?(?:\{Entity\})?Item\b/, exempt: /CHANGELOG|原口径|改判|历史|已改|不再|不要|禁止/,
     why: '详情接口的返回类型是 `{Entity}Detail`（前端）↔ `{Entity}Detail{Endpoint}Map`（后端），不是 `{Entity}Item`（3.7.1 起）；不要再写「getXxxDetail() 返回 Item」' },
+  // ---- 3.7.3：对照框架仓源码整体审核后加的四条 ----
+  // 小程序 web-view 取址：域名白名单已删除，改为 ?app_id= 反查（uniapp-template-setup）
+  { hit: /webviewAllowlist|isAllowedWebUrl/, exempt: /已删除|已随白名单删除|无\s*`?webviewAllowlist|不要|禁止|不再|原口径|历史口径|旧口径|CHANGELOG/,
+    why: '小程序 web-view 没有域名白名单：`config/webviewAllowlist.ts` 与 `isAllowedWebUrl` 已随白名单删除，取址是 `?app_id=` 经 `utils/appJump.ts` 的 `resolveWebviewUrl(apps, appId)` 反查（只放行 https）' },
+  // Admin 模板的 Mock 开关是 @/config 导出的常量，框架仓里没有 isMockEnabled
+  { hit: /isMockEnabled/, exempt: /不要|禁止|不再|已删|已改|改名|原口径|历史口径|旧口径|CHANGELOG/,
+    why: 'Admin 模板的 Mock 开关是 `@/config` 导出的常量 `MOCK_ENABLED`，框架里没有 `isMockEnabled`——条件渲染写 `v-if="MOCK_ENABLED"`' },
+  // e2e 骨架的请求写法：ThirdNet 端点只有 GET / POST，删除与状态变更也是 POST（e2e-testing）
+  { hit: /request\.(?:delete|put)\(/, exempt: /不要|禁止|不再|原口径|历史口径|旧口径|CHANGELOG/,
+    why: 'ThirdNet 端点只有 GET / POST（删除、状态变更也是 POST），e2e 骨架没有 `request.delete` / `request.put`——用 `adminApi.postRaw(url, body)`' },
 ]
 
 function staleClaimErrors(sources) {
@@ -224,8 +290,9 @@ function staleClaimErrors(sources) {
     if (typeof text !== 'string') continue
     String(text).split(/\r?\n/).forEach((line, i) => {
       for (const rule of STALE_CLAIM_RULES) {
-        if (!rule.hit.test(line)) continue
-        if (rule.exempt && rule.exempt.test(line)) continue
+        const m = rule.hit.exec(line)
+        if (!m) continue
+        if (rule.exempt && rule.exempt.test(rule.exemptBefore ? line.slice(0, m.index) : line)) continue
         errors.push(`${where}:${i + 1} ${rule.why}`)
       }
     })
