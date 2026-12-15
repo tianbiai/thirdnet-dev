@@ -206,10 +206,13 @@ class TestRunner:
         except Exception as e:
             rec["status"] = "fail"
             rec["error"] = f"{e}\n{traceback.format_exc()}"
-            # 失败现场：对最近的页面尽力截一张全页截图（截图本身失败不影响记录）
+            # 失败现场：最近的页面（多会话时最多两页）各尽力截一张全页截图；多页时文件名带序号
+            # （fail_<编号>_1.png / _2.png），避免同名互相覆盖（截图本身失败不影响记录）
             shots = []
-            for page in getattr(self.h, "_pages", [])[-2:]:
-                shot = self.h.screenshot(page, f"fail_{tc_id}")
+            recent_pages = getattr(self.h, "_pages", [])[-2:]
+            for index, page in enumerate(recent_pages, start=1):
+                name = f"fail_{tc_id}" if len(recent_pages) == 1 else f"fail_{tc_id}_{index}"
+                shot = self.h.screenshot(page, name)
                 if shot:
                     shots.append(f"screenshot: {shot}")
             if shots:

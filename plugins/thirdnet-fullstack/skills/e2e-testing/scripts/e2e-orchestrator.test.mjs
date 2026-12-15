@@ -1,5 +1,6 @@
 // e2e-orchestrator.mjs 纯函数的单测：node --test skills/e2e-testing/scripts/e2e-orchestrator.test.mjs
-// 起环境、派生进程这类有副作用的入口不在单测里跑，由技能的验收在真实项目上走通。
+// 起环境、派生进程这类有副作用的入口不在单测里跑，由技能的验收在真实项目上走通；
+// 例外是 startRun / cleanupProject——spawn 与 compose 命令可注入，单测里用假的，全程不起真的套件进程。
 // 报告样例的形状对着 Playwright 1.60 的 JSON 报告器写：spec.line 从 1 起；没执行的用例 status 是 skipped 且没有运行记录。
 // 读文件的几个（isRunAlive / collectStatus / writeReport）用临时目录搭最小的轮次目录。
 import assert from 'node:assert/strict'
@@ -13,7 +14,9 @@ import {
   buildBaseArgs,
   buildExternalValues,
   classifyRisk,
+  cleanupProject,
   collectStatus,
+  composeTakeOver,
   deployProject,
   describeDockerProblem,
   describeMpRuntime,
@@ -39,9 +42,11 @@ import {
   renderResultsMarkdown,
   resolvePythonInterpreter,
   resolvePorts,
+  startRun,
   stripAnsi,
   summarizePythonResults,
   summarizeResults,
+  undoComposeTakeOver,
   validateOptionsForChannel,
   writeReport,
 } from './e2e-orchestrator.mjs'
@@ -744,6 +749,9 @@ test('buildExternalValues：端口与库号范围、默认值、密码打码', (
   const base = { pgHost: '10.0.0.9', redisHost: '10.0.0.8' }
   assert.throws(() => buildExternalValues({ ...base, pgPort: '70000' }), /1–65535|0–65535|整数/)
   assert.throws(() => buildExternalValues({ ...base, redisDb: '16' }), /0–15/)
+  // 端口下界与 detect 的 externalModeProblem 同线（1 起，0 放行会被 detect 阻断）；库名红线写入前就拦
+  assert.throws(() => buildExternalValues({ ...base, pgPort: '0' }), /1–65535/)
+  assert.throws(() => buildExternalValues({ ...base, pgDb: 'other_db' }), /thirdnet_e2e/)
   const good = buildExternalValues({ ...base, pgPassword: 'ab', redisPassword: 'secret-password' })
   assert.equal(good.values.E2E_PG_DB, 'thirdnet_e2e')
   assert.equal(good.values.E2E_REDIS_DB, '0')
@@ -777,7 +785,8 @@ test('summarizePythonResults：按阶段归集，at 取 traceback 末帧，没�
   assert.deepEqual(out.projects['基础'], { passed: 1, failed: 0, skipped: 0, flaky: 0 })
   assert.deepEqual(out.projects['业务'], { passed: 0, failed: 1, skipped: 0, flaky: 0 })
   assert.equal(out.failures.length, 1)
-  assert.equal(out.failures[0].at, 'D:/proj/testing/tests/test_s2_a.py:42')
+  // rootDir（套件目录）内的 traceback 帧转成相对路径——与 TS 通道的报告口径一致
+  assert.equal(out.failures[0].at, 'tests/test_s2_a.py:42')
   assert.equal(out.failures[0].error, 'AssertionError: 不通过')
   assert.ok(out.failures[0].artifacts[0].includes('fail_TC-02.png'))
   assert.deepEqual(out.notRunModules, ['业务 tests.test_s2_b_never'])
@@ -909,6 +918,8 @@ test('Python 通道 collectStatus / writeReport：findings/plan 落在本轮起�
     assert.ok(md.includes('| 解释器 | python |'))
     assert.ok(md.includes('本轮起了 db、redis'))
     assert.ok(md.includes('声明了但没有任何结果（按模块计）'))
+    // Python 通道不该出现 TS 的 Playwright JSON 说法（未执行已按模块逐条列出）
+    assert.ok(!md.includes('Playwright 汇总为 did not run'))
     // 异常退出：退出码 2 + 带着一份结果 → 结论 error 且不分级（不能读成通过）
     fs.writeFileSync(logFile, 'Traceback...\n[run_all] 退出码：2\n')
     fs.utimesSync(logFile, at, at)
@@ -1200,6 +1211,151 @@ test('main deploy：不做 detect 阻断项前置——老底座报「不支持�
     old.cleanup()
     fresh.cleanup()
   }
+})
+
+// ---- Python 通道 start --compose：接管先于落地，失败不留轮次与孤儿进程 ----
+
+/** 绕过 detectProject（那要探测 Docker / 解释器）：给 startRun 注入一个假的预检 */
+const fakeCheck = () => async () => ({
+  hints: [],
+  detected: { channel: 'python', blocking: [], warnings: [], notes: [], leftovers: { empty: true } },
+})
+
+/** 最小 Python 套件夹具：testing/run_all.py + config.py，inspectProject 即判 python 通道 */
+const makePythonSuite = () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-py-start-'))
+  fs.mkdirSync(path.join(root, 'testing'))
+  fs.writeFileSync(path.join(root, 'testing', 'run_all.py'), 'print("[run_all] 退出码：0")\n')
+  fs.writeFileSync(path.join(root, 'testing', 'config.py'), 'BACKEND_HEALTH = {}\n')
+  return root
+}
+
+test('startRun --compose：项目根没有 compose 文件时在起跑前拒绝——不起进程、不留轮次目录', async () => {
+  const root = makePythonSuite()
+  try {
+    let spawnCalls = 0
+    const options = { command: 'start', projectRoot: root, compose: true, python: process.execPath, env: [], passthrough: [] }
+    await assert.rejects(
+      startRun(root, options, { check: fakeCheck(), spawnImpl: () => { spawnCalls += 1 } }),
+      /--compose 需要项目根下有 compose 文件/,
+    )
+    assert.equal(spawnCalls, 0)
+    assert.equal(fs.existsSync(path.join(root, 'testing', '.e2e-runtime')), false)
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('startRun --compose：接管成功但落地失败时回滚——stop 本轮起的服务、原始错误抛出、不留轮次', async () => {
+  const root = makePythonSuite()
+  fs.writeFileSync(path.join(root, 'compose.yaml'), 'services:\n  db: {}\n  redis: {}\n')
+  try {
+    const composeFile = path.join(root, 'compose.yaml')
+    const composeCalls = []
+    const runCompose = async args => {
+      composeCalls.push(args)
+      const verb = args[2]
+      if (verb === 'config') return { ok: true, code: 0, stdout: 'db\nredis\n', stderr: '' }
+      if (verb === 'ps') return { ok: true, code: 0, stdout: '', stderr: '' }
+      if (verb === 'up') return { ok: true, code: 0, stdout: '', stderr: '' }
+      if (verb === 'stop') return { ok: true, code: 0, stdout: '', stderr: '' }
+      return { ok: false, code: 1, stdout: '', stderr: `unexpected: ${verb}` }
+    }
+    let spawnCalls = 0
+    const options = { command: 'start', projectRoot: root, compose: true, python: process.execPath, env: [], passthrough: [] }
+    await assert.rejects(
+      startRun(root, options, {
+        check: fakeCheck(),
+        spawnImpl: () => { spawnCalls += 1; throw new Error('落地失败') },
+        runCompose,
+      }),
+      /落地失败/,
+    )
+    assert.equal(spawnCalls, 1)
+    assert.ok(composeCalls.some(args => args[2] === 'up' && args.slice(3).join(',') === '-d,db,redis'), JSON.stringify(composeCalls))
+    assert.deepEqual(composeCalls.at(-1), ['-f', composeFile, 'stop', 'db', 'redis'])
+    const orchDir = path.join(root, 'testing', '.e2e-runtime', 'orchestrator')
+    assert.ok(!fs.existsSync(orchDir) || fs.readdirSync(orchDir).length === 0, '不留轮次目录')
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('composeTakeOver：只 up 没在跑的服务；up 失败时停掉这一把起的；全在跑时不 up 不 stop', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-takeover-'))
+  const composeFile = path.join(root, 'compose.yaml')
+  fs.writeFileSync(composeFile, 'services:\n  db: {}\n  redis: {}\n  cache: {}\n')
+  try {
+    const calls = []
+    const runCompose = async args => {
+      calls.push(args)
+      const verb = args[2]
+      if (verb === 'config') return { ok: true, code: 0, stdout: 'db\nredis\ncache\n', stderr: '' }
+      if (verb === 'ps') return { ok: true, code: 0, stdout: 'cache\n', stderr: '' }
+      if (verb === 'up') return { ok: false, code: 1, stdout: '', stderr: '拉镜像失败' }
+      return { ok: true, code: 0, stdout: '', stderr: '' }
+    }
+    await assert.rejects(
+      composeTakeOver(root, { compose: true }, runCompose),
+      error => error.message.includes('compose 起依赖失败') && error.message.includes('拉镜像失败'),
+    )
+    const upCall = calls.find(args => args[2] === 'up')
+    assert.deepEqual(upCall, ['-f', composeFile, 'up', '-d', 'db', 'redis'])
+    assert.deepEqual(calls.at(-1), ['-f', composeFile, 'stop', 'db', 'redis'])
+
+    calls.length = 0
+    const runComposeAllRunning = async args => {
+      calls.push(args)
+      const verb = args[2]
+      if (verb === 'config') return { ok: true, code: 0, stdout: 'db\nredis\ncache\n', stderr: '' }
+      if (verb === 'ps') return { ok: true, code: 0, stdout: 'db\nredis\ncache\n', stderr: '' }
+      return { ok: true, code: 0, stdout: '', stderr: '' }
+    }
+    const taken = await composeTakeOver(root, { compose: true }, runComposeAllRunning)
+    assert.equal(taken.startedByRun, false)
+    assert.deepEqual(taken.startedServices, [])
+    assert.equal(calls.some(args => args[2] === 'up'), false)
+    assert.equal(calls.some(args => args[2] === 'stop'), false)
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('undoComposeTakeOver：不是本轮起的不动；stop 失败也不抛', async () => {
+  let calls = 0
+  const runCompose = async () => { calls += 1; return { ok: false, code: 1, stdout: '', stderr: '炸' } }
+  await undoComposeTakeOver({ file: 'D:/x/compose.yaml', startedByRun: false, startedServices: ['db'] }, runCompose)
+  await undoComposeTakeOver(null, runCompose)
+  assert.equal(calls, 0)
+  await undoComposeTakeOver({ file: 'D:/x/compose.yaml', startedByRun: true, startedServices: ['db'] }, runCompose)
+  assert.equal(calls, 1)
+})
+
+test('cleanupProject（Python 通道）：stop 成功算干净；停不掉与 compose 不可用都是残留', async () => {
+  const dir = makePythonSuite()
+  try {
+    const suiteDir = path.join(dir, 'testing')
+    const runDir = path.join(suiteDir, '.e2e-runtime', 'orchestrator', '20261215-030000')
+    fs.mkdirSync(runDir, { recursive: true })
+    const composeFile = path.join(dir, 'compose.yaml')
+    fs.writeFileSync(path.join(runDir, 'run.json'), JSON.stringify({
+      runId: '20261215-030000',
+      pid: 999_999_999,   // 不存在的进程号 → 已结束
+      startedAt: new Date(Date.now() - 60_000).toISOString(),
+      finishedAt: null,
+      channel: 'python',
+      compose: { file: composeFile, startedByRun: true, startedServices: ['db', 'redis'] },
+      logFile: path.join(runDir, 'output.log'),
+      cwd: suiteDir,
+    }))
+    fs.writeFileSync(path.join(runDir, 'output.log'), '[run_all] 退出码：0\n')
+    const cleaned = await cleanupProject(dir, { runCompose: async () => ({ ok: true, code: 0, stdout: '', stderr: '' }) })
+    assert.equal(cleaned.downExitCode, 0)
+    assert.equal(cleaned.empty, true)
+    assert.deepEqual(cleaned.composeStopped, ['db', 'redis'])
+    assert.deepEqual(cleaned.notes, [])
+    const cleanedBad = await cleanupProject(dir, { runCompose: async () => ({ ok: false, code: 1, stdout: '', stderr: 'stop 失败' }) })
+    assert.equal(cleanedBad.empty, false)
+    assert.deepEqual(cleanedBad.composeStopped, [])
+    assert.ok(cleanedBad.notes.some(note => note.includes('compose stop 失败')))
+    const noCompose = await cleanupProject(dir, { runCompose: null })
+    assert.equal(noCompose.empty, false)
+    assert.ok(noCompose.notes.some(note => note.includes('compose 命令不可用')))
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 })
 
 // ---- Python 骨架单测（skeleton-python.test.py）的包装：python 不可用时跳过 ----

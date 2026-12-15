@@ -35,7 +35,8 @@ def _handle_forced_password_change(page, old_pwd):
     """首次登录强制改密弹窗（ThirdNet 模板：种子账号第一次登录必现——标题「首次登录请修改密码」，
     不可关闭，不改密就一直停在登录页）。弹窗出现就改密；不出现（账号已激活）则什么都不做。
     新密码取 cfg.FIRST_LOGIN_NEW_PWD（须满足项目密码策略且不与旧密码相同），并回写 cfg.ADMIN_PWD，
-    让同一轮里的后续登录用新密码。"""
+    让同一轮里的后续登录用新密码。FIRST_LOGIN_NEW_PWD 留空表示不自动改密——此时弹窗出现会直接
+    抛 RuntimeError（不拿空密码去提交，那会把密码真的改空）。"""
     dialog = page.get_by_role("dialog")
     confirm = dialog.get_by_role("button", name=S.BTN_CHANGE_PWD_OK)   # {{ADAPT}} 按真实文案
     try:
@@ -43,6 +44,12 @@ def _handle_forced_password_change(page, old_pwd):
     except AssertionError:
         return                                          # 没有强制改密弹窗
     new_pwd = cfg.FIRST_LOGIN_NEW_PWD
+    if not new_pwd:
+        raise RuntimeError(
+            "检测到首次登录强制改密弹窗，但 FIRST_LOGIN_NEW_PWD 为空（留空表示不自动改密）。"
+            "用 E2E_FIRST_LOGIN_NEW_PWD 提供一个满足项目密码策略且不与旧密码相同的新密码，"
+            "或改用已激活的账号（保证 ADMIN_USER 不是首次登录的种子账号）。"
+        )
     dialog.get_by_label(S.LBL_OLD_PWD).fill(old_pwd)            # {{ADAPT}} 按真实 label
     dialog.get_by_label(S.LBL_NEW_PWD).fill(new_pwd)            # {{ADAPT}} 按真实 label
     dialog.get_by_label(S.LBL_CONFIRM_PWD).fill(new_pwd)        # {{ADAPT}} 按真实 label

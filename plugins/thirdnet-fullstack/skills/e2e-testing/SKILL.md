@@ -10,7 +10,7 @@ description: >
   交付用测试文档（thirdnet-doc-generator）、一次性页面可用性检查（webapp-testing）、单元 / 组件测试。
 license: MIT
 metadata:
-  version: "1.1.1"
+  version: "1.1.2"
   author: thirdnet
 ---
 
@@ -121,7 +121,8 @@ node ${CLAUDE_PLUGIN_ROOT}/skills/e2e-testing/scripts/e2e-orchestrator.mjs detec
   文件已存在时拒绝，`--force` 先备份再只覆盖给定的键。**不替用户编凭据**，凭据来自用户、只能测试专用——
   命令行传入的密码会留在会话记录里，向用户要凭据时说明这一点。
 - **Python 通道**：被测系统要可达——用户自己起、compose 接管（`start --compose`）或现成环境都行；
-  账密在阶段 2 生成时填进 `config.py` 或 `--env KEY=VALUE` 传给本轮。
+  账密在阶段 2 生成时填进 `config.py` 或 `--env KEY=VALUE` 传给本轮。带 `--compose` 时接管在套件
+  起跑之前完成：起依赖失败直接报错，不留轮次目录、不留已在跑的套件进程，按提示处理后重跑即可。
 - **微信运行时的一次性准备**（下载安装 → 扫码登录 → 开服务端口）与各状态的引导话术见 `references/wechat-devtools.md`。
 
 ### 阶段 2——补用例（本次有功能改动才做；Python 首次生成也在这层）
@@ -176,7 +177,8 @@ node $ORCH cleanup <项目根>                     # TS：关环境确认无残�
 `report` 产出**结果附录**（只陈述结果 + 自动风险分级；Python 通道「按项目」变「按阶段」，未执行按模块计）。
 在其基础上写正式报告 `report.md`（同目录）：结论（风险级别放第一屏）、范围与环境、覆盖与缺口、执行结果
 （含跳过项及原因）、被动发现、风险分级与阻断结论，有修复轮次再加修复过程——写法与四级风险判定见
-`references/report-format.md`。`cleanup` 在 `report` 之后做；清理不干净退出码 1，按 `notes` 处理并写进报告。
+`references/report-format.md`。`cleanup` 在 `report` 之后做；清理不干净退出码 1，按 `notes` 处理并写进报告
+（Python 通道本轮起的 compose 服务没停成——stop 失败或 compose 不可用——也是 1，原因在 `notes` 里）。
 
 ### 阶段 5——修复闭环
 
@@ -192,7 +194,7 @@ node $ORCH cleanup <项目根>                     # TS：关环境确认无残�
 | `deploy <项目根> [--mp-runtime]` | 一键部署：同步转调底座（起环境 + 测试数据 + 在开发者工具打开小程序），不跑用例，环境保持运行，卡片原样转出 | 0 成功；2 用法或前置不满足（老底座、未安装）；其余为底座退出码 |
 | `status / wait` | 查一轮状态 / 阻塞到结束 | 3 在跑；0 / 1 已结束；2 出错 |
 | `report <项目根> [--run-id]` | 由结果生成结果附录 `results.md` | 0 全绿；1 非绿 |
-| `cleanup <项目根>` | TS 关环境并确认无残留；Python 停本轮接管的 compose 服务 | 0 干净；1 仍有残留 |
+| `cleanup <项目根>` | TS 关环境并确认无残留；Python 停本轮接管的 compose 服务 | 0 干净；1 仍有残留（含本轮起的 compose 服务没停成，notes 说明原因） |
 | `env external <项目根> …` | 写入外部模式凭据（密码打码、`--force` 备份合并） | 0；2 校验或前置不满足 |
 
 产物都在 `<套件目录>/.e2e-runtime/orchestrator/<runId>/` 下（已被忽略）：`run.json`、`output.log`、

@@ -55,7 +55,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-export const VERSION = '0.3.0'
+export const VERSION = '0.3.1'
 
 /** 底座的固定测试端口（契约默认值；e2e.local.env 里的 E2E_*_PORT 会覆盖） */
 const DEFAULT_PORTS = { backend: 5100, web: 3100, minigram: 5273, pg: 55432, redis: 56379 }
@@ -92,7 +92,7 @@ const USAGE = [
   '  node e2e-orchestrator.mjs report  <项目根> [--run-id ID]',
   '  node e2e-orchestrator.mjs cleanup <项目根>',
   '  node e2e-orchestrator.mjs env     <项目根> external --pg-host 主机 --redis-host 主机 [--pg-port N] [--pg-user 用户] [--pg-password 密码]',
-  '                                    [--redis-port N] [--redis-password 密码] [--redis-db N] [--force]   写入外部模式的 e2e.local.env',
+  '                                    [--redis-port N] [--redis-password 密码] [--redis-db N] [--pg-db thirdnet_e2e] [--force]   写入外部模式的 e2e.local.env',
 ].join('\n')
 
 // ----------------------------------------------------------------------------
@@ -276,7 +276,7 @@ export function summarizePythonResults(findings, plan, { rootDir } = {}) {
   const stages = Array.isArray(plan?.stages) ? plan.stages : []
   const toPosix = value => String(value).split(path.sep).join('/')
   const relative = value => {
-    if (!rootDir || path.isAbsolute(value)) return toPosix(value)
+    if (!rootDir || !path.isAbsolute(value)) return toPosix(value)
     const inside = path.relative(rootDir, value)
     return inside && !inside.startsWith('..') ? toPosix(inside) : toPosix(value)
   }
@@ -449,7 +449,8 @@ export function renderResultsMarkdown({ run, output, results, risk, meta, channe
       : '未执行（没有运行记录）：多半是依赖项目有失败导致整个项目没跑，或同文件 serial 组里前序用例失败')
     lines.push(`| ${cell(item.id ?? '-')} | ${cell(item.title)} | ${cell(item.project)} | ${cell(note)} |`)
   }
-  if (summary.didNotRun > notRun) {
+  // 「JSON 报告里没有对应条目」是 Playwright 报告（TS 通道）的形态；Python 通道未执行已按模块逐条列出
+  if (channel !== 'python' && summary.didNotRun > notRun) {
     lines.push(`| - | 另有 ${summary.didNotRun - notRun} 条未执行（JSON 报告里没有对应条目） | | Playwright 汇总为 did not run |`)
   }
   for (const module of results.notRunModules ?? []) {
@@ -1120,12 +1121,16 @@ export function buildExternalValues(options = {}) {
   put('E2E_REDIS_PORT', options.redisPort)
   put('E2E_REDIS_PASSWORD', options.redisPassword)
   values.E2E_PG_DB = options.pgDb ?? 'thirdnet_e2e'
+  // 库名红线与 externalModeProblem 同一条：写入前就拦，别让用户被自己刚写的配置挡在 detect 上
+  if (values.E2E_PG_DB !== 'thirdnet_e2e') {
+    throw new Error(`--pg-db 要是 thirdnet_e2e（测试库固定为这个库名），收到的是「${values.E2E_PG_DB}」。配置成别的库会被底座的防呆红线拒绝启动。`)
+  }
   values.E2E_REDIS_DB = options.redisDb ?? '0'
-  for (const [key, max] of [['E2E_PG_PORT', 65535], ['E2E_REDIS_PORT', 65535], ['E2E_REDIS_DB', 15]]) {
+  for (const [key, min, max] of [['E2E_PG_PORT', 1, 65535], ['E2E_REDIS_PORT', 1, 65535], ['E2E_REDIS_DB', 0, 15]]) {
     if (values[key] === undefined || values[key] === '') continue
     const value = Number(values[key])
-    if (!Number.isInteger(value) || value < 0 || value > max) {
-      throw new Error(`${key} 要是 0–${max} 的整数，收到的是「${values[key]}」。`)
+    if (!Number.isInteger(value) || value < min || value > max) {
+      throw new Error(`${key} 要是 ${min}–${max} 的整数，收到的是「${values[key]}」。`)
     }
   }
   const masked = {}
@@ -1640,13 +1645,15 @@ async function resolveComposeRun() {
  * Python 通道的 compose 接管（environment.md 的确认三点由技能在带 --compose 前问过）：
  * 目标服务已在跑的不接管（是用户自己的实例，结束时不 stop）；只起没在跑的，cleanup 只 stop 本轮起的——
  * 永不 down、永不 -v（down 会删掉该项目下用户自己的容器与网络）。
+ * runCompose 可注入（单测）；缺省现场探测。up 失败时把这一把起的服务 stop 回去再抛——
+ * 不停的话，下一轮 --compose 会把它们当成「用户自己在跑的实例」，cleanup 也永远停不到。
  */
-async function composeTakeOver(root, options) {
+export async function composeTakeOver(root, options, runCompose) {
   const composeFile = findComposeFile(root)
   if (!composeFile) {
     throw new Error('--compose 需要项目根下有 compose 文件（compose.yaml / compose.yml / docker-compose.yaml / docker-compose.yml），没找到。自己起好依赖后去掉 --compose，或先写好 compose 文件。')
   }
-  const runCompose = await resolveComposeRun()
+  if (runCompose === undefined) runCompose = await resolveComposeRun()
   if (!runCompose) {
     throw new Error('--compose 需要 Docker Compose（docker compose 插件或独立版 docker-compose），都没探测到。装 Docker / Compose，或不带 --compose 自己起依赖。')
   }
@@ -1668,10 +1675,60 @@ async function composeTakeOver(root, options) {
   if (startedByRun) {
     const up = await runCompose(['-f', composeFile, 'up', '-d', ...startedServices], 600_000)
     if (!up.ok) {
-      throw new Error(`compose 起依赖失败（${up.stderr || up.stdout || 'up -d 失败'}）。首次可能要拉镜像：先手动执行拉镜像命令再重试，或按报错处理网络问题。`)
+      const undo = await runCompose(['-f', composeFile, 'stop', ...startedServices], 120_000)
+      const undoNote = undo.ok ? '' : `（回停也没停干净：${undo.stderr || undo.stdout || 'stop 失败'}，确认后手动 stop 这些服务。）`
+      throw new Error(`compose 起依赖失败（${up.stderr || up.stdout || 'up -d 失败'}）。首次可能要拉镜像：先手动执行拉镜像命令再重试，或按报错处理网络问题。${undoNote}`)
     }
   }
   return { file: composeFile, services: targets, startedByRun, startedServices }
+}
+
+/** 撤销一次 compose 接管：stop 本轮自己起的服务（永不 down、永不 -v）。只 best-effort——
+ * 它只被用在「本来就有一处更原始的错误要抛」的路径上，失败不能盖住那个错误。 */
+export async function undoComposeTakeOver(compose, runCompose) {
+  if (!compose?.startedByRun) return
+  if (runCompose === undefined) runCompose = await resolveComposeRun()
+  if (!runCompose) return
+  try {
+    await runCompose(['-f', compose.file, 'stop', ...(compose.startedServices ?? [])], 120_000)
+  } catch {
+    // 吞掉：调用方马上要抛的是更原始的错误
+  }
+}
+
+/**
+ * Python 通道 start 的准备阶段（解释器、透传环境变量、compose 接管）：不起进程、不建目录。
+ * 接管（compose up -d）完成在这里——失败直接抛，套件还没起跑、轮次目录还没建；
+ * runCompose 可注入（单测），缺省现场探测 compose 命令。
+ */
+export async function preparePythonRun(info, options, hints, runCompose) {
+  const { suiteDir, python } = info
+  const interpreter = await resolvePythonInterpreter(suiteDir, options.python)
+  if (!interpreter) {
+    throw new Error('没找到可用的 Python 解释器（试过 testing/.venv、python、python3、py -3）。装 Python 或用 --python 指定解释器路径。')
+  }
+  const envOverrides = { E2E_MODE: '3' }
+  if (options.stage != null) envOverrides.E2E_START = String(options.stage)
+  if (options.only) envOverrides.E2E_ONLY = options.only
+  for (const pair of options.env) {
+    const equals = pair.indexOf('=')
+    if (equals <= 0) {
+      throw new Error(`--env 要 KEY=VALUE 形式，收到「${pair}」。`)
+    }
+    envOverrides[pair.slice(0, equals)] = pair.slice(equals + 1)
+  }
+  // Windows 下 Python 的 stdout 重定向到文件时默认走本地代码页（GBK），退出码行会被 UTF-8 读取打碎——
+  // 强制子进程用 UTF-8 输出（[run_all] 退出码行、findings/plan 都靠它）
+  const childEnv = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1', ...envOverrides }
+  const args = [...interpreter.args, python.runAll, ...options.passthrough]
+  let compose = null
+  if (options.compose) {
+    compose = await composeTakeOver(info.root, options, runCompose)
+    hints.push(compose.startedByRun
+      ? `已用项目 compose 起依赖（${compose.startedServices.join('、')}）；cleanup 时会 stop 这些服务（不 down、不删数据卷）。`
+      : `compose 目标服务已在跑（${compose.services.join('、')}），不是本轮起的：结束时不 stop。`)
+  }
+  return { interpreter, childEnv, args, envKeys: Object.keys(envOverrides), compose }
 }
 
 /** 选项按通道校验：两边的子集写法不同，给错了立刻说清（不能静默跑成全量）。
@@ -1723,15 +1780,22 @@ export function validateOptionsForChannel(channel, options, info) {
   }
 }
 
-/** 后台起一轮：派生进程、输出重定向到文件、登记 run.json，立即返回 */
-export async function startRun(projectRoot, options) {
+/** 后台起一轮：派生进程、输出重定向到文件、登记 run.json，立即返回。
+ * deps 可注入（单测）：check 换掉 detect 预检，spawnImpl / runCompose 换掉真进程与 compose 命令。 */
+export async function startRun(projectRoot, options, deps = {}) {
+  const { check = checkBeforeStart, spawnImpl = spawn } = deps
   const info = inspectProject(projectRoot)
   validateOptionsForChannel(info.channel, options)
-  const { hints, detected } = await checkBeforeStart(projectRoot, options)
+  const { hints, detected } = await check(projectRoot, options)
   // --mp-runtime 的四条校验要探测结果（底座能力、开发者工具状态），detect 之后补做；
   // 不做完整探测（那会启动开发者工具）——登录与端口由底座 up 的预检负责
   validateOptionsForChannel(info.channel, options, detected)
-  const { paths, channel, suiteDir, python } = info
+  const { paths, channel, suiteDir } = info
+  // 准备阶段（解释器、环境变量、compose 接管）先于落地——这一步失败时还没有轮次目录，
+  // 更没有已在跑的套件进程，报错文案里的「去掉 --compose 重试」才是真的成立
+  const prepared = channel === 'python'
+    ? await preparePythonRun(info, options, hints, deps.runCompose)
+    : null
   const runId = stamp()
   const runDir = path.join(paths.runsDir, runId)
   fs.mkdirSync(runDir, { recursive: true })
@@ -1739,76 +1803,60 @@ export async function startRun(projectRoot, options) {
   const output = fs.openSync(logFile, 'a')
   let child
   let run
-  if (channel === 'ts') {
-    const args = buildBaseArgs(options)
-    child = spawn(process.execPath, [paths.entry, 'run-isolated', ...args], {
-      cwd: paths.e2eDir,
-      detached: true,
-      stdio: ['ignore', output, output],
-      windowsHide: true,
-    })
-    run = {
-      runId,
-      pid: child.pid,
-      startedAt: new Date().toISOString(),
-      finishedAt: null,
-      channel: 'ts',
-      args,
-      logFile,
-      cwd: paths.e2eDir,
-    }
-  } else {
-    const interpreter = await resolvePythonInterpreter(suiteDir, options.python)
-    if (!interpreter) {
-      fs.closeSync(output)
-      throw new Error('没找到可用的 Python 解释器（试过 testing/.venv、python、python3、py -3）。装 Python 或用 --python 指定解释器路径。')
-    }
-    const envOverrides = { E2E_MODE: '3' }
-    if (options.stage != null) envOverrides.E2E_START = String(options.stage)
-    if (options.only) envOverrides.E2E_ONLY = options.only
-    for (const pair of options.env) {
-      const equals = pair.indexOf('=')
-      if (equals <= 0) {
-        fs.closeSync(output)
-        throw new Error(`--env 要 KEY=VALUE 形式，收到「${pair}」。`)
+  try {
+    if (channel === 'ts') {
+      const args = buildBaseArgs(options)
+      child = spawnImpl(process.execPath, [paths.entry, 'run-isolated', ...args], {
+        cwd: paths.e2eDir,
+        detached: true,
+        stdio: ['ignore', output, output],
+        windowsHide: true,
+      })
+      run = {
+        runId,
+        pid: child.pid,
+        startedAt: new Date().toISOString(),
+        finishedAt: null,
+        channel: 'ts',
+        args,
+        logFile,
+        cwd: paths.e2eDir,
       }
-      envOverrides[pair.slice(0, equals)] = pair.slice(equals + 1)
+    } else {
+      const { interpreter, childEnv, args, envKeys, compose } = prepared
+      child = spawnImpl(interpreter.command, args, {
+        cwd: suiteDir,
+        detached: true,
+        stdio: ['ignore', output, output],
+        windowsHide: true,
+        env: childEnv,
+      })
+      run = {
+        runId,
+        pid: child.pid,
+        startedAt: new Date().toISOString(),
+        finishedAt: null,
+        channel: 'python',
+        interpreter: `${interpreter.command} ${interpreter.args.join(' ')}`.trim(),
+        compose,
+        envKeys,
+        args: [
+          ...(options.stage != null ? [`--stage ${options.stage}`] : []),
+          ...(options.only ? [`--only ${options.only}`] : []),
+          ...(options.compose ? ['--compose'] : []),
+          ...options.passthrough,
+        ],
+        logFile,
+        cwd: suiteDir,
+      }
     }
-    // Windows 下 Python 的 stdout 重定向到文件时默认走本地代码页（GBK），退出码行会被 UTF-8 读取打碎——
-    // 强制子进程用 UTF-8 输出（[run_all] 退出码行、findings/plan 都靠它）
-    const childEnv = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1', ...envOverrides }
-    const args = [...interpreter.args, python.runAll, ...options.passthrough]
-    child = spawn(interpreter.command, args, {
-      cwd: suiteDir,
-      detached: true,
-      stdio: ['ignore', output, output],
-      windowsHide: true,
-      env: childEnv,
-    })
-    run = {
-      runId,
-      pid: child.pid,
-      startedAt: new Date().toISOString(),
-      finishedAt: null,
-      channel: 'python',
-      interpreter: `${interpreter.command} ${interpreter.args.join(' ')}`.trim(),
-      compose: null,
-      envKeys: Object.keys(envOverrides),
-      args: [
-        ...(options.stage != null ? [`--stage ${options.stage}`] : []),
-        ...(options.only ? [`--only ${options.only}`] : []),
-        ...(options.compose ? ['--compose'] : []),
-        ...options.passthrough,
-      ],
-      logFile,
-      cwd: suiteDir,
-    }
-    if (options.compose) {
-      run.compose = await composeTakeOver(info.root, options)
-      hints.push(run.compose.startedByRun
-        ? `已用项目 compose 起依赖（${run.compose.startedServices.join('、')}）；cleanup 时会 stop 这些服务（不 down、不删数据卷）。`
-        : `compose 目标服务已在跑（${run.compose.services.join('、')}），不是本轮起的：结束时不 stop。`)
-    }
+  } catch (error) {
+    // 落地失败：run.json 还没写——关日志、拆掉刚建的轮次目录、回停本轮接管的服务，再原样抛出。
+    // 不回滚的话这轮就成了 cleanup 找不到的孤儿进程（listRuns 只认带 run.json 的目录）。
+    fs.closeSync(output)
+    fs.rmSync(runDir, { recursive: true, force: true })
+    if (prepared?.compose) await undoComposeTakeOver(prepared.compose, deps.runCompose)
+    throw error
   }
   fs.writeFileSync(path.join(runDir, 'run.json'), `${JSON.stringify(run, null, 2)}\n`)
   child.unref()
@@ -2005,7 +2053,7 @@ export function nextStepOf(status) {
   return text
 }
 
-export async function cleanupProject(projectRoot) {
+export async function cleanupProject(projectRoot, { runCompose } = {}) {
   const info = inspectProject(projectRoot)
   const { paths } = info
   if (info.channel === 'python') {
@@ -2014,14 +2062,20 @@ export async function cleanupProject(projectRoot) {
     const notes = []
     const latest = listRuns(paths.runsDir).at(-1)
     let composeStopped = []
+    let stopFailed = false
     if (latest?.compose?.startedByRun && latest.compose.file) {
-      const runCompose = await resolveComposeRun()
+      if (runCompose === undefined) runCompose = await resolveComposeRun()
       if (!runCompose) {
+        stopFailed = true
         notes.push('compose 命令不可用，没法停本轮起的依赖服务；确认后手动 stop（不要 down）。')
       } else {
         const stop = await runCompose(['-f', latest.compose.file, 'stop', ...(latest.compose.startedServices ?? [])], 120_000)
-        if (!stop.ok) notes.push(`compose stop 失败（${stop.stderr || stop.stdout || '未知错误'}）：确认这些服务是否需要手动停。`)
-        else composeStopped = latest.compose.startedServices ?? []
+        if (!stop.ok) {
+          stopFailed = true
+          notes.push(`compose stop 失败（${stop.stderr || stop.stdout || '未知错误'}）：确认这些服务是否需要手动停。`)
+        } else {
+          composeStopped = latest.compose.startedServices ?? []
+        }
       }
     }
     const leftovers = await findLeftovers(paths, { channel: 'python' })
@@ -2031,7 +2085,8 @@ export async function cleanupProject(projectRoot) {
       composeStopped,
       leftovers,
       notes,
-      empty: leftovers.empty && composeStopped.length === 0,
+      // 停不掉本轮起的服务也算没清干净（退出码 1，notes 里有原因）；停成功不算残留
+      empty: leftovers.empty && !stopFailed,
     }
   }
   if (!info.entryExists) {

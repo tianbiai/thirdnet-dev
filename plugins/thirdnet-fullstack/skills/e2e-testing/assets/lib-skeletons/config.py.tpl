@@ -24,7 +24,8 @@ ADMIN_USER = os.getenv("E2E_ADMIN_USER", "admin")
 ADMIN_PWD = os.getenv("E2E_ADMIN_PWD", "admin@2026")
 # ThirdNet 模板的种子账号首次登录强制改密：用种子账号做活校准前要先走完首登改密
 # （web_login._handle_forced_password_change 会处理），或直接改用已激活的账号。
-# 留空表示不自动改密——那就要保证 ADMIN_USER 不是首次登录的种子账号。
+# 留空表示不自动改密——那就要保证 ADMIN_USER 不是首次登录的种子账号；
+# 种子账号首登弹出改密窗而这里留空时，套件会报错提醒（不会拿空密码去提交）。
 FIRST_LOGIN_NEW_PWD = os.getenv("E2E_FIRST_LOGIN_NEW_PWD", "")
 
 # {{ADAPT}} 测试角色账号 —— 账密同样取自阶段 0 用户回答；密码须满足项目策略。

@@ -1,5 +1,35 @@
 # Changelog
 
+## 3.7.2 - 2026-12-15
+
+**e2e-testing 修复**——评审 3.3.0 → 3.7.1 引入的内容后，修掉 Python 通道 `--compose` 的两处实质缺陷（3.6.0 并入时未真跑验证的路径，上游 CHANGELOG 3.6.0「未验证」自认）、编排器三处一行级修正与 Python 骨架两处，共 7 项。TS 通道与两条通道的默认路径不受影响。
+
+### Fixed
+
+- **`start --compose` 起跑顺序与失败回滚**（编排器）：原先先 `spawn` 套件进程（detached），再 `compose up -d` 起依赖，最后才写 `run.json`，且全程无兜底——接管失败（无 compose 文件 / 无 compose 命令 / 读不出服务清单 / 无服务 / up 失败）时套件已在后台跑，却没有 `run.json`：`cleanup` / `findLeftovers` 靠 `listRuns` 读 `run.json` 定位轮次，这个进程成了清不掉的孤儿；依赖没就绪套件就开跑，首批用例的连接失败会被记成产品缺陷。现改为「准备先于落地」：解释器、环境变量、compose 接管全部完成在建轮次目录 / 开日志 / `spawn` 之前（新导出 `preparePythonRun`）；落地阶段 `spawn` 失败也会关日志 fd、拆掉刚建的轮次目录并回停本轮接管的服务（新导出 `undoComposeTakeOver`）再原样抛错。`composeTakeOver` 的 `up -d` 失败时同样先把这一把起的服务 `stop` 回去再抛——不停的话，下一轮 `--compose` 会把它们当成「用户自己在跑的实例」，`cleanup` 永远停不到。依赖就绪判据不变（`up -d` 返回即视为就绪，套件靠 `BACKEND_HEALTH` 探活）。`composeTakeOver` / `cleanupProject` 的 compose 执行器与 `startRun` 的预检 / spawn 均可注入，单测全程不起真进程。
+- **`cleanup` 退出码语义**（编排器，Python 通道）：原先 `empty = leftovers.empty && composeStopped.length === 0`，而 `composeStopped` 只在 stop 成功时才赋值——stop 成功反而退出码 1，stop 失败 / compose 不可用反而退出码 0，与 SKILL.md「0 干净；1 仍有残留」两个方向都相反。现改为显式 `stopFailed` 标记：停成功 → 干净（0）；停不掉 → 1（`notes` 里已有原因）；`composeStopped` 仍是信息字段。
+- **报告相对路径**（编排器）：`summarizePythonResults` 的 `relative()` 条件少了取反（`path.isAbsolute` 应为 `!path.isAbsolute`），Python 通道失败明细的「出错处」一直是绝对路径（TS 通道是相对的），单测还把这个行为断言死了；取反后与 TS 版一致——套件内的 traceback 帧转成相对路径，套件外仍保留绝对路径。
+- **Python 通道报告不再出现 Playwright 说法**（编排器）：`renderResultsMarkdown` 的「另有 N 条未执行 | Playwright 汇总为 did not run」行只属于 TS 通道的 JSON 报告形态；Python 通道 `results.skipped` 恒为空而 `summary.didNotRun` 按模块计，该行在有模块未跑时必然出现且与紧随其后的模块清单重复计数。该行现限定 TS 通道。
+- **`env external` 写入校验与 detect 对齐**（编排器）：端口判据从 `0–65535` 收紧为 `1–65535`（与 `externalModeProblem` 同线，0 放行会被 detect 阻断）；`--pg-db` 不是 `thirdnet_e2e` 时写入前就拦（原先照写任意库名，下一次 `detect` 必然列为阻断项，用户被自己刚写的配置挡住）；`USAGE` 补 `--pg-db`。
+- **失败现场截图不再同名覆盖**（Python 骨架 `harness.py`）：失败时对最近两个页面各截一张，原先两页都写 `fail_<编号>.png`——前一张被后一张覆盖，`artifacts` 出现两条相同路径、`results.md` 现场列重复；多页时文件名带序号（`fail_<编号>_1.png` / `_2.png`），单页保持 `fail_<编号>.png` 不变。
+- **首登强制改密的空密码保护**（Python 骨架 `web_login.py.tpl`）：弹窗出现而 `FIRST_LOGIN_NEW_PWD` 为空时（`config.py` 注释写「留空表示不自动改密」，默认值恰是空串），原先会拿空串填三个密码框、点确定、再把 `ADMIN_PWD` 改空——本轮后续登录全部失败；现在直接抛 RuntimeError 并指引配 `E2E_FIRST_LOGIN_NEW_PWD` 或改用已激活账号，不再提交空密码。`config.py.tpl` 注释同步该行为。
+
+### 测试
+
+- `node --test plugins/thirdnet-fullstack/skills/e2e-testing/scripts/e2e-orchestrator.test.mjs`：60 → 65 通过（startRun 注入假 spawn / 假 compose 的全路径：无 compose 文件在起跑前拒绝、落地失败回滚并 stop 本轮起的服务、composeTakeOver 只 up 没在跑的与 up 失败回停、undoComposeTakeOver 语义、cleanupProject 三态退出语义；另有相对路径、did not run 行限定与 env external 校验的断言更新）。
+- `python plugins/thirdnet-fullstack/skills/e2e-testing/scripts/skeleton-python.test.py`：4 → 6 通过（新增失败截图命名、首登改密三态，进程内注入假 playwright；py_compile 从点名单 6 个扩为按目录枚举两个骨架目录的全部骨架，现 14 个）。
+- `node scripts/check-layout.mjs` 全绿；`node --test scripts/check-layout.test.mjs` 28 通过；`node --test plugins/thirdnet-fullstack/hooks/skill-gate.test.mjs` 60 通过（不受本版影响，复跑确认）。
+
+### 未验证
+
+- Python 通道 `--compose` 接管真跑一轮（需要带 compose 与 `testing/` 的真实项目 + Docker）——沿用 3.6.0 以来的未验证口径；本版把起跑顺序与回滚修对，接管与回滚全路径已由注入假 spawn / 假 compose 的单测覆盖。
+- 首登强制改密弹窗在真实 ThirdNet 后台上的行为（需要真实后台 + 种子账号首登）；多页截图场景需多角色 / 跨端会话实跑确认。
+
+### 版本同步
+
+- `plugin.json` / marketplace 条目 / 协调技能 frontmatter / 插件 README / 仓库根 `CLAUDE.md`：**3.7.2**；marketplace 顶层 `metadata.version`：0.101.0 → 0.102.0（插件 README 与根 README 的引用同步）。
+- 技能版本：`e2e-testing` 1.1.1 → 1.1.2（编排器 `VERSION` 0.3.0 → 0.3.1）。
+
 ## 3.7.1 - 2026-12-15
 
 **技能文档一致性修订**——全部是文档改动，编排器代码与单测不动。24 个技能全面排查后：修 2 处会让使用者出问题的契约冲突（详情接口类型、后端参考示例的类名）、6 处会让 `fullstack-review` 误判或让代理做错事的规则冲突、十余处措辞不一致，并把两份工作流里逐字重复的规则收进一份共享 reference。
