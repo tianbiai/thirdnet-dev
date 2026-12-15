@@ -1,9 +1,12 @@
 # 微信开发者工具——小程序用例的默认运行时
 
 小程序用例有两个运行时：微信开发者工具的模拟器（默认）与 H5。能力与检测都在测试底座（随 Admin 模板下发的
-`e2e/`），技能只探测与引导：`detect` 用底座的 `mp-doctor --quick --json` 只判断装没装（无副作用）；完整检测
-（会启动开发者工具主进程）由底座在 `start` / `deploy` 的预检里做，本技能不直接调。本文件是「怎么带人把开发者
-工具装好、怎么选运行时、一键部署后要说什么」的操作手册。
+`e2e/`），技能只探测与引导：`detect` 用底座的 `mp-doctor --quick --json` 做只读探测（不启动开发者工具）；
+完整检测（会启动开发者工具主进程）由底座在 `start` / `deploy` 的预检里做，本技能不直接调。本文件是「怎么带人
+把开发者工具装好、怎么按状态引导、怎么选运行时、一键部署后要说什么」的操作手册。
+
+> 细分的开发者工具状态（`installed-cli-missing` / `port-closed` / `custom`）与 `E2E_MP_CLI_PATH` 需要 Admin
+> 模板 **0.0.74** 及以上（测试底座同步升级）。旧模板仍返回 `not-installed` / `installed` / `error`，照旧处理即可。
 
 ## 1. 为什么默认微信
 
@@ -14,57 +17,76 @@
 **什么时候允许 H5**：用户主动提出或确认用 H5 时（没装开发者工具时先问用户，用户确认后用 `--mp-runtime h5`）；
 本地配置指定 `h5` 也算（视作长期确认）。
 
-**不许悄悄降级**：运行时取 `auto`（默认）时，底座只在「没安装」这一种情况下退到 H5，并在输出**开头与结尾各
-打一行醒目提示**；已安装但没登录、没开服务端口则直接失败并引导，不退到 H5。技能这一侧不靠底座的这个退路：
-小程序工程默认跑微信运行时，没装开发者工具时 `start` 会先以退出码 2 拒绝，等用户确认才用 `--mp-runtime h5`。
-报告里必须如实写明本轮实际用的运行时（见 report-format.md「范围与环境」）；底座退过 H5 的轮次，报告要原样带上
-那两行提示。
+**不许悄悄降级**：运行时取 `auto`（默认）时，底座只在「真未安装（`not-installed`）」这一种情况下退到 H5，并
+在输出**开头与结尾各打一行醒目提示**；已安装但没初始化、没登录、服务端口不可用、探测异常则直接失败并引导，
+不退到 H5。技能这一侧不靠底座的这个退路：小程序工程默认跑微信运行时，只有真未安装时 `start` 会先以退出码 2
+拒绝，等用户确认才用 `--mp-runtime h5`。报告里必须如实写明本轮实际用的运行时（见 report-format.md「范围与
+环境」）；底座退过 H5 的轮次，报告要原样带上那两行提示。
 
 ## 2. 一次性准备三步
 
 | 步 | 做什么 | 说明 |
 |---|---|---|
 | 1 | 下载安装微信开发者工具 | 官方下载页：`https://developers.weixin.qq.com/miniprogram/dev/devtools/download.html`（稳定版即可） |
-| 2 | 打开工具，用微信扫码登录 | 登录态会过期；过期后底座预检报 `not-logged-in`，重新扫码即可 |
-| 3 | 设置 → 安全设置 → 开启「服务端口」 | 命令行自动化（`cli open` / `cli auto`）依赖这个端口；不开会报 `port-disabled` |
+| 2 | 打开工具，用微信扫码登录 | 首次打开会完成初始化并生成 CLI；登录态会过期，过期后底座预检报 `not-logged-in`，重新扫码即可 |
+| 3 | 设置 → 安全设置 → 开启「服务端口」 | 命令行自动化（`cli open` / `cli auto`）依赖这个端口；不开时完整检测报 `port-closed` |
 
-安装路径不是默认位置时（Windows 默认 `C:/Program Files (x86)/Tencent/微信web开发者工具/cli.bat`），让用户把
-cli 路径写进 `e2e/.e2e-runtime/e2e.local.env` 的 `E2E_WECHAT_DEVTOOLS_CLI`，然后重新 `detect`。
+**自定义安装路径**：通常不用配——`detect` 会依次看标准路径、Windows 卸载注册表项（`InstallLocation`，实测也
+可能要从 `DisplayIcon` / `UninstallString` 派生）和正在运行的开发者工具进程路径。仍找不到或需要强制指定时，把
+`cli.bat` 的完整路径写进 `e2e/.e2e-runtime/e2e.local.env` 的 `E2E_MP_CLI_PATH`（与 `E2E_MP_APPID` 同一个本地
+配置文件，已被 git 忽略、不入库；不要加引号），然后重新 `detect`。配置了有效路径后状态为 `custom`，跳过路径
+探测。旧键 `E2E_WECHAT_DEVTOOLS_CLI` 仅作兼容兜底，新配置请用 `E2E_MP_CLI_PATH`。
 
 ## 3. 状态 → 怎么引导
 
-`detect` 输出 `prerequisites.wechatDevtools.state`（来自底座 `mp-doctor --quick --json`）。各状态对用户说什么：
+`detect` 输出 `prerequisites.wechatDevtools`（`state` / `cliPath` / `cliPathHint` / `hint` / `downloadUrl`）。
+`quick` 档只读、零副作用：路径探测 + 读取开发者工具用户数据里的 CLI 服务端口状态并做一次 TCP 连接确认；不启动
+工具，也不执行 `cli islogin`。`port-closed` 表示「工具没打开或服务端口当前不可用」，不等于「设置里的开关一定
+关着」。
+
+**只有 `not-installed` 才给下载链接与「安装」选项**；`installed-cli-missing` / `port-closed` / `error` 一律
+走分步引导，不要按未安装处理，也不要建议重装。
 
 | state | 含义 | 怎么引导 |
 |---|---|---|
-| `not-installed` | 找不到 cli | 小程序工程默认跑微信运行时，不会悄悄退到 H5（`start` 会以退出码 2 拒绝，除非显式 `--mp-runtime h5` 或本地配置指定了 `h5`）。用 AskUserQuestion 先问用户：① 按「一次性准备三步」引导安装，装完重新 `detect` 再跑；② 这一轮改用 `--mp-runtime h5`（用户主动提出或确认后）。`detect` 的 `notes` 里已有同样的一条 |
-| `installed` | 装了（只判断到这一步） | 不用引导。登录与服务端口的状态要等底座在 `start` / `deploy` 的完整检测里确认，`detect` 不启动开发者工具去问 |
-| `not-logged-in` | cli 在，未登录（底座完整检测报出） | 请用户打开开发者工具、微信扫码登录，然后重新执行 |
-| `port-disabled` | cli 在，服务端口没开 | 设置 → 安全设置 → 开启「服务端口」，然后重新执行 |
-| `error` | cli 在但执行超时 / 输出认不出 | 请用户人工打开工具确认能不能用；确认没装就按 `not-installed` 那一行先问用户；必要时重装后重新 `detect` |
-| `ok` | 就绪 | 直接执行 |
+| `not-installed` | 标准路径、注册表卸载信息、运行进程都找不到有效安装 | 小程序工程默认跑微信运行时，不会悄悄退到 H5（`start` 会以退出码 2 拒绝，除非显式 `--mp-runtime h5` 或本地配置指定了 `h5`）。用 AskUserQuestion 先问用户：① 按「一次性准备三步」引导安装，装完重新 `detect` 再跑；② 这一轮改用 `--mp-runtime h5`（用户主动提出或确认后）。`downloadUrl` 与 `notes` 里已有同样的一条 |
+| `installed-cli-missing` | 找到工具目录/安装痕迹，但 `cli.bat` 缺失或尚未初始化（还没打开过工具） | 分步引导：① 打开微信开发者工具完成首次初始化并扫码登录；② 进入「设置 → 安全设置」开启「服务端口」；③ 重跑 `detect`。非默认路径可把 `cli.bat` 完整路径配到 `E2E_MP_CLI_PATH`。**不是未安装，无下载链接、不要重装** |
+| `port-closed` | CLI 可用且已初始化，但开发者工具服务端口当前不可用（工具未打开或服务端口未开启） | 分步引导：① 打开微信开发者工具；② 进入「设置 → 安全设置」开启「服务端口」；③ 重跑 `detect`。**不是未安装，无下载链接、不要重装**。`start` 的完整检测会再确认一次 |
+| `installed` | CLI 可用、已初始化、工具进程在运行且服务端口可连接 | 不用引导。登录与服务端口的最终状态由底座在 `start` / `deploy` 的完整检测里确认 |
+| `custom` | `E2E_MP_CLI_PATH` 指定了有效 CLI，已跳过路径探测 | 说明正在使用该自定义路径；若启动失败再按步骤确认工具已打开、服务端口已开启并重跑 `detect` |
+| `not-logged-in` | CLI 在，未登录（底座完整检测报出） | 请用户打开开发者工具、微信扫码登录，然后重新执行 |
+| `ok` | 就绪（底座完整检测报出） | 直接执行 |
+| `error` | 真正不可判定：探测命令异常、输出认不出、配置路径不存在等 | 明确告知 **error ≠ 未安装**，多数是首次未启动初始化或 `E2E_MP_CLI_PATH` 配置有误：先打开工具完成初始化、核对配置后重跑 `detect`；**不要按未安装处理或重装** |
 
-`detect` 只会给出 `not-installed` / `installed` / `error` 三种（quick 档无副作用）；`not-logged-in` 与
-`port-disabled` 来自底座 `start` / `deploy` 预检的完整检测，原样出现在编排器输出里，照上表引导即可。
+`not-logged-in` 与 `ok` 来自底座 `start` / `deploy` 预检的完整检测，原样出现在编排器输出里，照上表引导即可。
+旧底座的 `port-disabled` 会被编排器归一化为 `port-closed`。
 
 ## 4. 引导流程（用户点名要在微信开发者工具里测，或要一键部署）
 
 ```
-detect →（state=not-installed）提示安装三步 → 用户说装好了
-      → 重新 detect 确认 state=installed
-      → 问用户：自动跑一轮，还是一键部署后人工测？
-          ├─ 自动跑：node $ORCH start <项目根> --mp-runtime wechat [--grep 编号] [--project=minigram]
-          │          然后 wait（放后台任务）→ report → cleanup，与常规一轮相同
-          └─ 一键部署：node $ORCH deploy <项目根>
-                     同步执行（要发布后端、构建小程序、打开开发者工具），照底座卡片回报
+detect → 按 state 分流
+  ├─ not-installed：提示安装三步（唯一给下载页/安装选项）→ 用户说装好了
+  │                → 重新 detect 确认 state=installed
+  ├─ installed-cli-missing / port-closed：给分步引导 → 用户处理后重新 detect
+  ├─ custom / installed：继续
+  └─ error：说明 error ≠ 未安装 → 先打开工具 / 核对 E2E_MP_CLI_PATH → 重新 detect
+→ 用户点名要微信测或一键部署时，问：自动跑一轮，还是一键部署后人工测？
+    ├─ 自动跑：node $ORCH start <项目根> --mp-runtime wechat [--grep 编号] [--project=minigram]
+    │          然后 wait（放后台任务）→ report → cleanup，与常规一轮相同
+    └─ 一键部署：node $ORCH deploy <项目根>
+               同步执行（要发布后端、构建小程序、打开开发者工具），照底座卡片回报
 ```
 
 命令都是编排器的 `$ORCH = ${CLAUDE_PLUGIN_ROOT}/skills/e2e-testing/scripts/e2e-orchestrator.mjs`。要点：
 
 - 不替用户启动开发者工具做完整探测；`detect` 之外的动作都等用户确认。
-- `start --mp-runtime wechat` 在没装时会以退出码 2 拒绝并附下载页；装了但没登录 / 没开端口时由底座预检拦下，
-  引导话术在底座输出里，原样转给用户。
-- **什么时候走这条流程**：用户点名要在微信开发者工具里测，或要一键部署小程序测试环境。普通一轮（小程序工程默认跑微信运行时）不走这条：没装开发者工具时按第 3 节先问用户（装工具，还是这一轮改用 `--mp-runtime h5`），装好就照常跑，不追问「自动跑还是一键部署」；由用户决定，不替用户降级。
+- 只有 `not-installed` 会触发编排器的未安装拦截（`start` 退出码 2）与「安装 / 改用 H5」二选一提问。
+  `installed-cli-missing` / `port-closed` / `error` 不按未安装处理，也不在编排器层拦；照上表分步引导后重跑
+  `detect`，或交给底座完整预检按其提示失败。用户明确要求也可以改用 `--mp-runtime h5`。
+- **什么时候走这条流程**：用户点名要在微信开发者工具里测，或要一键部署小程序测试环境。普通一轮（小程序工程
+  默认跑微信运行时）不走这条：只有 `not-installed` 按第 3 节先问用户（装工具，还是这一轮改用 `--mp-runtime
+  h5`）；其他状态按状态表分步引导即可，装好/就绪后照常跑，不追问「自动跑还是一键部署」；由用户决定，不替
+  用户降级。
 
 ## 5. 一键部署后要告诉用户的
 
@@ -84,10 +106,11 @@ detect →（state=not-installed）提示安装三步 → 用户说装好了
 
 ## 6. 耗时与并发预期
 
-- 微信运行时下小程序界面用例**串行**（模拟器同一时刻只能被一个用例占用），管理后台用例照常并行；
+- 微信运行时下小程序界面用例**串行**（模拟器同一时刻只能被一个用例占用），管理后台用例照常并行——编排器默认补的
+  `--workers=4` 调的是全局 worker 数，管不到小程序项目的单 worker；
 - 全量耗时会比 H5 明显长；`deploy` 是同步长命令（发布后端、构建小程序、打开工具都在前台走完），不要放进后台
   任务，也不要在它没退出前跑别的一轮；
-- 同一台机器同一时间仍然只跑一轮（铁律不变）。
+- 同一个套件目录同一时间仍然只跑一轮（铁律不变）。
 
 ## 7. 微信下失败现场怎么看
 

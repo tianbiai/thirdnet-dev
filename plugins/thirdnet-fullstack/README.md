@@ -4,14 +4,14 @@ ThirdNet 全栈 Admin 开发插件—— Claude Code 插件，为后端 .NET 10 
 
 是 ThirdNet 自有前后端开发技能的**唯一来源**：后端 .NET 微服务与 ThirdNet 前端工程规范收录于此，统一 `thirdnet-fullstack:` 命名空间；通用 Vue 规范与设计方向技能不内置，经插件市场引用 6 个外部技能（见下「外部技能（引用，6 个）」），安装本插件后需另行安装。
 
-- **版本**：3.7.3（目录清单 `thirdnet-plugins` v0.103.0）
+- **版本**：3.7.5（目录清单 `thirdnet-plugins` v0.105.0）
 - **许可**：MIT（仅指 ThirdNet 自有技能；外部技能沿用各自上游许可）
 
 ## 技术栈
 
 - **后端**：.NET 10 + PostgreSQL + EF Core；ThirdNet.Vibe 框架（自定义模板）；Redis 缓存 + JWT（国密 SM2）认证；仅允许 GET/POST 方法（网关限制）
 - **前端**：Vue 3 + Element Plus + Vite（Web 端）；uni-app 小程序模板（H5 + 微信小程序 mp-weixin 双端，`create-thirdnet-uniapp`）
-- **全栈协调**：前端先行、Admin CRUD 页面模式、前后端类型映射、RBAC 权限桥接、共享 API 约定同步；含 `backend-developer` / `frontend-developer` 两个子代理隔离重型阶段
+- **全栈协调**：前端先行、Admin CRUD 页面模式、前后端类型映射、RBAC 权限桥接、共享 API 约定同步；新增模块先冻结契约，再让页面开发与后端实现并行；含 `backend-developer` / `frontend-developer` 两个子代理隔离重型阶段
 
 ## 技能清单（24 个自有 + 6 个外部引用）
 
@@ -77,7 +77,7 @@ ThirdNet 全栈 Admin 开发插件—— Claude Code 插件，为后端 .NET 10 
 ### 测试（1 个）
 | 技能 | 用途 |
 |------|------|
-| `e2e-testing` | 统一 E2E 测试（两条通道，`detect` 自动识别）：ThirdNet 项目的 Admin 解决方案根带测试底座 `e2e/` 时编排——往 `e2e/business/` 补业务用例 → 起隔离环境 → 后台执行（先子集后全量）→ 报告与风险分级 → 修复闭环，只编排、不改底座；非 ThirdNet 项目——探索代码库生成纯 UI 驱动的 Playwright（Python）套件 `testing/`（多角色 + 数据范围 + 越权负向，不直连后端），迭代往里补用例。环境 Docker 优先，装不了改配外部测试组件。小程序用例的运行时可选、默认微信——含微信开发者工具的探测、安装引导与一键部署（`deploy`） |
+| `e2e-testing` | 统一 E2E 测试（两条通道，`detect` 自动识别）：ThirdNet 项目的 Admin 解决方案根带测试底座 `e2e/` 时编排——往 `e2e/business/` 补业务用例 → 起隔离环境 → 后台执行（先子集后全量，TS 轮次默认 4 个 worker）→ 报告与风险分级（附录带耗时构成）→ 修复闭环，只编排、不改底座；非 ThirdNet 项目——探索代码库生成纯 UI 驱动的 Playwright（Python）套件 `testing/`（多角色 + 数据范围 + 越权负向，不直连后端），迭代往里补用例。环境 Docker 优先，装不了改配外部测试组件。小程序用例的运行时可选、默认微信——含微信开发者工具的探测、安装引导与一键部署（`deploy`） |
 
 ### 文档交付（1 个）
 | 技能 | 用途 |

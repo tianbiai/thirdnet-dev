@@ -46,6 +46,7 @@ import {
   stripAnsi,
   summarizePythonResults,
   summarizeResults,
+  timingsOf,
   undoComposeTakeOver,
   validateOptionsForChannel,
   writeReport,
@@ -385,6 +386,53 @@ test('renderResultsMarkdown：环境表带出小程序运行时（meta.json 记�
   assert.ok(!renderResultsMarkdown({ ...base, meta: { ...meta, mpRuntime: 'h5' }, channel: 'python' }).includes('小程序运行时'))
 })
 
+test('timingsOf：按 JSON 报告的起止拆出整轮 / 起环境 / Playwright 运行段 / 收尾；缺值、负值、非数都记 null', () => {
+  const t0 = Date.parse('2026-12-13T13:08:27.752Z')
+  const run = { startedAt: new Date(t0).toISOString(), finishedAt: new Date(t0 + 84_700).toISOString() }
+  // 本机 12-13 那一轮的形状：起了 20 秒环境，Playwright 跑了 50 秒，收尾 14.7 秒
+  const stats = { startTime: new Date(t0 + 20_000).toISOString(), duration: 50_000 }
+  const nothing = { envSetupMs: null, playwrightMs: null, teardownMs: null, actualWorkers: null }
+  assert.deepEqual(timingsOf({ run, stats, actualWorkers: 4 }), { totalMs: 84_700, envSetupMs: 20_000, playwrightMs: 50_000, teardownMs: 14_700, actualWorkers: 4 })
+  // 没走到 Playwright 的一轮：只剩整轮
+  assert.deepEqual(timingsOf({ run }), { totalMs: 84_700, ...nothing })
+  // 还没结束、什么都没有：全空，不抛错
+  assert.deepEqual(timingsOf({ run: { startedAt: run.startedAt } }), { totalMs: null, ...nothing })
+  assert.deepEqual(timingsOf(), { totalMs: null, ...nothing })
+  // 报告早于这一轮开始、时长为负、worker 数不是正整数：算不出就是 null，不硬凑
+  assert.equal(timingsOf({ run, stats: { startTime: new Date(t0 - 1000).toISOString(), duration: 50_000 } }).envSetupMs, null)
+  assert.equal(timingsOf({ run, stats: { startTime: stats.startTime, duration: -1 } }).playwrightMs, null)
+  assert.equal(timingsOf({ run, stats, actualWorkers: 0 }).actualWorkers, null)
+  assert.equal(timingsOf({ run, stats, actualWorkers: '4' }).actualWorkers, null)
+})
+
+test('结果附录带耗时构成：TS 按报告拆四段并写实际 worker 数；没有报告 / Python 通道只有整轮', () => {
+  const base = {
+    output: { summary: { passed: 21, failed: 0, skipped: 0, flaky: 0, didNotRun: 0 }, envExitCode: 0 },
+    results: { projects: { admin: { passed: 21, failed: 0, skipped: 0, flaky: 0 } }, failures: [], skipped: [] },
+    risk: classifyRisk({}),
+  }
+  const t0 = Date.parse('2026-12-13T13:08:27.752Z')
+  const run = { runId: 'r', startedAt: new Date(t0).toISOString(), finishedAt: new Date(t0 + 84_700).toISOString(), args: ['--grep=ROLE-UI', '--project=admin', '--workers=4'] }
+  const stats = { startTime: new Date(t0 + 20_000).toISOString(), duration: 50_161.276 }
+  const withReport = { ...base.results, stats, actualWorkers: 4 }
+  const ts = renderResultsMarkdown({ ...base, run, results: withReport })
+  assert.ok(ts.includes('| 耗时构成 | 整轮 1 分 24.7 秒：起环境 20.0 秒 / Playwright 运行段 50.2 秒 / 收尾 14.5 秒 |'), ts.split('\n').find(line => line.includes('耗时构成')))
+  assert.ok(ts.includes('| 实际 worker 数 | 4 |'))
+  // 报告没有 config.metadata（旧报告器）：worker 数如实写没有，分段照拆
+  const noWorkers = renderResultsMarkdown({ ...base, run, results: { ...base.results, stats } })
+  assert.ok(noWorkers.includes('| 实际 worker 数 | （报告里没有） |'))
+  // 没有可用的 JSON 报告：只有整轮
+  const noReport = renderResultsMarkdown({ ...base, run, results: base.results })
+  assert.ok(noReport.includes('| 耗时构成 | 整轮 1 分 24.7 秒（没有可用的 JSON 报告，分不出耗时） |'))
+  assert.ok(!noReport.includes('实际 worker 数'))
+  // 起止时间也不是合法日期：整轮写 —，不抛错
+  assert.ok(renderResultsMarkdown({ ...base, run: { runId: 'x', startedAt: 's', args: [] }, results: base.results }).includes('| 耗时构成 | 整轮 —（没有可用的 JSON 报告，分不出耗时） |'))
+  // Python 套件不记录分段耗时：带了 stats 也只写整轮
+  const py = renderResultsMarkdown({ ...base, run, results: withReport, channel: 'python' })
+  assert.ok(py.includes('| 耗时构成 | 整轮 1 分 24.7 秒（Python 套件不记录分段耗时） |'))
+  assert.ok(!py.includes('实际 worker 数'))
+})
+
 const HOUR = 3_600_000
 
 /** 一个已经退出的子进程的进程号：拿来当「已经不在」的进程 */
@@ -517,6 +565,58 @@ test('collectStatus / writeReport：JSON 报告落在本轮起止之间才算这
     assert.equal(archived.htmlReport, null)
     const again = await writeReport(paths, run, archived)
     assert.ok(fs.readFileSync(again.reportFile, 'utf8').includes('| admin | 1 | 1 | 2 | 1 |'))
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('collectStatus / writeReport：耗时构成随状态带出——报告落在本轮起止之间才拆得开，附录与 report 的输出是同一份', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-orchestrator-test-'))
+  const paths = {
+    e2eDir: dir,
+    results: path.join(dir, 'test-results', 'results.json'),
+    htmlReport: path.join(dir, 'playwright-report', 'index.html'),
+    meta: path.join(dir, '.e2e-runtime', 'meta', 'meta.json'),
+    runsDir: path.join(dir, '.e2e-runtime', 'orchestrator'),
+  }
+  fs.mkdirSync(path.dirname(paths.results), { recursive: true })
+  fs.mkdirSync(path.dirname(paths.meta), { recursive: true })
+  const t0 = Date.now() - HOUR
+  const setMtime = (file, offsetMs) => {
+    const at = new Date(t0 + offsetMs)
+    fs.utimesSync(file, at, at)
+  }
+  // 本机 12-13 那一轮的形状：起环境 20 秒、Playwright 50 秒、收尾 14.7 秒
+  const stats = { startTime: new Date(t0 + 20_000).toISOString(), duration: 50_000 }
+  const logFile = path.join(dir, 'output.log')
+  const run = { runId: 'r1', pid: deadPid(), startedAt: new Date(t0).toISOString(), finishedAt: null, args: ['--grep=ROLE-UI', '--project=admin', '--workers=4'], logFile }
+  fs.mkdirSync(path.join(paths.runsDir, run.runId), { recursive: true })
+  try {
+    fs.writeFileSync(logFile, SAMPLE_LOG)
+    setMtime(logFile, 84_700)
+    fs.writeFileSync(paths.results, JSON.stringify({ ...SAMPLE_REPORT, stats, config: { metadata: { actualWorkers: 4 } } }))
+    setMtime(paths.results, 80_000)
+    fs.writeFileSync(paths.meta, JSON.stringify({ mode: 'project' }))
+    setMtime(paths.meta, 80_000)
+    const status = await collectStatus(paths, run)
+    assert.equal(status.stats.duration, 50_000)
+    assert.equal(status.actualWorkers, 4)
+    const { timings, reportFile } = await writeReport(paths, run, status)
+    assert.deepEqual(timings, { totalMs: 84_700, envSetupMs: 20_000, playwrightMs: 50_000, teardownMs: 14_700, actualWorkers: 4 })
+    assert.ok(fs.readFileSync(reportFile, 'utf8').includes('| 耗时构成 | 整轮 1 分 24.7 秒：起环境 20.0 秒 / Playwright 运行段 50.0 秒 / 收尾 14.7 秒 |'))
+
+    // 预检就失败的一轮（1 秒退出；results.json 是之后哪一轮留下的，本轮也没有副本）：拆不出分段，也不抛错
+    const earlyRun = { ...run, runId: 'r2', args: [], logFile: path.join(dir, 'output-early.log') }
+    fs.mkdirSync(path.join(paths.runsDir, earlyRun.runId), { recursive: true })
+    fs.writeFileSync(earlyRun.logFile, '[env:up] 失败：端口被占用')
+    setMtime(earlyRun.logFile, 1_000)
+    setMtime(paths.results, 30 * 60_000)
+    const earlyStatus = await collectStatus(paths, earlyRun)
+    assert.equal(earlyStatus.stats, null)
+    assert.equal(earlyStatus.actualWorkers, null)
+    const early = await writeReport(paths, earlyRun, earlyStatus)
+    assert.deepEqual(early.timings, { totalMs: 1_000, envSetupMs: null, playwrightMs: null, teardownMs: null, actualWorkers: null })
+    assert.ok(fs.readFileSync(early.reportFile, 'utf8').includes('| 耗时构成 | 整轮 1.0 秒（没有可用的 JSON 报告，分不出耗时） |'))
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }
@@ -964,27 +1064,105 @@ test('describeMpRuntime：项目没有小程序前端 → 不算缺口，wechatD
   assert.deepEqual(legacy.notes, [])
 })
 
-test('describeMpRuntime：quick 探测失败或输出不是底座约定的形状 → state error，不猜', () => {
+test('describeMpRuntime：quick 探测失败或输出不是底座约定的形状 → state error，不猜；notes 写明 error ≠ 未安装', () => {
   for (const doctor of [null, { oops: true }, { devtools: { state: 'ok' } }]) {
     const out = describeMpRuntime({ feature: true, doctor, minigramDir: 'frontend/minigram' })
     assert.equal(out.features.mpRuntime, true)
     assert.equal(out.prerequisites.wechatDevtools.state, 'error')
-    assert.equal(out.prerequisites.wechatDevtools.downloadUrl, 'https://developers.weixin.qq.com/miniprogram/dev/devtools/download.html')
+    assert.equal(out.prerequisites.wechatDevtools.downloadUrl, null)
+    assert.equal(out.prerequisites.wechatDevtools.cliPathHint, null)
+    assert.equal(out.prerequisites.wechatDevtools.hint.includes('重装'), false)
     assert.ok(out.notes.some(n => n.includes('无法读取底座的 mp-doctor 输出')))
+    assert.ok(out.notes.some(n => n.includes('error ≠ 未安装')))
     assert.deepEqual(out.mpRuntime, { requested: 'auto', effective: null })
   }
+  const withStderr = describeMpRuntime({
+    feature: true,
+    doctor: null,
+    minigramDir: 'frontend/minigram',
+    probeError: 'mp-doctor 读取配置失败：E2E_COMPOSE_PROJECT 不合法',
+  })
+  assert.ok(withStderr.notes.some(n => n.includes('E2E_COMPOSE_PROJECT')))
+  assert.ok(withStderr.notes.some(n => n.includes('error ≠ 未安装')))
 })
 
-test('describeMpRuntime：底座带能力且有探测结果 → 原样透传 devtools 四字段与 mpRuntime', () => {
+test('describeMpRuntime：not-installed 透传状态/路径，按状态生成 hint 与 downloadUrl', () => {
   const out = describeMpRuntime({ feature: true, doctor: MP_DOCTOR_STUB, minigramDir: 'frontend/minigram' })
   assert.equal(out.features.mpRuntime, true)
   assert.deepEqual(out.prerequisites.wechatDevtools, {
     state: 'not-installed',
     cliPath: null,
-    hint: '测试桩：去下载页安装',
+    cliPathHint: null,
+    hint: out.prerequisites.wechatDevtools.hint,
     downloadUrl: 'https://example.com/devtools',
   })
+  assert.ok(out.prerequisites.wechatDevtools.hint.includes('developers.weixin.qq.com'))
   assert.deepEqual(out.mpRuntime, { requested: 'auto', effective: null })
+})
+
+test('describeMpRuntime：installed-cli-missing / port-closed → 分步引导、无下载链接、无“重装”、不按未安装问用户', () => {
+  const variants = [
+    { state: 'installed-cli-missing', cliPath: null, cliPathHint: 'C:/Program Files (x86)/Tencent/微信web开发者工具', downloadUrl: 'https://example.com/devtools' },
+    { state: 'port-closed', cliPath: 'C:/Program Files (x86)/Tencent/微信web开发者工具/cli.bat', cliPathHint: null, downloadUrl: 'https://example.com/devtools' },
+  ]
+  for (const devtools of variants) {
+    const doctor = { ...MP_DOCTOR_STUB, devtools }
+    const out = describeMpRuntime({ feature: true, doctor, minigramDir: 'frontend/minigram' })
+    assert.equal(out.prerequisites.wechatDevtools.state, devtools.state)
+    assert.equal(out.prerequisites.wechatDevtools.cliPath, devtools.cliPath)
+    assert.equal(out.prerequisites.wechatDevtools.cliPathHint, devtools.cliPathHint)
+    // 旧底座即使回了 downloadUrl，非 not-installed 也一律置 null
+    assert.equal(out.prerequisites.wechatDevtools.downloadUrl, null)
+    assert.equal(out.prerequisites.wechatDevtools.hint.includes('重装'), false)
+    assert.equal(out.prerequisites.wechatDevtools.hint.includes('developers.weixin.qq.com'), false)
+    assert.ok(out.prerequisites.wechatDevtools.hint.includes('服务端口'))
+    assert.ok(out.prerequisites.wechatDevtools.hint.includes('重跑 detect'))
+    assert.ok(out.notes.some(n => n.includes('不是未安装')))
+    assert.equal(out.notes.some(n => n.includes('先问用户')), false)
+    assert.equal(out.notes.some(n => n.includes('重装')), false)
+  }
+})
+
+test('describeMpRuntime：custom 使用自定义 CLI，无下载链接；error 带清楚的状态与 detail', () => {
+  const custom = describeMpRuntime({
+    feature: true,
+    doctor: { ...MP_DOCTOR_STUB, devtools: { state: 'custom', cliPath: 'D:/tools/cli.bat', cliPathHint: null, downloadUrl: 'https://example.com/devtools' } },
+    minigramDir: 'frontend/minigram',
+  })
+  assert.equal(custom.prerequisites.wechatDevtools.state, 'custom')
+  assert.equal(custom.prerequisites.wechatDevtools.downloadUrl, null)
+  assert.ok(custom.prerequisites.wechatDevtools.hint.includes('E2E_MP_CLI_PATH'))
+  assert.ok(custom.notes.some(n => n.includes('E2E_MP_CLI_PATH')))
+
+  const errored = describeMpRuntime({
+    feature: true,
+    doctor: { ...MP_DOCTOR_STUB, devtools: { state: 'error', cliPath: 'D:/x/cli.bat', cliPathHint: null, detail: '探测超时' } },
+    minigramDir: 'frontend/minigram',
+  })
+  assert.equal(errored.prerequisites.wechatDevtools.state, 'error')
+  assert.equal(errored.prerequisites.wechatDevtools.downloadUrl, null)
+  assert.equal(errored.prerequisites.wechatDevtools.hint.includes('重装'), false)
+  assert.ok(errored.notes.some(n => n.includes('error ≠ 未安装') && n.includes('探测超时')))
+})
+
+test('describeMpRuntime：旧底座 port-disabled 归一化为 port-closed，未知状态按 error', () => {
+  const legacy = describeMpRuntime({
+    feature: true,
+    doctor: { ...MP_DOCTOR_STUB, devtools: { state: 'port-disabled', cliPath: 'D:/x/cli.bat' } },
+    minigramDir: 'frontend/minigram',
+  })
+  assert.equal(legacy.prerequisites.wechatDevtools.state, 'port-closed')
+  assert.equal(legacy.prerequisites.wechatDevtools.downloadUrl, null)
+  assert.equal(legacy.notes.some(n => n.includes('先问用户')), false)
+
+  const unknown = describeMpRuntime({
+    feature: true,
+    doctor: { ...MP_DOCTOR_STUB, devtools: { state: 'weird-state', cliPath: null } },
+    minigramDir: 'frontend/minigram',
+  })
+  assert.equal(unknown.prerequisites.wechatDevtools.state, 'error')
+  assert.equal(unknown.prerequisites.wechatDevtools.downloadUrl, null)
+  assert.ok(unknown.notes.some(n => n.includes('未识别') && n.includes('error ≠ 未安装')))
 })
 
 test('describeMpRuntime：没装开发者工具（auto / wechat）→ 记一条「默认跑微信、先问用户」的 note；h5 与已安装不记', () => {
@@ -1024,6 +1202,9 @@ function makeTsBase({ withDeploy = true, stubDoctor = null } = {}) {
   if (stubDoctor === 'json') {
     fs.writeFileSync(path.join(e2e, 'env', 'e2e-env.mjs'),
       `if (process.argv[2] === 'mp-doctor') { console.log(JSON.stringify(${JSON.stringify(MP_DOCTOR_STUB)})); process.exit(0) }\nprocess.exit(1)\n`)
+  } else if (stubDoctor && typeof stubDoctor === 'object') {
+    fs.writeFileSync(path.join(e2e, 'env', 'e2e-env.mjs'),
+      `if (process.argv[2] === 'mp-doctor') { console.log(JSON.stringify(${JSON.stringify(stubDoctor)})); process.exit(0) }\nprocess.exit(1)\n`)
   } else {
     fs.writeFileSync(path.join(e2e, 'env', 'e2e-env.mjs'), 'process.exit(1)\n')
   }
@@ -1068,6 +1249,29 @@ test('detectProject：两个脚本都在才算带微信运行时能力；quick �
     assert.equal(detected.prerequisites.wechatDevtools.downloadUrl, 'https://example.com/devtools')
     assert.deepEqual(detected.mpRuntime, { requested: 'auto', effective: null })
   } finally { mini.cleanup() }
+
+  // 新底座返回 installed-cli-missing / port-closed：detect 透传状态与 cliPathHint，不按未安装处理
+  const detailedStub = {
+    ...MP_DOCTOR_STUB,
+    devtools: {
+      state: 'installed-cli-missing',
+      cliPath: null,
+      cliPathHint: 'C:/Program Files (x86)/Tencent/微信web开发者工具',
+      detail: '目录存在但缺少 cli.bat',
+      hint: '旧底座文案（不该原样透传）',
+      downloadUrl: 'https://example.com/devtools',
+    },
+  }
+  const detailed = makeTsBase({ stubDoctor: detailedStub })
+  try {
+    addMinigramFrontend(detailed.root)
+    const detected = await detectProject(detailed.root)
+    assert.equal(detected.prerequisites.wechatDevtools.state, 'installed-cli-missing')
+    assert.equal(detected.prerequisites.wechatDevtools.cliPathHint, 'C:/Program Files (x86)/Tencent/微信web开发者工具')
+    assert.equal(detected.prerequisites.wechatDevtools.downloadUrl, null)
+    assert.ok(detected.notes.some(n => n.includes('不是未安装')))
+    assert.equal(detected.notes.some(n => n.includes('先问用户')), false)
+  } finally { detailed.cleanup() }
 })
 
 test('parseArgs：--mp-runtime 两段写法取值，非法值报错列出两个合法值，写在 -- 之后报用法错误', () => {
@@ -1136,6 +1340,19 @@ test('validateOptionsForChannel：没装开发者工具且没显式选 H5 → �
   validateOptionsForChannel('ts', {}, { features: { mpRuntime: true }, prerequisites: { wechatDevtools: null } })
 })
 
+test('validateOptionsForChannel：installed-cli-missing / port-closed / custom / error 不被误判为未安装，交给底座完整预检', () => {
+  for (const state of ['installed-cli-missing', 'port-closed', 'custom', 'error']) {
+    const info = {
+      features: { mpRuntime: true },
+      prerequisites: { wechatDevtools: { state } },
+      mpRuntime: { requested: 'auto', effective: null },
+    }
+    validateOptionsForChannel('ts', {}, info)
+    validateOptionsForChannel('ts', { mpRuntime: 'wechat' }, info)
+    validateOptionsForChannel('ts', { project: ['minigram'] }, info)
+  }
+})
+
 test('buildBaseArgs：--mp-runtime=wechat 排在透传参数之前', () => {
   const args = buildBaseArgs(parseArgs(['start', 'X', '--mp-runtime', 'wechat', '--', '--trace', 'on']))
   assert.deepEqual(args, ['--mp-runtime=wechat', '--trace', 'on'])
@@ -1172,11 +1389,16 @@ test('deployProject：转调底座 deploy 原样转出退出码；能力缺失�
     const noTools = { ...info, prerequisites: { wechatDevtools: { state: 'not-installed' } } }
     await assert.rejects(
       deployProject(noTools, { mpRuntime: 'wechat', spawnImpl: spawn7 }),
-      error => error.message.includes('developers.weixin.qq.com') && error.message.includes('或改用 deploy --mp-runtime h5'),
+      error => error.message.includes('developers.weixin.qq.com') && error.message.includes('或改用 deploy --mp-runtime h5') && error.message.includes('E2E_MP_CLI_PATH'),
     )
     // h5 不看开发者工具状态
     const spawn0 = () => ({ on: (event, cb) => { if (event === 'close') queueMicrotask(() => cb(0)) } })
     assert.equal(await deployProject(noTools, { mpRuntime: 'h5', spawnImpl: spawn0 }), 0)
+    // 非未安装状态不在编排器层拦 deploy，交给底座完整预检按状态引导
+    for (const state of ['installed-cli-missing', 'port-closed', 'custom', 'error']) {
+      const detailed = { ...info, prerequisites: { wechatDevtools: { state } } }
+      assert.equal(await deployProject(detailed, { mpRuntime: 'wechat', spawnImpl: spawn0 }), 0, state)
+    }
     // 非 ts 通道不支持
     await assert.rejects(deployProject({ ...info, channel: 'python' }, { spawnImpl: spawn0 }), /只支持 TS/)
 
@@ -1274,6 +1496,32 @@ test('startRun --compose：接管成功但落地失败时回滚——stop 本轮
     assert.deepEqual(composeCalls.at(-1), ['-f', composeFile, 'stop', 'db', 'redis'])
     const orchDir = path.join(root, 'testing', '.e2e-runtime', 'orchestrator')
     assert.ok(!fs.existsSync(orchDir) || fs.readdirSync(orchDir).length === 0, '不留轮次目录')
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('startRun（TS）：默认带 --workers=4，显式 --workers 优先；Python 通道不带', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-ts-start-'))
+  // 最小 TS 底座夹具：e2e/env/e2e-env.mjs 在就算 TS 通道（inspectProject 的判据）
+  fs.mkdirSync(path.join(root, 'e2e', 'env'), { recursive: true })
+  fs.writeFileSync(path.join(root, 'e2e', 'env', 'e2e-env.mjs'), '')
+  const fakeTsCheck = async () => ({ hints: [], detected: { channel: 'ts', blocking: [], warnings: [], notes: [], leftovers: { empty: true } } })
+  const spawnArgs = []
+  const spawnImpl = () => ({ pid: 424242, unref() {} })
+  const tsOptions = { command: 'start', projectRoot: root, grep: [], project: [], passthrough: [] }
+  try {
+    const dflt = await startRun(root, tsOptions, { check: fakeTsCheck, spawnImpl: (command, args) => { spawnArgs.push(args); return spawnImpl() } })
+    assert.deepEqual(spawnArgs.at(-1).slice(1), ['run-isolated', '--workers=4'])
+    assert.deepEqual(dflt.run.args, ['--workers=4'])
+    assert.ok(dflt.hints.some(hint => hint.includes('默认 4 个 worker')), JSON.stringify(dflt.hints))
+    const explicit = await startRun(root, { ...tsOptions, workers: 8 }, { check: fakeTsCheck, spawnImpl })
+    assert.deepEqual(explicit.run.args, ['--workers=8'])
+    assert.ok(!explicit.hints.some(hint => hint.includes('默认 4 个 worker')))
+    // Python 通道：这个选项根本不往下传（传了会被 validateOptionsForChannel 拒绝）
+    const pyRoot = makePythonSuite()
+    try {
+      const py = await startRun(pyRoot, { command: 'start', projectRoot: pyRoot, python: process.execPath, env: [], passthrough: [] }, { check: fakeCheck(), spawnImpl })
+      assert.deepEqual(py.run.args, [])
+    } finally { fs.rmSync(pyRoot, { recursive: true, force: true }) }
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
 

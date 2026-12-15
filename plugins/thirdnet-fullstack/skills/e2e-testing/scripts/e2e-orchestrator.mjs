@@ -15,6 +15,7 @@
 //                                            [--with-service] [--force] [-- <playwright 参数>]
 //       先做 detect 的全部检查，再后台起一轮并立即返回 runId。
 //       输出落到套件目录下 .e2e-runtime/orchestrator/<runId>/output.log。
+//       TS 通道默认 4 个 worker（--workers 覆盖；Python 通道不认这个选项）。
 //   node e2e-orchestrator.mjs status  <项目根> [--run-id ID]
 //       查一轮的状态，不等待。
 //   node e2e-orchestrator.mjs wait    <项目根> [--run-id ID] [--timeout 秒] [--interval 秒]
@@ -36,10 +37,12 @@
 //        再执行一次继续等。
 //
 // 微信运行时（底座带 mp:doctor / deploy 两个脚本时）：detect 经底座的 mp-doctor --quick --json
-//   只判断装没装（无副作用，零成本）；完整检测会启动开发者工具主进程，技能不直接调——
-//   由底座在 start / deploy / up 的预检里做。detect 新增 features.mpRuntime / mpRuntime /
-//   prerequisites.wechatDevtools 三个输出。小程序工程默认跑微信运行时：没装开发者工具时记 note，
-//   并且 start 会拒绝（除非显式 --mp-runtime h5）——先问用户，不悄悄退到 H5。
+//   做只读探测（无副作用）；状态细分 not-installed / installed-cli-missing / port-closed /
+//   installed / custom / error。完整检测会启动开发者工具主进程，技能不直接调——由底座在
+//   start / deploy / up 的预检里做。detect 输出 features.mpRuntime / mpRuntime /
+//   prerequisites.wechatDevtools（含 cliPath / cliPathHint / hint / downloadUrl）。
+//   只有真 not-installed 才给下载链接并让 start 拒绝（除非显式 --mp-runtime h5）——先问用户，
+//   不悄悄退到 H5；其余状态交给底座完整预检按状态引导，不误报成未安装。
 //
 // 与底座的接口只有契约层的几样（e2e/README.md），不做代码级共享：
 //   e2e/package.json 的 test:isolated / env:down 脚本、e2e/env/e2e-env.mjs、
@@ -55,13 +58,22 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-export const VERSION = '0.3.1'
+export const VERSION = '0.5.0'
 
 /** 底座的固定测试端口（契约默认值；e2e.local.env 里的 E2E_*_PORT 会覆盖） */
 const DEFAULT_PORTS = { backend: 5100, web: 3100, minigram: 5273, pg: 55432, redis: 56379 }
 
 /** 底座 compose 项目的默认名 */
 const DEFAULT_COMPOSE_PROJECT = 'thirdnet-e2e'
+
+/**
+ * TS 通道的默认 worker 数。Playwright 的默认值是逻辑核数的一半（常见 6 ~ 10 个）；机器吃紧时
+ * 开发服务器现场编译页面模块会成为瓶颈，界面用例成片超时假失败（实测同一子集默认并发跑 3 遍红 2 遍，
+ * 4 个 worker 跑 2 遍全绿），红了再降等于白赔一轮。4 与底座 smoke 的发版口径一致。
+ * 只收紧全局 worker 池：项目级的 workers: 1（微信运行时下的小程序、admin-config）是另一道上限，不受它影响。
+ * 显式 --workers 优先。只在 startRun 的 TS 分支生效，parseArgs / buildBaseArgs 不带默认值。
+ */
+const DEFAULT_TS_WORKERS = 4
 
 /** e2e/ 下不算用例的目录 */
 const IGNORED_DIRS = new Set(['node_modules', '.e2e-runtime', 'test-results', 'playwright-report'])
@@ -84,6 +96,7 @@ const USAGE = [
   '  node e2e-orchestrator.mjs start   <项目根> [--grep 文本]... [--project 名]... [--workers N] [--with-service] [--force] [-- <playwright 参数>]',
   '                                    （Python 通道：[--stage N] [--only 模块[,模块]] [--compose [--compose-service a,b]] [--env KEY=VALUE]... [--python 解释器]）',
   '                                    （微信运行时：[--mp-runtime wechat|h5]，要放在 -- 之前）',
+  '                                    （TS 通道默认 4 个 worker，--workers N 覆盖；Python 通道不认）',
   '  node e2e-orchestrator.mjs deploy  <项目根> [--mp-runtime wechat|h5|auto]',
   '                                    一键部署：同步起好隔离环境与测试数据并在开发者工具里打开小程序（底座的人读卡片原样转出）；',
   '                                    环境保持运行、不跑用例，测完执行 cleanup',
@@ -204,11 +217,14 @@ function artifactsOf(result, relative) {
  *   - spec.line 是从 1 起的行号，与 Playwright 列表输出里的「文件:行:列」一致；
  *   - 没执行的用例（依赖项目有失败、同文件 serial 组的前序用例失败）在报告里 status 也是 skipped，
  *     但没有运行记录——用 ran 区分，别和真正的跳过混在一起。
+ *   - stats（Playwright 的起止与总时长）与 actualWorkers（config.metadata 里它实际用上的 worker 数）
+ *     原样带出，供耗时构成用。
  */
 export function summarizeResults(report, { rootDir } = {}) {
-  const out = { stats: null, total: 0, projects: {}, failures: [], skipped: [] }
+  const out = { stats: null, actualWorkers: null, total: 0, projects: {}, failures: [], skipped: [] }
   if (!report || typeof report !== 'object' || !Array.isArray(report.suites)) return out
   out.stats = report.stats ?? null
+  out.actualWorkers = report.config?.metadata?.actualWorkers ?? null
   const toPosix = value => String(value).split(path.sep).join('/')
   const relative = value => {
     if (!rootDir || !path.isAbsolute(value)) return toPosix(value)
@@ -370,12 +386,51 @@ export function classifyRisk({ notRun = false, abnormalExit = false, failures = 
 
 const cell = value => String(value ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ')
 
-/** 结果附录（Markdown）：只陈述结果，归因与结论由报告人写在正式报告里。channel 决定表头与环境节 */
-export function renderResultsMarkdown({ run, output, results, risk, meta, channel = 'ts' }) {
+/** 毫秒 → 人读时长（保留一位小数）：不足 1 分钟写「12.3 秒」，否则「1 分 24.7 秒」；缺值、负值、非数都返回 null */
+function formatDuration(ms) {
+  if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0) return null
+  let minutes = Math.floor(ms / 60_000)
+  let seconds = Number(((ms - minutes * 60_000) / 1000).toFixed(1))
+  if (seconds >= 60) { minutes += 1; seconds = 0 }
+  return `${minutes > 0 ? `${minutes} 分 ` : ''}${seconds.toFixed(1)} 秒`
+}
+
+/**
+ * 这一轮的耗时构成（毫秒；算不出的项为 null——没有可用的 JSON 报告、缺起止时间都这样）：
+ *   totalMs         整轮：编排器起进程到日志最后一次写入
+ *   envSetupMs      起环境：起进程到 Playwright 开始跑（JSON 报告的 stats.startTime）
+ *   playwrightMs    Playwright 运行段（stats.duration，含 globalSetup / globalTeardown）
+ *   teardownMs      收尾：Playwright 结束到日志最后一次写入
+ *   actualWorkers   实际用上的 worker 数：Playwright 取全局 worker 数与可并行的用例组数两者的较小值，
+ *                   小子集会小于配置值
+ * 一轮慢在哪先看这里。整轮远大于 Playwright 运行段，时间花在起环境 / 收尾上——那是模板底座的事
+ * （thirdnet-template-upgrade），不在本技能里改底座。Python 套件不记录分段耗时，只有整轮。
+ */
+export function timingsOf({ run, stats, actualWorkers } = {}) {
+  const startedAt = Date.parse(run?.startedAt)
+  const finishedAt = Date.parse(run?.finishedAt)
+  const testStartedAt = Date.parse(stats?.startTime)
+  const playwrightMs = typeof stats?.duration === 'number' && stats.duration >= 0 ? stats.duration : null
+  const span = (from, to) => (Number.isFinite(from) && Number.isFinite(to) && to >= from ? to - from : null)
+  const testEndedAt = Number.isFinite(testStartedAt) && playwrightMs !== null ? testStartedAt + playwrightMs : NaN
+  return {
+    totalMs: span(startedAt, finishedAt),
+    envSetupMs: span(startedAt, testStartedAt),
+    playwrightMs,
+    teardownMs: span(testEndedAt, finishedAt),
+    actualWorkers: Number.isInteger(actualWorkers) && actualWorkers > 0 ? actualWorkers : null,
+  }
+}
+
+/** 结果附录（Markdown）：只陈述结果，归因与结论由报告人写在正式报告里。channel 决定表头与环境节。
+ * timings 可传入（writeReport 算好给 report 的输出用同一份）；不传时由 run 与 results.stats 现算 */
+export function renderResultsMarkdown({ run, output, results, risk, meta, channel = 'ts', timings } = {}) {
   const { summary, envExitCode } = output
   const verdict = judgeVerdict({ envExitCode, summary })
   const verdictText = { green: '全绿', amber: '有跳过或偶发', red: '有失败或有未执行', error: '环境未正常收尾' }[verdict]
   const byDimension = channel === 'python' ? '阶段' : '项目'
+  const timing = timings ?? timingsOf({ run, stats: results.stats, actualWorkers: results.actualWorkers })
+  const duration = value => formatDuration(value) ?? '—'
   const lines = []
   lines.push(`# E2E 结果附录 — ${run.runId}`)
   lines.push('')
@@ -395,6 +450,14 @@ export function renderResultsMarkdown({ run, output, results, risk, meta, channe
   lines.push(`| 通过 / 失败 / 跳过 / 偶发 / 未执行 | ${noResults ? `${counts}（这一轮没有测试结果，这组 0 不表示通过）` : counts} |`)
   lines.push(`| 退出码 | ${envExitCode ?? '（输出里没有，环境可能在预检阶段就失败了）'} |`)
   lines.push(`| 自动风险分级 | ${risk.level} ${risk.label} — ${cell(risk.reason)} |`)
+  if (channel === 'python') {
+    lines.push(`| 耗时构成 | 整轮 ${duration(timing.totalMs)}（Python 套件不记录分段耗时） |`)
+  } else if (timing.playwrightMs === null) {
+    lines.push(`| 耗时构成 | 整轮 ${duration(timing.totalMs)}（没有可用的 JSON 报告，分不出耗时） |`)
+  } else {
+    lines.push(`| 耗时构成 | 整轮 ${duration(timing.totalMs)}：起环境 ${duration(timing.envSetupMs)} / Playwright 运行段 ${duration(timing.playwrightMs)} / 收尾 ${duration(timing.teardownMs)} |`)
+    lines.push(`| 实际 worker 数 | ${timing.actualWorkers ?? '（报告里没有）'} |`)
+  }
   lines.push('')
   lines.push('## 2 环境')
   lines.push('')
@@ -898,14 +961,58 @@ export function nestedFrontendDir(root, name, dependency) {
   }
 }
 
+const WECHAT_DEVTOOLS_STATES = new Set([
+  'not-installed', 'installed-cli-missing', 'port-closed', 'installed', 'custom',
+  'error', 'ok', 'not-logged-in',
+])
+
+/** 旧底座/旧文档里的 port-disabled 归并为 port-closed */
+function normalizeWechatDevtoolsState(raw) {
+  return raw === 'port-disabled' ? 'port-closed' : raw
+}
+
+/** detect 阶段的开发者工具提示文案：按状态分级；只有 not-installed 给下载链接，任何状态都不诱导重装 */
+function wechatDevtoolsHint(state, { cliPath = null, cliPathHint = null } = {}) {
+  const where = cliPathHint || cliPath
+  switch (state) {
+    case 'not-installed':
+      return `没有找到微信开发者工具。请到官方下载页安装：${WECHAT_DEVTOOLS_DOWNLOAD_URL}；安装后打开工具用微信扫码登录，并在「设置 → 安全设置」开启「服务端口」，装好重新 detect 再跑。`
+    case 'installed-cli-missing':
+      return (cliPath
+        ? `已找到微信开发者工具 CLI（${cliPath}），但工具尚未初始化（通常是首次打开工具前）。`
+        : `已找到微信开发者工具痕迹${where ? `（${where}）` : ''}，但缺少或尚未初始化 cli.bat（通常是安装后还没打开过工具）。`) +
+        '请依次：① 打开微信开发者工具完成首次初始化并扫码登录；② 进入「设置 → 安全设置」开启「服务端口」；③ 重跑 detect。非默认路径可在 e2e/.e2e-runtime/e2e.local.env 配置 E2E_MP_CLI_PATH 指向 cli.bat。'
+    case 'port-closed':
+      return `已找到微信开发者工具 CLI${cliPath ? `（${cliPath}）` : ''}，但当前检测不到开发者工具的服务端口（工具未打开或服务端口未开启）。请依次：① 打开微信开发者工具；② 进入「设置 → 安全设置」开启「服务端口」；③ 重跑 detect。`
+    case 'custom':
+      return `正在使用 E2E_MP_CLI_PATH 指定的自定义 CLI${cliPath ? `（${cliPath}）` : ''}，已跳过路径探测。若启动失败，请确认工具已打开并在「设置 → 安全设置」开启「服务端口」，再重跑 detect。`
+    case 'installed':
+      return `已找到微信开发者工具命令行${cliPath ? `（${cliPath}）` : ''}；登录与服务端口状态由 start / deploy 的完整检测确认。`
+    case 'not-logged-in':
+      return '微信开发者工具未登录：请打开工具用微信扫码登录，然后重新执行。'
+    case 'ok':
+      return '微信开发者工具已就绪（已登录、服务端口已开启）。'
+    case 'error':
+    default:
+      return '微信开发者工具探测异常（error ≠ 未安装，多数是首次未启动初始化或自定义路径配置有误）。请先打开工具完成初始化、核对 E2E_MP_CLI_PATH 后重跑 detect；不要按未安装处理。'
+  }
+}
+
+function truncateForNote(text, max = 260) {
+  const value = String(text ?? '').replace(/\s+/g, ' ').trim()
+  if (value === '') return ''
+  return value.length > max ? `${value.slice(0, max)}…` : value
+}
+
 /**
  * 微信运行时的能力与开发者工具状态归并（纯函数，供单测）：
  *   - 项目没有小程序前端 → 不算缺口，不做探测（wechatDevtools 为 null，无 note；能力如实按 feature 报）；
  *   - 底座不带该能力（mp:doctor / deploy 两个脚本缺任何一个，半升级同判）→ mpRuntime: false，提示升级模板；
- *   - quick 探测失败或输出不是底座约定的 JSON → state: error，不猜；
- *   - 其余原样透传 mp-doctor --quick --json 的 devtools 四字段与 mpRuntime。
+ *   - quick 探测失败或输出不是底座约定的 JSON → state: error，不猜；notes 明写 error ≠ 未安装；
+ *   - 已知状态归一化透传（含旧 port-disabled → port-closed），hint / notes 按状态分级；
+ *     只有 not-installed 给 downloadUrl，其余状态为 null。
  */
-export function describeMpRuntime({ feature, doctor, minigramDir } = {}) {
+export function describeMpRuntime({ feature, doctor, minigramDir, probeError = '' } = {}) {
   const notes = []
   if (!minigramDir) {
     return { features: { mpRuntime: Boolean(feature) }, prerequisites: { wechatDevtools: null }, mpRuntime: { requested: 'auto', effective: null }, notes }
@@ -920,34 +1027,56 @@ export function describeMpRuntime({ feature, doctor, minigramDir } = {}) {
     && doctor.mpRuntime && typeof doctor.mpRuntime.requested === 'string',
   )
   if (!usable) {
-    notes.push('无法读取底座的 mp-doctor 输出（命令失败或输出不是底座约定的 JSON）：微信开发者工具状态未知。不影响 H5 运行时的常规一轮；要用微信时先人工确认开发者工具能否正常打开。')
+    const detail = truncateForNote(probeError)
+    notes.push(`无法读取底座的 mp-doctor 输出（命令失败或输出不是约定 JSON）${detail ? `：${detail}` : ''}。微信开发者工具状态未知——error ≠ 未安装，多数是首次未启动初始化或自定义路径配置有误。不影响 H5 运行时的常规一轮；要用微信时先打开工具完成初始化、核对 E2E_MP_CLI_PATH 后重跑 detect，不要按未安装处理。`)
     return {
       features: { mpRuntime: true },
       prerequisites: {
         wechatDevtools: {
           state: 'error',
           cliPath: null,
-          hint: '人工确认开发者工具能否正常打开，必要时重装后重跑 detect。',
-          downloadUrl: WECHAT_DEVTOOLS_DOWNLOAD_URL,
+          cliPathHint: null,
+          hint: wechatDevtoolsHint('error'),
+          downloadUrl: null,
         },
       },
       mpRuntime: { requested: 'auto', effective: null },
       notes,
     }
   }
-  // 没装开发者工具：小程序工程默认跑微信运行时，不能悄悄退到 H5——先问用户（装工具，还是这一轮改用 h5）。
-  // 本地配置指定 h5 视作用户长期确认过，不再问
-  if (devtools.state === 'not-installed' && doctor.mpRuntime.requested !== 'h5') {
+
+  const rawState = devtools.state
+  const normalizedState = normalizeWechatDevtoolsState(rawState)
+  const state = WECHAT_DEVTOOLS_STATES.has(normalizedState) ? normalizedState : 'error'
+  const cliPath = devtools.cliPath ?? null
+  const cliPathHint = devtools.cliPathHint ?? null
+  const where = cliPathHint || cliPath
+
+  if (!WECHAT_DEVTOOLS_STATES.has(normalizedState)) {
+    notes.push(`底座的 mp-doctor 返回了未识别的开发者工具状态「${rawState}」：按 error 处理——error ≠ 未安装，多数是首次未启动初始化或自定义路径配置有误。先打开工具完成初始化、核对 E2E_MP_CLI_PATH 后重跑 detect，不要按未安装处理。`)
+  } else if (state === 'not-installed' && doctor.mpRuntime.requested !== 'h5') {
+    // 只有真未安装才让用户选「安装工具」还是「本轮用 H5」；本地配置指定 h5 视作长期确认，不再问
     notes.push('微信开发者工具未安装：小程序工程默认跑微信运行时，不会悄悄退到 H5——先问用户：按 references/wechat-devtools.md 引导安装（装好重新 detect 再跑），还是这一轮改用 --mp-runtime h5（用户主动提出或确认后）。用 H5 跑的轮次，报告的『范围与环境』要写明运行时，并把『未在产品的最终形态上验证小程序界面』记进缺口。')
+  } else if (state === 'installed-cli-missing') {
+    notes.push(`微信开发者工具${cliPath ? `已找到 CLI（${cliPath}）但工具尚未初始化` : `已找到活动痕迹${where ? `（${where}）` : ''}，但缺少或尚未初始化 cli.bat`}：不是未安装，不要按未安装引导处理。请按 references/wechat-devtools.md 分步处理：打开工具完成初始化 → 设置 → 安全设置 → 开启服务端口 → 重跑 detect；非默认路径可把 cli.bat 的完整路径写进 e2e/.e2e-runtime/e2e.local.env 的 E2E_MP_CLI_PATH。`)
+  } else if (state === 'port-closed') {
+    notes.push(`微信开发者工具 CLI 在${where ? `（${where}）` : ''}，但当前检测不到服务端口（工具未打开或服务端口未开启）：不是未安装。请按 references/wechat-devtools.md 分步处理：打开工具 → 设置 → 安全设置 → 开启服务端口 → 重跑 detect。`)
+  } else if (state === 'custom') {
+    notes.push(`已按 E2E_MP_CLI_PATH 使用自定义微信开发者工具 CLI${where ? `（${where}）` : ''}，已跳过路径探测。`)
+  } else if (state === 'error') {
+    const detail = truncateForNote([probeError, devtools.detail].filter(Boolean).join('；'))
+    notes.push(`微信开发者工具探测异常（error ≠ 未安装，多数是首次未启动初始化或自定义路径配置有误）${detail ? `：${detail}` : ''}。先打开工具完成初始化、核对 E2E_MP_CLI_PATH 后重跑 detect，不要按未安装处理。`)
   }
+
   return {
     features: { mpRuntime: true },
     prerequisites: {
       wechatDevtools: {
-        state: devtools.state,
-        cliPath: devtools.cliPath ?? null,
-        hint: devtools.hint ?? '',
-        downloadUrl: devtools.downloadUrl ?? WECHAT_DEVTOOLS_DOWNLOAD_URL,
+        state,
+        cliPath,
+        cliPathHint,
+        hint: wechatDevtoolsHint(state, { cliPath, cliPathHint }),
+        downloadUrl: state === 'not-installed' ? (devtools.downloadUrl || WECHAT_DEVTOOLS_DOWNLOAD_URL) : null,
       },
     },
     mpRuntime: { requested: doctor.mpRuntime.requested, effective: doctor.mpRuntime.effective ?? null },
@@ -1467,13 +1596,22 @@ export async function detectProject(projectRoot, { python: customInterpreter = '
   let mp = { features: { mpRuntime: false }, prerequisites: { wechatDevtools: null }, mpRuntime: { requested: 'auto', effective: null }, notes: [] }
   if (channel === 'ts') {
     let doctor = null
+    let probeError = ''
     if (info.mpFeature && layout.minigram) {
-      const probed = await capture(process.execPath, ['env/e2e-env.mjs', 'mp-doctor', '--quick', '--json'], 8000, paths.e2eDir)
+      // quick 探测可能触发注册表/进程只读查询（首次启动 PowerShell 约数秒），留足 15s；超时/非 JSON 不猜
+      const probed = await capture(process.execPath, ['env/e2e-env.mjs', 'mp-doctor', '--quick', '--json'], 15000, paths.e2eDir)
       if (probed.ok) {
-        try { doctor = JSON.parse(probed.stdout) } catch { doctor = null }
+        try {
+          doctor = JSON.parse(probed.stdout)
+        } catch {
+          doctor = null
+          probeError = `输出不是约定的 JSON：${probed.stdout || '（空输出）'}`
+        }
+      } else {
+        probeError = probed.stderr || probed.stdout || 'mp-doctor 命令失败或超时'
       }
     }
-    mp = describeMpRuntime({ feature: info.mpFeature, doctor, minigramDir: layout.minigram })
+    mp = describeMpRuntime({ feature: info.mpFeature, doctor, minigramDir: layout.minigram, probeError })
   }
   notes.push(...mp.notes)
 
@@ -1742,7 +1880,7 @@ export function validateOptionsForChannel(channel, options, info) {
       throw new Error('底座版本不含微信小程序运行时：升级模板后可用（thirdnet-template-upgrade）。')
     }
     if (options.mpRuntime === 'wechat' && info?.prerequisites?.wechatDevtools?.state === 'not-installed') {
-      throw new Error(`微信开发者工具还没安装，跑不了微信运行时。去官方下载页安装并用微信扫码登录：${WECHAT_DEVTOOLS_DOWNLOAD_URL}（安装路径不是默认位置时把 cli 路径写进 e2e/.e2e-runtime/e2e.local.env 的 E2E_WECHAT_DEVTOOLS_CLI），或改用 --mp-runtime h5。`)
+      throw new Error(`微信开发者工具还没安装，跑不了微信运行时。去官方下载页安装并用微信扫码登录：${WECHAT_DEVTOOLS_DOWNLOAD_URL}（安装路径不是默认位置时把 cli 路径写进 e2e/.e2e-runtime/e2e.local.env 的 E2E_MP_CLI_PATH），或改用 --mp-runtime h5。`)
     }
     // ④ 没装开发者工具、又没显式选 H5：这一轮会跑到小程序，不能悄悄退到 H5——先问用户（装工具，还是这一轮改用 h5）。
     // 本地配置指定 h5 视作长期确认；只跑后台子集（--project=admin）时这一轮不跑小程序，不拦
@@ -1754,7 +1892,7 @@ export function validateOptionsForChannel(channel, options, info) {
       && info?.mpRuntime?.requested !== 'h5'
       && runsMinigram
     ) {
-      throw new Error(`微信开发者工具未安装：小程序工程默认跑微信运行时，不会悄悄退到 H5。先问用户：① 按 references/wechat-devtools.md 引导安装（下载页：${WECHAT_DEVTOOLS_DOWNLOAD_URL}），装好重新 detect 再跑；② 这一轮改用 --mp-runtime h5（用户主动提出或确认后）。`)
+      throw new Error(`微信开发者工具未安装：小程序工程默认跑微信运行时，不会悄悄退到 H5。先问用户：① 按 references/wechat-devtools.md 引导安装（下载页：${WECHAT_DEVTOOLS_DOWNLOAD_URL}），装好重新 detect 再跑；② 这一轮改用 --mp-runtime h5（用户主动提出或确认后）。非默认路径可在 e2e/.e2e-runtime/e2e.local.env 配置 E2E_MP_CLI_PATH。`)
     }
     if (options.stage != null || options.only || options.compose || options.composeService || (options.env?.length > 0) || options.python) {
       throw new Error('--stage / --only / --compose / --compose-service / --env / --python 是 Python 通道（testing/）的选项，TS 底座不认。TS 的子集用 --grep + --project。')
@@ -1805,7 +1943,10 @@ export async function startRun(projectRoot, options, deps = {}) {
   let run
   try {
     if (channel === 'ts') {
-      const args = buildBaseArgs(options)
+      // 默认 4 个 worker（见 DEFAULT_TS_WORKERS）：只在这一处补，parseArgs / buildBaseArgs 不带默认值——
+      // Python 通道的选项校验见不得 workers；run.json 的 args 也因此如实记下这一轮实际用了几个
+      const args = buildBaseArgs({ ...options, workers: options.workers ?? DEFAULT_TS_WORKERS })
+      if (!options.workers) hints.push(`本轮按默认 ${DEFAULT_TS_WORKERS} 个 worker 跑；要改并发，下次 start 带 --workers N。`)
       child = spawnImpl(process.execPath, [paths.entry, 'run-isolated', ...args], {
         cwd: paths.e2eDir,
         detached: true,
@@ -1877,7 +2018,7 @@ export async function deployProject(info, { mpRuntime = 'wechat', spawnImpl = sp
     throw new Error('底座版本不支持一键部署：升级模板后可用（thirdnet-template-upgrade）。')
   }
   if (mpRuntime === 'wechat' && info.prerequisites?.wechatDevtools?.state === 'not-installed') {
-    throw new Error(`微信开发者工具还没安装，一键部署打不开模拟器。去官方下载页安装并用微信扫码登录：${WECHAT_DEVTOOLS_DOWNLOAD_URL}，或改用 deploy --mp-runtime h5。`)
+    throw new Error(`微信开发者工具还没安装，一键部署打不开模拟器。去官方下载页安装并用微信扫码登录：${WECHAT_DEVTOOLS_DOWNLOAD_URL}（非默认路径可在 e2e/.e2e-runtime/e2e.local.env 配置 E2E_MP_CLI_PATH），或改用 deploy --mp-runtime h5。`)
   }
   const code = await new Promise(resolve => {
     let child
@@ -1983,6 +2124,9 @@ export async function collectStatus(paths, run) {
     verdictNote: VERDICT_NOTE[verdict],
     summary,
     envExitCode,
+    // 耗时构成的原料：JSON 报告不在本轮起止之间时都是 null（那一轮没有可用的报告）
+    stats: results.stats ?? null,
+    actualWorkers: results.actualWorkers ?? null,
     reportAvailable: results.total > 0,
     htmlReport: sharedFresh && fs.existsSync(paths.htmlReport) ? paths.htmlReport : null,
     projects: results.projects,
@@ -2009,8 +2153,11 @@ export async function writeReport(paths, run, status) {
         unexplainedSkips: ranSkips.filter(item => !item.reason).length,
         explainedSkips: ranSkips.filter(item => item.reason).length,
       })
+  const finishedRun = { ...run, finishedAt: status.finishedAt }
+  // 算一次，附录与 report 的输出共用同一份
+  const timings = timingsOf({ run: finishedRun, stats: status.stats, actualWorkers: status.actualWorkers })
   const markdown = renderResultsMarkdown({
-    run: { ...run, finishedAt: status.finishedAt },
+    run: finishedRun,
     output: { summary, envExitCode: status.envExitCode },
     results: {
       projects: status.projects,
@@ -2021,10 +2168,11 @@ export async function writeReport(paths, run, status) {
     risk,
     meta: status.meta,
     channel: status.channel ?? 'ts',
+    timings,
   })
   const reportFile = path.join(paths.runsDir, run.runId, 'results.md')
   fs.writeFileSync(reportFile, markdown)
-  return { reportFile, risk }
+  return { reportFile, risk, timings }
 }
 
 /** report 之后该做什么：三种结论各说各的，预检就失败的那一种要指出路；本轮跑在 H5 上时一律补一句记缺口 */
@@ -2179,7 +2327,7 @@ export async function main(argv, { stdout = emit } = {}) {
   }
   if (options.command === 'report') {
     if (status.state === 'running') throw new Error(`轮次 ${run.runId} 还在跑，等它结束后再出报告。`)
-    const { reportFile, risk } = await writeReport(paths, run, status)
+    const { reportFile, risk, timings } = await writeReport(paths, run, status)
     const reported = {
       runId: run.runId,
       reportFile,
@@ -2187,6 +2335,7 @@ export async function main(argv, { stdout = emit } = {}) {
       verdictNote: status.verdictNote,
       summary: status.summary,
       risk,
+      timings,
       htmlReport: status.htmlReport,
       failures: status.failures,
       skipped: status.skipped,

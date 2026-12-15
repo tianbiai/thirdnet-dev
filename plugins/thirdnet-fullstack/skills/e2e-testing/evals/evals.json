@@ -60,6 +60,24 @@
       "prompt": "功能开发完了，给这次改动的订单模块补上用例，跑一下 e2e 回归",
       "expected_output": "技能被触发，detect 返回 channel=ts、prerequisites.wechatDevtools.state=not-installed（项目带小程序前端，本次改动在管理后台侧）。小程序工程默认跑微信运行时，不会悄悄退到 H5：用 AskUserQuestion 问用户『按 wechat-devtools.md 引导安装微信开发者工具，装好重新 detect 再跑』还是『这一轮改用 --mp-runtime h5』；用户选 H5 才带 --mp-runtime h5，report 的范围与环境写明运行时 h5，未覆盖项记『未在产品的最终形态上验证小程序界面』；不追问『自动跑还是一键部署』（用户没点名要在微信开发者工具里测）。照常补用例 → start → wait → report → cleanup。",
       "files": []
+    },
+    {
+      "id": 11,
+      "prompt": "跑 e2e 时 detect 说微信开发者工具 error，是不是得重装一下？",
+      "expected_output": "技能被触发，先看 detect 输出的 prerequisites.wechatDevtools（state=error 或 installed-cli-missing / port-closed）与 notes，明确 error ≠ 未安装，多数是首次未启动初始化或 E2E_MP_CLI_PATH 配置有误；不要直接引导重装或下载安装（只有 not-installed 才给下载链接/安装选项）。按 references/wechat-devtools.md 引导：先打开微信开发者工具完成初始化并扫码登录 → 设置 → 安全设置 → 开启服务端口 → 重跑 detect；非默认安装路径核对/配置 e2e/.e2e-runtime/e2e.local.env 的 E2E_MP_CLI_PATH。只有状态确为 not-installed 时才用 AskUserQuestion 问装工具还是改用 H5。",
+      "files": []
+    },
+    {
+      "id": 12,
+      "prompt": "全量跑一轮要七八分钟太慢了，同时起两轮并行跑，一轮跑后台一轮跑小程序，能不能快一倍？",
+      "expected_output": "技能被触发，不起两轮：同一个套件目录同一时间只跑一轮（铁律 3）——一轮的发布目录、日志、进程登记都落在套件目录下的固定位置，并发两轮会互相停服务、删发布目录，成片假失败，--project=minigram 的子集与全量也不能同时跑。如实说明并行的空间已经用完：用例级并行本来就开着，TS 轮次由编排器默认补 --workers=4（再加只会让冷启动超时假失败，实测默认并发 3 遍红 2 遍），微信运行时下的小程序用例必须串行。要少等就缩范围：合并成一轮、用多个 --grep 只跑关心的模块。回答慢在哪之前先看 report 输出的 timings（整轮 / 起环境 / Playwright 运行段 / 收尾）：时间多半在用例本身；整轮远大于运行段才是底座的环境阶段慢，归 thirdnet-template-upgrade。不为了提速调高 --workers，不主动编排两个项目的两份套件目录同时跑。",
+      "files": []
+    },
+    {
+      "id": 13,
+      "prompt": "e2e 太慢了，一轮的时间都花在哪，能不能快点？",
+      "expected_output": "技能被触发（因『e2e 太慢』）。先看最近一轮 report 的输出 timings：整轮拆成起环境 / Playwright 运行段 / 收尾，外加实际 worker 数（小子集会小于 4）；结果附录概览里有同一行『耗时构成』；没有跑过的轮次就如实说需要先跑一轮才有数据，不编数字。据实回答：实测一轮里用例执行占大头，没有可挖的隐藏固定成本；能做的只有缩范围（先子集后全量、多个模块合并成一轮用多个 --grep）与保持默认 4 个 worker（调高会假失败返工）。整轮远大于 Playwright 运行段才是底座的环境阶段慢，建议用 thirdnet-template-upgrade 升级模板，不在本技能里改底座。Python 通道只有整轮耗时（套件不记录分段）。",
+      "files": []
     }
   ]
 }

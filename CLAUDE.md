@@ -9,7 +9,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ```
 thirdnet-dev/
 ├── .claude-plugin/marketplace.json          # 插件集合注册清单（顶层 metadata.version + 各 plugin 条目）
-    └── plugins/thirdnet-fullstack/               # 唯一的本地插件（v3.7.3）：24 个自有技能 + 引用 6 个外部技能
+    └── plugins/thirdnet-fullstack/               # 唯一的本地插件（v3.7.5）：24 个自有技能 + 引用 6 个外部技能
     ├── .claude-plugin/plugin.json            # 插件清单（.claude-plugin/ 只放清单，其余组件都在插件根）
     ├── hooks/hooks.json                      # 1 Stop + 3 PreToolUse + 1 PostToolUse（2 prompt + 3 command）——必须在插件根，Claude Code 只认 <插件根>/hooks/hooks.json
     ├── hooks/skill-gate.mjs                  # Write|Edit 合规门、Read 拦截与软规范告警脚本（command 型钩子）
@@ -27,7 +27,7 @@ thirdnet-fullstack 另引用 6 个外部技能（不在本仓库内，使用前�
 
 - **plugin**（`thirdnet-fullstack`）：ThirdNet 自有技能的唯一来源，统一 `thirdnet-fullstack:` 命名空间；通用 Vue 规范与设计方向技能不在其内，经 marketplace 引用外部插件（见上）。
 - **skill**（`skills/*/SKILL.md`）：领域知识与工作流。每个技能有 frontmatter `metadata.version`，技能内可含 `references/`（深度文档）、`assets/`（可拷贝范式代码）、`scripts/`（生成/校验脚本）、`templates/`。
-- **agent**（`agents/*.md`）：瘦封装子代理，由协调技能 `thirdnet-fullstack` 在重型阶段通过 Task 工具派发，隔离上下文（`backend-developer` 跟随前端契约实现后端、`frontend-developer` 先行产出前端契约层）。
+- **agent**（`agents/*.md`）：瘦封装子代理，由协调技能 `thirdnet-fullstack` 在重型阶段通过 Task 工具派发，隔离上下文（`backend-developer` 跟随前端契约实现后端、`frontend-developer` 先行产出前端契约层；前端子代理可分「契约」「页面」两个阶段派发，页面阶段与后端子代理并行）。
 - **hook**（插件根 `hooks/hooks.json`）：强制规范执行点（见下「钩子」）。
 
 ### 文档驱动开发流程（强制）
@@ -68,9 +68,9 @@ thirdnet-fullstack 另引用 6 个外部技能（不在本仓库内，使用前�
 - **后端（8）**：`backend-workflow`（后端总工作流，含框架/模板目录）、`net-microservice-generator`、`net-api-developer`、`net-efcore-developer`（含批量操作）、`net-auth`、`net-cache-use`、`net-background-job`、`net-enum-dict`
 - **前端（6）**：`frontend-workflow`、`api-typescript-spec`（策略工厂 Real/Mock 切换）、`design-apple`、`admin-template-setup`、`uniapp-template-setup`（小程序模板安装与页面开发）、`vue-enum-dict`
 - **数字孪生（1）**：`thirdnet-digital-twin`——园区 3D 模块生成（Vue 3 + Three.js，1920×1080 舞台 + 楼栋切换器 + POI 打点 + 地下车库多层剖面，3 种视觉风格：cyber / night-realistic / realistic）。数据分层：基础信息静态内联（含地下车库 `garages[]` 几何+占用），动态数据走 `IDigitalTwinApi` 契约层（Mock/Real 工厂，`VITE_MOCK_ENABLED` 切换）。随包发布完整范式 `assets/park-scene.impl.ts` + `building-geometry.ts` + 2D 组件范式 + 6 个 API 契约层模板，生成器「拷贝-改」。详见技能内 `SKILL.md` 与 `references/`。
-- **协调（1）**：`thirdnet-fullstack`——全栈协调（前端先行、Admin CRUD 模式、前后端类型映射、RBAC 桥接、子代理调度）
+- **协调（1）**：`thirdnet-fullstack`——全栈协调（前端先行、Admin CRUD 模式、前后端类型映射、RBAC 桥接、子代理调度、新增模块先冻结契约再让页面与后端并行）
 - **质量（1）**：`fullstack-review`——全栈代码审查（前后端规范、API、数据库、跨端契约、业务正确性、性能、安全、文档），产出 review-report.md
-- **测试（1）**：`e2e-testing`——统一 E2E 测试技能，两条通道由 `detect` 自动识别：① ThirdNet 模板生成的项目自带测试底座 `e2e/`（在 Admin 解决方案根 `backend/{ProjectName}.Admin/`，不在项目最外层；嵌套布局的前端工程从 Admin 模板 0.0.72 起由底座自动识别，更早的模板才须在 `e2e/target.json` 用 `webDir` / `minigramDir` 指路；只编排、不重写底座，往 `e2e/business/` 补业务用例）；② 非 ThirdNet 项目——从代码库生成纯 UI 驱动的 Playwright（Python）套件 `testing/`（多角色 + 数据范围 + 跨端一致 + 越权负向「按钮 DOM 不存在」；测试不直连后端、仅驱动 DOM），迭代往里补用例。两通道共用「探测 → 环境（Docker 优先，装不了给外部测试组件）→ 补用例 → 后台执行 → 报告与风险分级 → 修复闭环」，配套编排器 `skills/e2e-testing/scripts/e2e-orchestrator.mjs`；含微信开发者工具的探测、安装引导与一键部署（`deploy`）——小程序用例的运行时可选、默认微信
+- **测试（1）**：`e2e-testing`——统一 E2E 测试技能，两条通道由 `detect` 自动识别：① ThirdNet 模板生成的项目自带测试底座 `e2e/`（在 Admin 解决方案根 `backend/{ProjectName}.Admin/`，不在项目最外层；嵌套布局的前端工程从 Admin 模板 0.0.72 起由底座自动识别，更早的模板才须在 `e2e/target.json` 用 `webDir` / `minigramDir` 指路；只编排、不重写底座，往 `e2e/business/` 补业务用例）；② 非 ThirdNet 项目——从代码库生成纯 UI 驱动的 Playwright（Python）套件 `testing/`（多角色 + 数据范围 + 跨端一致 + 越权负向「按钮 DOM 不存在」；测试不直连后端、仅驱动 DOM），迭代往里补用例。两通道共用「探测 → 环境（Docker 优先，装不了给外部测试组件）→ 补用例 → 后台执行 → 报告与风险分级 → 修复闭环」，配套编排器 `skills/e2e-testing/scripts/e2e-orchestrator.mjs`（TS 轮次默认 4 个 worker，结果附录带耗时构成）；含微信开发者工具的探测、安装引导与一键部署（`deploy`）——小程序用例的运行时可选、默认微信
 - **文档（1）**：`thirdnet-doc-generator`——项目交付文档生成（需求规格/系统设计/用户手册/测试用例，Markdown 可转 Word）；另可生成技术参考类「数据库表结构文档」（经 dbhub MCP 实时导出 PostgreSQL 表结构：表名/schema/表用途/字段·列名·类型·注释·备注）
 - **模板升级（1）**：`thirdnet-template-upgrade`
 - **原型同步（1）**：`proto-workflow`——原型分支同步编排（固定命名 `.Proto` 分支 + 与 main 双向 `svn merge` 同步；支持派生 `.Proto.{Feature}` 并行功能分支、选择性合并到主干，六确认门 A/B/C/D/E/F）

@@ -1,5 +1,70 @@
 # Changelog
 
+## 3.7.5 - 2026-12-15
+
+**开发与 E2E 提效**——用户反馈开发与 E2E 耗时久，问能否靠并行 E2E、拆分开发任务提速。对照编排器、框架仓底座源码（Admin 模板的 `e2e-tests/`，Playwright 1.60.0）与本机一轮真实日志核对后的结论：E2E 没有并行空间（用例级并行已开到底，同一个套件目录并发两轮是底座的硬限制），真正的黑洞是默认并发下的冷启动假失败与返工；开发侧在契约冻结之后可以让页面开发与后端实现并行。本版据此做三件事，不改模板底座。
+
+### Changed
+
+- **E2E 轮次默认 4 个 worker**（`e2e-orchestrator.mjs`）：`startRun` 的 TS 分支在用户没给 `--workers` 时补 `--workers=4`，`start` 的提示里说明一句；`parseArgs` / `buildBaseArgs` 不带默认值，Python 通道不受影响。依据：同一个子集（21 条）按 Playwright 默认并发（逻辑核的一半，本机 6 个）跑 3 遍红 2 遍，4 个 worker 两遍全绿；底座自己的发版冒烟也是 `--workers=4 --mp-runtime=wechat`。只收紧全局 worker 池——Playwright 运行时里命令行 `--workers` 只覆盖顶层 `workers`，项目级 `workers: 1`（微信运行时下的小程序、`admin-config`）是另一道上限，不会被它破坏。
+- **结果附录带耗时构成**（`timingsOf`）：`report` 的输出与附录概览多一项 `timings`——整轮拆成起环境 / Playwright 运行段 / 收尾，外加实际 worker 数（取 JSON 报告的 `config.metadata.actualWorkers`，小子集会小于配置值）；算不出的项为 null，Python 套件不记录分段、只有整轮。零底座改动，数据都来自 Playwright 1.60 的 JSON 报告。本机一轮实测（21 条子集）：整轮 84.7 秒，其中 Playwright 运行段 50.2 秒、起环境加收尾约 34 秒——时间在用例本身，没有可挖的隐藏固定成本。
+- **铁律 3 改准确**（`e2e-testing/SKILL.md`）：「同一台机器同一时间只跑一轮」→「同一个套件目录同一时间只跑一轮」。底座允许两个项目的两份套件目录错开端口与 Compose 项目名同时跑，但两轮的 worker 叠起来正是冷启动假失败的来源，本技能不主动这样编排；要测多个模块，合并成一轮用多个 `--grep`。一轮在跑时不要跑 `fullstack-review`（它会跑 `dotnet build` / `npm run build`）。`fix-loop.md`「环境与负载」的处置同步改成「用户显式调高过才降回 4」；`report-format.md`「范围与环境」加耗时构成一行；`wechat-devtools.md` §6 与 `shared-workflow-rules.md` 的措辞同步。
+- **新增模块的推荐路径：先冻结契约，再让页面与后端并行**（`thirdnet-fullstack/SKILL.md` 新增一节）：① 契约冻结——只产出五个契约文件、页面规格、可测清单草案与前端 changelog 条目；② 征询——用 AskUserQuestion 让用户选「并行（推荐）/ 串行」，这一问就是对派发子代理的明确授权；③ 派发——选并行时在同一条消息里派两个 Task（`frontend-developer` 阶段：页面 + `backend-developer` 并行模式），汇合时在主上下文核对契约未被改过、跑约定同步检查清单、合并可测清单。只在页面与后端两边都有实打实的工作量时推荐（并行比串行多一次前端子代理启动，净收益是页面开发时间减去它）；同一时间只有一个后端写者，多个模块逐个走；任一子代理失败不再并行重试。任务路由表、派发 prompt 要素、派发示例、测试阶段的输入同步。
+- **子代理分阶段**（`agents/frontend-developer.md`）：加「阶段模式」——「契约」只做契约层加页面规格与可测清单草案，「页面」按冻结契约做页面、不改契约文件、契约对不上就停下回报；不指定阶段时行为与原来完全一致。`agents/backend-developer.md` 加「并行模式」：照契约与可测清单草案实现，偏差只回报不擅自改，返回的可测清单逐项对照草案标出差异。
+
+### 测试
+
+- 单测与发版断言：`node --test …/e2e-orchestrator.test.mjs` 69 → 73 通过（新增 `timingsOf`、结果附录的耗时构成行、`collectStatus` / `writeReport` 带出 `timings`、`startRun` 的 TS 默认 `--workers=4` 且显式值优先、Python 通道不带）；`node --test …/skill-gate.test.mjs` 60 通过；`node --test scripts/check-layout.test.mjs` 38 通过；`node scripts/check-layout.mjs` 全绿（版本同步认到 3.7.5 / 0.105.0，过期说法 122 份文档无命中）。
+- 真实一轮：**未跑**。改后的编排器对框架仓 `e2e-tests/` 的 `detect` 通过（`orchestratorVersion` 0.5.0、TS 通道、Docker 可用、无阻断项），但准备起跑时本机另一项目（AI-Q）的 Python 套件正在运行，它的容器占着默认的 PostgreSQL / Redis 端口——同一台机器同时跑两轮会互相拖慢成假失败（铁律 3），这一轮没有起，也没有动那套环境。机器空闲时的验证命令：`node …/e2e-orchestrator.mjs start D:/Vibe/ThirdNet.AI/e2e-tests --grep ROLE-UI --project=admin --mp-runtime h5` → `wait` → `report` → `cleanup`，核对日志是 `using 4 workers`、附录概览带「耗时构成」与 `--workers=4`。
+- 技能回归：在独立的新会话里跑了 2 条咨询类提示（强制加载技能，并限定不执行命令、不派发子代理）。
+  - 「几个模块能不能同时并行开发、再加一个字段」：加载的是工作区里的新版协调技能，只读技能就答出两个要点——两个后端模块不能同时写（同一时间只有一个后端写者，逐个走流水线）、既有模块加字段走串行，并说明并行是模块内部的页面与后端同时做。通过。
+  - 「e2e 太慢，能不能两轮并行」：答出「不能」及原因，建议先看 `timings`、用 `--grep` 加 `--project` 缩范围、多个模块合并成一轮、不调高 `--workers`。内容引导正确，但它是靠另外读插件源码答对的——`/e2e-testing` 实际加载的是 `~/.agents/skills/e2e-testing` 那份 1.0.0 的旧副本（见「未验证」最后一条）。
+  - 另两条（跑一轮回归、新增模块走到派发前）需要模板项目与空闲的机器，未跑。
+
+### 未验证
+
+- 真实一轮下默认 `--workers=4` 的端到端表现（日志行、`timings` 的真实数字），以及微信运行时下带 `--workers=4` 的全量：只有单测与源码级证据，没有实跑（原因见上）。
+- 流水线并行开发的实际省时是估算（页面开发时间减去一次额外的子代理启动），没有实测；「征询 → 同一条消息里派两个 Task → 汇合」的完整链路没有在真实项目上走过。
+- 按 description 自然触发没有验证：插件仓库不是有代表性的环境（第一次在新会话里发同一问题时，它直接读了技能源码而没有走技能入口），两条回归都是强制加载的。
+- 本机有一份用户级副本 `~/.agents/skills/e2e-testing`（1.0.0，编排器 0.2.0，12-14 建）：实测按裸名调用 `e2e-testing` 加载的是它，不是插件版本——没有 `deploy`、`--mp-runtime`、微信开发者工具的探测引导，更没有本版的默认 4 个 worker 与耗时构成。技能列表里插件那份是独立条目 `thirdnet-fullstack:e2e-testing`，协调技能用的是这个前缀名，重新安装本版后才拿得到新内容；在普通项目里按裸名调用会拿到那份旧副本。它在用户目录里，本次没有动，建议删除（工作区 `.zcode/skills/e2e-testing/` 那份已同步到 1.2.0，同样会在下次发版后变旧）。
+
+### 版本同步
+
+- `plugin.json` / marketplace 条目 / 协调技能 frontmatter / 插件 README / 仓库根 `CLAUDE.md`：**3.7.5**；marketplace 顶层 `metadata.version`：0.104.0 → 0.105.0（插件 README 与根 `README.md` 引用同步）。
+- 技能版本：`e2e-testing` 1.1.4 → 1.2.0（编排器 `VERSION` 0.4.0 → 0.5.0）。
+- 评测：`e2e-testing/evals/evals.json` 追加 id 12（要求两轮并行跑时应拒绝并说明）、id 13（嫌慢时先看耗时构成）；新建 `thirdnet-fullstack/evals/evals.json` 三条（新增模块走冻结 / 征询 / 并行 / 汇合；小改不走流水线、多模块逐个走；并行中子代理失败回退串行）。
+
+## 3.7.4 - 2026-12-15
+
+**e2e-testing 修复**——微信开发者工具探测误报 `error` 并引导“重装”。真实项目一轮 E2E 中，工具首次安装后尚未打开初始化，`detect` 报 `prerequisites.wechatDevtools.state = "error"` 且提示「必要时重装」，技能据此用 AskUserQuestion 误导用户；实际打开工具完成初始化后第二次 `detect` 即报 `installed` 并整轮跑通。本版与框架仓 Admin 模板 0.0.74 同步：底座负责细分状态与路径/端口探测，编排器负责状态归一化、分级提示与拦截，并兼容旧底座的旧状态。
+
+### Fixed
+
+- **状态细分与错误语义**（`e2e-orchestrator.mjs` 的 `describeMpRuntime`）：识别并透传 `not-installed` / `installed-cli-missing` / `port-closed` / `installed` / `custom` / `error`（旧 `port-disabled` 归一化为 `port-closed`，未知状态按 `error`）；`cliPathHint` 原样带出。`downloadUrl` 只有 `not-installed` 有值，其余状态一律 `null`。底座输出读不出来（命令失败/超时/非约定 JSON）时 `notes` 必写「error ≠ 未安装，多数是首次未启动初始化或自定义路径配置有误」，可附 stderr/输出摘要；不再出现「必要时重装」。
+- **提示分级**：仅 `not-installed` 给下载页与“安装”选项；`installed-cli-missing` / `port-closed` 给分步引导（打开工具 → 设置 → 安全设置 → 开启服务端口 → 重跑 detect），不含下载链接与“重装”；`custom` 说明正在使用 `E2E_MP_CLI_PATH` 指定 CLI；`error` 先让用户打开工具/核对路径后重跑 `detect`。`not-installed` 的“先问用户装工具还是本轮用 H5”note 仅在该状态保留。
+- **start / deploy 拦截语义不变**：只有 `not-installed` 在编排器层按未安装拦截（`start` 微信默认且未显式选 H5 退出码 2；`deploy` 微信模式预检报错）；`installed-cli-missing` / `port-closed` / `error` / `custom` 不再被误判为未安装，交给底座完整预检按其状态提示失败（不悄悄退到 H5）。提示文案中的配置键改为 `E2E_MP_CLI_PATH`。
+- **探测鲁棒性**：`mp-doctor --quick --json` 子进程超时 8s → 15s，容纳首次注册表/进程只读查询；命令失败或非 JSON 时把 stderr/输出摘要带入 `notes` 便于排障。
+
+### Changed
+
+- **文档/评测**：`references/wechat-devtools.md` 重写状态表、只读探测说明、自定义路径配置（`E2E_MP_CLI_PATH` 与 `E2E_MP_APPID` 同层同文件、不入库；旧 `E2E_WECHAT_DEVTOOLS_CLI` 兼容）、引导流程与新状态需要 Admin 模板 0.0.74+ 的版本说明；`SKILL.md` 阶段 0 表补 `installed-cli-missing` / `port-closed` / `custom` / `error` 行；`evals.json` 追加“detect 报 error 但工具已装”的评测，期望不引导重装。
+- **兼容性**：插件继续兼容旧模板返回的 `not-installed` / `installed` / `error` / `port-disabled`；新状态与 `E2E_MP_CLI_PATH` 需 Admin 模板 0.0.74+（底座 `env/lib/devtools.mjs` 同步修改）。
+
+### 测试
+
+- `node --test plugins/thirdnet-fullstack/skills/e2e-testing/scripts/e2e-orchestrator.test.mjs`：65 → 69 通过（新增五态/兼容态、`error` 不可读、`cliPathHint`、`downloadUrl`、hint/notes 无“重装”、`validateOptionsForChannel` / `deployProject` 仅对 `not-installed` 拦截的用例）。
+- 框架仓（同步修改）：`node --test env/lib/devtools.test.mjs env/lib/mp-runtime.test.mjs env/e2e.config.test.mjs`、`node --test env/lib/miniprogram.test.mjs`、`npm run test:unit`（250 通过）；本机实测 `mp-doctor --quick --json` 返回 `installed`（端口 50097 可连）、`E2E_MP_CLI_PATH` 返回 `custom`、配置非法时仍输出合法 JSON `error`。
+- `node scripts/check-layout.mjs` 全绿；`node --test scripts/check-layout.test.mjs` 通过。
+
+### 未验证
+
+- 真实 Windows 全新安装（只装未开）与关闭开发者工具后的 `port-closed` 真机复验依赖可弃用环境，本轮由注入单测覆盖；`custom` 路径已在本机 `mp-doctor --quick --json` 与编排器 `detect` 实测，但未在真实项目上实跑一轮 `start --mp-runtime wechat` 的完整微信运行时（需可用小程序测试项目与登录态），`start`/`deploy` 的配置传递由代码与单测覆盖。
+
+### 版本同步
+
+- `plugin.json` / marketplace 条目 / 协调技能 frontmatter / 插件 README / 仓库根 `CLAUDE.md`：**3.7.4**；marketplace 顶层 `metadata.version`：0.103.0 → 0.104.0（插件 README 与根 `README.md` 引用同步）。
+- 技能版本：`e2e-testing` 1.1.3 → 1.1.4（编排器 `VERSION` 0.3.1 → 0.4.0）。
+
 ## 3.7.3 - 2026-12-15
 
 **技能整体审核修订**——对照本地框架仓源码（`ThirdNet.AI`：Admin 模板 0.0.70 / Service 0.0.62 / create-thirdnet-admin 0.0.44 / create-thirdnet-uniapp 0.0.6；基线说明只写在 `backend-workflow/references/project-creation.md` 一处）把 24 个技能逐条过了一遍：修掉 3 处会让人照着做错的 Critical、16 处说法与源码对不上的 Major，以及一批触发边界与措辞问题。全是文档、description 与断言的改动，技能脚本与钩子实现未动；影响行为的只有 Stop 测试门的判据一句。

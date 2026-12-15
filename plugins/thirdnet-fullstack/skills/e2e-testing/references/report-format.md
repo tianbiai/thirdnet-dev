@@ -35,6 +35,8 @@
 - **没纳入本轮的**，逐项写原因：`target.json` 的 `exclude`、`90-env-specific`（限流等，走独立跑法）、没有小程序前端（只跑
   `admin` 与 `admin-config`）、子集之外的用例。
 - **运行条件**：操作系统、Node、docker 模式还是外部模式、worker 数、起止时间与用时。
+- **耗时构成**（抄附录概览与 `report` 输出的 `timings`）：整轮拆成起环境 / Playwright 运行段 / 收尾，外加实际
+  worker 数；Python 套件只有整轮。
 
 ### 3. 覆盖与缺口
 

@@ -5,12 +5,12 @@ description: >
   （补用例 → 隔离环境，Docker 优先 → 后台执行 → 报告与风险分级 → 修复闭环）；非 ThirdNet 项目（含老项目）
   从代码库生成纯 UI 驱动的 Playwright（Python）套件 testing/ 并迭代补用例。当用户说"跑一下 e2e /
   跑全量 / 回归一遍 / 起测试环境 / 出测试报告 / 给这次改动补用例 / 生成 E2E 测试套件 / generate UI tests /
-  在微信开发者工具里跑小程序 / 一键部署小程序测试环境 / 微信开发者工具没装"，
+  在微信开发者工具里跑小程序 / 一键部署小程序测试环境 / 微信开发者工具没装 / e2e 太慢 / 能不能两轮并行"，
   或功能开发完成（编码后、审查前）要走测试阶段时使用。不用于：代码审查（fullstack-review）、
   交付用测试文档（thirdnet-doc-generator）、一次性页面可用性检查（webapp-testing）、单元 / 组件测试。
 license: MIT
 metadata:
-  version: "1.1.3"
+  version: "1.2.0"
   author: thirdnet
 ---
 
@@ -43,9 +43,15 @@ metadata:
    `web_crud.py`、用例文件），不改通用层的运行语义。
 2. **后台执行 + 轮询 + 结束必清理**（两通道）。一轮全量约 6 ~ 8 分钟（TS 500 条上下），超过执行环境单条命令的
    时限。`start` 立即返回，`wait` 放进后台任务，结束后 `report` + `cleanup`——任何一步失败或会话被中断，
-   恢复后第一件事是 `detect` 看残留。不在前台阻塞着等一轮跑完。
-3. **同一台机器、同一时间只跑一轮**（两通道）。并发两轮会互相停服务、删发布目录，成片假失败；一轮在跑时
-   也不要跑构建、单测或另一套 E2E——环境整体变慢的几秒里，界面用例会因等待超时而假失败。
+   恢复后第一件事是 `detect` 看残留。不在前台阻塞着等一轮跑完。嫌一轮慢，看 `report` 输出里的
+   `timings`（整轮拆成起环境 / Playwright 运行段 / 收尾）：实测一轮里时间多半花在用例本身，想少等就缩范围
+   （子集、`--grep`），不是加并发；整轮远大于运行段才是底座的环境阶段慢，归模板
+   （`thirdnet-template-upgrade`），不在本技能里改底座。
+3. **同一个套件目录、同一时间只跑一轮**（两通道），本技能也只编排一轮。一轮的发布目录、日志、进程登记都落在
+   套件目录下的固定位置，并发两轮会互相停服务、删发布目录，成片假失败。底座允许两个项目的两份套件目录错开端口
+   与 Compose 项目名同时跑，但两轮的 worker 叠起来正是冷启动假失败的来源，不要主动这么编排——要测多个模块，
+   合并成一轮、用多个 `--grep`。一轮在跑时也不要跑构建、单测或另一套 E2E（含 `fullstack-review` 的
+   `dotnet build` / `npm run build`）——环境整体变慢的几秒里，界面用例会因等待超时而假失败。
 4. **被测项目零改动**（两通道）。不改项目源码、配置、依赖；TS 底座会在 `Admin/**/` 下写 `bin/`、`obj/`（正常
    构建产物），发布物、日志、报告都落 `e2e/` 下的运行产物目录。TS 测试库只能是 `thirdnet_e2e`，任何模式下
    不碰开发库；Python 套件只写带 `E2E_` 前缀的数据。
@@ -107,7 +113,9 @@ node ${CLAUDE_PLUGIN_ROOT}/skills/e2e-testing/scripts/e2e-orchestrator.mjs detec
 | 起环境报 `E2E_WEB_DIR` / `E2E_MINIGRAM_DIR 指向的目录不存在` | `target.json` 目录写错或小程序没建就写了：核对路径（相对 Admin 解决方案根），不存在的项删掉——`minigramDir` 这项 `detect` 不拦、起环境才报 |
 | `warnings`：有上一轮的残留 | 先 `cleanup`；清不掉的按输出里的进程号、端口名确认与本项目无关，再考虑 `start --force` |
 | `features.mpRuntime` = `false` 且 `layout.minigram` 非空 | 底座版本不含微信小程序运行时：提示用 `thirdnet-template-upgrade` 升级模板获得，不手工拷入；没有小程序前端的项目不用管 |
-| `prerequisites.wechatDevtools.state` = `not-installed` | 小程序工程默认跑微信运行时，不会悄悄退到 H5：`start` 会以退出码 2 拒绝（除非显式 `--mp-runtime h5`，或本地配置指定了 `h5`）。用 AskUserQuestion 先问用户：① 按 `references/wechat-devtools.md` 引导安装（下载页、扫码登录、开服务端口），装好重新 `detect` 再跑；② 这一轮改用 `--mp-runtime h5`（用户主动提出或确认后）。`notes` 里已有同样的一条 |
+| `prerequisites.wechatDevtools.state` = `not-installed` | 真未安装。小程序工程默认跑微信运行时，不会悄悄退到 H5：`start` 会以退出码 2 拒绝（除非显式 `--mp-runtime h5`，或本地配置指定了 `h5`）。用 AskUserQuestion 先问用户：① 按 `references/wechat-devtools.md` 引导安装（下载页、扫码登录、开服务端口），装好重新 `detect` 再跑；② 这一轮改用 `--mp-runtime h5`（用户主动提出或确认后）。**只有这个状态给下载页/安装选项**，`notes` 里已有同样的一条 |
+| `prerequisites.wechatDevtools.state` = `installed-cli-missing` / `port-closed` | **不是未安装，不要按未安装处理或建议重装**（无下载链接、不用 AskUserQuestion 问装不装）。按 `references/wechat-devtools.md` 分步引导：打开工具完成初始化/扫码登录 → 设置 → 安全设置 → 开启服务端口 → 重跑 `detect`；`installed-cli-missing` 还可在非默认路径时配 `E2E_MP_CLI_PATH`。`start` 不在编排器层拦，交给底座完整预检按状态提示 |
+| `prerequisites.wechatDevtools.state` = `custom` / `error` | `custom`：正在用 `E2E_MP_CLI_PATH` 指定 CLI，按 `notes` 说明；启动失败再查工具/服务端口。`error`：**error ≠ 未安装**，多数是首次未启动初始化或自定义路径有误——先打开工具完成初始化、核对 `E2E_MP_CLI_PATH` 后重跑 `detect`，不要转述成未安装或建议重装 |
 | 用户点名要在微信开发者工具里测 / 要一键部署小程序测试环境 | 走 `references/wechat-devtools.md` 的引导流程（重新探测 → 问「自动跑还是一键部署」→ 执行 → 回报）。`mpRuntime.requested` = `wechat`（本地配置指定了微信）不用走这条：默认一轮已经跑微信，没装按上一行问用户；`layout.minigram` 为空时没有小程序可跑，说明一句即可 |
 | `layout.minigram` 为 `null`（TS） | 没有小程序前端，只跑 `admin` 与 `admin-config`——如实写进报告，不算缺口 |
 | `env.mode` = `external` | 库连现成测试服务器（`e2e/.e2e-runtime/e2e.local.env`）。提醒用户：每次起环境都会清空测试库 `thirdnet_e2e` 与键前缀范围内的 Redis 数据 |
@@ -163,6 +171,10 @@ node $ORCH start <项目根> --compose [--compose-service db,redis]
   `--run-id` 时取最近一轮）。
 - `wait` 退出码：0 全绿；1 没全绿（接着 `report`）；3 还在跑（执行环境没有后台任务时用前台
   `wait --timeout 540` 反复轮询，见到 3 就再执行一次，**不要重复 `start`**）；2 用法或环境错误。
+- **并发数不用自己定**：TS 轮次由编排器默认补 `--workers=4`，用户显式给了 `--workers` 才用它。Playwright 的默认
+  并发是逻辑核的一半，机器吃紧时开发服务器现场编译页面模块会成为瓶颈，界面用例成片超时——实测同一个子集默认并发
+  3 遍红 2 遍、4 个 worker 两遍全绿，红了再降等于白赔一轮。这一刀只落在全局 worker 池上：微信运行时下的小程序、
+  `admin-config` 按底座配置仍是单 worker，不受影响。不要为了提速把它调高。
 - 跑的期间不做占资源的事；看进度用 `status`，不反复读整份日志。
 - 后台轮次不能带 `--debug` / `--ui`；TS 要保留现场用 `-- --trace on`。
 - Python `--stage > 1` / `--only` 依赖 `run_state.json` 的前置主数据：换了环境先清掉或从头跑。
@@ -175,6 +187,8 @@ node $ORCH cleanup <项目根>                     # TS：关环境确认无残�
 ```
 
 `report` 产出**结果附录**（只陈述结果 + 自动风险分级；Python 通道「按项目」变「按阶段」，未执行按模块计）。
+附录概览与 `report` 的输出里都有**耗时构成** `timings`（整轮 / 起环境 / Playwright 运行段 / 收尾 + 实际 worker 数；
+Python 套件不记录分段，只有整轮）。
 在其基础上写正式报告 `report.md`（同目录）：结论（风险级别放第一屏）、范围与环境、覆盖与缺口、执行结果
 （含跳过项及原因）、被动发现、风险分级与阻断结论，有修复轮次再加修复过程——写法与四级风险判定见
 `references/report-format.md`。`cleanup` 在 `report` 之后做；清理不干净退出码 1，按 `notes` 处理并写进报告
@@ -190,10 +204,10 @@ node $ORCH cleanup <项目根>                     # TS：关环境确认无残�
 | 子命令 | 作用 | 退出码 |
 |---|---|---|
 | `detect <项目根>` | 只读探测：通道、套件完整性、依赖、Docker 三态、外部模式配置、残留 | 0 正常；2 有阻断项 |
-| `start <项目根> [选项]` | 预检后后台起一轮，立即返回 `runId`；TS 子集 `--grep/--project`；小程序工程默认跑微信运行时，用户主动提出或确认用 H5 时加 `--mp-runtime h5`；Python `--stage/--only/--compose/--env` | 0；2 不具备条件（阻断项、残留、选项与通道不匹配，或没装微信开发者工具且没显式选 h5） |
+| `start <项目根> [选项]` | 预检后后台起一轮，立即返回 `runId`；TS 子集 `--grep/--project`，默认 4 个 worker（`--workers` 覆盖）；小程序工程默认跑微信运行时，用户主动提出或确认用 H5 时加 `--mp-runtime h5`；Python `--stage/--only/--compose/--env` | 0；2 不具备条件（阻断项、残留、选项与通道不匹配，或没装微信开发者工具且没显式选 h5） |
 | `deploy <项目根> [--mp-runtime]` | 一键部署：同步转调底座（起环境 + 测试数据 + 在开发者工具打开小程序），不跑用例，环境保持运行，卡片原样转出 | 0 成功；2 用法或前置不满足（老底座、未安装）；其余为底座退出码 |
 | `status / wait` | 查一轮状态 / 阻塞到结束 | 3 在跑；0 / 1 已结束；2 出错 |
-| `report <项目根> [--run-id]` | 由结果生成结果附录 `results.md` | 0 全绿；1 非绿 |
+| `report <项目根> [--run-id]` | 由结果生成结果附录 `results.md`，输出带耗时构成 `timings` | 0 全绿；1 非绿 |
 | `cleanup <项目根>` | TS 关环境并确认无残留；Python 停本轮接管的 compose 服务 | 0 干净；1 仍有残留（含本轮起的 compose 服务没停成，notes 说明原因） |
 | `env external <项目根> …` | 写入外部模式凭据（密码打码、`--force` 备份合并） | 0；2 校验或前置不满足 |
 
@@ -243,7 +257,7 @@ node $ORCH cleanup <项目根>                     # TS：关环境确认无残�
 - **用例**：TS——`e2e/business/<模块>.spec.ts`（小程序 `e2e/business/minigram/<模块>.spec.ts`），要跳过框架
   用例改 `e2e/target.json`，只动这两处；Python——`testing/tests/test_s<N>_<模块>.py` + `STAGES` 登记 +
   `TEST_PLAN.md` 同步。
-- **结果附录**：`<套件目录>/.e2e-runtime/orchestrator/<runId>/results.md`（编排器生成）。
+- **结果附录**：`<套件目录>/.e2e-runtime/orchestrator/<runId>/results.md`（编排器生成，含耗时构成）。
 - **正式报告**：同目录 `report.md`（按 `report-format.md` 写）；小程序用例本轮用的运行时（`wechat` / `h5` / 无小程序）写进「范围与环境」。
 - **交付说明里的测试结论**（交给协调技能与 `fullstack-review`）：本轮范围、通过 / 失败 / 隔离数、风险级别、
   未覆盖项与原因、隔离中的产品缺陷清单、本轮用到的外部组件（环境未隔离的部分）。
