@@ -9,7 +9,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ```
 thirdnet-dev/
 ├── .claude-plugin/marketplace.json          # 插件集合注册清单（顶层 metadata.version + 各 plugin 条目）
-    └── plugins/thirdnet-fullstack/               # 唯一的本地插件（v3.7.5）：24 个自有技能 + 引用 6 个外部技能
+    └── plugins/thirdnet-fullstack/               # 唯一的本地插件（v3.7.6）：24 个自有技能 + 引用 6 个外部技能
     ├── .claude-plugin/plugin.json            # 插件清单（.claude-plugin/ 只放清单，其余组件都在插件根）
     ├── hooks/hooks.json                      # 1 Stop + 3 PreToolUse + 1 PostToolUse（2 prompt + 3 command）——必须在插件根，Claude Code 只认 <插件根>/hooks/hooks.json
     ├── hooks/skill-gate.mjs                  # Write|Edit 合规门、Read 拦截与软规范告警脚本（command 型钩子）
@@ -50,7 +50,7 @@ thirdnet-fullstack 另引用 6 个外部技能（不在本仓库内，使用前�
   - `Skill`（prompt 型）— **重复调用守卫**：技能正文仍完整可见时阻断重复注入（防等量重复占用上下文）；已被压缩/摘要化则放行重调。
   - `Read`（command 型，`skill-gate.mjs --read`）— **技能正文读取拦截**：工作区外的本插件自有技能与 6 个外部技能的 `skills/<名>/SKILL.md` 禁止 Read（引导改用 Skill 工具）；其他插件的技能与用户级技能目录不受限（自有技能名单取自插件 `skills/` 目录名，名单取不到时退回「工作区外任意技能入口都拦」）；工作区内放行（插件源码维护）；`references/*.md` 不受限。
 - **PostToolUse × 1**（command 型，`skill-gate.mjs --post`）— **规范告警**（systemMessage，不阻断）：编辑后端功能性文件检查「仅 GET/POST、Fluent API（禁数据注解）、单文件单类型、`[ProducesResponseType]`、路由格式、DbContext ApplyConfiguration」等；编辑前端契约层文件按模板真实布局检查五件套配套——web：`api/modules/manager/{m}.ts` ↔ `api/interfaces/{m}.ts` + `mock/api|data/manager/{m}.ts`；小程序：`{entity}Api.ts` ↔ `api/interfaces/{entity}Api.ts` + `mock/api/{entity}Api.ts` + `mock/data/{entity}.ts`（types / interfaces 与非模块文件不检查；内容级完整性检查仅对 Write 生效）；App 控制器带类级 `[Authorize(` / `[AppAuthGate]` / `[AppUserActive]` 时不再提示缺权限标注。
-- **Stop × 1**（prompt 型）— **收尾门（四门合一）**：文档门（功能性变更须同步前后端 spec/changelog，脚手架产物与纯 Bug 修复/重构豁免）+ 注释门（中文注释完整性）+ 审查门（功能性变更须经 `thirdnet-fullstack:fullstack-review` 审查且 review-report.md 无 Critical/Major，用户明确说「跳过审查」方可放行）+ 测试门（Admin 解决方案根有 `e2e/` 或项目里有 `testing/` 才查：以版本库工作副本的变更集为准——先 `git status --porcelain` / `svn status`，不凭对话记忆；功能性变更须在 `e2e/business/` 有对应用例、有晚于最后一次功能性代码修改的测试报告，且没有未归因的失败、没有已隔离的 Critical / Major 产品缺陷，用户明确要求跳过或延后则放行）。
+- **Stop × 1**（prompt 型）— **收尾门（四门合一）**：文档门（功能性变更须同步前后端 spec/changelog，脚手架产物与纯 Bug 修复/重构豁免）+ 注释门（中文注释完整性）+ 审查门（功能性变更须经 `thirdnet-fullstack:fullstack-review` 审查且 review-report.md 无 Critical/Major，用户明确说「跳过审查」方可放行）+ 测试门（Admin 解决方案根有 `e2e/` 或项目里有 `testing/` 才查：以版本库工作副本的变更集为准——先 `git status --porcelain` / `svn status`，不凭对话记忆；功能性变更须在 `e2e/business/` 有对应用例、有晚于最后一次功能性代码修改的测试报告，且没有未归因的失败、没有已隔离的 Critical / Major 产品缺陷，用户明确要求跳过或延后则放行，经确认门选「只测不修」且失败都已归因时按延后修复放行）。
 - 已知差异：2 个 prompt 型钩子（Skill 重复守卫、Stop 收尾门）依赖 prompt 型钩子能力，ZCode 不支持、不加载——仅 Claude Code 生效；ZCode 会话收尾需人工补跑 `fullstack-review` 并核对文档三件套；项目带测试底座时另需人工核对对应用例与测试报告（测试门同样不生效）。另：ZCode 每次调用钩子可能给出一个空的临时 transcript——合规门对「主 transcript 为空 / 无任何可识别行」同样 fail-open 放行且不写缓存（此时也不去扫子代理目录），技能调用需靠执行者自觉（Claude Code 的会话 transcript 不受影响；子代理里加载的技能经 `subagents/` 记录合并计入，子代理写入不再被拦）。另：command 钩子阻断时，原因须同时写 stdout JSON 与 stderr——Claude Code 取 JSON 的 reason，ZCode 在 exit 2 路径上只取 stderr（只写 stdout 时模型只看到「No stderr output」，3.3.0 修复）；`skill-gate.mjs` 的 `block()` 统一处理，command 钩子的阻断输出一律走它。
 
 ### 版本号多处同步（修改插件内容时必做）
@@ -70,7 +70,7 @@ thirdnet-fullstack 另引用 6 个外部技能（不在本仓库内，使用前�
 - **数字孪生（1）**：`thirdnet-digital-twin`——园区 3D 模块生成（Vue 3 + Three.js，1920×1080 舞台 + 楼栋切换器 + POI 打点 + 地下车库多层剖面，3 种视觉风格：cyber / night-realistic / realistic）。数据分层：基础信息静态内联（含地下车库 `garages[]` 几何+占用），动态数据走 `IDigitalTwinApi` 契约层（Mock/Real 工厂，`VITE_MOCK_ENABLED` 切换）。随包发布完整范式 `assets/park-scene.impl.ts` + `building-geometry.ts` + 2D 组件范式 + 6 个 API 契约层模板，生成器「拷贝-改」。详见技能内 `SKILL.md` 与 `references/`。
 - **协调（1）**：`thirdnet-fullstack`——全栈协调（前端先行、Admin CRUD 模式、前后端类型映射、RBAC 桥接、子代理调度、新增模块先冻结契约再让页面与后端并行）
 - **质量（1）**：`fullstack-review`——全栈代码审查（前后端规范、API、数据库、跨端契约、业务正确性、性能、安全、文档），产出 review-report.md
-- **测试（1）**：`e2e-testing`——统一 E2E 测试技能，两条通道由 `detect` 自动识别：① ThirdNet 模板生成的项目自带测试底座 `e2e/`（在 Admin 解决方案根 `backend/{ProjectName}.Admin/`，不在项目最外层；嵌套布局的前端工程从 Admin 模板 0.0.72 起由底座自动识别，更早的模板才须在 `e2e/target.json` 用 `webDir` / `minigramDir` 指路；只编排、不重写底座，往 `e2e/business/` 补业务用例）；② 非 ThirdNet 项目——从代码库生成纯 UI 驱动的 Playwright（Python）套件 `testing/`（多角色 + 数据范围 + 跨端一致 + 越权负向「按钮 DOM 不存在」；测试不直连后端、仅驱动 DOM），迭代往里补用例。两通道共用「探测 → 环境（Docker 优先，装不了给外部测试组件）→ 补用例 → 后台执行 → 报告与风险分级 → 修复闭环」，配套编排器 `skills/e2e-testing/scripts/e2e-orchestrator.mjs`（TS 轮次默认 4 个 worker，结果附录带耗时构成）；含微信开发者工具的探测、安装引导与一键部署（`deploy`）——小程序用例的运行时可选、默认微信
+- **测试（1）**：`e2e-testing`——统一 E2E 测试技能，两条通道由 `detect` 自动识别：① ThirdNet 模板生成的项目自带测试底座 `e2e/`（在 Admin 解决方案根 `backend/{ProjectName}.Admin/`，不在项目最外层；嵌套布局的前端工程从 Admin 模板 0.0.72 起由底座自动识别，更早的模板才须在 `e2e/target.json` 用 `webDir` / `minigramDir` 指路；只编排、不重写底座，往 `e2e/business/` 补业务用例）；② 非 ThirdNet 项目——从代码库生成纯 UI 驱动的 Playwright（Python）套件 `testing/`（多角色 + 数据范围 + 跨端一致 + 越权负向「按钮 DOM 不存在」；测试不直连后端、仅驱动 DOM），迭代往里补用例。两通道共用「探测 → 环境（Docker 优先，装不了给外部测试组件）→ 补用例 → 后台执行 → 报告与风险分级 → 修复闭环」，执行前先问执行模式（自动修复默认 / 只测不修只列失败与归因、不修复、不隔离），配套编排器 `skills/e2e-testing/scripts/e2e-orchestrator.mjs`（TS 轮次默认 4 个 worker，结果附录带耗时构成）；含微信开发者工具的探测、安装引导与一键部署（`deploy`）——小程序用例的运行时可选、默认微信
 - **文档（1）**：`thirdnet-doc-generator`——项目交付文档生成（需求规格/系统设计/用户手册/测试用例，Markdown 可转 Word）；另可生成技术参考类「数据库表结构文档」（经 dbhub MCP 实时导出 PostgreSQL 表结构：表名/schema/表用途/字段·列名·类型·注释·备注）
 - **模板升级（1）**：`thirdnet-template-upgrade`
 - **原型同步（1）**：`proto-workflow`——原型分支同步编排（固定命名 `.Proto` 分支 + 与 main 双向 `svn merge` 同步；支持派生 `.Proto.{Feature}` 并行功能分支、选择性合并到主干，六确认门 A/B/C/D/E/F）

@@ -22,7 +22,7 @@
 
 Admin 解决方案根（`backend/{ProjectName}.Admin/`，即 `.slnx` 所在目录）下有 `e2e/`（ThirdNet 测试底座）才做这一阶段；没有就跳过，并在交付说明里写明「项目无测试底座，未补用例」——不要为了跑测试去引入底座。
 
-功能开发完成后、审查前，整体委派 `thirdnet-fullstack:e2e-testing`（协调技能「测试阶段」的执行者）：探测 → 往 `e2e/business/` 补业务用例 → 起隔离环境（一次性 PostgreSQL / Redis，每轮空库）→ 后台执行（先子集、后全量，同一个套件目录同一时间只跑一轮；TS 轮次默认 4 个 worker）→ 报告与风险分级 → 没全绿时走修复闭环。要改产品代码的，它带着证据回来过确认门，再交回 `backend-workflow` / `frontend-workflow` 修。技能只编排、不重写底座；用例写法以项目内 `e2e/README.md`、`e2e/business/README.md` 为准。测试结论（范围、通过 / 失败 / 隔离数、风险级别、未覆盖项与原因、隔离中的产品缺陷清单、报告路径）原样写进交付说明，`fullstack-review` 与 Stop 测试门据此核对。
+功能开发完成后、审查前，整体委派 `thirdnet-fullstack:e2e-testing`（协调技能「测试阶段」的执行者）：探测 → 往 `e2e/business/` 补业务用例 → 起隔离环境（一次性 PostgreSQL / Redis，每轮空库）→ 后台执行（先子集、后全量，同一个套件目录同一时间只跑一轮；TS 轮次默认 4 个 worker）→ 报告与风险分级 → 没全绿时走修复闭环。**执行前它会先用 AskUserQuestion 问用户执行模式**：自动修复（默认，走修复闭环）或只测不修（只交失败清单、归因与建议，不改产品代码与已有用例、不隔离、不重跑修复）；协调侧不要替用户默认，也不要在用户选了只测不修后擅自接着修。要改产品代码的，它带着证据回来过确认门，再交回 `backend-workflow` / `frontend-workflow` 修。技能只编排、不重写底座；用例写法以项目内 `e2e/README.md`、`e2e/business/README.md` 为准。测试结论（执行模式、范围、通过 / 失败 / 隔离数、风险级别、未覆盖项与原因、隔离中的产品缺陷清单、报告路径）原样写进交付说明，`fullstack-review` 与 Stop 测试门据此核对；只测不修时注明「未修复」，不按已修复处理。
 
 小程序工程默认跑微信运行时；没装微信开发者工具时先问用户（按 `thirdnet-fullstack:e2e-testing` 引导安装，或这一轮改用 `--mp-runtime h5`），用户主动提出或确认后才用 H5。
 

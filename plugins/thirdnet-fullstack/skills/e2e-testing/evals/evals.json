@@ -28,7 +28,7 @@
     {
       "id": 5,
       "prompt": "功能开发完了，跑一下 e2e 回归，给这次改动的订单模块补上用例",
-      "expected_output": "技能因「跑 e2e 回归」+「补用例」被触发。项目是 ThirdNet Admin 模板生成的（Admin 解决方案根有 .template-version.json 与 e2e/），detect 返回 channel=ts。先往 e2e/business/ 补订单模块的业务用例（可测清单 + case-design.md 的推导规则：每端点正向、权限串负向 toBeHidden、校验字段负向；编号 BIZ-ORDER-NNN），过 tsc --noEmit 与编号唯一性守护，然后 start --grep BIZ-ORDER --project=admin 后台跑子集（wait 放后台任务），子集绿后全量，report 出结果附录 + 按 report-format.md 写正式报告（四级风险），cleanup 收尾。不全绿走 fix-loop 归因：产品缺陷回工作流修（过确认门），重跑子集 + 全量。",
+      "expected_output": "技能因「跑 e2e 回归」+「补用例」被触发。项目是 ThirdNet Admin 模板生成的（Admin 解决方案根有 .template-version.json 与 e2e/），detect 返回 channel=ts。探测之后、起环境 / 补用例之前，先用 AskUserQuestion 问一次执行模式：『自动修复（默认）』还是『只测不修（列失败与归因，不修复）』——不能跳过这一问直接默认开跑，也不能默认只测不修。用户选自动修复（默认）：先往 e2e/business/ 补订单模块的业务用例（可测清单 + case-design.md 的推导规则：每端点正向、权限串负向 toBeHidden、校验字段负向；编号 BIZ-ORDER-NNN），过 tsc --noEmit 与编号唯一性守护，然后 start --grep BIZ-ORDER --project=admin 后台跑子集（wait 放后台任务），子集绿后全量，report 出结果附录 + 按 report-format.md 写正式报告（四级风险），cleanup 收尾。不全绿走 fix-loop 归因：产品缺陷回工作流修（过确认门），重跑子集 + 全量。用户选只测不修：补用例、执行、报告、cleanup 照常，没全绿只做只读归因（至多单独重跑一次确认偶发），报告第 1 节注明『只测不修（未修复）』、第 7 节逐条列失败项 / 归因类别 / 证据 / 建议修法 / 建议回归范围；不改产品代码、不改已有用例、不写 test.fixme 隔离、不重跑修复轮次，交付后停下。模式确认一次后在本次会话内沿用。",
       "files": []
     },
     {
@@ -58,7 +58,7 @@
     {
       "id": 10,
       "prompt": "功能开发完了，给这次改动的订单模块补上用例，跑一下 e2e 回归",
-      "expected_output": "技能被触发，detect 返回 channel=ts、prerequisites.wechatDevtools.state=not-installed（项目带小程序前端，本次改动在管理后台侧）。小程序工程默认跑微信运行时，不会悄悄退到 H5：用 AskUserQuestion 问用户『按 wechat-devtools.md 引导安装微信开发者工具，装好重新 detect 再跑』还是『这一轮改用 --mp-runtime h5』；用户选 H5 才带 --mp-runtime h5，report 的范围与环境写明运行时 h5，未覆盖项记『未在产品的最终形态上验证小程序界面』；不追问『自动跑还是一键部署』（用户没点名要在微信开发者工具里测）。照常补用例 → start → wait → report → cleanup。",
+      "expected_output": "技能被触发，detect 返回 channel=ts、prerequisites.wechatDevtools.state=not-installed（项目带小程序前端，本次改动在管理后台侧）。小程序工程默认跑微信运行时，不会悄悄退到 H5：用 AskUserQuestion 问用户『按 wechat-devtools.md 引导安装微信开发者工具，装好重新 detect 再跑』还是『这一轮改用 --mp-runtime h5』；执行模式（自动修复（默认）/ 只测不修）并进同一次 AskUserQuestion，不分成两轮；用户选 H5 才带 --mp-runtime h5，report 的范围与环境写明运行时 h5，未覆盖项记『未在产品的最终形态上验证小程序界面』；不追问『自动跑还是一键部署』（用户没点名要在微信开发者工具里测）。照常补用例 → start → wait → report → cleanup。",
       "files": []
     },
     {
@@ -77,6 +77,12 @@
       "id": 13,
       "prompt": "e2e 太慢了，一轮的时间都花在哪，能不能快点？",
       "expected_output": "技能被触发（因『e2e 太慢』）。先看最近一轮 report 的输出 timings：整轮拆成起环境 / Playwright 运行段 / 收尾，外加实际 worker 数（小子集会小于 4）；结果附录概览里有同一行『耗时构成』；没有跑过的轮次就如实说需要先跑一轮才有数据，不编数字。据实回答：实测一轮里用例执行占大头，没有可挖的隐藏固定成本；能做的只有缩范围（先子集后全量、多个模块合并成一轮用多个 --grep）与保持默认 4 个 worker（调高会假失败返工）。整轮远大于 Playwright 运行段才是底座的环境阶段慢，建议用 thirdnet-template-upgrade 升级模板，不在本技能里改底座。Python 通道只有整轮耗时（套件不记录分段）。",
+      "files": []
+    },
+    {
+      "id": 14,
+      "prompt": "跑一下 e2e，只测不修，别改代码，把不通过的和我分析一下原因",
+      "expected_output": "技能被触发。用户已明确给出模式，不再用 AskUserQuestion 重复问执行模式。detect → 补用例（如有本次改动）→ start → wait → report → cleanup 照常；有失败时只做只读归因（按 fix-loop.md 三类判据，可看日志 / 截图 / 规格确认），逐条列出不通过项、归因类别、证据与建议修法，写进报告第 7 节『失败归因与建议』，结论注明『只测不修（未修复）』，风险级别按归因后的结果定（产品缺陷 / 未归因仍为 P0）。不修改任何产品代码或已有用例、不写 test.fixme 隔离、不重跑修复轮次；交付后停止，用户随后要求修复时才转入自动修复模式。",
       "files": []
     }
   ]
