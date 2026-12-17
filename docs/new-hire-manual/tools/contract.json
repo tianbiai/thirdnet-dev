@@ -65,6 +65,7 @@
     "02-建项.md": ["按自己的情况回答"],
     "04-开发.md": ["Esc"],
     "05-测试.md": ["内存", "Docker", "继续", "覆盖率", "未覆盖清单", "coverage.md"],
+    "08-下篇导读与skill总表.md": ["skill", "提示词", "admin-template-setup", "api-typescript-spec", "backend-workflow", "design-apple", "e2e-testing", "frontend-workflow", "fullstack-review", "md-to-word", "net-api-developer", "net-auth", "net-background-job", "net-cache-use", "net-efcore-developer", "net-enum-dict", "net-microservice-generator", "proto-workflow", "thirdnet-digital-twin", "thirdnet-doc-generator", "thirdnet-fullstack", "thirdnet-mcp-setup", "thirdnet-template-upgrade", "token-usage-analysis", "uniapp-template-setup", "vue-enum-dict"],
     "截图清单.md": ["打码"]
   }
 }
