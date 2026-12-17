@@ -68,6 +68,7 @@
     "08-下篇导读与skill总表.md": ["skill", "提示词", "admin-template-setup", "api-typescript-spec", "backend-workflow", "design-apple", "e2e-testing", "frontend-workflow", "fullstack-review", "md-to-word", "net-api-developer", "net-auth", "net-background-job", "net-cache-use", "net-efcore-developer", "net-enum-dict", "net-microservice-generator", "proto-workflow", "thirdnet-digital-twin", "thirdnet-doc-generator", "thirdnet-fullstack", "thirdnet-mcp-setup", "thirdnet-template-upgrade", "token-usage-analysis", "uniapp-template-setup", "vue-enum-dict"],
     "09-建项阶段.md": ["thirdnet-fullstack", "admin-template-setup", "backend-workflow", "uniapp-template-setup", "net-microservice-generator", "thirdnet-mcp-setup"],
     "10-需求阶段.md": ["thirdnet-fullstack", "frontend-workflow", "backend-workflow"],
+    "11-开发阶段.md": ["thirdnet-fullstack", "frontend-workflow", "api-typescript-spec", "admin-template-setup", "uniapp-template-setup", "vue-enum-dict", "design-apple", "backend-workflow", "net-api-developer", "net-efcore-developer", "net-auth", "net-cache-use", "net-background-job", "net-enum-dict"],
     "截图清单.md": ["打码"]
   }
 }
