@@ -1,5 +1,34 @@
 # Changelog
 
+## 3.7.7 - 2026-12-17
+
+**只补文档**——框架 / 模板里已经实现、插件技能文档还没写的两个机制，逐文件对照源码后写进对应技能。不改任何技能的行为约定，不新增技能与 references 文件，不改 hooks / agents / scripts。
+
+### Changed
+
+- **小程序启动认证闸门**（`uniapp-template-setup` 1.2.3；事实源：模板 `frontend/create-thirdnet-uniapp/template/src/` 的 `utils/authGate.ts`、`bootstrap/authBootstrap.ts`、`api/adapter.uni.ts`、`pages/webview/index.vue`、`tracker/tracker.ts` 与模板 `spec.md` §4、§6.3、§10 #15）：
+  - `references/minigram-template-structure.md`：目录树补 `utils/authGate.ts`，`adapter.uni.ts` 与 `authBootstrap.ts` 的注释补闸门；「内置模块职责」的请求 / 工具 / 引导三行同步；「各模块导出清单」里 `authBootstrap.ts` 的导出此前只列了 `authBootstrap`，补上 `startAuthBootstrap()`（单飞执行引导，引导期间开启认证闸门），新增 `utils/authGate.ts` 一行（含测试专用重置函数）；新增「启动认证闸门」一节——开关时机、`waitAuthGate()` 的返回值语义、adapter 的等待条件与放行后的两条分支、不等待的请求、其他调用点、与 401 单飞刷新的分工。
+  - `references/minigram-page-development-guide.md`：「写页面」一步加强制规则——不在页面里自建登录初始化（`usePageInit` 之类 / 直接调 `uni.login`），业务代码照常调 API；要按登录态分支的页面先 `await waitAuthGate()`，`waited` 为 true 且仍无 token 时静默返回。「防回归锚点」表加 #15（沿用模板 `spec.md` Review Focus 的现有编号），锚定 `authGate.test.ts` AG-001~004、`adapter.test.ts` AD-021~024、`webviewPage.test.ts` WV-204~205。
+  - `SKILL.md`：受保护清单里 `authBootstrap.ts` 与 `adapter.uni.ts` 的括注补认证闸门；「常见问题」加一行（冷启动 / 深链直达业务页被踢到登录页、提示「登录已过期」、重复跳转）。
+- **后端微信服务端统一出口**（`net-auth` 1.2.3；事实源：框架仓 `backend/src/Admin/ThirdNetVibe.Admin.APIService/Services/AppAuth/` 的 `IWeChatClient.cs`、`WeChatClient.cs`、`WeChatErrors.cs`、`WeChatHttpClientLogger.cs`、`WeChatMpCredential.cs`，`Startup.cs` 与 `Services/CacheManagerService.cs`）：「App 用户认证体系」要点列表在「登录方法扩展点」之后加「微信服务端统一出口」，随后两张表——三个方法与对应的微信接口、五项约定（appid / secret 来源、access_token 缓存键与 TTL 及 Redis 降级、40001 / 42001 强刷重试一次、`WeChatErrors` 错误映射、命名 HttpClient `wechat` 与日志脱敏）。description 触发词补「微信登录」「code2session」「手机号授权」「IWeChatClient」。
+
+### 测试
+
+- `node scripts/check-layout.mjs` 全绿：版本同步认到 3.7.7 / 0.107.0，186 条文档链接目标存在，「过期说法」122 份文档无命中（新写的文字没有用到任何旧口径；规则表与脚本未改）。
+- `node --test scripts/check-layout.test.mjs` 38 通过。
+
+### 未验证
+
+- 没有做会话级回归：两个技能按 description 自然触发、以及加载后代理是否照「不自建登录初始化 / 沿用 `IWeChatClient`」执行，都只有文档与源码的对照，没有用测试提示实跑（这两个技能没有 `evals/`）。
+- **未并入**：应用端文件上传规范没有写入——后端目前只有管理端 `POST /api/manager/common/upload`（`CommonManagerController`），`Controllers/App/` 下没有 App 端上传端点，小程序模板 `src/` 里也没有上传封装；等 App 端有了上传端点再补。本版不新增任何 skill。
+- 与闸门同期落地的「凭据代际」（`utils/token.ts` 的 `getAuthEpoch`，防 refresh 在途登出后旧 token 复写）与 portal 并发共享没有单独写进技能，只在锚点表 #15 里点到；`utils/token.ts` 的导出清单仍缺 `getAuthEpoch`——属另外的机制，留待后续版本。
+- **改动要生效需重装插件**：本机加载的插件缓存仍是 3.7.6，提交并重装 3.7.7 后，新文档才在其他项目的会话里生效。
+
+### 版本同步
+
+- `plugin.json` / marketplace 条目 / 协调技能 frontmatter / 插件 README / 仓库根 `CLAUDE.md`：3.7.6 → **3.7.7**；marketplace 顶层 `metadata.version`：0.106.0 → 0.107.0（插件 README 与根 `README.md` 引用同步）。
+- 技能版本：`uniapp-template-setup` 1.2.2 → 1.2.3、`net-auth` 1.2.2 → 1.2.3。
+
 ## 3.7.6 - 2026-12-16
 
 **e2e-testing 增加执行模式确认门**——用户反馈：默认仍按现在的方式（自动修复闭环），但执行技能前先问一次——要自动修复，还是只测试并列出不通过项与原因、不修复。

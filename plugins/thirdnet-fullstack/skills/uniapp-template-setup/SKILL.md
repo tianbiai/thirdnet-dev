@@ -11,7 +11,7 @@ description: >
   仅适用于 ThirdNet 小程序模板（`ThirdNet.Uniapp.Minigram`）生成的工程。
 license: MIT
 metadata:
-  version: "1.2.2"
+  version: "1.2.3"
   author: thirdnet
 ---
 
@@ -25,7 +25,7 @@ metadata:
 - **内置模块的业务逻辑受保护，安装后不可修改**，只允许样式微调；扩展靠新建业务模块。受保护清单：
   - 9 个内置页面（`src/pages/` 下的 index、login、password、apps、mine、webview、announcement/list、announcement/detail、doc）
   - 5 个内置契约模块：`authApi` / `userApi` / `homeApi` / `announcementApi` / `appConfigApi`
-  - `tracker/`（埋点 SDK 与 `pageTitles.ts`）、`bootstrap/authBootstrap.ts`（启动认证时序，含需改密分流）、`api/adapter.uni.ts`（请求层：AppBasic 签名、401 单飞刷新、需改密 403 跳转）、`utils/`、`styles/tokens.ts`（设计 token）
+  - `tracker/`（埋点 SDK 与 `pageTitles.ts`）、`bootstrap/authBootstrap.ts`（启动认证时序，含需改密分流与认证闸门开关）、`api/adapter.uni.ts`（请求层：AppBasic 签名、冷启动认证闸门等待、401 单飞刷新、需改密 403 跳转）、`utils/`、`styles/tokens.ts`（设计 token）
 - **依赖 Admin 的 App 认证体系**：后端 `AppAuth:Enabled` 控制整个 `/api/app/*`，应用凭证在框架「API 应用管理」页维护（详见 `net-auth`「App 用户认证体系」）。
 
 ## 前置条件
@@ -101,6 +101,7 @@ frontend/minigram/
 | 登录 401 | appkey / Key 与后端「API 应用管理」不一致；或后端 `AppAuth:Enabled=false`（此时返回 503 `app_auth_disabled`） |
 | H5 能打开、请求被浏览器拦截（CORS） | 小程序工程没有 dev 代理，请求直连 `VITE_API_TARGET`。Admin 后端 appsettings 的 `Cors:AllowedOrigins`（字符串数组，支持 `*` 通配）为空时不放行任何来源（框架 `CorsOriginMatcher` 对空数组返回 false）——把 H5 开发地址（默认 `http://localhost:5173`）加进去 |
 | 微信端 web-view 不显示 | 先确认小程序后台「业务域名」已配置该 https 域名（微信平台限制）。模板没有域名白名单：web-view 页只收 `?app_id=`，地址由 `utils/appJump.ts` 的 `resolveWebviewUrl` 从门户应用数据（`home/init` 下发）反查，查无此 id、非 Web 类型或非 https 一律拒绝——外部链接要先在管理后台的门户应用里登记 |
+| 冷启动或深链直达业务页被踢到登录页 / 提示「登录已过期」/ 重复跳转 | 页面抢在启动引导完成前发了无凭据请求，或页面自己做了登录初始化。`App.onLaunch` 的 `startAuthBootstrap()` 是异步的，首个页面的 `onLoad` / `onShow` 先于它执行——不要在页面里自建登录初始化（`usePageInit` 之类）或直接调 `uni.login`；业务请求照常调 API（`request()` 会先等 `utils/authGate.ts` 的认证闸门），要按登录态分支的页面先 `await waitAuthGate()`。写法见 [minigram-page-development-guide.md](references/minigram-page-development-guide.md) 第 4 步「写页面」 |
 
 ## 开发指引入口
 

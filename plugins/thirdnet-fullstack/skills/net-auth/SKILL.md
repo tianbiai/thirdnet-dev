@@ -7,13 +7,13 @@ description: >
   AppUserPolicy 用户令牌）。授权：RBAC（角色权限/菜单权限/权限）、
   PermissionAuthorize/PermissionCatalog/OperatorContext/Policy；需改密令牌服务端强制（pwd_change_required /
   password_change_required）与框架全局守卫。当用户提到"认证"、"登录"、"Token"、"JWT"、"ApiKey"、"X-API-Key"、
-  "permission"、"public-login"、"小程序认证"、"App 登录"、"AppUserPolicy"、"需改密"、"强制改密"、
-  "pwd_change_required"、"password_change_required"等时，必须使用此技能。
+  "permission"、"public-login"、"小程序认证"、"App 登录"、"AppUserPolicy"、"微信登录"、"code2session"、
+  "手机号授权"、"IWeChatClient"、"需改密"、"强制改密"、"pwd_change_required"、"password_change_required"等时，必须使用此技能。
   只管后端 C# 侧（校验器 / 过滤器 / 策略 / 权限表）；前端按钮级 `v-permission`、路由与登录页写法按 `admin-template-setup` / `uniapp-template-setup` 的模板约定。
   仅适用于 ThirdNet 模板生成的项目（Admin 解决方案根有 .template-version.json）或使用 ThirdNet.Vibe 框架的后端。
 license: MIT
 metadata:
-  version: "1.2.2"
+  version: "1.2.3"
   author: thirdnet
 ---
 
@@ -222,6 +222,23 @@ Web 前端**只走** `public-login` / `public-refresh`（浏览器无法保密�
 - **与管理员体系双向隔离**：miniapp 令牌打任意 `/api/manager/*` 由 `ManagerUserTypeGuardAttribute` 拒绝（403 `invalid_user_type`）；manager 令牌打 `/api/app/*` 拒收（refresh 链路校验 `user_type=miniapp` + `app_id` 归属）。该守卫在框架库 `ThirdNet.Vibe.WebAPI/Filters/`，由 `AddThirdNetDefaultMvc` 默认全局注册——Service 宿主的 `*.Controllers.Manager` 同样生效；有意接受 miniapp 令牌的控制器 / 动作标 `[AllowMiniAppUser]`（优先用特性豁免），整体关闭才用 `ThirdNetGuard:EnableUserTypeGuard=false`。
 - **密码失败分层防护**（`AppPasswordThrottle`，按 login_name 计连续失败）：≥3 次下次登录必带有效验证码（缺失 400 `captcha_required`、错码 400 `captcha_invalid`）；≥5 次叠加退避 `1s × 2^(failures−5)`（上限 30s，只延迟不拒绝）；成功登录清零。
 - **登录方法扩展点**：`IAppAuthMethodHandler` 按 `method` 字典分发（`password` / `wechat_openid`，`sms` 预留；渠道未配置报 `channel_not_configured`）；处理器只负责「验证凭据、产出渠道用户标识」，匹配级联与令牌签发由 `AppAuthService` 统一处理。
+- **微信服务端统一出口**：App 侧所有微信服务端调用只经 `IWeChatClient`（`Services/AppAuth/WeChatClient.cs`）——不新建 `HttpClient` 直连微信，不另写 access_token 缓存；方法与约定见下「微信服务端统一出口」。
+
+**微信服务端统一出口**（`Services/AppAuth/IWeChatClient.cs` / `WeChatClient.cs`；调用方是 `WeChatOpenidHandler` 与 `AppPhoneService`）
+
+| 方法 | 微信接口 | 用途 |
+|------|---------|------|
+| `Code2SessionAsync(appid, secret, jsCode)` | `GET sns/jscode2session` | `js_code` 换 openid / unionid（unionid 仅在满足开放平台绑定条件时返回）——微信静默登录 |
+| `GetStableAccessTokenAsync(appid, secret)` | `POST cgi-bin/stable_token` | 稳定 access_token，按 appid 走 Redis 缓存（规则见下表） |
+| `GetPhoneNumberAsync(appid, secret, phoneCode)` | `POST wxa/business/getuserphonenumber` | `phone_code` 换手机号明文；内部自动取 access_token，带 40001 / 42001 强刷重试——绑定手机号（`auth/bind_phone`） |
+
+| 约定 | 内容 |
+|------|------|
+| appid / secret 来源 | 由调用方从 `t_app.channel_config` 解密后传入（`WeChatMpCredential.Resolve(app)`，SM4 密文的 `{appid, secret}`），`IWeChatClient` 不持有渠道配置；缺失 / 解密失败 / 字段不全 → 500 `channel_not_configured` |
+| access_token 缓存 | key `app:wechat_token:{appid}`（`AdminCacheKeys.WechatTokenPrefix`，按 appid），TTL = `expires_in` − 300 秒（提前 5 分钟失效，防边缘过期），`expires_in` ≤ 300 秒不缓存；缓存的读 / 写 / 删遇到 Redis 异常只记 Warning 并降级直取微信，不阻断业务 |
+| 失效重试 | `GetPhoneNumberAsync` 遇 errcode 40001 / 42001（access_token 无效 / 已过期）：清缓存 → `force_refresh=true` 强刷 → 回写 → 重试一次；仍失败落 500 `wechat_token_error` |
+| 错误映射（`WeChatErrors`） | 40029 / 40163（code 无效 / 已使用）→ 400 `invalid_code`（换新 code 可重试）；40013（appid 无效）→ 500 `invalid_appid`；40001 / 42001 → 500 `wechat_token_error`；其余 errcode → 502 `wechat_error`；网络异常 / 超时 → 502 `wechat_unreachable`，非 2xx → 502 `wechat_http_error` |
+| HttpClient 与日志 | 命名客户端 `wechat`（`WeChatClient.HttpClientName`，Startup 注册 10 秒超时），DI 为 `AddScoped<IWeChatClient, WeChatClient>()`；挂 `WeChatHttpClientLogger` 替换 `IHttpClientFactory` 的默认日志——只记请求方法与去掉查询串的 URL，不记查询串 / 请求头 / 请求体，secret / access_token / js_code / phone_code 不落日志。新增微信调用沿用该客户端，不要另建 `HttpClient` |
 
 App 端认证与用户端点（`/api/app/auth`、`/api/app/user`）：
 

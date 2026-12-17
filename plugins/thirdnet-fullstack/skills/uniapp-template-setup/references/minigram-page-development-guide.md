@@ -19,6 +19,8 @@
    - 尺寸用 `rpx`；颜色**只用 `--tn-*` token**（`var(--tn-border)` 等），禁硬编码色值——双主题与适老化靠 token 生效。
    - 字号写 `calc(28rpx * var(--tn-font-scale))`，适老缩放才会生效。
    - **首屏要多块数据时用一个聚合接口**：门户首页的 `home/init` 是范本（App 冷启动仅此一个业务请求，见 [minigram-template-structure](minigram-template-structure.md) 的 `portal.ts`）。互不依赖的请求用 `Promise.all` 并行；portal / user store 里已有的数据不再请求。规则见 `frontend-workflow`「接口调用与加载」。
+   - **不在页面里自己做登录初始化**：不新增 `usePageInit` 之类的页面级封装，不在页面里直接调 `uni.login`。`App.onLaunch` 的 `startAuthBootstrap()` 是异步的，首个页面的 `onLoad` / `onShow` 会先于它执行，此时 store 的 `loggedIn` 恒为 `false`；模板用 `utils/authGate.ts` 的认证闸门收口——`request()` 对无凭据的业务请求会先等引导结束再发出，所以业务代码照常调 API，不要抢跑、不要自己补登录。
+   - 页面确实要在发请求前按登录态分支时（深链直达的页面、web-view 包装页这类），先 `const waited = await waitAuthGate()`，再读 token / user store；`waited` 为 `true` 且仍无 token，表示启动引导已接管跳登录页，页面静默返回，不重复 toast / `reLaunch`（范例：`src/pages/webview/index.vue` 的 `onLoad`）。认证闸门与运行时 401 单飞刷新是两件事：闸门管冷启动抢跑，401 刷新管运行中 token 过期。
 
    参考页的样式写法：
 
@@ -84,6 +86,7 @@ types 与 mock-data 层用 `{e}.ts`、契约与实现层用 `{e}Api.ts` 是既�
 | #8 | 绑定手机号入口仅在应用启用 `wechat_phone` 时存在，且仅微信小程序端渲染（`getPhoneNumber` 为微信专属能力，其他平台不产生授权码） | `minePage.test.ts` MINE-004~008、`homePage.test.ts` HOME-008/009、`userStore.test.ts` US-006 |
 | B7 | web-view 取址只走 `app_id` 反查：伪造 id / 非 Web 类型 / 无地址 / 非 https 一律拒绝（`evil.com\.example.com` 这类靠后缀匹配的绕过面已随白名单移除而不存在） | `appJump.test.ts` WV-101~106（原 `webviewAllowlist.test.ts` 已随白名单删除） |
 | #12 | 需改密会话**绝不进首页**：密码登录响应 `must_change_password=true`、冷启动 profile 同标志、业务端点 403 `password_change_required`（adapter 兜底、不 toast）三者都 `reLaunch` 改密页；改密成功新令牌落本地并回首页，「退出登录」后下次登录仍须改密 | `loginPage.test.ts` LP-050、`userStore.test.ts` US-020~022 / BS-011~012、`adapter.test.ts` AD-PWD-001~003、`passwordPage.test.ts` PW-001~008、`navigation.test.ts` NV-001~003 |
+| #15 | 启动认证时序竞态：冷启动直达业务页不抢跑（无 token 的业务请求等认证闸门再发，放行后仍无 token 静默 401）、不被误踢登录页、不重复提示；闸门成功 / 失败必放行，`startAuthBootstrap` 单飞 | `authGate.test.ts` AG-001~004、`adapter.test.ts` AD-021~024、`webviewPage.test.ts` WV-204~205（spec #15 还覆盖登录页守卫、portal 并发共享、refresh 在途登出等，完整锚定测试见 spec §10） |
 
 ## 模板内置模块不要改
 
