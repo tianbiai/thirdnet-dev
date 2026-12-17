@@ -31,7 +31,7 @@ def make_tree(tmp):
             lines.extend(contract["prompts"][pid].split("\n"))
         for s in contract["required_strings"].get(chapter, []):
             lines.append(s)
-        if chapter == "09-附录.md":
+        if chapter == "15-附录.md":
             lines.extend(contract["faq_titles"])
         with open(os.path.join(tmp, "chapters", chapter), "w", encoding="utf-8") as fh:
             fh.write("\n".join(lines) + "\n")
@@ -147,7 +147,7 @@ class BuildTest(unittest.TestCase):
         self.assertIn("Esc", r.stdout)
 
     def test_faq_title_missing_fails(self):
-        p = self.chapter_path("09-附录.md")
+        p = self.chapter_path("15-附录.md")
         lines = [l for l in self.read(p).splitlines() if l != "跑测试时内存不足"]
         self.write(p, "\n".join(lines) + "\n")
         r = run_build(self.tmp)
