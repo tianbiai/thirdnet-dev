@@ -29,6 +29,8 @@
 ### 第 2 步——设计计划
 
 写 `testing/TEST_PLAN.md`：业务流映射成用例，应用写入即回验 / 跨端 / 多角色+负向。敲定 `lib/` 分层与选择器登记表（分层见 `architecture.md`）。
+其中带一节**功能清单**——覆盖对账的分母（口径见 `coverage.md`）：探索时发现的每个模块 / 页面 / 业务流一行，写明对应的用例编号；
+当时决定不自动化的也要列，写原因编码与手工测试建议。任意技术栈的清单枚举不了，`coverage` 的分母完全靠这一节。
 
 **划分测试阶段（提候选、让用户选）**：套件分阶段执行，阶段清单写进 `TEST_PLAN.md` 与 `run_all.py` 的 `STAGES`。先按项目实际的业务流/模块/角色/端，从下面挑 2–3 个最贴合的方案，用 `AskUserQuestion` 讲清取舍让用户选（可组合）：
 
@@ -81,7 +83,8 @@
 2. **写用例**：新模块放 `tests/test_s<N>_<模块>.py`（照 `test_template.py.tpl` 的形态：`ID, NAME, run(h)`，模块级只声明不执行）；既有模块行为变了就改那条用例，并在 TEST_PLAN.md 标「变更」。复用既有 lib 原子与实体构造器；selector 有变就改 `lib/selectors.py`——它是唯一事实源。
 3. **过静态检查**：`python -m py_compile` 全过；模块名加进 `run_all.py` 对应阶段的 `STAGES`。
 4. **子集验证**：`node e2e-orchestrator.mjs start <项目根> --only tests.test_s<N>_<模块>`（或环境可达时直接 `E2E_MODE=3 E2E_ONLY=... python run_all.py`），绿了再全量。
-5. **同步文档**：TEST_PLAN.md 的用例映射、README 的已知边界、环境有变时 config.py 说明。
+5. **覆盖对账**：全量 `report` 之后跑 `coverage`，把 TEST_PLAN.md 功能清单里的每个功能点写进 `coverage-notes.json` 的 `add`（`by` 指向本轮通过的用例编号；没自动化的写 `uncovered` + 原因编码 + 手工测试建议），退出码 0 才算对账完成——见 `coverage.md`。
+6. **同步文档**：TEST_PLAN.md 的用例映射与功能清单（新模块 / 新页面补一行）、README 的已知边界、环境有变时 config.py 说明。
 
 ## 输出形态（正确落点，与骨架 import 一致）
 

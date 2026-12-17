@@ -22,6 +22,12 @@
 //       阻塞到这一轮结束。放进执行环境的后台任务里跑，用它的退出作完成通知。
 //   node e2e-orchestrator.mjs report  <项目根> [--run-id ID]
 //       由 Playwright 的 JSON 报告生成结果附录（Markdown），写进这一轮的运行目录。
+//   node e2e-orchestrator.mjs coverage <项目根> [--run-id ID] [--notes 文件]
+//       覆盖对账（实现在 e2e-coverage.mjs）：清单（Controller 端点 / 界面入口 / notes 补充的业务流程）
+//       × 本轮全量用例台账，端点按「用例源码里引用了它的路径」、界面入口按「页面对象 / 路由字面量 / 菜单文字」归属，
+//       写 coverage.md / coverage.json。
+//       未覆盖 / 待对账的项写进 <轮次目录>/coverage-notes.json（原因编码 + 手工测试建议）后再跑一次，
+//       退出码 0 才算对账完成（1 = 还有没交代的项，或 notes 写错了）。
 //   node e2e-orchestrator.mjs cleanup <项目根>
 //       关环境，并确认没有残留的进程、端口与容器。
 //   node e2e-orchestrator.mjs deploy  <项目根> [--mp-runtime wechat|h5|auto]
@@ -57,8 +63,9 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { runCoverage } from './e2e-coverage.mjs'
 
-export const VERSION = '0.5.0'
+export const VERSION = '0.6.0'
 
 /** 底座的固定测试端口（契约默认值；e2e.local.env 里的 E2E_*_PORT 会覆盖） */
 const DEFAULT_PORTS = { backend: 5100, web: 3100, minigram: 5273, pg: 55432, redis: 56379 }
@@ -88,7 +95,7 @@ const LAYOUT_SKIP_DIRS = new Set(['admin', 'tools', 'e2e', 'e2e-tests', 'node_mo
 const WEB_DEPENDENCY = 'element-plus'
 const MINIGRAM_DEPENDENCY = '@dcloudio/uni-app'
 
-const COMMANDS = ['detect', 'start', 'status', 'wait', 'report', 'cleanup', 'env', 'deploy']
+const COMMANDS = ['detect', 'start', 'status', 'wait', 'report', 'coverage', 'cleanup', 'env', 'deploy']
 
 const USAGE = [
   '用法：',
@@ -103,6 +110,9 @@ const USAGE = [
   '  node e2e-orchestrator.mjs status  <项目根> [--run-id ID]',
   '  node e2e-orchestrator.mjs wait    <项目根> [--run-id ID] [--timeout 秒] [--interval 秒]',
   '  node e2e-orchestrator.mjs report  <项目根> [--run-id ID]',
+  '  node e2e-orchestrator.mjs coverage <项目根> [--run-id ID] [--notes 文件]',
+  '                                    覆盖对账：清单（端点 / 界面入口 / notes 补充的业务流程）× 本轮用例台账，写 coverage.md；',
+  '                                    未覆盖 / 待对账的项写进 <轮次目录>/coverage-notes.json 后再跑一次，退出码 0 才算对账完成',
   '  node e2e-orchestrator.mjs cleanup <项目根>',
   '  node e2e-orchestrator.mjs env     <项目根> external --pg-host 主机 --redis-host 主机 [--pg-port N] [--pg-user 用户] [--pg-password 密码]',
   '                                    [--redis-port N] [--redis-password 密码] [--redis-db N] [--pg-db thirdnet_e2e] [--force]   写入外部模式的 e2e.local.env',
@@ -547,6 +557,7 @@ export function parseArgs(argv) {
     composeService: '',
     env: [],
     python: '',
+    notes: '',
   }
   if (!COMMANDS.includes(options.command)) {
     throw new Error(`缺少或无法识别的子命令「${options.command}」。\n${USAGE}`)
@@ -625,6 +636,7 @@ export function parseArgs(argv) {
       else if (flag === '--compose-service') options.composeService = read()
       else if (flag === '--env') options.env.push(read())
       else if (flag === '--python') options.python = read()
+      else if (flag === '--notes') options.notes = read()
       else if (flag === '--workers' || flag === '--timeout' || flag === '--interval') {
         const value = Number(read())
         if (!Number.isFinite(value) || value <= 0) throw new Error(`${flag} 要跟一个正数，收到的是「${rest[i]}」。\n${USAGE}`)
@@ -641,6 +653,9 @@ export function parseArgs(argv) {
     throw new Error(`多出来一个位置参数「${arg}」：只接受一个 <项目根>。\n${USAGE}`)
   }
   if (!options.projectRoot) throw new Error(`缺少 <项目根>：指向 dotnet new thirdnet-admin 生成的项目根目录。\n${USAGE}`)
+  if (options.notes && options.command !== 'coverage') {
+    throw new Error(`--notes 只属于 coverage 子命令（指到一份沿用上一轮判定的 coverage-notes.json），收到它的子命令是「${options.command}」。\n${USAGE}`)
+  }
   // 轮次在后台跑、没有人盯着：交互式的调试方式挂上就永远不结束
   const interactive = options.passthrough.filter(arg => arg === '--debug' || arg === '--ui')
   if (interactive.length > 0) {
@@ -2178,8 +2193,10 @@ export async function writeReport(paths, run, status) {
 /** report 之后该做什么：三种结论各说各的，预检就失败的那一种要指出路；本轮跑在 H5 上时一律补一句记缺口 */
 export function nextStepOf(status) {
   let text
+  // 测试跑过了就有可对账的用例：覆盖对账在 cleanup 之前做（只读、秒级），报告的覆盖率与未覆盖清单取自它
+  const coverage = '先执行 coverage 做覆盖对账（覆盖率与未覆盖清单，退出码 0 才算完成），再 '
   if (status.verdict === 'green') {
-    text = '全绿。执行 cleanup 收尾，把结论写进报告（格式见 report-format.md）。'
+    text = `全绿。${coverage}执行 cleanup 收尾，把结论写进报告（格式见 report-format.md）。`
   } else if (status.verdict === 'error') {
     if ((status.channel ?? 'ts') === 'python') {
       text = status.reportAvailable
@@ -2192,11 +2209,11 @@ export function nextStepOf(status) {
           + '等约 1 分钟重新 start（不要用 --force）；别的报错先修环境再重新 start。'
     }
   } else {
-    text = '没有全绿。按 fix-loop.md 归因：产品问题回工作流修，用例问题改用例；改完先重跑受影响的子集，再跑全量。'
+    text = `没有全绿。${coverage}按 fix-loop.md 归因：产品问题回工作流修，用例问题改用例；改完先重跑受影响的子集，再跑全量。`
   }
   // 本轮实际跑在 H5 上（meta.json 的 mpRuntime 是权威值）：不管结论如何，报告都要写明运行时并记缺口
   if (status.meta?.mpRuntime === 'h5') {
-    text += ' 本轮小程序用例在 H5 运行时上跑：报告的『范围与环境』写明运行时，『覆盖与缺口』记一条「未在产品的最终形态上验证小程序界面」，并写进交付说明的『未覆盖项与原因』。'
+    text += ' 本轮小程序用例在 H5 运行时上跑：报告的『范围与环境』写明运行时；覆盖对账的 coverage-notes.json 里用 add 加一条「未在产品的最终形态上验证小程序界面」（原因 env-missing，手工测试建议写明要在开发者工具里验哪些页面），未覆盖清单与交付说明都会带上。'
   }
   return text
 }
@@ -2310,6 +2327,13 @@ export async function main(argv, { stdout = emit } = {}) {
     stdout(cleaned)
     process.exitCode = cleaned.downExitCode === 0 && cleaned.empty ? 0 : 1
     return cleaned
+  }
+  if (options.command === 'coverage') {
+    // 覆盖对账的实现都在 e2e-coverage.mjs；这里只把它要用的几个内部函数交过去（读项目、挑轮次、取结果）
+    const covered = await runCoverage(options.projectRoot, { runId: options.runId, notes: options.notes }, { inspectProject, pickRun, collectStatus, readRunFile, extractTestId })
+    stdout(covered)
+    process.exitCode = covered.exitCode
+    return covered
   }
   const deadline = Date.now() + options.timeoutSec * 1000
   // 轮次在进入循环前定下来：等待期间若有人又起了一轮，不能悄悄换成那一轮

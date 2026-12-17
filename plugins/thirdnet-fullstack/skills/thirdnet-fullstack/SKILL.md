@@ -8,7 +8,7 @@ description: >
   创建路径，以及子代理调度（backend-developer / frontend-developer，Task 派发重型阶段）。
 license: MIT
 metadata:
-  version: "3.7.7"
+  version: "3.7.8"
   author: thirdnet
 ---
 
@@ -28,7 +28,7 @@ metadata:
 - **前端技能（本插件自有）**：`frontend-workflow`、`api-typescript-spec`、`admin-template-setup`、`uniapp-template-setup`、`vue-enum-dict`、`design-apple`
 - **前端技能（外部插件提供，使用前须安装）**：`vue-best-practices`、`vue-pinia-best-practices`、`vue-router-best-practices`、`vue-jsx-best-practices`、`create-adaptable-composable`、`frontend-design`——来源、安装命令与缺失时的处理见 `frontend-workflow`「外部技能依赖检查」
 - **质量保障**：`fullstack-review`——功能开发完成后的全栈代码审查与验证（前后端规范、API、数据库、跨端契约、业务正确性、性能、安全、文档），产出审查报告与修改方案；由 Stop Hook 在收尾时强制
-- **测试体系**：`e2e-testing`——一个技能、两条通道（`detect` 按项目形态自动选：ThirdNet Admin 模板项目的 TS 底座 / 非 ThirdNet 项目的 Python 套件），共用「探测 → 环境 → 补用例 → 后台执行 → 报告 → 修复闭环」，执行前先问执行模式（自动修复默认 / 只测不修只列失败与归因、不修复不隔离），功能开发完成后走本技能的「测试阶段」
+- **测试体系**：`e2e-testing`——一个技能、两条通道（`detect` 按项目形态自动选：ThirdNet Admin 模板项目的 TS 底座 / 非 ThirdNet 项目的 Python 套件），共用「探测 → 环境 → 补用例 → 后台执行 → 报告 → 覆盖对账（功能覆盖率与未覆盖清单）→ 修复闭环」，执行前先问执行模式（自动修复默认 / 只测不修只列失败与归因、不修复不隔离），功能开发完成后走本技能的「测试阶段」
 - **文档交付**：`thirdnet-doc-generator`——功能开发完成后基于代码库功能模块生成项目交付文档（需求规格说明书、系统设计文档、用户手册、测试用例文档等，每类有专属模板），输出 Markdown 并可转 Word；与 `fullstack-review` 同级，属交付类技能
 - **原型分支同步编排**：`proto-workflow`——维护固定命名原型分支 `{Project}.Proto`，与 main 双向 `svn merge` 同步（main→.Proto 拉取基线 / .Proto→main 合并回）；支持派生原型功能分支 `{Project}.Proto.{Feature}` 并行开发、选择性合并到主干（一个合并、另一个留分支），六确认门；编码委托前后端工作流；属流程编排类技能
 - **工具与资产**：`thirdnet-template-upgrade`（前后端模板版本升级检测与同步）、`thirdnet-mcp-setup`（Postgres MCP 装配，Admin 创建时默认挂 `@bytebase/dbhub`）、`md-to-word`（Markdown 转 Word 文档转换）、`token-usage-analysis`（当前会话 Token 消耗统计分析：解析会话日志 / /context 报告，分类占比 + 子代理汇总 + 节省优化建议）、`thirdnet-digital-twin`（园区 3D 数字孪生模块生成，Vue 3 + Three.js 完整范式资产）
@@ -314,10 +314,10 @@ Task(
 
 Admin 解决方案根（`backend/{ProjectName}.Admin/`）带测试底座 `e2e/`（随 Admin 模板下发）才做这一阶段；没有就跳过，并在交付说明里写明「项目无测试底座，未补用例」——不要为了跑测试去引入底座。
 
-这一阶段整体委派 `thirdnet-fullstack:e2e-testing`，不在本技能里手跑 `npm run test:isolated`。流程（探测 → 补用例 → 隔离环境 → 后台执行 → 报告 → 修复闭环）、执行模式确认门（执行前它会用 AskUserQuestion 问用户：自动修复（默认）/ 只测不修——只列失败与归因、不修复不隔离）、小程序运行时口径（默认微信、没装先问用户）见 [shared-workflow-rules](references/shared-workflow-rules.md)「测试阶段委派」。本技能只负责协调侧的两件事：
+这一阶段整体委派 `thirdnet-fullstack:e2e-testing`，不在本技能里手跑 `npm run test:isolated`。流程（探测 → 补用例 → 隔离环境 → 后台执行 → 报告 → 覆盖对账 → 修复闭环）、执行模式确认门（执行前它会用 AskUserQuestion 问用户：自动修复（默认）/ 只测不修——只列失败与归因、不修复不隔离）、小程序运行时口径（默认微信、没装先问用户）见 [shared-workflow-rules](references/shared-workflow-rules.md)「测试阶段委派」。本技能只负责协调侧的两件事：
 
 - **交给它**：项目根、本次改动的范围、两个子代理返回的「可测清单」（端点 + 权限串 + 有校验的字段；页面按钮 + 权限串 + 表单校验）。走流水线的是汇合时合并的那份（含后端标出的与草案的差异）。子代理没有带回可测清单时，让它从 Controller 的权限标注与 Service 分支自己推导。要连 Service 微服务一起测时说明。
-- **拿回来**：一段测试结论——执行模式、范围、通过 / 失败 / 隔离数、风险级别、未覆盖项与原因、隔离中的产品缺陷清单——和报告路径。原样写进交付说明，`fullstack-review` 会核对；用户选了只测不修时结论注明「未修复」，协调侧不按已修复处理、不擅自接着修。
+- **拿回来**：一段测试结论——执行模式、范围、通过 / 失败 / 隔离数、风险级别、功能覆盖率（测点 / 模块，取自该轮 `coverage.md`；是功能覆盖不是代码行覆盖）、未覆盖清单（逐条原因与手工测试建议；原因 `todo`——可测但没写用例——的项由它问用户要不要现在补）、隔离中的产品缺陷清单——和报告路径。原样写进交付说明，未覆盖清单原样列给用户（这是他们接着手工测试的输入），`fullstack-review` 会核对；用户选了只测不修时结论注明「未修复」，协调侧不按已修复处理、不擅自接着修。
 
 **关键原则**：前端先定义接口契约（`IXxxApi`）和数据类型，后端按契约实现。前端定义了"需要什么"，后端负责"如何提供"。
 
@@ -419,7 +419,7 @@ const canModify = computed(() => hasPermiOr(['sys:notice:edit', 'sys:notice:remo
 - [ ] 权限字符串格式变更 → 检查 `net-auth` 和前端权限组件
 - [ ] API 路由格式变更 → 检查 `net-api-developer` 和 `api-typescript-spec` URL 命名规范
 - [ ] 端类型（terminal）变更（新增/调整端） → 查 `api-typescript-spec`「前端按工程分端」+ `net-api-developer`「端类型分层组织」「前后端对照」：后端单库按端分目录（Service 按业务域归档）、前端按工程分端、契约层照各工程既有布局
-- [ ] 测试 → 带测试底座时，本次改动已在 `e2e/business/` 有对应用例，并按用户确认的执行模式完成（自动修复：全量已跑绿；只测不修：报告已出、未通过项带归因与建议并注明未修复）；`e2e-testing` 的测试结论写进交付说明；不带时在交付说明里写明「无测试底座，未补用例」
+- [ ] 测试 → 带测试底座时，本次改动已在 `e2e/business/` 有对应用例，并按用户确认的执行模式完成（自动修复：全量已跑绿；只测不修：报告已出、未通过项带归因与建议并注明未修复）；覆盖对账已做（`coverage` 退出码 0：未覆盖项逐条有原因与手工测试建议，`todo` 项已问用户）；`e2e-testing` 的测试结论（含覆盖率与未覆盖清单）写进交付说明；不带时在交付说明里写明「无测试底座，未补用例」
 - [ ] 审查 / 交付前校验 → 功能开发完成后调用 `fullstack-review` 做全栈审查（含本清单 9 项的跨端一致性复核）；发现跨端不一致时以本技能的「类型映射」「RBAC 桥接」为对照基准
 
 **原则**：前端先定义接口契约，后端按契约实现。当前端契约变更时，需同步检查后端实现是否匹配；当后端架构约束变更时（如网关规则），需同步检查前端约定是否需调整。

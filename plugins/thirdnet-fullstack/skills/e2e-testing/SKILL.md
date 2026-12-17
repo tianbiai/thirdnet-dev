@@ -2,17 +2,18 @@
 name: e2e-testing
 description: >
   统一的 E2E 测试技能，两条通道由探测自动识别：ThirdNet 模板生成的项目自带测试底座 e2e/（在 Admin 解决方案根）时只编排
-  （补用例 → 隔离环境，Docker 优先 → 后台执行 → 报告与风险分级 → 修复闭环）；非 ThirdNet 项目（含老项目）
+  （补用例 → 隔离环境，Docker 优先 → 后台执行 → 报告与风险分级 → 覆盖对账 → 修复闭环）；非 ThirdNet 项目（含老项目）
   从代码库生成纯 UI 驱动的 Playwright（Python）套件 testing/ 并迭代补用例。执行前先问执行模式：自动修复（默认，
-  走修复闭环）或只测不修（列失败与归因、不修复不隔离）。当用户说"跑一下 e2e /
+  走修复闭环）或只测不修（列失败与归因、不修复不隔离）。每轮报告都带功能覆盖率与未覆盖清单（测点 × 本轮用例对账，
+  未覆盖项逐条给原因编码与手工测试建议）。当用户说"跑一下 e2e /
   跑全量 / 回归一遍 / 起测试环境 / 出测试报告 / 给这次改动补用例 / 生成 E2E 测试套件 / generate UI tests /
   在微信开发者工具里跑小程序 / 一键部署小程序测试环境 / 微信开发者工具没装 / e2e 太慢 / 能不能两轮并行 /
-  只测不修"，
+  只测不修 / 覆盖率多少 / 哪些没测到 / 未覆盖清单 / 剩下的我自己手工测"，
   或功能开发完成（编码后、审查前）要走测试阶段时使用。不用于：代码审查（fullstack-review）、
   交付用测试文档（thirdnet-doc-generator）、一次性页面可用性检查（webapp-testing）、单元 / 组件测试。
 license: MIT
 metadata:
-  version: "1.3.0"
+  version: "1.4.0"
   author: thirdnet
 ---
 
@@ -35,7 +36,7 @@ metadata:
 > 旧模板（≤ 0.0.71）才要在 `e2e/target.json` 里指路（`webDir` / `minigramDir` 两个键，如 `{ "webDir": "../../frontend/web" }`，小程序目录不存在就不要写）。
 
 编排器 `scripts/e2e-orchestrator.mjs` 是唯一的执行入口：不手写轮询、不自己解析测试输出。两条通道的
-报告格式、风险分级、修复闭环同一套标准。
+报告格式、风险分级、覆盖对账、修复闭环同一套标准。
 
 ## 铁律
 
@@ -44,8 +45,8 @@ metadata:
    的 `exclude`，不删不改用例文件。Python 通道：`lib/` 通用骨架只在生成时拷入，迭代改适配层（`selectors.py`、
    `web_crud.py`、用例文件），不改通用层的运行语义。
 2. **后台执行 + 轮询 + 结束必清理**（两通道）。一轮全量约 6 ~ 8 分钟（TS 500 条上下），超过执行环境单条命令的
-   时限。`start` 立即返回，`wait` 放进后台任务，结束后 `report` + `cleanup`——任何一步失败或会话被中断，
-   恢复后第一件事是 `detect` 看残留。不在前台阻塞着等一轮跑完。嫌一轮慢，看 `report` 输出里的
+   时限。`start` 立即返回，`wait` 放进后台任务，结束后依次 `report` → `coverage`（覆盖对账，只读、秒级）→ `cleanup`——
+   任何一步失败或会话被中断，恢复后第一件事是 `detect` 看残留。不在前台阻塞着等一轮跑完。嫌一轮慢，看 `report` 输出里的
    `timings`（整轮拆成起环境 / Playwright 运行段 / 收尾）：实测一轮里时间多半花在用例本身，想少等就缩范围
    （子集、`--grep`），不是加并发；整轮远大于运行段才是底座的环境阶段慢，归模板
    （`thirdnet-template-upgrade`），不在本技能里改底座。
@@ -72,6 +73,11 @@ metadata:
    走完整修复闭环；**只测不修**——只补用例、执行、报告与只读归因，不改产品代码、不改已有用例、不写
    `test.fixme` 隔离、不重跑修复轮次。用户已明说模式就不问；只咨询 / 只探测 / `deploy` 不进执行时不问。
    见「执行模式确认门」。
+10. **每轮都出覆盖对账，未覆盖项逐条有原因与手工测试建议**（两通道）。`report` 之后跑 `coverage`：分母是可枚举的测点
+    （Controller 端点、界面入口、业务流程 / `TEST_PLAN.md` 功能点），分子是本轮**通过**的用例；数字只从 `coverage.md` 取，
+    「已覆盖」必须指得到本轮通过的用例。还有未覆盖项没写原因编码与手工测试建议的，对账不算完成（退出码 1）。口径是
+    功能覆盖、不是代码行覆盖，不设硬阈值、不用它定风险级别——它回答的是「哪些还没测到、为什么、怎么手工补」。细则见
+    `references/coverage.md`。
 
 ## 何时用 / 何时不用
 
@@ -208,19 +214,32 @@ node $ORCH start <项目根> --compose [--compose-service db,redis]
 - 后台轮次不能带 `--debug` / `--ui`；TS 要保留现场用 `-- --trace on`。
 - Python `--stage > 1` / `--only` 依赖 `run_state.json` 的前置主数据：换了环境先清掉或从头跑。
 
-### 阶段 4——报告
+### 阶段 4——报告（结果附录 → 覆盖对账 → 正式报告 → 清理）
 
 ```bash
 node $ORCH report <项目根> --run-id <runId>     # 写 <套件目录>/.e2e-runtime/orchestrator/<runId>/results.md
+node $ORCH coverage <项目根> --run-id <runId>   # ① 覆盖对账草稿：测点清单 × 本轮用例台账；todo 列出还没交代的测点
+#    → 把 todo 写进同目录的 coverage-notes.json（未覆盖项的原因编码 + 手工测试建议、待对账页面的归属、业务流程）
+node $ORCH coverage <项目根> --run-id <runId>   # ② 合并 notes 再算，写 coverage.md；退出码 0 才算对账完成
 node $ORCH cleanup <项目根>                     # TS：关环境确认无残留；Python：只 stop 本轮接管的 compose
 ```
 
 `report` 产出**结果附录**（只陈述结果 + 自动风险分级；Python 通道「按项目」变「按阶段」，未执行按模块计）。
 附录概览与 `report` 的输出里都有**耗时构成** `timings`（整轮 / 起环境 / Playwright 运行段 / 收尾 + 实际 worker 数；
 Python 套件不记录分段，只有整轮）。
-在其基础上写正式报告 `report.md`（同目录）：结论（风险级别与执行模式放第一屏）、范围与环境、覆盖与缺口、执行结果
+
+`coverage` 产出**覆盖对账**（功能覆盖，不是代码行覆盖）：测点覆盖率与模块覆盖率、按模块、用例台账、**未覆盖清单**。
+编排器机械做的：从 Controller 枚举端点、从 views / pages.json 枚举界面入口、取本轮全量用例台账，把测点对到用例并标证据
+级别——端点按「用例源码里引用了它的路径」，界面入口按页面对象 / 用例体里的路由字面量 / 按菜单文字进入
+（`navigateToMenuByText` ↔ `MenuSync.cs` 的菜单名）。你做的只有三件——给每个未覆盖端点写原因编码与手工测试建议、给
+机械对不上的界面入口定归属（先核对 `todo` 里列出的候选用例）、把跨模块的业务流程加进清单（Python 通道的清单全部由你
+按 `TEST_PLAN.md` 给）。已覆盖必须指到本轮通过的
+用例，工具会核对。每轮都跑（只读、秒级）；正式报告引用结论所依据的那一轮。口径、`coverage-notes.json` 的格式、原因编码表、
+两条通道各补什么，见 `references/coverage.md`。
+
+在其基础上写正式报告 `report.md`（同目录）：结论（风险级别与执行模式放第一屏）、范围与环境、覆盖率与未覆盖清单、执行结果
 （含跳过项及原因）、被动发现、风险分级与阻断结论；自动修复模式有修复轮次再加修复过程，只测不修模式第 7 节写
-失败归因与建议——写法与四级风险判定见 `references/report-format.md`。`cleanup` 在 `report` 之后做；清理不干净
+失败归因与建议——写法与四级风险判定见 `references/report-format.md`。`cleanup` 在 `report` / `coverage` 之后做；清理不干净
 退出码 1，按 `notes` 处理并写进报告（Python 通道本轮起的 compose 服务没停成——stop 失败或 compose 不可用——也是 1，
 原因在 `notes` 里）。
 
@@ -243,12 +262,14 @@ Python 套件不记录分段，只有整轮）。
 | `deploy <项目根> [--mp-runtime]` | 一键部署：同步转调底座（起环境 + 测试数据 + 在开发者工具打开小程序），不跑用例，环境保持运行，卡片原样转出 | 0 成功；2 用法或前置不满足（老底座、未安装）；其余为底座退出码 |
 | `status / wait` | 查一轮状态 / 阻塞到结束 | 3 在跑；0 / 1 已结束；2 出错 |
 | `report <项目根> [--run-id]` | 由结果生成结果附录 `results.md`，输出带耗时构成 `timings` | 0 全绿；1 非绿 |
+| `coverage <项目根> [--run-id] [--notes 文件]` | 覆盖对账：测点清单（Controller 端点 / 界面入口 / notes 补的流程）× 本轮全量用例台账，写 `coverage.md` / `coverage.json`；输出里的 `reportBlock` 是给正式报告第 3 节的现成一段 | 0 对账完成；1 还有没交代的项（`todo`）或 notes 写错了（`problems`） |
 | `cleanup <项目根>` | TS 关环境并确认无残留；Python 停本轮接管的 compose 服务 | 0 干净；1 仍有残留（含本轮起的 compose 服务没停成，notes 说明原因） |
 | `env external <项目根> …` | 写入外部模式凭据（密码打码、`--force` 备份合并） | 0；2 校验或前置不满足 |
 
 产物都在 `<套件目录>/.e2e-runtime/orchestrator/<runId>/` 下（已被忽略）：`run.json`、`output.log`、
-`results.md`，以及你写的 `report.md`。TS 的 HTML 报告在 `e2e/playwright-report/index.html`，失败现场在
-`e2e/test-results/<用例>/`；Python 的失败截图在 `testing/artifacts/screenshots/`。
+`results.md`、`coverage.md` / `coverage.json` 与你写的 `coverage-notes.json`，以及你写的 `report.md`。TS 的 HTML 报告在
+`e2e/playwright-report/index.html`，失败现场在 `e2e/test-results/<用例>/`；Python 的失败截图在
+`testing/artifacts/screenshots/`。
 
 ## 与其它技能的边界
 
@@ -266,8 +287,10 @@ Python 套件不记录分段，只有整轮）。
 **共用**：
 - `references/environment.md`——阶段 1：Docker 优先的决策树、外部组件要求、compose 接管三点确认、组件边界。
 - `references/report-format.md`——阶段 4：正式报告七节结构、四级风险判定、阻断结论怎么下（含只测不修模式的写法）。
+- `references/coverage.md`——阶段 4：覆盖对账的口径（功能覆盖，不是代码行覆盖）、证据级别、`coverage-notes.json` 的格式、
+  原因编码表、两条通道各补什么、未覆盖清单怎么交给用户手工测。
 - `references/fix-loop.md`——阶段 5：两类执行模式的边界、三类归因判据、确认门、重跑顺序、何时停下回报。
-- `scripts/e2e-orchestrator.mjs`——编排器；`e2e-orchestrator.test.mjs` 是它的单测（`node --test`）。
+- `scripts/e2e-orchestrator.mjs`——编排器；`e2e-coverage.mjs` 是覆盖对账的实现；两个 `*.test.mjs` 是它们的单测（`node --test`）。
 
 **ThirdNet 通道**：
 - `references/wechat-devtools.md`——微信运行时：开发者工具的安装三步、各状态引导、运行时选择与一键部署。
@@ -293,14 +316,20 @@ Python 套件不记录分段，只有整轮）。
   用例改 `e2e/target.json`，只动这两处；Python——`testing/tests/test_s<N>_<模块>.py` + `STAGES` 登记 +
   `TEST_PLAN.md` 同步。
 - **结果附录**：`<套件目录>/.e2e-runtime/orchestrator/<runId>/results.md`（编排器生成，含耗时构成）。
+- **覆盖对账**：同目录 `coverage.md` / `coverage.json`（编排器 `coverage` 生成：测点与模块覆盖率、按模块、用例台账、
+  未覆盖清单、全量测点台账）与 `coverage-notes.json`（你写的判定：原因编码、手工测试建议、补的流程）。
 - **正式报告**：同目录 `report.md`（按 `report-format.md` 写）；第 1 节写明执行模式（自动修复 / 只测不修），
-  小程序用例本轮用的运行时（`wechat` / `h5` / 无小程序）写进「范围与环境」。只测不修模式第 7 节是「失败归因与建议」。
+  小程序用例本轮用的运行时（`wechat` / `h5` / 无小程序）写进「范围与环境」，第 3 节是「覆盖率与未覆盖清单」
+  （数字与清单取自 `coverage.md`，不自己数）。只测不修模式第 7 节是「失败归因与建议」。
 - **交付说明里的测试结论**（交给协调技能与 `fullstack-review`）：执行模式、本轮范围、通过 / 失败 / 隔离数、风险级别、
-  未覆盖项与原因、隔离中的产品缺陷清单（只测不修为「无（未隔离）」）、本轮用到的外部组件（环境未隔离的部分）。
-  只测不修时注明「未修复」，不把失败写成已修或已隔离。
+  覆盖率（测点与模块，注明是功能覆盖）、未覆盖项与原因、需要用户手工验证的清单（测点 + 原因 + 手工测试建议；`todo`
+  类单独点名问要不要现在补）、隔离中的产品缺陷清单（只测不修为「无（未隔离）」）、本轮用到的外部组件（环境未隔离的部分）。
+  只测不修时注明「未修复」，不把失败写成已修或已隔离。**最后的回复里把未覆盖清单原样列给用户**，不要只报一个百分比。
 
 ## 非目标
 
 - 不写框架用例、不改页面对象与夹具、不维护底座副本。
 - 不跑单元 / 组件测试，不做性能压测；不做 CI 接入；不做老项目旧测试代码的迁移。
+- 不做代码行 / 分支覆盖：那要给被测项目插桩，违反「被测项目零改动」，Python 通道纯 UI 也拿不到。覆盖率一律是功能覆盖
+  （测点 × 本轮用例对账），不设硬阈值。
 - 不替用户编造凭据；不为任意技术栈生成 compose（Python 通道只用项目已有的 compose 文件）。
