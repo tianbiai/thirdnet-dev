@@ -377,7 +377,7 @@ git commit -m "docs：手册下篇新写——第 8 章先认识 skill 和提示
 H1 `# 下篇 9 建项阶段：从空目录到能跑的项目`；章首段说什么时候翻（第一次建项目 / 只想建其中一块 / 装数据库 MCP）。小节：
 
 - `## 9.1 全栈建项：thirdnet-fullstack`：什么时候用；「可以这样说」至少 2 条 ` ```text `（P1 全文；变体「创建一个「商城」项目的基础框架，包含后端、管理后台和微信小程序三部分。」）；「说完会发生什么」（反问参数 → 装模板建三端 → 问连真实后端还是先看界面 / 假数据 → 启动数据库和后端）；小提醒。
-- `## 9.2 只建其中一块`：每个 skill 一小段（什么时候用 + 示例 ` ```text `）——`admin-template-setup`「用 thirdnet-admin 模板新建一个管理后台前端项目。」；`backend-workflow`「只创建一个 .NET Admin 后端项目（thirdnet-admin 模板），项目名 Community。」；`uniapp-template-setup`「用 thirdnet 小程序模板创建一个小程序项目。」；`net-microservice-generator`「在这个 Admin 解决方案里新建一个「订单」微服务。」
+- `## 9.2 只建其中一块`：每个 skill 一小段（什么时候用 + 示例 ` ```text `）——`admin-template-setup`「用 create-thirdnet-admin 模板新建一个管理后台前端项目。」；`backend-workflow`「只创建一个 .NET Admin 后端项目（thirdnet-admin 模板），项目名 Community。」；`uniapp-template-setup`「用 thirdnet 小程序模板创建一个小程序项目。」；`net-microservice-generator`「在这个 Admin 解决方案里新建一个「订单」微服务。」
 - `## 9.3 数据库 MCP：thirdnet-mcp-setup`：什么时候用；示例「给项目装一个 Postgres 数据库 MCP，让 AI 能直接查数据库。」；建 Admin 时默认装好。
 - `## 9.4 本阶段提示词示例速查`：表 `| 想做什么 | 可以这样说 | 用的 skill |`，≥ 8 行（全栈建项、只建管理后台、只建后端、只建小程序、新建微服务、装数据库 MCP 等）。
 
