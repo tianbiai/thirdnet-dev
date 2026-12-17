@@ -71,6 +71,7 @@
     "11-开发阶段.md": ["thirdnet-fullstack", "frontend-workflow", "api-typescript-spec", "admin-template-setup", "uniapp-template-setup", "vue-enum-dict", "design-apple", "backend-workflow", "net-api-developer", "net-efcore-developer", "net-auth", "net-cache-use", "net-background-job", "net-enum-dict"],
     "12-测试阶段.md": ["e2e-testing"],
     "13-审查与交付阶段.md": ["fullstack-review", "thirdnet-doc-generator", "md-to-word"],
+    "14-进阶与专项.md": ["proto-workflow", "thirdnet-template-upgrade", "token-usage-analysis", "thirdnet-digital-twin"],
     "截图清单.md": ["打码"]
   }
 }
