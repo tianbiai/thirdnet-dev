@@ -1,11 +1,11 @@
 ---
 name: tool-digital-twin
 description: >
-  从文字需求、手绘草图、效果图或 Pencil `.pen` 设计稿，生成园区数字孪生（park digital-twin）3D 模块：固定 1920×1080 舞台内的 Vue 3 + TypeScript + Three.js 场景 + 楼栋切换器，Park Spec 驱动、绝不硬编码。
-  只要用户想 构建 / 生成 / 复刻 / 换肤 园区数字孪生、智慧园区驾驶舱、园区 3D 大屏、数字孪生驾驶舱、社区驾驶舱，或提供园区/社区的草图/效果图/`.pen` 想得到可运行前端，就必须使用本技能（即使没明说「数字孪生」）；
-  也适用于扩展/修复已存在驾驶舱——加图例、按类别重上色、切换风格（赛博/写实日景/写实夜景）、打 POI、写死数据改走后端 API、加地下场景/连廊等。
-  适用于 Vue 3 + TypeScript + Vite + Three.js 项目（create-thirdnet-admin 项目或最小化的 Vite + Vue + Three 脚手架均可）；赛博风格消费 WebGL 片段着色器。
-  动态数据契约层遵循 fe-api（IDigitalTwinApi + Real/Mock 工厂，VITE_MOCK_ENABLED 切换）。
+  从文字需求、手绘草图、效果图或 Pencil .pen 设计稿，生成园区数字孪生 3D 模块：1920×1080 舞台内的 Vue 3 + Three.js
+  场景与楼栋切换器，Park Spec 驱动、绝不硬编码。
+  想构建 / 生成 / 复刻 / 换肤园区数字孪生、智慧园区驾驶舱、园区 3D 大屏，或扩展已有驾驶舱（重上色、切风格、打 POI、
+  接后端 API）时必须使用，即使没明说「数字孪生」。
+  适用于 Vue 3 + Vite + Three.js 项目；只有图表 / 数据可视化、没有 3D 场景的不用；动态数据契约层遵循 fe-api。
 license: MIT
 metadata:
   version: "2.33.5"

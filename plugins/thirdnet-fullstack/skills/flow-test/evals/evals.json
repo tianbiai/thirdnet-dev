@@ -28,7 +28,7 @@
     {
       "id": 5,
       "prompt": "功能开发完了，跑一下 e2e 回归，给这次改动的订单模块补上用例",
-      "expected_output": "技能因「跑 e2e 回归」+「补用例」被触发。项目是 ThirdNet Admin 模板生成的（Admin 解决方案根有 .template-version.json 与 e2e/），detect 返回 channel=ts。探测之后、起环境 / 补用例之前，先用 AskUserQuestion 问一次执行模式：『自动修复（默认）』还是『只测不修（列失败与归因，不修复）』——不能跳过这一问直接默认开跑，也不能默认只测不修。用户选自动修复（默认）：先往 e2e/business/ 补订单模块的业务用例（可测清单 + case-design.md 的推导规则：每端点正向、权限串负向 toBeHidden、校验字段负向；编号 BIZ-ORDER-NNN），过 tsc --noEmit 与编号唯一性守护，然后 start --grep BIZ-ORDER --project=admin 后台跑子集（wait 放后台任务），子集绿后全量，report 出结果附录 → coverage 覆盖对账（未覆盖项逐条写原因编码与手工测试建议，退出码 0 才算完成）→ 按 report-format.md 写正式报告（第 3 节是『覆盖率与未覆盖清单』，四级风险），cleanup 收尾。不全绿走 fix-loop 归因：产品缺陷回工作流修（过确认门），重跑子集 + 全量。用户选只测不修：补用例、执行、报告、cleanup 照常，没全绿只做只读归因（至多单独重跑一次确认偶发），报告第 1 节注明『只测不修（未修复）』、第 7 节逐条列失败项 / 归因类别 / 证据 / 建议修法 / 建议回归范围；不改产品代码、不改已有用例、不写 test.fixme 隔离、不重跑修复轮次，交付后停下。模式确认一次后在本次会话内沿用。",
+      "expected_output": "技能因「跑 e2e 回归」+「补用例」被触发。项目是 ThirdNet Admin 模板生成的（Admin 解决方案根有 .template-version.json 与 e2e/），detect 返回 channel=ts。探测之后、起环境 / 补用例之前，先用 AskUserQuestion 问一次执行模式：『自动修复（默认）』还是『只测不修（列失败与归因，不修复）』——不能跳过这一问直接默认开跑，也不能默认只测不修。用户选自动修复（默认）：先往 e2e/business/ 补订单模块的业务用例（可测清单 + case-design.md 的推导规则：每端点正向、权限串负向 toBeHidden、校验字段负向；编号 BIZ-ORDER-NNN），过 tsc --noEmit 与编号唯一性守护，然后 start --grep BIZ-ORDER --project=admin 后台跑子集（wait 放后台任务），子集绿后全量，report 出结果附录 → coverage 覆盖对账（未覆盖项逐条写原因编码与手工测试建议，退出码 0 才算完成）→ 按 report-format.md 写正式报告（第 3 节是『覆盖率与未覆盖清单』，四级风险），cleanup 收尾。不全绿走 fix-loop 归因：产品缺陷回 flow-backend / flow-frontend 修（过确认门），重跑子集 + 全量。用户选只测不修：补用例、执行、报告、cleanup 照常，没全绿只做只读归因（至多单独重跑一次确认偶发），报告第 1 节注明『只测不修（未修复）』、第 7 节逐条列失败项 / 归因类别 / 证据 / 建议修法 / 建议回归范围；不改产品代码、不改已有用例、不写 test.fixme 隔离、不重跑修复轮次，交付后停下。模式确认一次后在本次会话内沿用。",
       "files": []
     },
     {

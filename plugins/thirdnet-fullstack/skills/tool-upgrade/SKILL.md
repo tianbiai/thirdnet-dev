@@ -1,5 +1,6 @@
 ---
 name: tool-upgrade
+description: 把用 ThirdNet 模板生成的旧项目（.NET Admin/Service 后端、Vue 前端、uni-app 小程序）升级到模板最新版本：工具只做 diff 对比，由 AI 逐文件判定并直接改文件（Edit/Write），默认前后端齐升、内网优先，不就范围与网络询问用户。当用户说升级 / 更新 / 同步模板、模板出新版了、迁移模板项目、thirdnet-migrate、老项目跟随新包，或要调和自己的改动与模板变更时使用。只用于 ThirdNet 模板生成的已有项目：首次建项走 flow-scaffold，业务开发走 flow-* 各环节。
 description: 把用 ThirdNet 模板生成的旧项目（.NET Admin/Service 后端、Vue 前端、uni-app 小程序）升级到模板最新版本——工具只做 diff 对比，由 AI 全量判定并直接升级文件（Edit/Write，不走 apply/import-merge）。当用户说"升级/更新/同步模板""模板出新版了""迁移模板项目""thirdnet-migrate"、"升级小程序"、"小程序模板跟新"、"老项目跟随新包"，或要调和自己的改动与模板变更、新版 ThirdNet 包发布后想让老项目跟随时，使用本技能。覆盖后端 `thirdnet-migrate`（dotnet 工具）与前端 `create-thirdnet-admin` / `create-thirdnet-uniapp`（npx，后者对应小程序工程 `frontend/minigram/`）。默认前后端齐升 + 内网优先（连接失败自动转外网）+ AI 直接改文件，禁止就范围/网络询问用户。仅适用于 ThirdNet 模板生成的项目；不用于首次创建项目或在模板里做业务开发（全栈建项走 `thirdnet-fullstack`，小程序模板走 `fe-miniapp`，管理后台模板走 `fe-admin`）。
 license: MIT
 metadata:
@@ -138,7 +139,7 @@ AI 读 Phase 1 的 `diff` 输出（必要时读 `.tw/units/*/` 的 base/mine/the
 
 按 Phase 2 的计划，AI 用 Edit/Write 直接改项目文件。**严格按下面顺序，先备份后改**：
 
-0. **先加载编码技能（合规门）**：升级会用 Edit/Write 改源码，本插件的 PreToolUse 合规门按文件类型强制校验对应技能是否已加载——**即使升级流程没要求写业务代码，也要先按 diff 涉及的文件类型把技能调齐**，否则写入会被拦截：`.cs` 按 `flow-backend` 技能路由表（Controller/Service/DTO → `be-api`，Models/DbContext/迁移 → `be-data`，认证/权限/菜单 → `be-auth`，`cache/` → `be-cache`，`jobs/` → `be-job`，`Enums/` → `be-dict`，`Program.cs` → `flow-scaffold`）；前端 `.vue` / `.ts` → `vue-best-practices`（外部），`api/` / `mock/` → `fe-api`，`stores/` → `vue-pinia-best-practices`（外部），`router/` → `vue-router-best-practices`（外部），新建 `views/` 页面 → `fe-admin` 或 `fe-miniapp`，`styles/` → `fe-style`。只升一端就只加载那一端涉及的；外部技能缺失时先按 `flow-frontend`「外部技能依赖检查」处理。
+0. **先加载编码技能（合规门）**：升级会用 Edit/Write 改源码，本插件的 PreToolUse 合规门按文件类型强制校验对应技能是否已加载——**即使升级流程没要求写业务代码，也要先按 diff 涉及的文件类型把技能调齐**，否则写入会被拦截：`.cs` 按 `flow-backend`「用到的技能」表（Controller/Service/DTO → `be-api`，Models/DbContext/迁移 → `be-data`，认证/权限/菜单 → `be-auth`，`cache/` → `be-cache`，`jobs/` → `be-job`，`Enums/` → `be-dict`，`Program.cs` → `flow-scaffold`）；前端 `.vue` / `.ts` → `vue-best-practices`（外部），`api/` / `mock/` → `fe-api`，`stores/` → `vue-pinia-best-practices`（外部），`router/` → `vue-router-best-practices`（外部），新建 `views/` 页面 → `fe-admin` 或 `fe-miniapp`，`styles/` → `fe-style`。只升一端就只加载那一端涉及的；外部技能缺失时先按 `flow-frontend`「外部技能依赖」处理。
 1. **改前必备份**：把即将改动的文件复制到 `.thirdnet-backup/<时间戳>/`（复刻原 import-merge 的备份行为）。项目在 git/svn 下时，先确认工作区干净或做一个 commit-checkpoint，VCS 是兜底安全网。
 2. **改前必重读**：编辑每个文件前**重新 Read 一遍**（防 diff 之后用户又改了），再 Edit/Write——这替代了原工具的陈旧哈希检查。
 3. **逐文件执行**：
@@ -206,7 +207,7 @@ Admin 解决方案根（`backend/{ProjectName}.Admin/`，`.slnx` 所在目录）
 
 升级改动的是模板文件（`.cs` / `.vue` / `.ts` 等），在本插件的收尾门看来与功能性变更同类，四道门都会查。升级流程的收尾按下面做，收尾才不会被拦：
 
-- **文档门**：升级后由 AI 在项目 changelog 记一条升级条目（后端 `backend/{ProjectName}.Admin/changelog.md`、前端 `public/changelog.md` 或 `src/static/changelog.md`：版本、升级前后模板版本、主要变化、回归结论）。`spec.md` 随模板一并更新，项目自有的页面规格不动。**存量项目缺 `plan.md` / `changelog.md` / `spec.md` 时**（老项目常这样），先按 `flow-backend` / `flow-frontend`「文档先行」补建再收尾，不要绕过。
+- **文档门**：升级后由 AI 在项目 changelog 记一条升级条目（后端 `backend/{ProjectName}.Admin/changelog.md`、前端 `public/changelog.md` 或 `src/static/changelog.md`：版本、升级前后模板版本、主要变化、回归结论）。`spec.md` 随模板一并更新，项目自有的页面规格不动。**存量项目缺 `plan.md` / `changelog.md` / `spec.md` 时**（老项目常这样），先按 `flow-plan` 的文档模板补建再收尾，不要绕过。
 - **审查门**：回归全绿或只剩已说明的隔离项后，对本次升级的落地文件跑一次 `thirdnet-fullstack:flow-review`（范围选最近的变更集），结论写进升级报告；用户明确说「不审查了」才跳过。
 - **测试门**：两轮回归经编排器执行后自然满足（报告在 `e2e/.e2e-runtime/orchestrator/<轮次>/`）；无测试底座的项目本门不查。
 - **注释门**：模板文件自带的注释照原样保留；合并时新写的代码块补中文注释。

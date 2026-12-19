@@ -1,8 +1,10 @@
 ---
 name: tool-mcp
 description: >
-  为 thirdnet 工程装配 Postgres MCP 服务（让 Claude Code 直查项目数据库）：在用户打开项目的那一层写 .mcp.json，连接串取自 appsettings*.json、用户确认暴露哪个库，挂载 @bytebase/dbhub。
-  当用户提到「postgres mcp」「安装 mcp」「配置 .mcp.json」「让 Claude 直查数据库」「server-postgres」「dbhub」「数据库 MCP」时必须使用；Admin 创建时由 flow-scaffold 默认调用，也可事后单独安装或改用无密 ${ENV} 占位版。
+  为 thirdnet 工程装配 Postgres MCP 服务（让 Claude Code 直查项目数据库）：在用户打开项目的那一层写 .mcp.json，
+  连接串取自 appsettings*.json、用户确认暴露哪个库，挂载 @bytebase/dbhub。
+  当用户提到「postgres mcp」「安装 mcp」「配置 .mcp.json」「让 Claude 直查数据库」「dbhub」「数据库 MCP」时必须使用。
+  Admin 创建时由 flow-scaffold 默认装配，也可事后单独安装或改用无密 ${ENV} 占位版；只管 Admin 工程，不在插件仓自身挂 MCP。
 license: MIT
 metadata:
   version: "0.1.3"

@@ -6,10 +6,10 @@
 
 | 情形 | 走法 |
 |------|------|
-| **整段前端契约 + CRUD 页面搭建**（前端阶段步骤 1-6 全套） | Task → `frontend-developer`（**推荐**） |
-| **流水线里的两个前端阶段**（契约冻结 = 步骤 1-5；页面 = 步骤 6） | Task → `frontend-developer`，prompt 里写明「阶段：契约」或「阶段：页面」（见 `thirdnet-fullstack`「任务分解」与「执行方式」） |
+| **整段前端契约 + CRUD 页面搭建**（`flow-frontend` 步骤 1–4 全套） | Task → `frontend-developer`（**推荐**） |
+| **并行里的两个前端派发**（契约 = `flow-frontend` 步骤 1；页面 = 步骤 2–4） | Task → `frontend-developer`，prompt 里写明「阶段：契约」或「阶段：页面」（见 `thirdnet-fullstack`「任务分解」与「执行方式」） |
 | **整段后端模块实现**（实体/缓存/DTO/Service/Controller/权限/DI/菜单） | Task → `backend-developer`（**推荐**） |
-| **单步轻量任务**（仅加一个枚举、改一个字段、加一个权限按钮） | 直接 prose 委派对应工作流/子技能（见下文「Prose 委派（回退）」） |
+| **单步轻量任务**（仅加一个枚举、改一个字段、加一个权限按钮） | 直接 prose 委派对应环节 / 模块技能（见下文「Prose 委派（回退）」） |
 | **需要跨端对照 / 类型映射 / 同步检查 / 协调** | 留在主上下文，不派发 |
 
 ### Task 工具派发示例（以「通知管理 notice」为例）
@@ -56,7 +56,7 @@ Task(
 )
 ```
 
-流水线并行派发（契约冻结、用户选了并行之后——**两个 Task 放在同一条消息里**，让它们同时跑）：
+并行派发（契约冻结、用户选了并行之后——**两个 Task 放在同一条消息里**，让它们同时跑）：
 
 ```
 Task(
@@ -94,4 +94,4 @@ Task(
 - 整段前端工作 → 委派 `thirdnet-fullstack:flow-frontend`
 - 具体子技能（如仅加权限注解、仅改一个 DTO 字段）→ 直接委派对应子技能（`thirdnet-fullstack:be-api` / `thirdnet-fullstack:be-data` / `thirdnet-fullstack:fe-api` / `vue-best-practices`（外部）等）
 
-各环节的步骤与「调用技能」见 `flow-frontend` / `flow-backend`（用 Skill 工具加载）。子代理派发与 prose 委派产出的代码一致——区别仅在执行上下文与摘要回报方式。
+各环节的步骤与「用到的技能」见 `flow-frontend` / `flow-backend`（用 Skill 工具加载）。子代理派发与 prose 委派产出的代码一致——区别仅在执行上下文与摘要回报方式。

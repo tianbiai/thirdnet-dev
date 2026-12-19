@@ -1,12 +1,11 @@
 ---
 name: tool-prototype
 description: >
-  「原型驱动」迭代的 SVN 原型分支同步编排器：维护 {Project}.Proto 原型分支与 main 双向同步（把 main
-  拉入原型分支作基线、原型完成合并回 main），支持多个原型功能分支 {Project}.Proto.{Feature} 并行开发、
-  选择性合并到主干。执行 svn copy/svn merge，svn commit 由用户手动执行、绝不自动提交，操作前设确认门。
-  当任务涉及「拉原型分支 / 同步原型与 main / 原型合并回 main / 创建原型功能分支 / 功能分支合并到主干 /
-  原型分支同步到功能分支 / 并行原型 / 选择性合并 / 新建迭代原型」等场景时必须使用，
-  以保证分支命名、双向合并纪律、不污染主干历史。
+  「原型驱动」迭代的 SVN 原型分支同步编排器：维护 {Project}.Proto 原型分支与 main 双向同步，支持多个原型功能分支
+  {Project}.Proto.{Feature} 并行开发、选择性合并到主干。
+  涉及拉原型分支 / 同步原型与 main / 原型合并回 main / 创建原型功能分支 / 功能分支合并到主干 / 并行原型 / 新建迭代原型时必须使用。
+  svn commit 由用户手动执行、绝不自动提交，操作前设确认门；
+  原型上的编码委托 flow-frontend，真实后端实现在 main 上由 flow-backend 补齐。
 license: MIT
 metadata:
   version: "1.3.5"
@@ -46,7 +45,7 @@ metadata:
 | 场景 | 相关技能 |
 |------|---------|
 | 原型分支上的前端编码（契约 + Mock + 页面） | `thirdnet-fullstack:flow-frontend` + `thirdnet-fullstack:fe-api` |
-| main 上的真实后端实现 | `thirdnet-fullstack:flow-backend` + `thirdnet-fullstack:fe-api` |
+| main 上的真实后端实现 | `thirdnet-fullstack:flow-backend` + `thirdnet-fullstack:be-api`（按 `fe-api` 定下的契约实现） |
 | 功能完成后的代码审查 | `thirdnet-fullstack:flow-review` |
 | 功能开发完成后的测试（带测试底座时） | `thirdnet-fullstack:flow-test` |
 | 全栈协调（前后端类型映射、RBAC） | `thirdnet-fullstack` |
@@ -137,7 +136,7 @@ metadata:
 11. **技能执行**（非提交）：`cd {wcMain} && svn merge {repoPrefix}{Project}.Proto`。
 12. **冲突检测 + 用户手动提交**：按上方「每次 `svn merge` 之后的固定动作」处理；提交命令 `svn commit -m "merge: 合并 {Project}.Proto 回 main"`。
 
-**④ 真实开发**——在 main 上做真实功能开发（委托 `flow-backend`+`fe-api`）。
+**④ 真实开发**——在 main 上做真实功能开发（委托 `flow-backend` + `be-api`，按 `fe-api` 定下的契约实现）。
 
 **下一次原型**：回到 ①（同步 main→.Proto），把最新 main 再拉进 `.Proto` 开始新一轮原型。
 
@@ -166,7 +165,7 @@ metadata:
 7. **技能执行**（非提交）：`cd {wcMain} && svn merge {repoPrefix}{Project}.Proto.Alarm`。
 8. **冲突检测 + 用户手动提交**：按上方「每次 `svn merge` 之后的固定动作」处理；提交命令 `svn commit -m "merge: 合并 {Project}.Proto.Alarm 回 main"`。
 
-**⑤ 真实开发（功能 A）**——在 main 上做 A 的真实功能开发（委托 `flow-backend`+`fe-api`）。功能 B 仍在 `.Proto.Map` 分支上、**不被带入 main**。
+**⑤ 真实开发（功能 A）**——在 main 上做 A 的真实功能开发（委托 `flow-backend` + `be-api`，按 `fe-api` 定下的契约实现）。功能 B 仍在 `.Proto.Map` 分支上、**不被带入 main**。
 
 **⑥ 回灌基线（确认门 B → 门 F）**——让 `.Proto` 与功能 B 拿到 A 的真实实现，为 B 后续合并做准备：
 
