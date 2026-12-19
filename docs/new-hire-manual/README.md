@@ -23,5 +23,5 @@ python -m unittest discover -s tools -p "test_*.py"   # 构建脚本自身的单
 在本目录执行：
 
 ```bash
-python ../../plugins/thirdnet-fullstack/skills/md-to-word/scripts/md_to_docx.py 新手上路操作手册.md dist/新手上路操作手册.docx
+python ../../plugins/thirdnet-fullstack/skills/tool-md-to-word/scripts/md_to_docx.py 新手上路操作手册.md dist/新手上路操作手册.docx
 ```

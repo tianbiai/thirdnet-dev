@@ -7,70 +7,74 @@
 | 词 | 大白话 |
 |----|--------|
 | 插件 | 给 AI 装的一整套「工作手册 + 检查员」。装了 thirdnet-fullstack 插件，AI 就知道这个团队的项目该怎么建、代码该怎么写、测试该怎么跑。 |
-| skill（技能） | 插件里的一本本「操作手册」。每一本管一类活：建项目、写页面、跑测试、做审查……AI 遇到对应的活就会翻开照着做。插件里有 24 个自有 skill，另外装了 6 个外部通用 skill。 |
+| skill（技能） | 插件里的一本本「操作手册」。每一本管一类活：建项目、写页面、跑测试、做审查……AI 遇到对应的活就会翻开照着做。插件里有 26 个自有 skill，按「入口、阶段、模块、手册」四层加上一组工具来分，另外装了 6 个外部通用 skill。 |
 | 提示词 | 你在对话框里对 AI 说的话。不用背命令，用平常的话说清楚要做什么就行；想更稳，可以直接叫 skill 的名字（见 8.3）。 |
 
 ## 8.2 一张地图：每个阶段谁在干活
 
-| 阶段 | 你可以直接对话的 skill | 背后自动帮忙的 skill | 去哪章细看 |
+插件 4.0.0 起，skill 按项目开发的流程分层：**入口**只有 1 个（`thirdnet-fullstack`），**阶段** skill 一个环节一本（建项、规划、前端开发、后端开发、测试、审查、交付），**模块** skill 讲某一类代码的具体规矩，**手册**只有 1 个（查框架和模板里有什么），另外有 6 个**工具** skill。平时从入口进，AI 会按环节自己翻开对应的 skill；想跳过入口直接做某一环，就点名那个环节的阶段 skill。
+
+| 阶段 | 你可以直接点名的 skill | 背后自动用上的 skill | 去哪章细看 |
 |------|----------------------|----------------------|-----------|
-| 建项 | thirdnet-fullstack、admin-template-setup、backend-workflow、uniapp-template-setup、net-microservice-generator、thirdnet-mcp-setup | — | 第 9 章 |
-| 需求 | thirdnet-fullstack | frontend-workflow、backend-workflow | 第 10 章 |
-| 开发 | thirdnet-fullstack、frontend-workflow、api-typescript-spec、admin-template-setup、uniapp-template-setup、vue-enum-dict、design-apple、backend-workflow、net-api-developer、net-efcore-developer、net-auth、net-cache-use、net-background-job、net-enum-dict | 子代理 frontend-developer / backend-developer（AI 分出来的子任务） | 第 11 章 |
-| 测试 | e2e-testing | — | 第 12 章 |
-| 审查与交付 | fullstack-review、thirdnet-doc-generator、md-to-word | 收尾检查（四道门） | 第 13 章 |
-| 进阶与专项 | proto-workflow、thirdnet-template-upgrade、token-usage-analysis、thirdnet-digital-twin | — | 第 14 章 |
+| 建项 | thirdnet-fullstack、flow-scaffold | tool-mcp（建后端时默认装数据库 MCP）、framework-guide（查模板结构） | 第 9 章 |
+| 需求 | thirdnet-fullstack、flow-plan | — | 第 10 章 |
+| 开发 | thirdnet-fullstack、flow-frontend、flow-backend | 模块 skill：fe-api、fe-admin、fe-miniapp、fe-dict、fe-style、be-api、be-data、be-auth、be-cache、be-job、be-dict；6 个外部通用 skill；你要求并行时还会派子代理 frontend-developer / backend-developer | 第 11 章 |
+| 测试 | flow-test | — | 第 12 章 |
+| 审查与交付 | flow-review、flow-deliver | tool-md-to-word（要 Word 时）；收尾检查（四道门） | 第 13 章 |
+| 进阶与专项 | tool-prototype、tool-upgrade、tool-token-usage、tool-digital-twin | — | 第 14 章 |
 
-**24 个 skill 总表**
+**26 个 skill 总表**
 
-**总入口（1 个）**
-
-| skill | 它是干什么的 | 去哪章细看 |
-|------|-------------|-----------|
-| `thirdnet-fullstack` | 全栈开发总入口：建项目、提需求、开发功能、迭代改动，都从这里开始 | 9、10、11 |
-
-**前端（6 个）**
+**入口（1 个）**
 
 | skill | 它是干什么的 | 去哪章细看 |
 |------|-------------|-----------|
-| `frontend-workflow` | 前端开发的流程和规范：需求澄清、页面规格、文档 | 11.3 |
-| `api-typescript-spec` | 前端接口契约层：把「假数据」和「真接口」做成同一套接口，可以随时切换 | 11.3 |
-| `admin-template-setup` | 管理后台模板的安装和页面写法 | 9.2、11.3 |
-| `uniapp-template-setup` | 小程序（uni-app）模板的安装和页面写法 | 9.2、11.3 |
-| `vue-enum-dict` | 前端用枚举字典、自定义字典（下拉选项、状态显示） | 11.3 |
-| `design-apple` | Apple 风格的配色、字体、圆角、按钮等视觉规范 | 11.3 |
+| `thirdnet-fullstack` | 全栈开发总入口：流程总图（建项 → 规划 → 前端开发 → 后端开发 → 测试 → 审查 → 交付，每步产出什么）、任务路由（这件事该走哪几步）、任务分解（拆成写进 `plan.md` 的任务清单） | 9、10、11 |
 
-**后端（8 个）**
+**阶段（7 个，一个环节一本）**
 
 | skill | 它是干什么的 | 去哪章细看 |
 |------|-------------|-----------|
-| `backend-workflow` | 后端开发的入口和流程：文档驱动、新模块、技能路由 | 9.2、11.4 |
-| `net-api-developer` | 写后端接口：Controller / Service / DTO | 11.4 |
-| `net-efcore-developer` | 实体、数据库迁移、批量操作 | 11.4 |
-| `net-auth` | 登录认证与权限（角色、菜单、按钮权限） | 11.4 |
-| `net-cache-use` | Redis 缓存、分布式锁 | 11.4 |
-| `net-background-job` | 后台任务（每隔一段时间自动跑） | 11.4 |
-| `net-enum-dict` | 后端枚举字典和自定义字典 | 11.4 |
-| `net-microservice-generator` | 新建微服务 | 9.2 |
+| `flow-scaffold` | 建项：用模板把项目骨架建起来（后端、管理后台、小程序、微服务），默认装好数据库 MCP | 9.2 |
+| `flow-plan` | 规划：把需求问清楚，写规格文档和计划 | 10.2 |
+| `flow-frontend` | 前端开发：先定接口契约和假数据，再写页面 | 11.3 |
+| `flow-backend` | 后端开发：按契约写实体、接口、权限 | 11.4 |
+| `flow-test` | 测试：补用例、起环境、跑全量、出报告和覆盖率 | 第 12 章 |
+| `flow-review` | 审查：全栈代码审查，七个维度，出 `review-report.md` | 13.1 |
+| `flow-deliver` | 交付：生成交付文档（需求规格、系统设计、用户手册、测试用例、数据库表结构） | 13.3 |
 
-**质量与交付（4 个）**
-
-| skill | 它是干什么的 | 去哪章细看 |
-|------|-------------|-----------|
-| `e2e-testing` | E2E 测试：补用例、起环境、跑全量、出报告和覆盖率 | 第 12 章 |
-| `fullstack-review` | 全栈代码审查：七个维度，出 `review-report.md` | 13.1 |
-| `thirdnet-doc-generator` | 生成交付文档：需求规格、系统设计、用户手册、测试用例、数据库表结构 | 13.3 |
-| `md-to-word` | Markdown 转 Word（.docx） | 13.4 |
-
-**专项工具（5 个）**
+**模块（11 个，写到某类代码时用的规矩）**
 
 | skill | 它是干什么的 | 去哪章细看 |
 |------|-------------|-----------|
-| `proto-workflow` | 原型分支同步（SVN）：建原型分支、和主干互相合并 | 14.1 |
-| `thirdnet-template-upgrade` | 把旧项目升级到最新模板 | 14.2 |
-| `token-usage-analysis` | 分析当前会话的 Token 消耗 | 14.3 |
-| `thirdnet-digital-twin` | 生成园区数字孪生 3D 大屏 | 14.4 |
-| `thirdnet-mcp-setup` | 给项目装 Postgres 数据库 MCP（让 AI 能直接查库） | 9.3 |
+| `fe-api` | 前端接口契约层：把「假数据」和「真接口」做成同一套接口，可以随时切换 | 11.3 |
+| `fe-admin` | 管理后台的页面写法：模板自带的模块哪些不能乱动、CRUD 页面怎么写 | 11.3 |
+| `fe-miniapp` | 小程序（uni-app）的页面写法：模板自带的模块哪些不能乱动、页面怎么开发 | 11.3 |
+| `fe-dict` | 前端用枚举字典、自定义字典（下拉选项、状态显示） | 11.3 |
+| `fe-style` | Apple 风格的配色、字体、圆角、按钮等视觉规范 | 11.3 |
+| `be-api` | 写后端接口：Controller / Service / DTO | 11.4 |
+| `be-data` | 实体、数据库迁移、批量操作 | 11.4 |
+| `be-auth` | 登录认证与权限（角色、菜单、按钮权限） | 11.4 |
+| `be-cache` | Redis 缓存、分布式锁 | 11.4 |
+| `be-job` | 后台任务（每隔一段时间自动跑） | 11.4 |
+| `be-dict` | 后端枚举字典和自定义字典 | 11.4 |
+
+**手册（1 个）**
+
+| skill | 它是干什么的 | 去哪章细看 |
+|------|-------------|-----------|
+| `framework-guide` | 框架与模板说明书：框架里有哪些能力、各模板的目录结构和自带模块在哪。只讲「有什么、在哪」，怎么写代码归模块 skill | 11.4 末尾 |
+
+**工具（6 个，互不依赖、按需用）**
+
+| skill | 它是干什么的 | 去哪章细看 |
+|------|-------------|-----------|
+| `tool-prototype` | 原型分支同步（SVN）：建原型分支、和主干互相合并 | 14.1 |
+| `tool-upgrade` | 把旧项目升级到最新模板 | 14.2 |
+| `tool-token-usage` | 分析当前会话的 Token 消耗 | 14.3 |
+| `tool-digital-twin` | 生成园区数字孪生 3D 大屏 | 14.4 |
+| `tool-mcp` | 给项目装 Postgres 数据库 MCP（让 AI 能直接查库） | 9.3 |
+| `tool-md-to-word` | Markdown 转 Word（.docx） | 13.4 |
 
 > 另外还有 6 个外部通用 skill（装插件时一起装的 vue-best-practices 等），AI 写 Vue 代码时会自己参考，不用你点名。
 
@@ -93,7 +97,7 @@
 如果 AI 没理解你的意思，或者你想明确用某个 skill，就写 `/thirdnet-fullstack:<skill 名>` 开头。比如：
 
 ```text
-/thirdnet-fullstack:thirdnet-template-upgrade
+/thirdnet-fullstack:tool-upgrade
 ```
 
 ```text

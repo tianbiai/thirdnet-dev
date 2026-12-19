@@ -8,33 +8,17 @@ Claude Code 全栈开发插件集合，为 .NET 后端和 Vue 前端提供专业
 
 ThirdNet 全栈 Admin 开发插件，是 ThirdNet 自有前后端开发技能的**唯一来源**——后端 .NET 10 微服务、前端 Vue 3 工程规范与全栈协调技能一体，统一 `thirdnet-fullstack:` 命名空间；通用 Vue 规范与设计方向技能（`vue-best-practices` 等 6 个）不内置，经插件市场引用外部插件，须另行安装。
 
-**后端（.NET 10 微服务）：**
+**技能体系（四层，26 个自有技能）**——按项目开发流程组织：
 
-- 微服务项目脚手架生成（Common、Cache、API、Database 分层）
-- API 接口开发（仅 GET/POST，Controller 按端分类）
-- EF Core 实体模型与 Fluent API 配置
-- JWT/Bearer 认证 + RBAC 权限体系（module:entity:action）
-- Redis 缓存域（Read-Through + DB 回退，缓存域按 Reader / Remove / Query 三区域组织）
-- 后台定时任务（BackgroundRunner）
-- PostgreSQL 批量数据操作（BulkCopy）
-- 枚举字典自动同步（`[SystemDict]` 反射入库）
-
-**前端（Vue 3，Web + 移动端）：**
-
-- Vue 3 Composition API 开发（`<script setup lang="ts">`）
-- Element Plus 组件开发（Web 端）
-- 小程序 / H5 双端开发（ThirdNet uni-app 模板 `create-thirdnet-uniapp`，不引第三方组件库）
-- TypeScript API 策略工厂模式（接口契约 + Real/Mock 无缝切换）
-- Admin 模板 CRUD 页面开发（useCrudTable + PaginationBar + validators）
-- 枚举规范（enum + JSDoc）
-- Pinia 状态管理 + Vue Router 路由管理
-- 设计规范（Apple 设计规范 `design-apple`；创意设计经外部技能 `frontend-design`）
-
-**全栈协调：** 前端先行开发顺序、Admin 模板 CRUD 页面模式、前后端类型映射、RBAC 权限桥接、共享 API 约定同步、全栈项目目录布局、子代理调度（`backend-developer` / `frontend-developer`，隔离重型阶段）、新增模块先冻结契约再让页面开发与后端实现并行。
+- **入口（1）** `thirdnet-fullstack`：流程总图（建项 → 规划 → 前端开发 → 后端开发 → 测试 → 审查验证 → 文档与交付）、任务路由、任务分解
+- **阶段（7）** `flow-scaffold` 建项 · `flow-plan` 规划 · `flow-frontend` 前端开发 · `flow-backend` 后端开发 · `flow-test` 测试 · `flow-review` 审查验证 · `flow-deliver` 文档与交付
+- **模块（11）** 后端 `be-api`（接口）、`be-data`（实体与查询）、`be-auth`（认证与授权）、`be-cache`（缓存域）、`be-job`（后台任务）、`be-dict`（字典）；前端 `fe-api`（契约层）、`fe-admin`（管理后台页面）、`fe-miniapp`（小程序页面）、`fe-dict`（字典使用）、`fe-style`（样式）
+- **手册（1）** `framework-guide`：框架类库与各模板「提供了什么、结构在哪」
+- **工具（6）** `tool-upgrade` 模板升级 · `tool-prototype` 原型分支同步 · `tool-mcp` Postgres MCP 装配 · `tool-token-usage` Token 消耗分析 · `tool-md-to-word` Markdown 转 Word · `tool-digital-twin` 园区数字孪生
 
 **文档驱动：** 所有功能变更强制同步 `plan.md → changelog.md → spec.md`，Stop Hook 在文档未更新时阻断完成；PreToolUse 钩子按编辑文件类型强制调用对应技能；Admin 解决方案根（`backend/{ProjectName}.Admin/`）带测试底座 `e2e/` 时，Stop Hook 还要求功能变更有对应用例与测试报告（测试门）。
 
-**使用方式**：全栈场景由 `thirdnet-fullstack` 协调技能进入（可派发 `backend-developer` / `frontend-developer` 子代理）；纯后端/纯前端单侧任务直接用对应 `backend-workflow` / `frontend-workflow` 技能。技能可被 PreToolUse 钩子按文件类型自动触发，或用 Skill 工具手动调用。
+**使用方式**：全栈场景由 `thirdnet-fullstack` 进入，按任务路由逐环节加载阶段技能（默认在主会话顺序推进，用户要求并行时才派发 `backend-developer` / `frontend-developer` 子代理）；纯后端 / 纯前端单侧任务直接用 `flow-backend` / `flow-frontend`，建项用 `flow-scaffold`，查框架与模板结构用 `framework-guide`。技能可被 PreToolUse 钩子按文件类型自动触发，或用 Skill 工具手动调用。
 
 ### tool-md-to-word (v0.1.3)
 

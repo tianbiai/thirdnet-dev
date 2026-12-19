@@ -1,6 +1,6 @@
 # thirdnet-fullstack
 
-ThirdNet 全栈 Admin 开发插件—— Claude Code 插件，为后端 .NET 10 微服务 + 前端 Vue 3 全栈开发提供技能（领域知识）、子代理（重型阶段隔离）与钩子（合规与文档门）。
+ThirdNet 全栈 Admin 开发插件—— Claude Code 插件，为后端 .NET 10 微服务 + 前端 Vue 3 全栈开发提供技能（领域知识）、子代理（并行模式下的执行单元）与钩子（合规与文档门）。
 
 是 ThirdNet 自有前后端开发技能的**唯一来源**：后端 .NET 微服务与 ThirdNet 前端工程规范收录于此，统一 `thirdnet-fullstack:` 命名空间；通用 Vue 规范与设计方向技能不内置，经插件市场引用 6 个外部技能（见下「外部技能（引用，6 个）」），安装本插件后需另行安装。
 
@@ -11,35 +11,61 @@ ThirdNet 全栈 Admin 开发插件—— Claude Code 插件，为后端 .NET 10 
 
 - **后端**：.NET 10 + PostgreSQL + EF Core；ThirdNet.Vibe 框架（自定义模板）；Redis 缓存 + JWT（国密 SM2）认证；仅允许 GET/POST 方法（网关限制）
 - **前端**：Vue 3 + Element Plus + Vite（Web 端）；uni-app 小程序模板（H5 + 微信小程序 mp-weixin 双端，`create-thirdnet-uniapp`）
-- **全栈协调**：前端先行、Admin CRUD 页面模式、前后端类型映射、RBAC 权限桥接、共享 API 约定同步；新增模块先冻结契约，再让页面开发与后端实现并行；含 `backend-developer` / `frontend-developer` 两个子代理隔离重型阶段
+- **全栈协调**：按「建项 → 规划 → 前端开发 → 后端开发 → 测试 → 审查验证 → 文档与交付」七个环节推进；前端先行、Admin CRUD 页面模式、前后端类型映射、RBAC 权限桥接、共享 API 约定同步；新增模块先冻结契约。默认在主会话顺序推进，用户要求并行时才用 `backend-developer` / `frontend-developer` 两个子代理同时做页面与后端
 
 ## 技能清单（26 个自有 + 6 个外部引用）
 
-### 后端（8 个 · `.NET`）
-| 技能 | 用途 |
-|------|------|
-| `backend-workflow` | 后端开发入口与路由器、文档驱动开发流程 |
-| `net-microservice-generator` | `dotnet new thirdnet-service` 创建微服务 |
-| `net-api-developer` | Controller / Service / DTO / API 端点（含首页 / 仪表盘汇聚接口写法） |
-| `net-efcore-developer` | 实体 / DbContext / 迁移 / 批量操作（含 PostgreSQL 最佳实践、统计与复杂查询的选型） |
-| `net-auth` | 认证（JWT/Basic/ApiKey）与授权（RBAC / `[PermissionAuthorize]`）；需改密令牌服务端强制（`pwd_change_required`、白名单、`ThirdNetGuardOptions`）与框架全局守卫 |
-| `net-cache-use` | Redis 缓存域 / 缓存决策（什么数据必须缓存）/ 分布式锁 |
-| `net-background-job` | 后台任务（BackgroundRunner）/ 非关键写入异步批量落库 |
-| `net-enum-dict` | 枚举字典 / 自定义字典（`[SystemDict]`） |
+自有技能分四层，另有工具技能：**入口**负责流程总图与路由，**阶段**一个环节一个技能，**模块**按端与领域讲编码规则，**手册**讲框架与模板「提供了什么、在哪」，**工具**互不依赖、按需加载。「做什么事 → 加载哪些技能」的唯一出处是插件根的 `routing.json`，下面各表的顺序照它排。
 
-### 前端（6 个 · `Vue`）
+### 入口（1 个）
 | 技能 | 用途 |
 |------|------|
-| `frontend-workflow` | 前端开发完整工作流与规范 |
-| `api-typescript-spec` | API 接口 TypeScript 全流程规范（策略工厂模式 `IXxxApi`） |
-| `admin-template-setup` | Admin 管理后台前端模板安装与 CRUD 页面开发 |
-| `uniapp-template-setup` | 小程序（uni-app）模板安装与页面开发（`create-thirdnet-uniapp`） |
-| `vue-enum-dict` | 前端枚举字典 / 自定义字典使用 |
-| `design-apple` | Apple 风格设计系统与 CSS/SCSS 规范 |
+| `thirdnet-fullstack` | 全栈开发总入口：流程总图（七个环节各产出什么）、任务路由（这件事该走哪几步、加载哪些技能）、任务分解（怎么拆成写进 `plan.md` 的任务清单）；默认在主会话顺序推进，用户要求并行时才派子代理 |
+
+### 阶段（7 个）
+| 技能 | 用途 |
+|------|------|
+| `flow-scaffold` | 建项：用模板把项目骨架建起来——后端 `dotnet new thirdnet-admin`、管理后台前端、小程序（可选）、微服务（可选），默认装配 Postgres MCP，写项目根 README，并做建后验证 |
+| `flow-plan` | 规划：需求澄清（最多 3 轮）、写后端 `spec.md` / 前端 `spec.md` 与页面规格、把需求分解成任务清单写进 `plan.md`；各类文档模板在这里 |
+| `flow-frontend` | 前端开发：契约五件套并冻结 → 页面 → Mock 下验证 → 记 changelog，带回可测清单；另有前端工程的通用约定（接口调用与加载、按钮防重复点击、SFC 行数上限、外部技能依赖） |
+| `flow-backend` | 后端开发：按契约实现——实体 → 数据 → 接口 → 权限 → DI → 菜单 → 编译与 Swagger 自查，带回可测清单；另有后端工程的通用约定（架构三层、技术栈版本锚点、代码注释） |
+| `flow-test` | 测试：跑一轮 E2E 并出报告。ThirdNet 项目的 Admin 解决方案根带测试底座 `e2e/` 时只编排——补用例 → 起隔离环境（Docker 优先）→ 后台执行（先子集后全量）→ 报告与风险分级 → 覆盖对账（功能覆盖率与未覆盖清单）→ 修复闭环；非 ThirdNet 项目生成纯 UI 驱动的 Playwright（Python）套件 `testing/`。**执行前先问执行模式**：自动修复（默认）或只测不修 |
+| `flow-review` | 审查验证：功能开发完成后的全栈代码审查（七个维度：前后端规范、跨端契约、业务正确性、性能、安全、文档与流程），产出 `review-report.md` |
+| `flow-deliver` | 文档与交付：基于代码库生成交付套件（需求规格 / 系统设计 / 用户手册 / 测试用例，可选数据库表结构文档），输出 Markdown 可转 Word，最后给出交付说明 |
+
+### 模块（11 个）
+| 技能 | 用途 |
+|------|------|
+| `be-api` | 后端接口：Controller / Service / DTO / API 端点（按端分层 Manager / App / Cockpit / Third / Shared，含首页 / 仪表盘汇聚接口写法） |
+| `be-data` | 实体 / DbContext / 迁移 / 批量操作（含 PostgreSQL 最佳实践、统计与复杂查询的选型） |
+| `be-auth` | 认证（JWT/Basic/ApiKey）与授权（RBAC / `[PermissionAuthorize]`）；需改密令牌服务端强制（`pwd_change_required`、白名单、`ThirdNetGuardOptions`）与框架全局守卫 |
+| `be-cache` | Redis 缓存域 / 缓存决策（什么数据必须缓存）/ 分布式锁 |
+| `be-job` | 后台任务（BackgroundRunner）/ 非关键写入异步批量落库 |
+| `be-dict` | 枚举字典 / 自定义字典的后端写法（`[SystemDict]`、响应 DTO 带 `*_label`、业务判断用枚举成员） |
+| `fe-api` | API 接口 TypeScript 规范（策略工厂模式 `IXxxApi`、契约五件套的落点、URL 与 DTO 命名） |
+| `fe-admin` | 管理后台前端的页面规则（模板内置模块的保护清单、CRUD 页面开发） |
+| `fe-miniapp` | 小程序（uni-app）的页面开发规则与模板内置模块保护 |
+| `fe-dict` | 前端枚举字典 / 自定义字典使用（下拉、提交、表格列、筛选、业务判断） |
+| `fe-style` | Apple 风格设计系统与 CSS/SCSS 规范 |
+
+### 手册（1 个）
+| 技能 | 用途 |
+|------|------|
+| `framework-guide` | 框架与模板说明书：框架类库与各模板「提供了什么、结构在哪」——Admin 模板、Service 模板、框架类库、管理后台前端脚手架、小程序脚手架与升级工具的包名、目录结构、内置模块、配置节与启动流程；编码规则在模块技能里，这里不讲 |
+
+### 工具（6 个）
+| 技能 | 用途 |
+|------|------|
+| `tool-upgrade` | 前后端模板升级（`thirdnet-migrate` / `create-thirdnet-admin` / `create-thirdnet-uniapp`），工具出 diff、AI 全量判定并直接升级 |
+| `tool-prototype` | 原型分支同步编排（固定命名 `.Proto` 分支 + `svn merge` 双向同步；支持 `.Proto.{Feature}` 并行功能分支与选择性合并，六确认门 A–F） |
+| `tool-mcp` | Postgres MCP 装配（Admin 创建时默认挂 `@bytebase/dbhub`，连接串从 appsettings 读取） |
+| `tool-token-usage` | 当前会话 Token 消耗统计分析（解析 ZCode 会话日志 / Claude Code·WorkBuddy(CLI) 的 /context 与 transcript，先给消耗是否正常的体检总评与异常过大项识别，再给分类占比 + 子代理汇总 + 节省优化建议） |
+| `tool-md-to-word` | Markdown 转 Word（.docx）转换工具 |
+| `tool-digital-twin` | 园区 3D 数字孪生模块生成（Vue 3 + Three.js，1920×1080 舞台 + 楼栋切换器 + POI 打点 + 地下车库剖面，多视觉风格 token） |
 
 ### 外部技能（引用，6 个 · 不随插件内置）
 
-经仓库根 `.claude-plugin/marketplace.json` 引用，安装本插件后须另行安装；流程技能会在前端编码前检验是否已安装。
+经仓库根 `.claude-plugin/marketplace.json` 引用，安装本插件后须另行安装；前端开发环节会在编码前检验是否已安装。
 
 | 技能 | 用途 | 来源 |
 |------|------|------|
@@ -62,62 +88,52 @@ ThirdNet 全栈 Admin 开发插件—— Claude Code 插件，为后端 .NET 10 
 
 安装后须重启会话；调用名是 `插件名:技能名`（如 `vue-best-practices:vue-best-practices`）。已装官方市场 `frontend-design` 的机器不必重复安装它。安装外部技能需要能访问 GitHub；市场尚未登记时先 `/plugin marketplace add tianbiai/thirdnet-dev`。
 
-外部技能内容随上游更新，本仓库不做修改；ThirdNet 对它们的适用范围约定见 `frontend-workflow` 的「ThirdNet 覆盖约定」。
+外部技能内容随上游更新，本仓库不做修改；ThirdNet 对它们的适用范围约定见 `flow-frontend`「外部技能依赖」。
 
-### 全栈协调（1 个）
-| 技能 | 用途 |
-|------|------|
-| `thirdnet-fullstack` | 全栈功能开发协调——前端先行顺序、类型映射、RBAC 桥接、共享 API 约定同步、子代理调度 |
+## 旧名对照
 
-### 质量保障（1 个）
-| 技能 | 用途 |
-|------|------|
-| `fullstack-review` | 功能开发完成后的全栈代码审查与验证（7 维度），产出 `review-report.md` |
+4.0.0 把 24 个技能按项目开发流程重排为四层 26 个，入口 `thirdnet-fullstack` 没有改名，其余 23 个改名如下（另有 `flow-plan`、`framework-guide` 两个新技能没有旧名）。旧名不再保留别名，按旧名调用会失败。
 
-### 测试（1 个）
-| 技能 | 用途 |
+| 旧名 → 新名 | 说明 |
 |------|------|
-| `e2e-testing` | 统一 E2E 测试（两条通道，`detect` 自动识别）：ThirdNet 项目的 Admin 解决方案根带测试底座 `e2e/` 时编排——往 `e2e/business/` 补业务用例 → 起隔离环境 → 后台执行（先子集后全量，TS 轮次默认 4 个 worker）→ 报告与风险分级（附录带耗时构成）→ 覆盖对账（功能覆盖率与未覆盖清单，逐条带原因与手工测试建议）→ 修复闭环，只编排、不改底座；**执行前先问执行模式**：自动修复（默认，走修复闭环）或只测不修（列失败与归因、不修复、不隔离）；非 ThirdNet 项目——探索代码库生成纯 UI 驱动的 Playwright（Python）套件 `testing/`（多角色 + 数据范围 + 越权负向，不直连后端），迭代往里补用例。环境 Docker 优先，装不了改配外部测试组件；多个项目可由编排器隔离后同时跑（共享 PostgreSQL / Redis + 每个项目独立的槽位端口 / 测试库 / Redis 键前缀，Admin 模板 0.0.78 起）。小程序用例的运行时可选、默认微信——含微信开发者工具的探测、安装引导与一键部署（`deploy`） |
-
-### 文档交付（1 个）
-| 技能 | 用途 |
-|------|------|
-| `thirdnet-doc-generator` | 基于代码库生成项目交付文档（需求规格 / 系统设计 / 用户手册 / 测试用例，输出 Markdown 可转 Word） |
-
-### 数字孪生（1 个）
-| 技能 | 用途 |
-|------|------|
-| `thirdnet-digital-twin` | 园区 3D 数字孪生模块生成（Vue 3 + Three.js，1920×1080 舞台 + 楼栋切换器 + POI 打点 + 地下车库剖面，多视觉风格 token） |
-
-### 模板升级（1 个）
-| 技能 | 用途 |
-|------|------|
-| `thirdnet-template-upgrade` | 前后端模板升级（`thirdnet-migrate` / `create-thirdnet-admin` / `create-thirdnet-uniapp`），工具出 diff、AI 全量判定并直接升级 |
-
-### 原型同步（1 个）
-| 技能 | 用途 |
-|------|------|
-| `proto-workflow` | 原型分支同步编排（固定命名 `.Proto` 分支 + `svn merge` 双向同步；支持 `.Proto.{Feature}` 并行功能分支与选择性合并，六确认门 A–F） |
-
-### 工具（3 个）
-| 技能 | 用途 |
-|------|------|
-| `md-to-word` | Markdown 转 Word（.docx）转换工具 |
-| `thirdnet-mcp-setup` | Postgres MCP 装配（Admin 创建时默认挂 `@bytebase/dbhub`，连接串从 appsettings 读取） |
-| `token-usage-analysis` | 当前会话 Token 消耗统计分析（解析 ZCode 会话日志 / Claude Code·WorkBuddy(CLI) 的 /context 与 transcript，先给消耗是否正常的体检总评与异常过大项识别，再给分类占比 + 子代理汇总 + 节省优化建议） |
+| `backend-workflow` → `flow-backend` | 后端开发环节；其中的需求规划拆入 `flow-plan` |
+| `frontend-workflow` → `flow-frontend` | 前端开发环节；其中的需求规划拆入 `flow-plan` |
+| `net-microservice-generator` → `flow-scaffold` | 并入建项环节的微服务创建步骤 |
+| `admin-template-setup` → `fe-admin` | 安装章节并入 `flow-scaffold`，模板结构说明并入 `framework-guide` |
+| `uniapp-template-setup` → `fe-miniapp` | 同上 |
+| `net-api-developer` → `be-api` | — |
+| `net-efcore-developer` → `be-data` | — |
+| `net-auth` → `be-auth` | — |
+| `net-cache-use` → `be-cache` | — |
+| `net-background-job` → `be-job` | — |
+| `net-enum-dict` → `be-dict` | — |
+| `api-typescript-spec` → `fe-api` | — |
+| `vue-enum-dict` → `fe-dict` | — |
+| `design-apple` → `fe-style` | — |
+| `fullstack-review` → `flow-review` | 审查验证环节 |
+| `e2e-testing` → `flow-test` | 测试环节 |
+| `thirdnet-doc-generator` → `flow-deliver` | 文档与交付环节 |
+| `thirdnet-template-upgrade` → `tool-upgrade` | — |
+| `proto-workflow` → `tool-prototype` | — |
+| `thirdnet-mcp-setup` → `tool-mcp` | — |
+| `token-usage-analysis` → `tool-token-usage` | — |
+| `md-to-word` → `tool-md-to-word` | — |
+| `thirdnet-digital-twin` → `tool-digital-twin` | — |
 
 ## 子代理（2 个 · `agents/`）
 
+两个子代理都是 `thirdnet-fullstack` 在**并行模式**（用户明确要求用子代理并行时）下派发的执行单元；默认流程在主会话顺序推进，不派发它们。
+
 | 子代理 | 职责 |
 |--------|------|
-| `backend-developer` | 由协调技能在「后端阶段」派发，按前端契约实现后端模块（强制先调后端技能） |
-| `frontend-developer` | 由协调技能在「前端阶段」派发，前端先行产出契约 + CRUD 页面 |
+| `backend-developer` | 按前端已冻结的契约实现后端模块（强制先调 `flow-backend` 与 `be-*` 模块技能），带回端点清单与可测清单 |
+| `frontend-developer` | 前端先行：产出契约 + CRUD 页面（强制先调 `flow-frontend`、`fe-*` 模块技能与外部技能），带回接口契约、类型清单与可测清单 |
 
 ## 钩子（插件根 `hooks/hooks.json`，2 个 prompt 钩子 + 3 个 command 钩子）
 
-- **PreToolUse**：①`Write|Edit` 技能合规门（command 型 `hooks/skill-gate.mjs --pre`，零模型 token：按会话 transcript（主记录 ∪ 同会话 `subagents/` 子代理记录）核验必需技能的 Skill 调用记录，带错误结果的失败调用不计，自有技能认裸名与 `thirdnet-fullstack:` 前缀名；外部技能的调用名是裸名或其所属插件的 `插件名:技能名` 前缀名（实现兼容其他 `插件名:` 别名），不认已失效的 `thirdnet-fullstack:` 旧名，缺失则阻断（阻断原因同时写 stdout JSON 与 stderr：Claude Code 取前者，ZCode 在 exit 2 路径上只取后者）；主 transcript 不可读 / 为空时 fail-open；小程序工程的新建页面要求 `uniapp-template-setup` / `admin-template-setup` / `frontend-design` / `design-apple` 任一，样式要求 `uniapp-template-setup`）；②`Skill` 重复调用守卫（prompt 型：技能正文仍完整可见时阻断重复注入，防上下文等量重复占用；已被压缩/摘要化则放行重调）；③`Read` 拦截（command 型 `hooks/skill-gate.mjs --read`，零模型 token：工作区外的本插件自有技能与 6 个外部技能的 `skills/<名>/SKILL.md` 禁止 Read，改走 Skill 工具；其他插件的技能与用户级技能不受限；工作区内放行以支持插件源码维护；阻断原因同样走 stdout JSON + stderr 双通道）。
+- **PreToolUse**：①`Write|Edit` 技能合规门（command 型 `hooks/skill-gate.mjs --pre`，零模型 token：按会话 transcript（主记录 ∪ 同会话 `subagents/` 子代理记录）核验必需技能的 Skill 调用记录，带错误结果的失败调用不计，自有技能认裸名与 `thirdnet-fullstack:` 前缀名；外部技能的调用名是裸名或其所属插件的 `插件名:技能名` 前缀名（实现兼容其他 `插件名:` 别名），不认已失效的 `thirdnet-fullstack:` 旧名，缺失则阻断（阻断原因同时写 stdout JSON 与 stderr：Claude Code 取前者，ZCode 在 exit 2 路径上只取后者）；「路径 → 必需技能」的规则取自插件根 `routing.json`，清单缺失或不是合法 JSON 时放行；小程序工程的新建页面要求 `fe-miniapp` / `fe-admin` / `frontend-design` / `fe-style` 任一，样式要求 `fe-miniapp`）；②`Skill` 重复调用守卫（prompt 型：技能正文仍完整可见时阻断重复注入，防上下文等量重复占用；已被压缩/摘要化则放行重调）；③`Read` 拦截（command 型 `hooks/skill-gate.mjs --read`，零模型 token：工作区外的本插件自有技能与 6 个外部技能的 `skills/<名>/SKILL.md` 禁止 Read，改走 Skill 工具；其他插件的技能与用户级技能不受限；工作区内放行以支持插件源码维护；阻断原因同样走 stdout JSON + stderr 双通道）。
 - **PostToolUse**（command 型 `--post`，零模型 token）：编辑功能性代码后输出软规范告警（仅 GET/POST、类型化 DTO、Fluent API、单文件单类型、契约层五件套配套检查、文档同步提醒），不阻断。
-- **Stop**（1 个 prompt 型，四门合一）：文档门（功能性变更须同步前后端 spec/changelog，脚手架产物与纯 Bug 修复/重构豁免）+ 注释门（中文注释完整性）+ 审查门（功能性变更须通过 `fullstack-review` 且无 Critical/Major；用户明确要求跳过则豁免）+ 测试门（Admin 解决方案根有 `e2e/` 或项目里有 `testing/` 才查：以工作副本变更集为准，功能性变更须有对应用例与晚于它的测试报告，且没有未归因的失败、没有已隔离的 Critical / Major 产品缺陷；用户明确要求跳过或延后则放行，经确认门选「只测不修」且失败都已归因时按延后修复放行；由 `e2e-testing` 产出）。
+- **Stop**（1 个 prompt 型，四门合一）：文档门（功能性变更须同步前后端 spec/changelog，脚手架产物与纯 Bug 修复/重构豁免）+ 注释门（中文注释完整性）+ 审查门（功能性变更须通过 `flow-review` 且无 Critical/Major；用户明确要求跳过则豁免）+ 测试门（Admin 解决方案根有 `e2e/` 或项目里有 `testing/` 才查：以工作副本变更集为准，功能性变更须有对应用例与晚于它的测试报告，且没有未归因的失败、没有已隔离的 Critical / Major 产品缺陷；用户明确要求跳过或延后则放行，经确认门选「只测不修」且失败都已归因时按延后修复放行；由 `flow-test` 产出）。
 
 ## 安装
 
@@ -131,20 +147,21 @@ claude --plugin-dir /path/to/thirdnet-dev/plugins/thirdnet-fullstack
 
 ## 前置条件
 
-- **后端**：.NET 10 SDK（`net10.0`）、EF Core CLI（`dotnet ef`）；Docker（`docker compose` 插件或独立版 `docker-compose`）——模板自带的本地环境（PostgreSQL 16 + Redis 7）靠它起；可访问内部 NuGet 源（地址见 `backend-workflow/references/internal-registry.md`，HTTP 源在 .NET 10 SDK 下添加时要带 `--allow-insecure-connections`）
+- **后端**：.NET 10 SDK（`net10.0`）、EF Core CLI（`dotnet ef`）；Docker（`docker compose` 插件或独立版 `docker-compose`）——模板自带的本地环境（PostgreSQL 16 + Redis 7）靠它起；可访问内部 NuGet 源（地址见 `framework-guide/references/registries.md`，HTTP 源在 .NET 10 SDK 下添加时要带 `--allow-insecure-connections`）
 - **前端**：Node.js（Vite 8 / Vue 3.5）；可访问内部 npm 源（同上）
-- **md-to-word**：Python 3 + `python-docx` / `markdown` / `Pillow`（`pip install python-docx markdown Pillow`）
-- **token-usage-analysis**：Python 3（仅标准库，无需安装依赖）
+- **tool-md-to-word**：Python 3 + `python-docx` / `markdown` / `Pillow`（`pip install python-docx markdown Pillow`）
+- **tool-token-usage**：Python 3（仅标准库，无需安装依赖）
 - **外部技能**：需可访问 GitHub 安装 6 个外部插件
 
 ## 使用方式
 
-- **全栈场景**：由 `thirdnet-fullstack` 协调技能进入（可派发 `backend-developer` / `frontend-developer` 子代理隔离重型阶段）。
-- **纯后端 / 纯前端单侧任务**：直接用 `backend-workflow` / `frontend-workflow` 技能。
+- **全栈场景**：由 `thirdnet-fullstack` 进入，按它的任务路由逐环节加载阶段技能（默认在主会话顺序推进；用户要求并行时才派发 `backend-developer` / `frontend-developer`）。
+- **建项**：`flow-scaffold`；**纯后端 / 纯前端单侧任务**：直接用 `flow-backend` / `flow-frontend`；**查框架与模板结构**：`framework-guide`。
 - **技能可被 PreToolUse 钩子按编辑的文件类型自动触发**，或用 Skill 工具手动调用。
 
 ## 开发约定
 
 - 所有文档与 commit message 使用中文。
-- 修改插件内容后，**同步更新版本号于五处**并保持一致：`plugin.json`、协调技能 `SKILL.md` 的 `metadata.version`、`marketplace.json` 中 `thirdnet-fullstack` 条目 `version`、本 `README.md` 版本行、仓库根 `CLAUDE.md` 的版本引用；每次改动在 `CHANGELOG.md` 记录条目，marketplace 顶层 `metadata.version` 与之锁步。发版前在仓库根运行 `node scripts/check-layout.mjs`，断言钩子位置、版本号五处一致（插件 README 版本行按格式断言，含目录清单版本；CHANGELOG 首个版本标题须等于 plugin.json 的版本）、自有技能计数、外部技能条目与「过期说法」——框架 / 模板侧已改掉、技能里却照旧口径写回去的说法（菜单对账方式、日期时间格式、类型检查命令、代理占位符位置、Service 目录组织、`e2e/` 所在目录、小程序 web-view 取址、Mock 开关常量、e2e 请求写法等）会直接 FAIL；扫描范围是技能目录下的 `.md`、子代理、仓库级文档、插件 README、清单与钩子的 description、prompt 型钩子的提示词，命中式、豁免词与现行口径逐条列在 `scripts/check-layout-rules.mjs` 的 `STALE_CLAIM_RULES`。
+- 修改插件内容后，**同步更新版本号于五处**并保持一致：`plugin.json`、入口技能 `SKILL.md` 的 `metadata.version`、`marketplace.json` 中 `thirdnet-fullstack` 条目 `version`、本 `README.md` 版本行、仓库根 `CLAUDE.md` 的版本引用；每次改动在 `CHANGELOG.md` 记录条目，marketplace 顶层 `metadata.version` 与之锁步。发版前在仓库根运行 `node scripts/check-layout.mjs`，断言钩子位置、版本号五处一致（插件 README 版本行按格式断言，含目录清单版本；CHANGELOG 首个版本标题须等于 plugin.json 的版本）、自有技能计数、外部技能条目与「过期说法」——框架 / 模板侧已改掉、技能里却照旧口径写回去的说法（菜单对账方式、日期时间格式、类型检查命令、代理占位符位置、Service 目录组织、`e2e/` 所在目录、小程序 web-view 取址、Mock 开关常量、e2e 请求写法等）会直接 FAIL；扫描范围是技能目录下的 `.md`、子代理、仓库级文档、插件 README、清单与钩子的 description、prompt 型钩子的提示词，命中式、豁免词与现行口径逐条列在 `scripts/check-layout-rules.mjs` 的 `STALE_CLAIM_RULES`。
+- 新增或改名技能时要动哪些地方、技能骨架与描述怎么写，见仓库根 `CLAUDE.md` 的「技能编写约定」。
 - 变更历史见 [`.claude-plugin/CHANGELOG.md`](.claude-plugin/CHANGELOG.md)。
