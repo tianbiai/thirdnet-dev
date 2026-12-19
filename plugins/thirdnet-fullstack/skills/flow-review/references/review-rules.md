@@ -175,7 +175,7 @@
 |------|------|----------|
 | 全 `.ts` + `<script setup lang="ts">`，**禁** `.js` | `flow-frontend` | 无 `.js` 业务文件 |
 | SFC 顺序 `<script>`→`<template>`→`<style>` | `vue-best-practices` | 节顺序正确 |
-| SFC 行数硬上限：`.vue` ≤ 300 行、`<script setup>` ≤ 200 行、`<template>` ≤ 150 行、`<style scoped>` ≤ 100 行，任一超限即须先重构 | `flow-frontend`（sfc-large-component-refactoring） | 逐文件数行；超限即 Major |
+| SFC 行数硬上限：`.vue` ≤ 300 行、`<script setup>` ≤ 200 行、`<template>` ≤ 150 行、`<style scoped>` ≤ 100 行，任一超限即须先重构 | `flow-frontend`（sfc-limits） | 逐文件数行；超限即 Major |
 | Pinia state/getter **禁**直接解构，用 `storeToRefs()`；setup store **必须**返回全部 state | `vue-pinia-best-practices` | 用 storeToRefs；无隐藏私有 state |
 | Vue Router 4 守卫**返回式**，**禁** `next()`；异步守卫**必须** await | `vue-router-best-practices` | 无 `next(`；async 守卫有 await |
 | 登录/刷新调用为 `public-login` / `public-refresh`（不做 Basic 签名，`client_id` 是公开标识）+ `skipAuthRefresh:true`，body 为 JSON（非 form/`grant_type`） | `fe-api`(auth-module) | 调用路径为 public-*；含 skipAuthRefresh；模块内无手写 Basic 头 |

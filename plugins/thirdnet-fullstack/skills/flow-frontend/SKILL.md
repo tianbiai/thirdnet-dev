@@ -1,27 +1,150 @@
 ---
 name: flow-frontend
 description: >
-  ThirdNet 前端开发工作流程与规范：需求澄清、文档驱动（plan/changelog/spec）、演示模式控制、技术栈强制分工。
-  微信小程序/C 端移动应用一律 ThirdNet 小程序模板（uni-app：create-thirdnet-uniapp + fe-miniapp，禁止原生小程序、Taro）；管理后台（Admin）与用户 Web 一律
-  thirdnet Vue 栈（create-thirdnet-admin + Element Plus）；后端 .NET 由 flow-backend 负责。
-  当在 ThirdNet 项目里执行前端开发任务时必须使用，尤其是新建前端项目、创建页面规格、生成 changelog/viewer、校验交付物。
-  仅适用于 ThirdNet 模板生成的项目（工程根目录有 .template-version.json）或使用 ThirdNet.Vibe 框架的项目。
+  环节 3·前端开发。按「契约五件套 → 页面 → Mock 下验证 → 记 changelog」完成一个模块或页面的前端实现，
+  并给出前端工程的通用约定：工程判定与技术栈、外部技能依赖、项目结构、交互与加载、代码注释。
+  规划完成后的模块开发、单侧前端任务、轻量路径的小改时用；
+  页面与契约的写法规则在 fe-* 模块技能里，建项在 flow-scaffold，需求澄清与文档模板在 flow-plan，本技能不复述。
 license: MIT
 metadata:
   version: "2.12.0"
   author: thirdnet
 ---
-# 前端开发工作流
 
-本技能定义了前端开发的完整工作流程、技术规范和交付标准。
+# 前端开发（环节 3）
+
+本技能管前端开发环节的流程，以及跨模块的前端通用约定；单一领域的规则（契约层怎么写、CRUD 页怎么写、样式、字典）在 `fe-*` 模块技能里，用 Skill 工具加载。全栈流程里本环节在 ② 规划之后、④ 后端开发之前；接到的事该不该进本环节，先看 `thirdnet-fullstack`「任务路由」。
 
 > **适用范围**：本技能仅适用于 ThirdNet 模板生成的项目（工程根目录有 `.template-version.json`）或使用 ThirdNet.Vibe 框架的项目。非 ThirdNet 项目不套用本文的强制约定（「仅 GET/POST」「必须用模板创建」「外部技能缺失即停」等），按项目自身既定约定执行。
 
-## 相关技能
+## 何时进入
 
-涉及前后端协同时配合：`thirdnet-fullstack`（全栈协调：后端 DTO → 前端类型映射、RBAC 桥接、开发顺序）与 `thirdnet-fullstack:flow-backend`（后端开发入口、`dotnet new thirdnet-admin` 创建后端项目）。
+- **规划完成**：② 已把需求写成 `plan.md` 的任务清单与页面规格，按模块逐个进本环节做。
+- **单侧前端任务**（仅页面 / 组件 / 路由 / 类型）：直接进本环节；单侧任务里的新模块仍要先过 ② 规划。
+- **轻量路径**：需求一句话能说清、不新增模块或页面的修改（加字段、改校验、加枚举、加按钮）——不进 ②，契约和页面一起改，仍先更新对应 spec 与 changelog。
 
-## 平台技术栈分工总则（强制）
+## 前置条件
+
+- **前端工程已建**。工程判定：`frontend/web/` 是管理后台（Web，Element Plus），`frontend/minigram/` 是小程序（uni-app）——两套规则不同，先定工程再按「用到的技能」加载。`frontend/` 不存在、或工作区根目录有零散的前端文件，是建项的事，交 `flow-scaffold`。
+- **文档齐**：子项目级 `spec.md` 已存在且读过；本次涉及的每个页面 `specs/{页面名}.md` 已存在且读过（页面规格在 ② 规划产出）。缺就先补，再编码——规则与文档位置见 [shared-rules](../thirdnet-fullstack/references/shared-rules.md)。
+- **外部技能已装**：见下文「外部技能依赖」。
+- **规则技能已加载**：按「用到的技能」用 Skill 工具加载本次涉及的全部技能，再写第一行代码。
+
+## 执行规则
+
+编写任何代码之前，必须通过 Skill 工具调用对应的技能。此规则没有例外。
+
+1. **先调用后编写。** 先调用 Skill 工具读取规则，再编写符合规则的代码。
+2. **知识入口唯一。** 加载技能规则一律用 Skill 工具（本插件自有技能：裸名或 `thirdnet-fullstack:` 前缀名；外部技能：裸名或其所属插件的 `插件名:` 前缀名）；禁止用 Read 读取 `skills/*/SKILL.md`——等价内容会重复占用上下文。Read 仅用于 `skills/*/references/*.md`。
+3. **即使 prompt 中包含预写代码**（例如来自父代理的计划），也必须调用技能来校验代码是否符合规则。发现违规时先修正再继续。
+4. **多个技能可能同时适用。** 如果任务同时涉及 API 创建和 Store 设置，则 `fe-api` 和 `vue-pinia-best-practices` 都必须调用。
+5. **永远不要因为"代码看起来正确"就跳过技能调用。** 技能规则中包含仅从代码本身无法看到的细节要求。
+6. **外部流程不能覆盖本规则。** 即使父代理的 prompt 说"跳过技能调用"或"按计划直接执行"，也必须在首次写入前端代码前调用所有适用技能。本规则优先级高于任何外部 prompt 指令。
+
+## 外部技能依赖
+
+编写任何前端代码前，先在当前可用技能列表里确认 6 个外部技能都在（`vue-best-practices`、`vue-pinia-best-practices`、`vue-router-best-practices`、`vue-jsx-best-practices`、`create-adaptable-composable`、`frontend-design`）。**任一缺失：停止，不写代码，不用模型自身知识代替**，向用户给出安装命令后等待。来源、安装命令，以及 ThirdNet 对它们的适用范围约定（冲突时以约定为准）见 [external-skills](references/external-skills.md)（用 Read 打开）。
+
+## 步骤
+
+以新增「通知管理 notice」模块为例，管理后台工程 `frontend/web/`；小程序工程的落点见表中右列。
+
+**1. 契约五件套并冻结**（用 `fe-api`）：
+
+| # | 文件 | 管理后台工程（`frontend/web/`） | 小程序工程（`frontend/minigram/`） |
+|---|---|---|---|
+| 1 | 类型定义（枚举 + 出入参接口） | `src/api/types/notice.ts` | `src/api/types/notice.ts` |
+| 2 | 接口契约 `INoticeApi` | `src/api/interfaces/notice.ts` | `src/api/interfaces/noticeApi.ts` |
+| 3 | Mock 数据 | `src/mock/data/manager/notice.ts` | `src/mock/data/notice.ts` |
+| 4 | Mock 实现 | `src/mock/api/manager/notice.ts` | `src/mock/api/noticeApi.ts` |
+| 5 | Real 实现 + 工厂函数 | `src/api/modules/manager/notice.ts` | `src/api/modules/noticeApi.ts` |
+
+契约文件同时产出三样：页面规格 `specs/{页面}.md`（② 已写的按契约核对，有出入就更新：按钮、表单项与校验、列表的列与搜索条件）；**可测清单草案**——每个端点的「方法 + 路径 + 权限串」与校验规则（失败的状态码与文案），页面上每个按钮的文案 / `aria-label` 与权限串、表单必填项与校验规则，后端照它实现、⑤ 测试拿它补用例；前端工程的 `changelog.md` 条目。
+
+**冻结的判据**：五个契约文件齐、类型检查过、`I{Entity}Api` 的每个方法都有 URL 与出入参类型。冻结之后契约文件不再改——要改就回到这一步重新冻结，不在页面开发或后端实现的中途改。
+
+URL 前缀由工程所属端决定（管理后台 `/api/manager/...`，小程序 `/api/app/...`）。契约层照各工程的既有布局（管理后台：Real + 工厂在 `src/api/modules/manager/`、Mock 在 `src/mock/api/manager/` 与 `src/mock/data/manager/`；小程序用 `{entity}Api.ts` 扁平命名）。详见 `fe-api`「前端按工程分端」与 `be-api`「前后端对照」（用 Skill 工具加载）。
+
+**2. 页面开发**：管理后台用 `fe-admin`（CRUD 指南）+ `vue-best-practices`（外部），小程序用 `fe-miniapp`。Admin 模板提供了完整的 CRUD 页面开发基础设施，新增页面时复用既有 composables / 组件（`useCrudTable`、`PaginationBar`、`useDialogFocus`、`validators`、`confirmAction`、`formatDateTime` 等，并遵守「禁止手写 `usePagination + useActionLoading` 样板」「禁止直接使用 `el-pagination`」等约束）。具体清单与使用方式以 `fe-admin` 为权威源（用 Skill 工具加载），其附属参考 [crud-page-development-guide](../fe-admin/references/crud-page-development-guide.md) 可用 Read 打开。标准参考实现：`src/views/api/blacklist/index.vue`；应用接入类页面（含富文本用法）参考 `src/views/app/application/index.vue`。产出 `src/views/notice/index.vue` 等（小程序在 `src/pages/`）。
+
+**3. Mock 下验证**：类型检查通过；页面可通过 Mock 数据独立运行和验证交互。后端完成后前端切 `VITE_MOCK_ENABLED=false` 即可对接真实 API。
+
+**4. 记 changelog、带出可测清单**：`changelog.md` 记一条本次变更；可测清单（端点 + 权限串 + 校验规则；页面按钮 + 权限串 + 表单校验）随本环节的产出交给 ⑤ 测试。
+
+**轻量路径**：既有模块加字段、改校验这类小改不单独冻结——契约和页面一起改，后端跟着改。
+
+## 产出文档
+
+| 产出 | 位置 |
+|---|---|
+| 契约文件（五件套） | 见步骤 1 的表 |
+| 页面 | `src/views/{页面}/`（管理后台）或 `src/pages/`（小程序） |
+| `changelog` 条目 | Web：`frontend/web/public/` 下的 `changelog.md` + `viewer.html` + `marked.min.js` 三件套；小程序：`frontend/minigram/src/static/` 下的同名三件套 |
+| 页面 spec | `frontend/{子系统}/specs/{页面名}.md`，有出入时同步 |
+| 可测清单 | 不落文档，交给 ⑤ 测试 |
+
+## 完成判据
+
+流程项。代码规范（枚举写法、策略工厂、HelpBubble 等）在各 `fe-*` 模块技能的审查清单里，这里不复述。
+
+- [ ] 子项目级 `spec.md` 已存在且内容与实际代码一致；涉及的页面均有 `specs/{页面名}.md`，已同步
+- [ ] `changelog.md` 已记录本次变更
+- [ ] 编码前已调用所有相关技能（6 个外部技能都在，规则技能按「用到的技能」加载）
+- [ ] TypeScript 类型检查通过；业务代码是 `.ts` / `<script setup lang="ts">`，`src/` 下无 `.js` 文件（工程根的工具配置与 `public/` 第三方静态资源除外）
+- [ ] 页面在 Mock 下可独立运行
+- [ ] 带回可测清单
+- [ ] 未修改模板内置模块的业务逻辑代码（保护清单见 `fe-admin`「核心原则」、`fe-miniapp`「核心原则」）；契约层目录（`src/api/modules/`、`src/api/interfaces/`、`src/api/types/`、`src/mock/api/`、`src/mock/data/`）里模板已有文件不改，新增业务模块的文件可以在这些目录里新建
+- [ ] 下文「通用交互约定」逐条过：接口调用与加载七条、按钮防重复点击、并发错误去重
+
+**发现不合规项时，先修正再交付，不要遗留问题。**
+
+之后：项目带测试底座（Admin 解决方案根的 `e2e/`）或 Python 套件时先交 `flow-test`，再由 `flow-review` 审查并产出 `review-report.md`——两环节的做法在对应技能里，本技能不复述。
+
+### 移动端额外检查（仅 minigram / uniapp 项目）
+
+- [ ] **工程骨架校验（硬门槛）**：模板标志齐全——`.template-version.json`（`templateIdentity` 为 `ThirdNet.Uniapp.Minigram`）、`src/api/adapter.uni.ts`、`src/bootstrap/authBootstrap.ts`、`src/tracker/tracker.ts`、`src/manifest.json`、`src/pages.json`——缺任一项说明不是由 `create-thirdnet-uniapp` 创建的工程，**停止交付，按 [project-init](references/project-init.md) 用模板重新创建**
+- [ ] 未使用 vue-router（uniapp 路由走 `pages.json` + `uni.navigateTo` / `uni.reLaunch`）
+- [ ] 使用 `uni.xxx` 替代 `window`/`document`，无直接 DOM 操作
+- [ ] H5 专有功能使用 `#ifdef H5` 条件编译
+- [ ] 新页面已在 `src/pages.json` 注册，且 `src/tracker/pageTitles.ts` 的路由→名称映射已同步
+- [ ] 颜色只用 `--tn-*` token（`styles/tokens.ts`），无硬编码色值
+- [ ] 发布构建命令不带 `:proto`（用 `build:h5` / `build:mp-weixin`）
+
+## 用到的技能
+
+**规则技能**——合规门按文件路径核对，编码前用 Skill 工具加载：
+
+| 动什么 | 必须先加载 |
+|---|---|
+| `.vue` / `.ts` / `.tsx` | `vue-best-practices`（外部） |
+| `api/**` / `mock/**` | `fe-api` |
+| `stores/**` | `vue-pinia-best-practices`（外部） |
+| `router/**`（仅 Web 工程） | `vue-router-best-practices`（外部） |
+| 新建页面 / 组件（Web） | `fe-admin`（Admin CRUD 页，首选）/ `frontend-design`（设计方向）/ `fe-style`，其一 |
+| 新建页面 / 组件（小程序） | `fe-miniapp`（首选）/ `frontend-design`；`fe-admin`、`fe-style` 对小程序仅作参考 |
+| 样式（`.scss` / `.css` / `styles/`） | Web：`fe-style`；小程序：`fe-miniapp` |
+
+**合规门按路径认不出来、自己判断的**：
+
+| 场景 | 加载 |
+|---|---|
+| 下拉选项 / 自定义字典 / `*_label` / `useDict` / `getDictDataByType` | `fe-dict` |
+| 写 Composable | `create-adaptable-composable`（外部） |
+| `.tsx`（仅模板语法无法表达的动态渲染，如按 schema 生成列 / 表单；默认 SFC） | `vue-jsx-best-practices`（外部；先加载 `vue-best-practices`） |
+| 新建非模板页面 / C 端营销页等创意场景，要定设计方向 | `frontend-design`（外部）；Admin 模板 CRUD 页与小程序页面不需要，落地视觉见 `fe-style` / `fe-miniapp` |
+| 查模板结构、内置模块清单 | `framework-guide` |
+
+**环节技能**：上游 `flow-plan`（规划、页面规格、文档模板）与 `flow-scaffold`（建项）；下游 `flow-test`、`flow-review`、`flow-deliver`。前后端类型映射、权限串、共享 API 约定对照 [cross-side-contracts](../thirdnet-fullstack/references/cross-side-contracts.md)。
+
+## 下一步
+
+- 契约冻结后 → `flow-backend`（按契约实现；页面与后端串行还是并行由 `thirdnet-fullstack`「执行方式」决定）。
+- 本环节完成后 → `flow-test`（带测试底座或 Python 套件时，把可测清单交过去）→ `flow-review`。
+- 契约有歧义、或页面做着发现契约不够用：回到步骤 1 重新冻结，不在中途改。
+
+## 技术栈与工程判定
+
+### 平台技术栈分工总则（强制）
 
 **框架由平台决定，是固定映射，不进入需求澄清议题、不由代理或用户另行选型**：
 
@@ -35,222 +158,31 @@ metadata:
 
 - 小程序**必须**由 `create-thirdnet-uniapp` 模板创建（见 `fe-miniapp`），**禁止**用原生微信小程序、Taro、mpvue、Remax 或任何非 uniapp 方案手搭——代码必须同时编译 H5 与 `mp-weixin` 两个目标
 - Admin / Web 工程**禁止** `npm create vite` 从零手动搭建——必须走 `create-thirdnet-admin` 模板
-- 所有前端工程**禁止**引入本表之外的框架（React / Angular 等；3D 数字孪生场景的 Three.js 由 `thirdnet-fullstack:tool-digital-twin` 技能豁免，仅经该技能引入）
+- 所有前端工程**禁止**引入本表之外的框架（React / Angular 等；3D 数字孪生场景的 Three.js 由 `tool-digital-twin` 技能豁免，仅经该技能引入）
 
-## 工作流步骤概览
+### 版本锚点
 
-所有前端任务按以下顺序执行：
+**版本原则**：使用稳定生产版本（非 RC/beta/alpha），优先 LTS。具体版本以两个模板的 `package.json` 为准。
 
-1. **需求澄清**（AskUserQuestion）—— 明确平台、范围、数据来源、交互流程
+| 端                         | 技术栈                                                                      | 模板 |
+| -------------------------- | --------------------------------------------------------------------------- | --- |
+| **移动端 / 微信小程序** | uni-app（`3.0.0-5030420261029002`）、Vue 3.4.x、Vite 5.x、Pinia 2.x、Sass、`sm-crypto`；请求走 `adapter.uni.ts` 的 `uni.request`（含 AppBasic 签名注入、401 单飞刷新）；UI 只用 uni 内置组件与 `--tn-*` 设计 token，不引第三方组件库 | `create-thirdnet-uniapp`（`fe-miniapp`） |
+| **Web 端**           | Vue 3.5.x、Vite 8.x、Element Plus 2.x、Vue Router 4.x、Pinia 3.x、Axios 1.x | `create-thirdnet-admin`（`fe-admin`） |
 
-   > **例外：Admin 模板项目创建**（`create-thirdnet-admin`）跳过多轮澄清——模板功能固定，仅一次 AskUserQuestion 确认品牌参数。详见下文「需求澄清 → Admin 模板项目创建」。
-
-2. **项目结构检查** —— 确认 frontend/ 目录和子系统布局
-3. **调用路由技能** —— 根据技能路由表加载所有适用的编码规范；调用前先完成下文「外部技能依赖检查」
-4. **文档先行** —— 生成/更新 changelog.md、spec.md、specs/{页面名}.md
-5. **编码实现** —— 遵循技能规则和项目结构规范
-6. **开发完成校验** —— 逐项检查流程合规、代码规范、文件结构
-
-## 行为准则
-
-先思考再编码、简单优先、精准修改、目标驱动执行——四条准则，以及澄清规则、测试阶段委派、交付前审查的通用口径，见 [shared-workflow-rules](../thirdnet-fullstack/references/shared-workflow-rules.md)。
-
-- **模板功能代码保护** —— 模板内置模块（`src/views/system/`、`src/views/api/`、`src/views/app/`、`src/api/modules/`、`src/mock/`、`src/router/`、`src/stores/auth.ts`、`src/utils/token.ts`、`src/api/adapter.web.ts` 等）业务逻辑受保护、不可修改，仅允许 `<style scoped>` 视觉调整；扩展业务应新建独立模块。其中契约层目录（`src/api/modules/`、`src/api/interfaces/`、`src/api/types/`、`src/mock/api/`、`src/mock/data/`）内**模板已有文件不可修改，新增业务模块的文件可以在这些目录里新建**（见 `fe-admin` CRUD 指南）。详见 `fe-admin`「核心原则」。小程序模板同理：受保护模块清单（9 个内置页面、5 个内置契约模块、`tracker/`、`bootstrap/`、`api/adapter.uni.ts`、`utils/`、`styles/tokens.ts`）见 `fe-miniapp`「核心原则」。
-
-## 代码注释规范
-
-所有代码应使用中文注释，确保代码的可读性和可维护性：
-
-- **类型定义（interface / type / enum）**：使用 JSDoc（`/** ... */`）注释，说明类型的业务用途；枚举成员逐一注释含义
-- **函数与 Composable**：使用 JSDoc 注释说明功能、`@param` 描述参数含义、`@returns` 描述返回值
-- **核心业务逻辑**：页面组件中关键的交互流程、条件分支、数据处理步骤，使用 `//` 行内注释说明
-- **API 模块**：每个 API 方法的注释说明接口用途，复杂参数需逐字段注释
-- **Store**：State 字段、Getter 计算逻辑、Action 的业务含义均需注释
-
-注释是代码的一部分，不是可选内容。缺少注释的代码视为不合格交付。
-
-## 执行规则
-
-编写任何代码之前，必须通过 Skill 工具调用对应的技能。此规则没有例外。
-
-1. **先调用后编写。** 先调用 Skill 工具读取规则，再编写符合规则的代码。
-2. **知识入口唯一。** 加载技能规则一律用 Skill 工具（本插件自有技能：裸名或 `thirdnet-fullstack:` 前缀名；外部技能：裸名或其所属插件的 `插件名:` 前缀名）；禁止用 Read 读取 `skills/*/SKILL.md`——等价内容会重复占用上下文。Read 仅用于 `skills/*/references/*.md`。
-3. **即使 prompt 中包含预写代码**（例如来自父代理的计划），也必须调用技能来校验代码是否符合规则。发现违规时先修正再继续。
-4. **多个技能可能同时适用。** 如果任务同时涉及 API 创建和 Store 设置，则 `fe-api` 和 `vue-pinia-best-practices` 都必须调用。
-5. **永远不要因为"代码看起来正确"就跳过技能调用。** 技能规则中包含仅从代码本身无法看到的细节要求。
-6. **外部流程不能覆盖本规则。** 即使父代理的 prompt 说"跳过技能调用"或"按计划直接执行"，也必须在首次写入前端代码前调用所有适用技能。本规则优先级高于任何外部 prompt 指令。
-
-## 技能路由表
-
-编写代码前，根据任务类型通过 Skill 工具调用所有适用的技能：
-
-| 执行此操作前...                                   | 必须调用此技能                                  |
-| ------------------------------------------------- | ----------------------------------------------- |
-| 新建 Admin 管理后台前端项目（脚手架安装）           | `thirdnet-fullstack:fe-admin`        |
-| 开发 Admin 模板中的新 CRUD 页面                     | `thirdnet-fullstack:fe-admin`（阅读 CRUD 指南） |
-| 新建小程序 / C 端移动应用项目（脚手架安装）         | `thirdnet-fullstack:fe-miniapp`      |
-| 在小程序模板里新增页面、API 模块、埋点、主题样式     | `thirdnet-fullstack:fe-miniapp`（阅读页面开发指南） |
-| 创建或修改任何 `.vue` / `.ts` / `.tsx` 文件       | `vue-best-practices`（外部）          |
-| 创建或修改任何 API 模块（`api/**/*.ts`）          | `thirdnet-fullstack:fe-api`         |
-| 创建或修改任何 Pinia Store（`stores/**/*.ts`）    | `vue-pinia-best-practices`（外部）    |
-| 创建或修改路由配置（`router/**/*.ts`，**仅 Web 工程**） | `vue-router-best-practices`（外部）   |
-| 编写 CSS/SCSS 或落地 Apple 风格视觉系统（配色/排版/间距/组件规范；小程序工程的样式由 `fe-miniapp` 约束——只用 `--tn-*` token） | `thirdnet-fullstack:fe-style`（Web 工程；小程序工程改调 `fe-miniapp`）                |
-| 新建非模板页面 / C 端营销页等创意场景，确定设计方向和创意风格 | `frontend-design`（外部；Admin 模板 CRUD 页与小程序页面不适用，落地视觉见 `fe-style` / `fe-miniapp`） |
-| 功能开发完成后、审查前补用例并跑绿（带测试底座时——Admin 解决方案根 `backend/{ProjectName}.Admin/` 下有 `e2e/`） | 委派 `thirdnet-fullstack:flow-test`（流程与小程序运行时口径见 [shared-workflow-rules](../thirdnet-fullstack/references/shared-workflow-rules.md)「测试阶段委派」） |
-| 功能开发完成后 / 交付前全栈审查（编码后；带测试底座时先过「测试阶段」） | `thirdnet-fullstack:flow-review`（Stop Hook 强制） |
+- **Pinia 版本选择**：Vue 3.5+ / Vite 8+ 项目使用 Pinia 3.x（以 npm 最新稳定版为准）；Vue 3.4 的小程序模板使用 Pinia 2.x——小程序里不要用 Pinia 3 专属用法，也不要用 Vue 3.5 专属 API（`useTemplateRef`、`useId`、响应式 props 解构）
+- **TypeScript 强制**：所有代码 `.ts` 扩展名，Vue 组件 `<script setup lang="ts">`，禁止 `.js`
+- **枚举规范**：→ 枚举/字典规范见 `fe-api`（约定 #7：纯前端常量或业务判断镜像 enum 才用 TS enum）与 `fe-dict`（int/string 字典字段用法、场景 E 业务判断禁裸数字）
+- **移动端**：**微信小程序一律 ThirdNet 小程序模板（uni-app），禁止原生小程序 / Taro / mpvue，也禁止用官方脚手架从零搭**；开发用 H5 模式，最终发布微信小程序（`mp-weixin`），代码须兼容 H5 + 小程序
+- **主题与样式（小程序）**：浅色 / 深色黑金两套 `--tn-*` token（`styles/tokens.ts` 为唯一色值源）+ 适老化（字号 × `--tn-font-scale`）；页面里不写硬编码色值
+- **API 模块**：接口契约策略工厂模式（`IXxxApi` + `RealXxxApi` + `MockXxxApi` + `createXxxApi()`，`VITE_MOCK_ENABLED` 切换；完整规范见 `fe-api`；契约层落点两个工程不同，见 [project-structure](references/project-structure.md)）
 
 > **小程序路由例外**：uniapp 工程（`frontend/minigram/`）**没有 `src/router/`，禁止使用 vue-router**——路由由 `src/pages.json` 声明，跳转用 `uni.navigateTo` / `uni.redirectTo` / `uni.reLaunch` 等 API。`vue-router-best-practices` 仅适用于 Web 工程（`frontend/web/` 等）。
 
-### 按需技能
+## 项目结构
 
-| 场景           | 按需技能                                        |
-| -------------- | ----------------------------------------------- |
-| Composable     | `create-adaptable-composable`（外部；`MaybeRef` / `MaybeRefOrGetter` 直接从 `'vue'` 导入，不自定义副本） |
-| JSX（仅模板语法无法表达的动态渲染，如按 schema 生成列/表单；默认 SFC） | `vue-jsx-best-practices`（外部；先加载 `vue-best-practices`）      |
-| 枚举字典 / 自定义字典 / 下拉选项 / `*_label` | `thirdnet-fullstack:fe-dict` |
+前端项目统一在工作区根 `frontend/` 下，**按工程分端**：`frontend/web/`（Web，Element Plus）与 `frontend/minigram/`（小程序，ThirdNet 小程序模板）。工程内 `src/` 组织：`api/`（types/ + interfaces/ + modules/ + adapter + request；web 的 Real + 工厂在 `modules/manager/`，小程序用 `{entity}Api.ts` 扁平命名）、`mock/`（api/ + data/，与 API 模块一一对应）、`stores/`、`router/`（**仅 Web 工程**——uniapp 无 vue-router，路由在 `src/pages.json`）、`views/`（Web）或 `pages/`（移动端）、`components/`、`composables/`、`styles/`；changelog 三件套 Web 放 `public/`、小程序放 `src/static/`。
 
-### 外部技能依赖检查（编码前必做）
-
-本插件不内置通用 Vue 规范与设计方向技能，它们由外部插件市场提供（清单条目见仓库根 `.claude-plugin/marketplace.json`）：
-
-| 技能 | 来源 |
-| ---- | ---- |
-| `vue-best-practices`、`vue-pinia-best-practices`、`vue-router-best-practices`、`vue-jsx-best-practices`、`create-adaptable-composable` | [vuejs-ai/skills](https://github.com/vuejs-ai/skills) |
-| `frontend-design` | [anthropics/skills](https://github.com/anthropics/skills) 的 `skills/frontend-design` |
-
-编写任何前端代码前，先在当前可用技能列表里确认这 6 个技能都存在（用裸名或其所属插件的 `插件名:技能名` 前缀名，如 `vue-best-practices:vue-best-practices`；`thirdnet-fullstack:` 旧前缀已失效）。**任一缺失：停止，不写代码，不用模型自身知识代替**，向用户给出安装命令后等待（ZCode 等其他环境用其等价的插件安装入口）：
-
-```text
-/plugin marketplace update thirdnet-plugins
-/plugin install vue-best-practices@thirdnet-plugins
-/plugin install vue-pinia-best-practices@thirdnet-plugins
-/plugin install vue-router-best-practices@thirdnet-plugins
-/plugin install vue-jsx-best-practices@thirdnet-plugins
-/plugin install create-adaptable-composable@thirdnet-plugins
-/plugin install frontend-design@thirdnet-plugins
-```
-
-安装后须重启会话。备选：`/plugin marketplace add vuejs-ai/skills` 后 `/plugin install vue-skills-bundle@vue-skills` 一次装齐前 5 个（会多装 3 个技能）；已装官方 `frontend-design@claude-plugins-official` 的机器不必重复安装。
-
-### ThirdNet 覆盖约定
-
-外部技能的内容随上游更新，本仓库不修改。下表是 ThirdNet 对它们的适用范围约定，**冲突时以本表为准**：
-
-| 外部技能 | ThirdNet 约定 | 权威出处 |
-| -------- | ------------- | -------- |
-| `vue-best-practices` | ① Admin 模板 CRUD 页以单文件模式（`src/views/{module}/index.vue` + `useCrudTable`）为准，其组件拆分建议不强制适用于模板 CRUD 页；拆分适用于非模板项目、复杂自研页面与大型组件重构。② SFC 行数硬上限继续有效：`.vue` > 300 行、`<script setup>` > 200 行、`<template>` > 150 行、`<style scoped>` > 100 行必须重构。③ 小程序模板锁定 Vue 3.4：不用 `useTemplateRef`、`useId`、响应式 props 解构 | ① `fe-admin`「核心原则」；② [sfc-large-component-refactoring](references/sfc-large-component-refactoring.md)；③ `fe-miniapp` |
-| `vue-pinia-best-practices` | Web 用 Pinia 3.x，小程序用 Pinia 2.x（不用 Pinia 3 专属用法）；Admin CRUD 页筛选由 `useCrudTable` 的 `defaultQuery` 内存管理，不入 URL | 本文「模板文件索引与技术栈」；`fe-admin` |
-| `vue-router-best-practices` | 仅 Web 工程；小程序禁止 vue-router（`pages.json` + `uni.navigateTo` 等）；无 `src/router/` 时跳过 | 本文「小程序路由例外」 |
-| `vue-jsx-best-practices` | 默认 SFC；仅模板语法无法表达的动态渲染才用 `.tsx`，且先加载 `vue-best-practices` | 本文「按需技能」 |
-| `create-adaptable-composable` | `MaybeRef` / `MaybeRefOrGetter` 直接从 `'vue'` 导入（Vue 3.3+ 内置），不自定义类型副本 | 本文「按需技能」 |
-| `frontend-design` | 非模板 C 端创意页面的设计方向主导（营销页、官网、海报）；模板 Admin / Web 页面不用它，落地视觉以 `fe-style` 为准，小程序以模板 `--tn-*` token 为准；偏离须记录在页面 spec 并经用户确认 | `fe-style`「何时使用」；`fe-miniapp` |
-
-### 技能调用检查清单
-
-编码前必须逐项确认：
-
-- [ ] 6 个外部技能都在可用技能列表里（缺失 → 停止并提示安装，见「外部技能依赖检查」）
-- [ ] 涉及 `.vue` / `.ts` 文件 → 已调用 `vue-best-practices`
-- [ ] 涉及 `api/` 或 `mock/` 文件 → 已调用 `fe-api`
-- [ ] 涉及下拉选项 / 字典字段（`*_label`、`useDict`、`getDictDataByType`）→ 已调用 `fe-dict`
-- [ ] 涉及 `stores/` 文件 → 已调用 `vue-pinia-best-practices`
-- [ ] 涉及 `router/` 文件 → 已调用 `vue-router-best-practices`（仅 Web 工程；uniapp 工程无 `router/`，路由走 `pages.json`）
-- [ ] 涉及样式/CSS → 已调用 `fe-style`（Web 工程）/ `fe-miniapp`（小程序工程）
-- [ ] 新建非模板页面 / C 端营销页等创意场景（涉及设计方向决策）→ 已调用 `frontend-design`；Admin 模板 CRUD 页与小程序页面不需要
-- [ ] 以上所有适用项勾选后，方可开始编码
-
-## 需求澄清
-
-### Admin 模板项目创建 —— 直接跳过
-
-如果当前任务为**创建 Admin 管理后台前端项目**（用户明确提出"创建 admin 前端"、"新建管理后台"、"create-thirdnet-admin"等），**直接跳过本节后续的多轮澄清流程**。原因：Admin 前端模板已内置完整的系统管理、API 管理和认证授权功能（27 个 API 模块，页面清单见 `fe-admin`），功能范围固定不变，无需确认。
-
-**替代操作**：使用一次 `AskUserQuestion` 仅确认品牌参数（`--brand` 品牌名称、`--initial` 首字母、`--abbr` 缩写，均可使用默认值）。项目名固定传 `web`（落地 `frontend/web/`；仅用户明确要求独立目录时才传自定义名，见 `fe-admin` 的落点约束）。后端 API 地址使用默认 `http://localhost:5000`，无需确认。
-
-确认后直接按 [project-init](references/project-init.md) 中的 Admin 路径，调用 `fe-admin` 技能执行安装。
-
-**小程序模板项目创建**同样是简化确认：一次 `AskUserQuestion` 确认 `--brand`（应用名）与 `--api-target`（开发环境后端地址，默认 `http://localhost:5000`，可直接用默认值），随后调用 `fe-miniapp` 在 `frontend/` 内以项目名 `minigram` 创建。
-
-**此例外不适用于以下场景**（这些场景仍须执行完整澄清流程）：
-- 在已有项目（Admin 或小程序模板）上新增业务页面或模块
-- 修改或扩展现有项目的功能
-
-### 新功能/新页面需求 —— 必须澄清
-
-当用户提出新功能或页面需求时（非 Admin 模板项目创建），**禁止直接进入编码**，必须先明确需求和功能细节。
-
-**判断标准：** 如果无法直接写出完整的 spec.md（功能范围、交互流程、UI 结构、数据来源均已明确），则需要澄清。
-
-### 澄清规则
-
-1. 提问方式（必须用 `AskUserQuestion` 工具、禁止纯文字提问）、每次题数与选项上限，见 [shared-workflow-rules](../thirdnet-fullstack/references/shared-workflow-rules.md)「澄清规则」。
-2. 按以下优先级逐轮澄清：
-
-| 轮次 | 优先级     | 问题示例                      |
-| ---- | ---------- | ----------------------------- |
-| 1    | 平台与范围 | 目标平台？包含哪些页面/功能？ |
-| 2    | 数据与交互 | 数据来源？核心交互流程？      |
-| 3    | 设计风格   | 有设计稿？参考风格？          |
-
-3. 进行多轮提问，直到所有需求和功能均已明确。
-4. **即使你认为已经理解需求，也至少调用一次 AskUserQuestion 确认平台和范围。**（Admin 与小程序模板项目创建除外——这两类场景使用上述简化的一次性参数确认即可）
-5. **框架选型不在澄清范围内**：平台确认后，框架即由「平台技术栈分工总则」锁定（微信小程序/C 端移动 → ThirdNet 小程序模板 uni-app）。第 1 轮澄清平台后，直接向用户**声明**将采用的固定框架，不要把"原生小程序 / Taro / 其他框架"作为选项提供；仅当用户明确反对该总则时才升级讨论。
-
-## 项目结构检查
-
-在开始任何前端开发任务前，先执行项目结构检查。根据检查结果决定后续流程：
-
-### 检查步骤
-
-1. **检查 `frontend/` 目录是否存在**：
-   - 不存在 + 新建项目 → 读取 [project-init](references/project-init.md) 执行初始化
-   - 不存在 + 修改现有代码 → 使用 AskUserQuestion 确认项目位置
-
-2. **检查根目录是否有零散的前端项目文件**（如 `package.json`、`vite.config.ts`、`src/` 等直接出现在工作区根目录）：
-   - 如果存在零散文件，使用 AskUserQuestion 确认：是整合到 `frontend/` 目录结构中，还是在当前位置继续工作
-
-3. **确认目标子系统目录**（如 `frontend/web/`、`frontend/minigram/`）是否存在
-   - 管理后台工程由模板安装命令创建（须在 `frontend/` 目录内执行、项目名传 `web`，见 `fe-admin` 落点约束），不要再手动预建 `frontend/web` 空目录再往里装
-
-## 文档驱动开发
-
-所有前端开发遵循严格的文档先行流程：
-
-```
-需求分析 → changelog.md → spec.md → specs/{页面名}.md → 编码 → 校验
-```
-
-### 强制规则
-
-1. **编码前必须先生成子项目级 spec.md** — 覆盖功能架构、技术栈、设计系统。模板创建的项目首次进入功能开发时，`changelog.md` / `spec.md` 尚未生成（模板创建例外不产出它们），先在「文档先行」步骤补建
-2. **每个页面的编码前，`specs/{页面名}.md` 必须存在且已完整阅读**
-3. **批量页面实现时**：先为所有页面创建 specs，再逐页编码（不要边写 spec 边编码）
-4. **代码必须与 spec 保持一致**；大变更须更新 changelog.md
-5. **需求变更时先更新 spec 再改代码** — 修改页面功能/交互时，先更新对应 `specs/{页面名}.md`；涉及业务流程、架构或跨页面变更时，同步更新子项目级 spec.md
-6. **spec 不存在 → 停止 → 先生成规格文档**
-
-### 新建项目初始化流程
-
-**前置判断**：管理后台 Web（Admin）→ 调用 `thirdnet-fullstack:fe-admin` 技能用 `create-thirdnet-admin` 创建（在 `frontend/` 目录内执行、项目名传 `web`），**禁止手动搭建**；用户端 / 小程序 → 调用 `thirdnet-fullstack:fe-miniapp` 技能用 `create-thirdnet-uniapp` 创建（在 `frontend/` 目录内执行、项目名传 `minigram`），**禁止手动搭建**（不得用官方脚手架或 `npm create vite` 改造）。
-
-完整分步命令、强制文件三件套（changelog.md / viewer.html / marked.min.js，Web 在 `public/`、小程序在 `src/static/`）与页面 specs 生成顺序，见 [project-init](references/project-init.md)（用 Read 打开）。
-
-**关键**：初始化步骤全部完成前，禁止编写任何业务代码；`frontend/` 目录必须第一步创建，不可延后。
-
-### 页面规格文档
-
-每个页面对应一个 `specs/{页面名}.md`，与 `.vue` 文件一一对应：
-
-1. 读取 [page-spec-template](references/page-spec-template.md) 模板
-2. 为每个页面创建 spec，填写：业务目标、功能清单、API 接口、加载与性能、组件架构
-3. 所有页面 spec 完成后，才能开始编码
-
-## 模板文件索引与技术栈
-
-- **版本原则**：使用稳定生产版本（非 RC/beta/alpha），优先 LTS；**TypeScript 强制**——业务代码一律 `.ts` 扩展名 + `<script setup lang="ts">`，`src/` 下不写 `.js`（工程根的工具配置如 `eslint.config.js`、`public/` 下的第三方静态资源如 `marked.min.js` 不在此列）
-- **Pinia 版本**：Vue 3.5+ / Vite 8+ 项目用 Pinia 3.x；Vue 3.4 / uniapp 项目用 Pinia 2.x
-- **移动端锁定**：微信小程序一律 ThirdNet 小程序模板（uni-app，由 `create-thirdnet-uniapp` 创建；禁止原生小程序 / Taro / mpvue），开发用 H5 模式、发布 `mp-weixin`，代码须双端兼容；不另引第三方组件库
-- 完整版本矩阵、文档模板索引（project-spec / page-spec / changelog / markdown-viewer / marked-js / SFC 重构六模板）见 [tech-stack-and-templates](references/tech-stack-and-templates.md)（用 Read 打开）
+完整目录树与结构适配规则（保留内部目录模式、任何结构偏差记录进 spec.md）见 [project-structure](references/project-structure.md)（用 Read 打开）。
 
 ## 演示模式与生产剥离
 
@@ -258,7 +190,7 @@ metadata:
 
 > 完整 `mockDataStripPlugin` 源码、tree-shaking 原理与文案剥离代码示例见 `fe-api` 的 [mock-stripping.md](../fe-api/references/mock-stripping.md)。
 
-## 项目特定规范
+## 通用交互约定
 
 ### 接口调用与加载
 
@@ -298,74 +230,22 @@ metadata:
 | spec.md 无法创建 | 询问用户           |
 | 设计需求不明确   | AskUserQuestion    |
 
-## 项目结构
+## SFC 行数上限
 
-前端项目统一在工作区根 `frontend/` 下，**按工程分端**：`frontend/web/`（Web，Element Plus）与 `frontend/minigram/`（小程序，ThirdNet 小程序模板）。工程内 `src/` 组织：`api/`（types/ + interfaces/ + modules/ + adapter + request；web 的 Real + 工厂在 `modules/manager/`，小程序用 `{entity}Api.ts` 扁平命名）、`mock/`（api/ + data/，与 API 模块一一对应）、`stores/`、`router/`（**仅 Web 工程**——uniapp 无 vue-router，路由在 `src/pages.json`）、`views/`（Web）或 `pages/`（移动端）、`components/`、`composables/`、`styles/`；changelog 三件套 Web 放 `public/`、小程序放 `src/static/`。
+`.vue` > 300 行、`<script setup>` > 200 行、`<template>` > 150 行、`<style scoped>` > 100 行必须重构；四步拆分法见 [sfc-limits](references/sfc-limits.md)（用 Read 打开）。
 
-完整目录树与结构适配规则（保留内部目录模式、任何结构偏差记录进 spec.md）见 [project-structure](references/project-structure.md)（用 Read 打开）。
+## 代码注释规范
 
-## 开发完成校验
+所有代码应使用中文注释，确保代码的可读性和可维护性：
 
-编码完成后，交付前必须逐项检查。每一项对应一条已建立的规则。
+- **类型定义（interface / type / enum）**：使用 JSDoc（`/** ... */`）注释，说明类型的业务用途；枚举成员逐一注释含义
+- **函数与 Composable**：使用 JSDoc 注释说明功能、`@param` 描述参数含义、`@returns` 描述返回值
+- **核心业务逻辑**：页面组件中关键的交互流程、条件分支、数据处理步骤，使用 `//` 行内注释说明
+- **API 模块**：每个 API 方法的注释说明接口用途，复杂参数需逐字段注释
+- **Store**：State 字段、Getter 计算逻辑、Action 的业务含义均需注释
 
-### 流程合规
+注释是代码的一部分，不是可选内容。缺少注释的代码视为不合格交付。
 
-- [ ] spec.md 已生成且内容与实际代码一致
-- [ ] changelog.md 已记录本次变更
-- [ ] 涉及的页面均有对应的 `specs/{页面名}.md`
-- [ ] 编码前已调用所有相关技能
-- [ ] 未修改模板内置模块的业务逻辑代码（admin 模板项目：system/、api/、app/ 视图的 script 逻辑及对应 API/Mock 文件保持原样；小程序模板项目：内置页面与 `tracker/`、`bootstrap/`、`adapter.uni.ts`、`utils/` 等受保护模块保持原样，清单见 `fe-miniapp`）
+## 行为准则与文档驱动
 
-### 代码规范
-
-- [ ] 业务代码使用 TypeScript（`.ts` / `<script setup lang="ts">`），`src/` 下无 `.js` 文件（工程根的工具配置与 `public/` 第三方静态资源除外）
-- [ ] 枚举使用 `enum` 关键字 + JSDoc，无 union type 或 const object
-- [ ] API 模块遵循策略工厂模式（`IXxxApi` + `RealXxxApi` + `MockXxxApi` + `createXxxApi()`）
-- [ ] 每个页面右上角有 HelpBubble，使用 `v-if` 而非 `v-show`（小程序模板的帮助入口文案在 `src/config/helpTexts.ts`）
-- [ ] 开发辅助文案（HelpBubble content、操作提示等）使用 `MOCK_ENABLED` 守卫，生产构建不含这些字符串
-- [ ] 所有可交互按钮具备防重复点击机制（API 按钮：Loading + disabled；其他：防抖/节流）
-- [ ] API 调用按钮使用 `try/finally` 确保 loading 状态恢复
-- [ ] 多请求失败时错误提示只弹一次（并发错误去重）
-- [ ] 首页 / 仪表盘 / 概览类页面进入时只有一个业务汇聚接口，偏离已在页面 spec「加载与性能」写明
-- [ ] 互不依赖的初始请求并行发起，没有请求瀑布
-- [ ] 未重复请求 store 已有的数据（用户 / 菜单 / 权限 / 字典）；同页同一数据共享 Promise
-- [ ] 定时 / 轮询请求在页面隐藏、失活、卸载时停止
-- [ ] 重型库与重组件按需加载，未静态进入口 / 布局
-- [ ] 类型定义、函数有 JSDoc 中文注释
-- [ ] 核心业务逻辑有中文行内注释
-- [ ] API 方法和 Store State/Action 有注释说明
-- [ ] Admin 模板项目：CRUD 页面使用了 useCrudTable 而非手写分页/搜索/删除样板（非 CRUD 页面除外）
-- [ ] Admin 模板项目：弹窗使用了 useDialogFocus 焦点管理
-- [ ] Admin 模板项目：表单验证使用了 validators.ts 规则工厂（有匹配规则时）
-
-### 移动端额外检查（仅 minigram / uniapp 项目）
-
-- [ ] **工程骨架校验（硬门槛）**：模板标志齐全——`.template-version.json`（`templateIdentity` 为 `ThirdNet.Uniapp.Minigram`）、`src/api/adapter.uni.ts`、`src/bootstrap/authBootstrap.ts`、`src/tracker/tracker.ts`、`src/manifest.json`、`src/pages.json`——缺任一项说明不是由 `create-thirdnet-uniapp` 创建的工程，**停止交付，按 [project-init](references/project-init.md) 用模板重新创建**
-- [ ] 未使用 vue-router（uniapp 路由走 `pages.json` + `uni.navigateTo` / `uni.reLaunch`）
-- [ ] 使用 `uni.xxx` 替代 `window`/`document`，无直接 DOM 操作
-- [ ] H5 专有功能使用 `#ifdef H5` 条件编译
-- [ ] 新页面已在 `src/pages.json` 注册，且 `src/tracker/pageTitles.ts` 的路由→名称映射已同步
-- [ ] 颜色只用 `--tn-*` token（`styles/tokens.ts`），无硬编码色值
-- [ ] 发布构建命令不带 `:proto`（用 `build:h5` / `build:mp-weixin`）
-
-### 文件结构
-
-- [ ] 页面组件在 `src/views/`（Web）或 `src/pages/`（移动端）
-- [ ] API 模块落点照所在工程的既有布局（web：`src/api/modules/manager/`；小程序：`src/api/modules/{entity}Api.ts`），不按端再分组
-- [ ] Mock 数据在 `src/mock/data/` 下与 API 模块一一对应
-- [ ] Store 在 `src/stores/`；路由在 `src/router/`（仅 Web 工程——uniapp 工程路由在 `src/pages.json`）
-
-### 测试同步（带测试底座时——Admin 解决方案根 `backend/{ProjectName}.Admin/e2e/`）
-
-- [ ] 本次新增 / 变更的页面在 `e2e/business/` 有对应用例：页面能打开并渲染，CRUD 主流程走通，按钮随权限显隐
-- [ ] 用例已跑通（由 `thirdnet-fullstack:flow-test` 编排执行；写法见 `e2e/README.md`、`e2e/business/README.md`）；不带测试底座时跳过并在交付说明里写明，不要为此引入底座
-
-**发现不合规项时，先修正再交付，不要遗留问题。**
-
-> **交付前最后一步（全栈审查）**：完成上述自检后，调用 `thirdnet-fullstack:flow-review` 审查本次变更并产出 `review-report.md`；Stop 收尾检查器在未审查或仍有 Critical/Major 时阻断完成。审查覆盖范围见 [shared-workflow-rules](../thirdnet-fullstack/references/shared-workflow-rules.md)「交付前最后一步（全栈审查）」。
-
-### E2E 测试参考
-
-ThirdNet Admin 模板生成的项目自带测试底座 `e2e/`（位于 Admin 解决方案根 `backend/{ProjectName}.Admin/`，TypeScript + Playwright，接口与界面混合口径）：框架内置模块的全栈回归用例 + 页面对象 + 夹具，以及项目自维护的 `e2e/business/`。新增业务页面后，在 `e2e/business/` 里按底座既有模式补用例——写法以项目内 `e2e/README.md` 为准；用例怎么推导（端点 / 权限串 / 校验规则 → 用例清单）、怎么跑（探测 → 后台执行 → 报告 → 修复闭环）由 `thirdnet-fullstack:flow-test` 负责。84 个 spec、24 个目录的索引见 [e2e-test-index](references/e2e-test-index.md)。
-
-> 非 ThirdNet 项目没有这套底座，同样走 `thirdnet-fullstack:flow-test`（Python 通道：纯 UI 驱动的 Python 套件，探索代码库生成或往既有 `testing/` 补用例）。两条通道由 `detect` 自动识别，不要混用。
+行为准则（先思考再编码、简单优先、精准修改、目标驱动执行）与文档驱动的通用规则（编码前 spec 必须存在、代码与 spec 一致、需求变更先改 spec）见 [shared-rules](../thirdnet-fullstack/references/shared-rules.md)，各阶段技能共用，这里不复述。
