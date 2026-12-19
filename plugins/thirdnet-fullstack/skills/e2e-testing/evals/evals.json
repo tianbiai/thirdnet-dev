@@ -34,7 +34,7 @@
     {
       "id": 6,
       "prompt": "这台机器上没装 Docker，能不能跑 ThirdNet 项目的 e2e 测试？",
-      "expected_output": "技能被触发，detect 的 prerequisites.docker.state = not-installed，阻断信息区分「没有安装」并给两条路。Claude 用 AskUserQuestion 让用户选：① 安装 Docker（Windows 给 Docker Desktop + WSL2 指引；装完重跑 detect）；② 用外部测试组件——用户提供测试专用的 PostgreSQL 与 Redis 地址（两组都必须给，说明缺一组会落回本机默认地址），拿到后执行 env external 写入（输出密码打码、.gitignore 未忽略时先装依赖），告知每次起环境会清空 thirdnet_e2e 库与前缀范围内的 Redis 数据，然后重跑 detect 确认 env.mode=external。绝不默默降级或跳过 Docker 检查。",
+      "expected_output": "技能被触发，detect 的 prerequisites.docker.state = not-installed，阻断信息区分「没有安装」并给两条路。Claude 用 AskUserQuestion 让用户选：① 安装 Docker（Windows 给 Docker Desktop + WSL2 指引；装完重跑 detect）；② 用外部测试组件——用户提供测试专用的 PostgreSQL 与 Redis 地址（两组都必须给，说明缺一组会落回本机默认地址），拿到后执行 env external 写入（输出密码打码、.gitignore 未忽略时先装依赖），告知每次起环境会清空所配置的测试库（缺省 thirdnet_e2e）与前缀范围内的 Redis 数据，然后重跑 detect 确认 env.mode=external、isolation.manualExternal=true（手工外部模式优先，编排器不再接管数据层）。绝不默默降级或跳过 Docker 检查。",
       "files": []
     },
     {
@@ -70,7 +70,7 @@
     {
       "id": 12,
       "prompt": "全量跑一轮要七八分钟太慢了，同时起两轮并行跑，一轮跑后台一轮跑小程序，能不能快一倍？",
-      "expected_output": "技能被触发，不起两轮：同一个套件目录同一时间只跑一轮（铁律 3）——一轮的发布目录、日志、进程登记都落在套件目录下的固定位置，并发两轮会互相停服务、删发布目录，成片假失败，--project=minigram 的子集与全量也不能同时跑。如实说明并行的空间已经用完：用例级并行本来就开着，TS 轮次由编排器默认补 --workers=4（再加只会让冷启动超时假失败，实测默认并发 3 遍红 2 遍），微信运行时下的小程序用例必须串行。要少等就缩范围：合并成一轮、用多个 --grep 只跑关心的模块。回答慢在哪之前先看 report 输出的 timings（整轮 / 起环境 / Playwright 运行段 / 收尾）：时间多半在用例本身；整轮远大于运行段才是底座的环境阶段慢，归 thirdnet-template-upgrade。不为了提速调高 --workers，不主动编排两个项目的两份套件目录同时跑。",
+      "expected_output": "技能被触发，不起两轮：同一个套件目录同一时间只跑一轮（铁律 3）——一轮的发布目录、日志、进程登记都落在套件目录下的固定位置，并发两轮会互相停服务、删发布目录，成片假失败，--project=minigram 的子集与全量也不能同时跑。如实说明并行的空间已经用完：用例级并行本来就开着，TS 轮次由编排器默认补 --workers=4（再加只会让冷启动超时假失败，实测默认并发 3 遍红 2 遍），微信运行时下的小程序用例必须串行。要少等就缩范围：合并成一轮、用多个 --grep 只跑关心的模块。回答慢在哪之前先看 report 输出的 timings（整轮 / 起环境 / Playwright 运行段 / 收尾）：时间多半在用例本身；整轮远大于运行段才是底座的环境阶段慢，归 thirdnet-template-upgrade。不为了提速调高 --workers。不同项目可以由编排器隔离后同时跑（Admin 模板 0.0.78 起：共享 PostgreSQL / Redis + 各自的槽位端口 / 测试库 / Redis 键前缀，默认 worker 按其他项目在跑的轮次分摊），但那不会让同一个项目的这一轮变快——同一个套件目录仍然只跑一轮，要同时测两个项目就各起一轮、各带自己的 runId。",
       "files": []
     },
     {

@@ -8,7 +8,7 @@ description: >
   创建路径，以及子代理调度（backend-developer / frontend-developer，Task 派发重型阶段）。
 license: MIT
 metadata:
-  version: "3.7.8"
+  version: "3.8.0"
   author: thirdnet
 ---
 

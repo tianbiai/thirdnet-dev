@@ -1,5 +1,44 @@
 # Changelog
 
+## 3.8.0 - 2026-12-19
+
+**e2e-testing 支持多个项目同时跑**——用户反馈：两个项目各跑一轮 E2E 会互相冲突。原因是两边用的是同一套默认端口（后端 5100 / 管理后台 3100 …）、同一个 compose 项目名与同一个测试库 `thirdnet_e2e`（每轮起环境都会清空），编排器还把对方的项目当成「上一轮的残留」。现在由编排器给每个项目分配独立的槽位身份（端口 / 测试库 / Redis 键前缀），数据层共用一套它管理的 PostgreSQL / Redis；未升级的老底座照旧走原来的 docker 模式。
+
+### Changed
+
+- **隔离身份**（新增 `skills/e2e-testing/scripts/e2e-isolation.mjs`）：每个项目（按套件目录识别）分到槽位 1 ~ 19，应用端口 = 底座默认值 + 槽位 × 10（槽位 1：后端 5110、管理后台 3110、小程序 H5 5283、微信接口桩 5118、Service 5111、微信自动化 9430），测试库 `thirdnet_e2e_<项目短名>_<槽位>`、Redis 键前缀 `admin.e2e.<项目短名>.<槽位>`（槽位两位零填充，`.01` 不会误删 `.10`）；写进 `e2e/.e2e-runtime/e2e.isolated.env`，每次 `start` / `deploy` 幂等重写，优先级 `e2e.isolated.env` < `e2e.local.env` < 进程环境变量。机器级状态在 `~/.thirdnet-e2e`（`E2E_ORCHESTRATOR_STATE_DIR` 可改）：槽位占用以 `wx` 独占创建（并发的两个进程只有一个能成），套件目录已删除的项目自动回收；端口都被占、分不出槽位时报中文错误并指明登记目录。
+- **共享测试基础设施**（新增 `e2e-shared-infra.mjs` 与 `assets/shared-infra/docker-compose.yml`）：compose 项目 `thirdnet-e2e-shared`，PostgreSQL 16（`127.0.0.1:55450`）+ Redis 7（`127.0.0.1:56395`），带 healthcheck；与老底座 docker 模式的 55432 / 56379 错开，两类项目可以并存。`start` / `deploy` 时在运行且就绪就复用、还在启动只等待、已停止或没创建就拉起再等就绪（最多 90 秒）；状态未知（Docker / Compose 不可用）立即报中文错误，不猜着 up；并发的两个进程同时拉起、其中一个 `up` 撞名时复查到运行中视为成功。**单个项目的 `cleanup` 从不停它**（别的项目可能正在用）。
+- **编排器接线**（编排器 `VERSION` 0.6.0 → 0.7.0）：`detect` 新增 `isolation`（`supported` / `enabled` / `manualExternal` / `slot` / `dbName` / `redisPrefix` / `ports`）与 `sharedInfra`（`running` / `stopped` / `absent` / `unknown` / `skipped`），`env.sharedInfra` 标明数据层形态，残留检查按有效配置与槽位的全部端口查（含微信接口桩 / Service / 微信自动化）。`start` / `deploy` 对带 `env/base-capabilities.json` 的底座先定槽位、写隔离配置——本项目自己有轮次 / 登记服务 / 存活租约时不换槽、不偷改正在跑的那一轮的配置；显式配置的端口被占直接报错，换槽也躲不开。`run.json` 记 `isolation`，结果附录的环境表多一行「测试环境隔离」。`env external` 接受 `--pg-db thirdnet_e2e_<后缀>`；项目已被隔离过时一并移走 `e2e.isolated.env`（留着的话 HOST 来自手工配置、端口 / 口令 / 库名却还是共享实例的；下次 `start` 按手工外部模式重新生成，只含应用端口）。
+- **并发预算**：所有 TS 轮次（含未升级的老底座）在状态目录留一份并发租约（存活判据与编排轮次同一套——进程还在且进程号没被复用；回收失效槽位占用时另按 12 小时上限兜底），默认 worker 数按「其他项目在跑几轮」k 取 `max(1, floor(4 / (k + 1)))`——别的项目 1 轮在跑时 2 个、2 轮及以上 1 个，显式 `--workers` 优先，`hints` 里写明本轮按几个跑。微信运行时是单实例的：别的项目有轮次在跑、本轮又走微信时给一条提醒（只提醒不拦）。
+- **新子命令 `infra [status|up|down] [--purge]`**：共享实例的只读查看（缺省）、拉起、停止（保留数据卷；`--purge` 连数据卷一起删）。`down` 时机器上还有轮次在跑不拦，`notes` 里点名哪些套件目录。
+- **手工外部模式优先**：`e2e.local.env` / 进程环境里给了 `E2E_PG_HOST` / `E2E_REDIS_HOST`，数据层就用那套组件，编排器只给项目分配应用端口、不碰共享实例（`isolation.manualExternal = true`）。
+- **修复**：`env external` 不带 `--pg-db` 时被空字符串当成非法库名拦下——`parseArgs` 把没给的选项初始化成 `''`，兜底的 `??` 挡不住，改 `||`。存量问题（上一版就跑不通这条路径），这次被新单测踩出来。
+- **底座联动**（Admin 模板 0.0.78，`ThirdNet.AI` 的 `e2e-tests/`，本次未发布）：底座读 `e2e.isolated.env`（最低优先级）；测试库名放宽到 `thirdnet_e2e_<后缀>`（与编排器同一条规则）；外部模式预检遇测试库不存在时，账号有建库权限就开跑时自动创建，没有权限给出请 DBA 预建的指引；连不上 PostgreSQL / Redis 的报错里带「共享实例先 `infra up`」的提示；新增 `env/base-capabilities.json` 能力标记，没有它的老底座在编排器里按原方式处理。
+- **流程与文档**（`e2e-testing` 1.4.0 → 1.5.0）：铁律 3 改写——同一个套件目录同一时间只跑一轮不变，不同项目可以由编排器隔离后同时跑；写明编排器接管的项目从槽位 1 起跑（后端 5110 而不是 5100）。铁律 4 的库名说法放宽。阶段 0 探测表补 `isolation` / `sharedInfra` 各状态的处置，阶段 1 补多项目并行的行为与「回到 docker 模式要删 `e2e.isolated.env`」，阶段 3 补并发预算与微信单实例提醒；速查表加 `infra` 行。`references/environment.md` 新增「多项目并行与共享基础设施」小节（端口表、库名 / 前缀规则、换槽规则、清理边界、兼容与限制），`fix-loop.md` 把「同一时间只跑一轮」限定到同一个套件目录并说明共享实例没有端口释放期，`report-format.md` 的运行条件、`wechat-devtools.md` §6 同步；evals id 6 / 12 的期望按新口径改。根 `CLAUDE.md` 补两个新测试文件的命令；仓库根 `README.md` / 插件 `README.md` / 根 `CLAUDE.md` 的技能说明与《全栈开发手册》（V2.12：更新日志 + 4.4）同步。
+
+### 测试
+
+- `node --test …/e2e-isolation.test.mjs` 17 通过：槽位端口派生（1 ~ 19 内六族互不重叠）与显式覆盖、项目短名清洗与哈希、隔离文件渲染、三层配置合并、槽位独占创建 / 回收 / 并发抢、`ensureIdentity` 的复用 / 换槽 / 不换槽 / 显式端口被占报错 / 分不出槽位、并发租约的写入 / 清理 / worker 预算。
+- `node --test …/e2e-shared-infra.test.mjs` 7 通过：compose 资产的端口与口令是契约值、`ps` 输出的两种形态、五种状态、拉起 / 复用 / 等待 / 超时 / 端口被占 / 未知状态不 up / 并发首次 up 撞名、down 与 `--purge`。
+- `node --test …/e2e-orchestrator.test.mjs` 73 → 92 通过：`detect` 读能力标记与槽位身份（老底座不启用、手工外部模式不探测共享实例）、`start` 写隔离文件 / 拉起共享实例 / 留痕 / 写租约、worker 降到 2 与显式 `--workers` 优先、手工外部模式只写应用端口、老底座不隔离但写租约、有存活痕迹不换槽 / 没有则换槽、微信单实例提醒、`deploy` 的换槽判定、`cleanup` 按槽位端口查残留、`infra` 三种动作、`env external` 移走隔离文件。单测里的状态目录全部指到临时目录（跑完确认真实的 `~/.thirdnet-e2e` 没被建出来）。
+- 底座侧（`ThirdNet.AI/e2e-tests`）：`npm run test:unit` 352 → 357 通过，`npx tsc --noEmit` 0 错误（详见模板仓 `backend/changelog.md` 的 0.0.78 条目）。
+- `node --test …/e2e-coverage.test.mjs` 19 通过；`node --test plugins/thirdnet-fullstack/hooks/skill-gate.test.mjs` 60 通过；`node --test scripts/check-layout.test.mjs` 38 通过；`node scripts/check-layout.mjs` 全绿：版本同步认到 3.8.0 / 0.109.0，186 条文档链接目标存在，「过期说法」123 份文档无命中。
+- **真实 Docker 冒烟**（本机，不依赖单测里的假 compose）：直接调 `ensureSharedInfra`——absent → 拉起（约 5 秒就绪）→ 复用 → `down -v` → absent，无残留容器与数据卷；经 CLI 走 `infra status` → `infra up` → 再 `infra up`（复用）→ `infra down` → `infra status`，最后 `infra down --purge` 清掉数据卷，被拒绝的参数（`infra status --purge`、`infra reset`）退出码 2。
+
+### 未验证
+
+- **两个真实项目同时跑一轮 E2E 没有做**：隔离身份、共享实例、worker 预算只有单测与上述冒烟覆盖，没有在两份升级到 Admin 模板 0.0.78 的真实项目上并行跑过完整的一轮——冷启动下的实际并发表现、两个项目同时初始化数据时共享实例的负载，都没有实测数据。
+- 并发抢槽位、两个进程同时拉起共享实例只有单测层面的模拟（注入的实现按调用次序返回），没有用真实的多进程同时 `start` 验证过。
+- 微信开发者工具单实例只做了提醒，没有验证「别的项目在跑微信运行时、本轮也跑微信」实际会怎样。
+- 换槽后旧槽位的测试库数据留在共享实例的数据卷里（不再使用，也不清理）；要彻底清掉用 `infra down --purge`。
+- `docs/new-hire-manual/`（新手上路操作手册）没有同步多项目并行这一段（它标注的校准版本仍是插件 3.7.8）；仓库根的《全栈开发手册》已加 V2.12 修订行并更新 4.4 的说明。
+- **改动要生效需重装插件**；Admin 模板 0.0.78 也未发布——已生成的项目要先用 `thirdnet-template-upgrade` 升级模板才会被编排器隔离（底座没有 `env/base-capabilities.json` 时按老底座处理）。
+
+### 版本同步
+
+- `plugin.json` / marketplace 条目 / 协调技能 frontmatter / 插件 README / 仓库根 `README.md` / `CLAUDE.md`：3.7.8 → **3.8.0**；marketplace 顶层 `metadata.version`：0.108.0 → 0.109.0（插件 README 与根 `README.md` 引用同步）。
+- 技能版本：`e2e-testing` 1.4.0 → 1.5.0；编排器 `VERSION` 0.6.0 → 0.7.0。
+
 ## 3.7.8 - 2026-12-17
 
 **e2e-testing 增加覆盖对账**——用户反馈：一轮跑完只说通过多少条，没说测到了多少、哪些功能没测到。现在每轮结束都会出一份覆盖对账：功能覆盖率（不是代码行覆盖）、哪些端点 / 页面 / 业务流没测到、每一条的原因与手工测试建议；未覆盖清单原样列给用户，作为接着手工测试的输入。不设硬阈值，不用覆盖率定风险级别。

@@ -43,7 +43,9 @@
 - **小程序运行时**（必填）：`wechat` / `h5` / 无小程序，取自 `e2e/.e2e-runtime/meta/meta.json` 的 `mpRuntime`；底座在 `auto` 下退到 H5 的两行提示原样带上。
 - **没纳入本轮的**，逐项写原因：`target.json` 的 `exclude`、`90-env-specific`（限流等，走独立跑法）、没有小程序前端（只跑
   `admin` 与 `admin-config`）、子集之外的用例、被包装配置过滤而归专用档的 spec（指向那一档的轮次）。
-- **运行条件**：操作系统、Node、docker 模式还是外部模式、worker 数、起止时间与用时。
+- **运行条件**：操作系统、Node、数据层形态（docker 模式的一次性容器 / 多项目并行的共享实例，写上槽位与本轮端口，取自
+  `run.json` 的 `isolation` / `start` 的 `hints` / 手工外部模式）、worker 数（被并发预算下调到 4 以下时写明）、是否与
+  其他项目同时跑、起止时间与用时。
 - **耗时构成**（抄附录概览与 `report` 输出的 `timings`）：整轮拆成起环境 / Playwright 运行段 / 收尾，外加实际
   worker 数；Python 套件只有整轮。
 
