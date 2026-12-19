@@ -307,7 +307,7 @@ Admin 模板 0.0.72 起，解决方案根自带 `.gitignore`（模式不带前�
 **/appsettings.Production.json
 ```
 
-> 创建后先看解决方案根有没有 `.gitignore` 再决定是否补；模板版本与基线说明见 [project-creation](../../flow-backend/references/project-creation.md)「事实依据」。
+> 创建后先看解决方案根有没有 `.gitignore` 再决定是否补；模板版本与基线说明见 [project-creation](../../flow-scaffold/references/project-creation.md)「事实依据」。
 
 #### 安全规则
 

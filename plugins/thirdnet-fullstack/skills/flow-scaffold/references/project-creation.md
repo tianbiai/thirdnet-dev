@@ -1,6 +1,6 @@
 # 项目创建完整步骤（project-creation）
 
-> 本文件是 `flow-backend` 技能的项目创建执行参考：创建 Admin 管理后台项目时用 Read 打开，按步骤执行。核心约束（模板取最新强制流程、配置口径）以 SKILL.md 为准。
+> 本文件是 `flow-scaffold` 技能的后端建项参考：新建 Admin 管理后台项目时用 Read 打开，按步骤执行。核心约束（模板取最新强制流程、配置口径）以 SKILL.md 为准。
 >
 > 事实依据：Admin 模板 0.0.70 → 0.0.72 与 Service 模板 0.0.62 → 0.0.63 在隔离环境里实际生成过，下面的目录树、配置文件与命令结果都核过；测试底座 `e2e/` 自 Admin 模板 0.0.71 起随包下发，0.0.72 起底座自动识别嵌套布局的前端工程、解决方案根自带 `.gitignore`。实际版本以 `dotnet new list` 与解决方案根的 `.template-version.json` 为准。
 >
@@ -40,7 +40,7 @@ dotnet run --project Admin/{ProjectName}.Admin.APIService
 #    种子账号 admin / admin@2026，首次登录强制改密；改密前除登录 / 刷新 / 登出 / 改密外的接口都返回 403
 
 # 7.（默认开启，可跳过）配置 Postgres MCP —— 让 Claude Code 能在本工程内直查 PostgreSQL
-#    调用技能 thirdnet-fullstack:tool-mcp：读取随包开发配置里的连接串、
+#    调用技能 tool-mcp（flow-scaffold 步骤 7 默认带这一步）：读取随包开发配置里的连接串、
 #    AskUserQuestion 让你确认暴露框架库(DefaultConnectionString) 还是业务库(ConnectionString)。
 #    .mcp.json 写到用户打开 IDE 的那一层（全栈布局是 {项目根}/.mcp.json，只做后端才是解决方案根），
 #    并加入版本库根的 .gitignore——落点与忽略规则见该技能。
@@ -55,7 +55,7 @@ dotnet run --project Admin/{ProjectName}.Admin.APIService
 #      只建了管理后台（仅 0.0.71 需要）：            { "webDir": "../../frontend/web" }
 #      另建了小程序（frontend/minigram/ 已存在；仅 0.0.71 需要）： { "webDir": "../../frontend/web", "minigramDir": "../../frontend/minigram" }
 #    minigramDir 只在该目录真实存在时写（指向不存在的目录，detect 不拦、起环境时才报错）；
-#    这一步放在两个前端工程都建完之后（协调技能「创建步骤」第 5 步）。
+#    这一步放在两个前端工程都建完之后（`flow-scaffold` 步骤 6）。
 #    只做后端、或前端与解决方案根同级（旧布局）时不需要这一步。
 ```
 
@@ -76,7 +76,7 @@ Admin 模板 0.0.72 起，解决方案根自带一份 `.gitignore`（随包骨�
 
 ### 生成结果
 
-`dotnet new thirdnet-admin` 的模板产物是解决方案根下的 `.slnx`、版本标记、`docker-compose.yml`、`README.md`、`.vscode/`、`e2e/` 与 `Admin/`、`Tools/` 两个目录；`plan.md` / `changelog.md` / `spec.md` **不是模板产物**，由后续「文档先行」阶段生成（Admin 模板创建例外流程暂不生成）：
+`dotnet new thirdnet-admin` 的模板产物是解决方案根下的 `.slnx`、版本标记、`docker-compose.yml`、`README.md`、`.vscode/`、`e2e/` 与 `Admin/`、`Tools/` 两个目录；`plan.md` / `changelog.md` / `spec.md` **不是模板产物**，由后续 ② 规划（`flow-plan`）生成，建项不产出：
 
 ```
 backend/
@@ -89,7 +89,7 @@ backend/
     ├── e2e/                                   # 测试底座（Admin 模板 0.0.71 起随包下发；业务用例放 e2e/business/）
     │   └── target.json                        # 仅 0.0.71 需要写（0.0.72 起底座自动识别嵌套布局）——登记前端工程位置（归项目所有）
     ├── .vscode/                               # launch.json / settings.json / extensions.json
-    ├── plan.md                                # 非模板产物——flow-backend「文档先行」生成（Admin 创建例外暂不生成）
+    ├── plan.md                                # 非模板产物——② 规划（flow-plan）生成，建项不产出
     ├── changelog.md                           # 非模板产物——同上
     ├── spec.md                                # 非模板产物——项目级规格说明书（全局唯一），同上
     ├── Admin/
@@ -106,7 +106,7 @@ backend/
 
 ## 创建 Service 微服务项目
 
-完整指南见 `flow-scaffold` 技能。三个要点：微服务生成在 **Admin 解决方案根内**（`backend/{ProjectName}.Admin/`，与 `.slnx`、`Admin/` 同级），不要在 `backend/` 下生成；自带 4 个工程，全部加进 Admin 的解决方案；前提是 Admin 已启动过一次（框架库由 Admin 迁移，微服务只迁移自己的 schema）。
+完整步骤见 [service-creation](service-creation.md)。三个要点：微服务生成在 **Admin 解决方案根内**（`backend/{ProjectName}.Admin/`，与 `.slnx`、`Admin/` 同级），不要在 `backend/` 下生成；自带 4 个工程，全部加进 Admin 的解决方案；前提是 Admin 已启动过一次（框架库由 Admin 迁移，微服务只迁移自己的 schema）。
 
 ```bash
 # 安装最新模板（强制流程与四步作用见 [template-install](template-install.md)）
@@ -118,5 +118,5 @@ dotnet new list thirdnet-service
 # 在 Admin 解决方案根内生成
 cd backend/{ProjectName}.Admin
 dotnet new thirdnet-service -n {ServiceName}
-# 加入解决方案的命令、生成的目录树与运行方式见 flow-scaffold
+# 加入解决方案的命令、生成的目录树与运行方式见 service-creation.md
 ```

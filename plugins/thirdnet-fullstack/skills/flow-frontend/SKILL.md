@@ -93,22 +93,12 @@ URL 前缀由工程所属端决定（管理后台 `/api/manager/...`，小程序
 - [ ] TypeScript 类型检查通过；业务代码是 `.ts` / `<script setup lang="ts">`，`src/` 下无 `.js` 文件（工程根的工具配置与 `public/` 第三方静态资源除外）
 - [ ] 页面在 Mock 下可独立运行
 - [ ] 带回可测清单
-- [ ] 未修改模板内置模块的业务逻辑代码（保护清单见 `fe-admin`「核心原则」、`fe-miniapp`「核心原则」）；契约层目录（`src/api/modules/`、`src/api/interfaces/`、`src/api/types/`、`src/mock/api/`、`src/mock/data/`）里模板已有文件不改，新增业务模块的文件可以在这些目录里新建
+- [ ] 未修改模板内置模块的业务逻辑代码（保护清单见 `fe-admin`、`fe-miniapp` 的「核心原则」与「代码审查清单」）
 - [ ] 下文「通用交互约定」逐条过：接口调用与加载七条、按钮防重复点击、并发错误去重
 
 **发现不合规项时，先修正再交付，不要遗留问题。**
 
 之后：项目带测试底座（Admin 解决方案根的 `e2e/`）或 Python 套件时先交 `flow-test`，再由 `flow-review` 审查并产出 `review-report.md`——两环节的做法在对应技能里，本技能不复述。
-
-### 移动端额外检查（仅 minigram / uniapp 项目）
-
-- [ ] **工程骨架校验（硬门槛）**：模板标志齐全——`.template-version.json`（`templateIdentity` 为 `ThirdNet.Uniapp.Minigram`）、`src/api/adapter.uni.ts`、`src/bootstrap/authBootstrap.ts`、`src/tracker/tracker.ts`、`src/manifest.json`、`src/pages.json`——缺任一项说明不是由 `create-thirdnet-uniapp` 创建的工程，**停止交付，按 [project-init](references/project-init.md) 用模板重新创建**
-- [ ] 未使用 vue-router（uniapp 路由走 `pages.json` + `uni.navigateTo` / `uni.reLaunch`）
-- [ ] 使用 `uni.xxx` 替代 `window`/`document`，无直接 DOM 操作
-- [ ] H5 专有功能使用 `#ifdef H5` 条件编译
-- [ ] 新页面已在 `src/pages.json` 注册，且 `src/tracker/pageTitles.ts` 的路由→名称映射已同步
-- [ ] 颜色只用 `--tn-*` token（`styles/tokens.ts`），无硬编码色值
-- [ ] 发布构建命令不带 `:proto`（用 `build:h5` / `build:mp-weixin`）
 
 ## 用到的技能
 

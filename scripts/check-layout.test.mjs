@@ -420,16 +420,18 @@ test('技能入口 name 与目录名不一致 → FAIL 且退出码 1', (t) => {
 
 test('删掉一个被链接的参考文件 → 引用它的链接全部报 FAIL 且退出码 1', (t) => {
   const dir = copyRepo(t)
-  fs.rmSync(path.join(dir, 'plugins/thirdnet-fullstack/skills/flow-backend/references/project-creation.md'))
+  fs.rmSync(path.join(dir, 'plugins/thirdnet-fullstack/skills/flow-scaffold/references/project-creation.md'))
   const r = run(dir)
   assert.equal(r.status, 1, r.out + r.err)
   const lines = r.err.split(/\r?\n/).filter(l => l.startsWith('FAIL 技能引用:'))
-  // 跨技能的引用要报出来：相对路径有两种深度（../flow-backend/… 与 ../../flow-backend/…）
-  // 条数 = 当前全仓指向 project-creation.md 的链接数（tool-mcp/SKILL.md 1 条 + framework-guide/references/service-template.md 1 条）；增删链接时同步改这里
-  assert.equal(lines.length, 2, r.err)
+  // 同技能内的引用与跨技能的引用（../… 与 ../../… 两种深度）都要报出来
+  // 条数 = 当前全仓指向 project-creation.md 的链接数（flow-scaffold/SKILL.md 1 条 + flow-scaffold/references/project-init.md 1 条 + tool-mcp/SKILL.md 1 条 + framework-guide/references/service-template.md 1 条）；增删链接时同步改这里
+  assert.equal(lines.length, 4, r.err)
   assert.ok(lines.every(l => /的链接（[^）]*project-creation\.md）目标不存在$/.test(l)), r.err)
-  assert.ok(lines.some(l => l.includes('tool-mcp/SKILL.md 的链接（../flow-backend/references/project-creation.md）')), r.err)
-  assert.ok(lines.some(l => l.includes('framework-guide/references/service-template.md 的链接（../../flow-backend/references/project-creation.md）')), r.err)
+  assert.ok(lines.some(l => l.includes('flow-scaffold/SKILL.md 的链接（references/project-creation.md）')), r.err)
+  assert.ok(lines.some(l => l.includes('flow-scaffold/references/project-init.md 的链接（project-creation.md）')), r.err)
+  assert.ok(lines.some(l => l.includes('tool-mcp/SKILL.md 的链接（../flow-scaffold/references/project-creation.md）')), r.err)
+  assert.ok(lines.some(l => l.includes('framework-guide/references/service-template.md 的链接（../../flow-scaffold/references/project-creation.md）')), r.err)
   assert.equal(r.out.includes('OK   自有技能入口与引用'), false)
 })
 
@@ -534,10 +536,10 @@ test('过期说法：往技能文档写回 request.delete( / isMockEnabled / 不
   assert.equal(r.out.includes('OK   过期说法'), false)
 
   const dir2 = copyRepo(t)
-  fs.appendFileSync(path.join(dir2, 'plugins/thirdnet-fullstack/skills/flow-frontend/references/page-spec-template.md'), '\n- **条件渲染**：使用 `v-if="isMockEnabled"`，演示模式显示\n')
+  fs.appendFileSync(path.join(dir2, 'plugins/thirdnet-fullstack/skills/flow-plan/references/page-spec-template.md'), '\n- **条件渲染**：使用 `v-if="isMockEnabled"`，演示模式显示\n')
   r = run(dir2)
   assert.equal(r.status, 1, r.out + r.err)
-  assert.match(r.err, /FAIL 过期说法: plugins\/thirdnet-fullstack\/skills\/flow-frontend\/references\/page-spec-template\.md:\d+ Admin 模板的 Mock 开关是/)
+  assert.match(r.err, /FAIL 过期说法: plugins\/thirdnet-fullstack\/skills\/flow-plan\/references\/page-spec-template\.md:\d+ Admin 模板的 Mock 开关是/)
 
   const dir3 = copyRepo(t)
   fs.appendFileSync(path.join(dir3, 'plugins/thirdnet-fullstack/skills/flow-test/references/verification.md'), '\nThirdNet 模板生成的项目自带 e2e/ 时走 TS 通道。\n')

@@ -75,7 +75,7 @@ builder.HasIndex(x => new { x.status, x.created_time });
 
 ### 插件现状
 
-`project-spec-template.md` 仅列「避免 N+1 查询」勾选项，无 EF Core 专属指引。
+`flow-plan` 的 `backend-spec-template.md` 仅列「避免 N+1 查询」勾选项，无 EF Core 专属指引。
 
 ### 模式
 

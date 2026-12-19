@@ -1,145 +1,129 @@
 ---
 name: flow-scaffold
 description: >
-  ThirdNet Service 微服务创建指南：在 Admin 解决方案根内用 dotnet new thirdnet-service 创建微服务
-  （自带 Common/Cache 副本，共 4 个工程），并做生成后校验。
-  当用户提到"new service"、"微服务"、"thirdnet-service"、"创建微服务"、"新建服务"时，必须使用此技能。
-  Service 工程自带的 ServiceDbContext、Startup.cs、appsettings 等结构与配置在 framework-guide 手册的 service-template.md；
-  Admin 主工程的创建走 `flow-backend`，前后端一起建项走 `thirdnet-fullstack`。
-  仅适用于 ThirdNet 模板生成的 Admin 解决方案（解决方案根有 .template-version.json）。
+  环节 1·建项。用模板把项目骨架建起来：后端 dotnet new thirdnet-admin、管理后台前端、小程序（可选）、
+  微服务（可选），默认装配 Postgres MCP，写项目根 README，并做建后验证。
+  新建项目（全栈 / 仅后端 / 仅管理后台 / 仅小程序）或给已有解决方案加微服务时用；
+  只管建项，规划在 flow-plan，各工程的结构说明在 framework-guide，已有工程跟模板新版走 tool-upgrade。
 license: MIT
 metadata:
   version: "1.0.0"
   author: thirdnet
 ---
 
-# ThirdNet Service 微服务模板开发
+# 建项（环节 1）
 
-## 概述
+本技能管建项环节：把一个空目录变成能跑起来的项目骨架。各端模板都已内置完整功能，所以**建项不走需求澄清**——只确认必要参数。接到的事该不该进本环节，先看 `thirdnet-fullstack`「任务路由」。本技能只规定「在哪个目录跑、按什么顺序、怎么验证」，每一步的完整命令在对应的参考文件里。
 
-Service 模板用于创建独立微服务：它与 Admin 项目共享认证、权限体系与本地环境，但拥有独立的业务数据库。微服务生成在 **Admin 解决方案根内**（与 `Admin/` 同级），并自带一份 Common / Cache 副本——目录名带服务名（`Tools/{ServiceName}.Common`、`Tools/{ServiceName}.Cache`），命名空间仍是 `{ProjectName}.Common.*`、`{ProjectName}.Cache.*`。API 工程引用的是这份副本，不是 Admin 工程的 Common / Cache。
+## 何时进入
 
-> 创建/维护微服务时，可复用的框架与模板类清单见 `framework-guide` 手册的 [backend-framework.md](../framework-guide/references/backend-framework.md) 与 [admin-template.md](../framework-guide/references/admin-template.md)。
+- **新建项目**：全栈、仅后端、仅管理后台前端、仅小程序——按用户要的端取子集，步骤里标「按需」的跳过即可。
+- **给已有解决方案加 Service 微服务**：只走步骤 5。
+- **不进本环节**：已有工程跟模板新版走 `tool-upgrade`；在已有工程里加业务模块进 ② 规划（`flow-plan`）。
 
-```
-Admin 解决方案根（backend/{ProjectName}.Admin/）
-├── Admin/
-│   ├── {ProjectName}.Admin.APIService
-│   └── {ProjectName}.Admin.Database
-├── Tools/
-│   ├── {ProjectName}.Common/              ← Admin 的
-│   ├── {ProjectName}.Cache/               ← Admin 的
-│   ├── {ServiceName}.Common/              ← Service 自带的副本（API 工程引用它）
-│   └── {ServiceName}.Cache/               ← Service 自带的副本
-└── {ServiceName}/
-    ├── {ServiceName}.API                  ← 独立的 Controllers / Services
-    └── {ServiceName}.Database             ← ServiceDbContext（独立 schema）
-```
+工作区根目录已有零散的前端文件（`package.json`、`vite.config.ts`、`src/` 直接出现在根目录），或要改现有代码却找不到工程位置时，先用 `AskUserQuestion` 确认：整合进下面的目标布局，还是在当前位置继续——没确认前不套用本布局。
 
-## 创建微服务
+## 前置条件
 
-### 前提条件
+- **内部源地址**：NuGet / npm 的内外网地址以 `framework-guide` 手册的 [registries.md](../framework-guide/references/registries.md) 为唯一出处（一次性配置、外网 npm 端口与内网不同都在那里）。
+- **模板每次必须取最新**（后端）：清 http-cache → 卸载 → `--force` 安装 → `list` 核对，四步作用与各模板的包名 / 短名见 [template-install](references/template-install.md)。`--force` 只为避免「模板已注册」报错，取最新真正靠清 http-cache。
+- **各端的工具前提**（Node 版本、Docker、微信开发者工具）写在对应安装参考文件的开头，建哪一端就看哪一份。
 
-- 已按强制流程装好最新的 `ThirdNet.Service.Template`（清 http-cache → 卸载 → `--force` 安装 → `list` 核对）。
-- Admin 项目已创建，并且**启动过一次**：框架库（`admin` schema）由 Admin 迁移，微服务只迁移自己的 schema。
-- 微服务生成在 **Admin 解决方案根内**（`backend/{ProjectName}.Admin/`，`{ProjectName}.slnx` 所在目录，与 `Admin/` 同级）。模板按「与 Admin 同根」设计——不要在 `backend/` 或别的目录下生成，也不要另建独立的解决方案。
+## 步骤
 
-### 创建命令
+**0. 一次确认参数**：用一次 `AskUserQuestion` 问完要建的端与下表参数，都有默认值。
 
-```bash
-# 安装最新模板（强制流程与四步作用见 ../flow-backend/references/template-install.md）
-dotnet nuget locals http-cache clear
-dotnet new uninstall ThirdNet.Service.Template 2>/dev/null || true
-dotnet new install ThirdNet.Service.Template --force
-dotnet new list thirdnet-service
+| 要建什么 | 确认什么 |
+|---|---|
+| 后端 | 项目名 `{ProjectName}`——命名空间前缀，传裸名（如 `MyCompany`） |
+| 管理后台前端 | 品牌参数 `--brand` / `--initial` / `--abbr`（默认 `ThirdNet` / `T` / `TN`）；后端地址 `--api-target`（默认 `http://localhost:5000`） |
+| 小程序（按需） | `--brand`（应用名）、`--api-target` |
+| 微服务（按需） | 服务名 `{ServiceName}`；仅当 `-n` 推导不出 Admin 前缀时才需要 `--AdminName` |
 
-# 创建微服务（cwd = Admin 解决方案根）
-cd backend/{ProjectName}.Admin
-dotnet new thirdnet-service -n {ServiceName}
+**1. 建顶层目录**：在工作区根目录创建 `backend/` 与 `frontend/` 两个文件夹。两个前端工程都由模板命令以项目名 `web` / `minigram` 在 `frontend/` 内创建——**不要预建 `frontend/web` 这类空的项目目录**（目标目录已存在时命令会直接报错）。
 
-# --AdminName 可选：指定所引用 Admin 项目的公司前缀（裸 {ProjectName}）。
-# 缺省时自动从 -n 推导（取第一个 "." 之前的部分，如 -n MyCompany.OrderService → MyCompany）。
-# 仅当 -n 无法正确推导出 Admin 前缀时才需显式传入：
-dotnet new thirdnet-service -n {ServiceName} --AdminName {ProjectName}
+**2. 后端**（建了后端才做）: 完整 8 步命令、配置口径、忽略规则与生成产物结构树见 [project-creation](references/project-creation.md)（用 Read 打开）。要点：
 
-# 框架库版本以模板 `Directory.Build.props` 为准，通常无需指定
-```
+- 在 `backend/` 目录内执行 `dotnet new thirdnet-admin -n {ProjectName} -o {ProjectName}.Admin`：`-n` 传裸 `{ProjectName}` 作为命名空间前缀，`-o` 保留 `.Admin` 文件夹名，产出 `backend/{ProjectName}.Admin/`。
+- 模板自带解决方案 `{ProjectName}.slnx`（Admin / Tools 两个文件夹共 4 个工程）、本地环境 `docker-compose.yml` 与可直接使用的开发配置——**不要手动建解决方案、不要再执行 `dotnet new sln`、不要让用户手填连接串、不要手动跑迁移**；在解决方案根 `docker compose up -d` 之后直接 `dotnet run`，首次启动自动迁移、对账、播种。
+- 本地开发不用改 `appsettings.json`；生产部署才用真实值覆盖（占位串没替换时启动会被拒绝）。
+- 记下 `dotnet new list thirdnet-admin` 显示的模板版本，步骤 6 按它分支。
 
-### 解决方案文件管理
+**3. 管理后台前端**（建了后端就默认建；仅后端时跳过）: 命令、品牌参数、依赖与启动、安装后验证清单、安装类常见问题见 [web-creation](references/web-creation.md)。落点约束：在 `frontend/` 目录内执行，项目名固定传 `web`（落地 `frontend/web/`）；`create-thirdnet-admin` 的项目名即目录名，没有 `--out-dir` 参数，只能用 cwd 控制落点——仅当用户明确要求独立目录时才传自定义项目名。
 
-创建微服务后，把它带出来的 4 个工程加进 Admin 的解决方案。解决方案文件是 `{ProjectName}.slnx`（模板自带），命令在 Admin 解决方案根执行：
+**4. 小程序**（按需）: 见 [minigram-creation](references/minigram-creation.md)。同样在 `frontend/` 内、项目名传 `minigram`；应用名不能含引号、反斜杠或控制字符；appkey / Key 不走命令行，连真实后端的凭据写法也在该文件里。
 
-```bash
-dotnet sln {ProjectName}.slnx add \
-  {ServiceName}/{ServiceName}.API/{ServiceName}.API.csproj \
-  {ServiceName}/{ServiceName}.Database/{ServiceName}.Database.csproj \
-  Tools/{ServiceName}.Common/{ServiceName}.Common.csproj \
-  Tools/{ServiceName}.Cache/{ServiceName}.Cache.csproj
-```
+**5. 微服务**（按需，给已有解决方案加）: 见 [service-creation](references/service-creation.md)。微服务生成在 **Admin 解决方案根内**（`backend/{ProjectName}.Admin/`，与 `Admin/` 同级，不要在 `backend/` 下生成，也不要另建解决方案），前提是 Admin 已启动过一次；自带 4 个工程，全部加进 Admin 的解决方案。微服务工程自带的 `ServiceDbContext`、`Startup.cs`、appsettings 等结构与配置在 `framework-guide` 手册的 [service-template.md](../framework-guide/references/service-template.md)。
 
-不用传 `-s`：`dotnet sln add` 会把 API 与 Database 归进解决方案文件夹 `/{ServiceName}/`，两个 Tools 副本归进 `/Tools/`。加完 `dotnet sln {ProjectName}.slnx list` 应看到 8 个工程（Admin 的 4 个加微服务的 4 个）。
+**6. 测试底座接线**（按第 2 步记下的模板版本分支；放在两个前端工程都建完之后）:
 
-### 生成的项目结构
+- **Admin 模板 0.0.72 起自动识别嵌套布局，跳过这一步**——底座在解决方案根下两层内扫不到前端时，回退到上两级的 `frontend/web`、`frontend/minigram`（目录存在且 `package.json` 声明了 `element-plus` / `@dcloudio/uni-app` 才采用），不需要写 `target.json`。本技能建的布局正中这条回退。
+- **仅 Admin 模板 0.0.71 及更早**：在 `backend/{ProjectName}.Admin/e2e/` 下用 Write 工具新建 `target.json`（模板不带这个文件，归项目所有、升级不覆盖）登记前端工程位置——`{ "webDir": "../../frontend/web" }`；建了小程序且 `frontend/minigram/` 真实存在时再加 `"minigramDir": "../../frontend/minigram"`（指向不存在的目录，detect 不拦、起环境时才报错）。不写的话旧底座找不到前端工程、起不了测试环境。
+- 「带测试底座」指 Admin 解决方案根（`backend/{ProjectName}.Admin/`，`.slnx` 所在目录）下有 `e2e/`（Admin 模板 0.0.71 起随包下发），不在项目根。插件里只有这里写全，别处一律一行指向。
 
-Service 模板 0.0.62 实际生成的结果（`dotnet new thirdnet-service -n {ServiceName}`，cwd 为 Admin 解决方案根）：
+**7. Postgres MCP**（建了后端时默认装配，可跳过）: 后端跑起来后用 Skill 工具加载 `tool-mcp`——它读取随包开发配置里的连接串，让你确认暴露框架库（`DefaultConnectionString`）还是业务库（`ConnectionString`）。`.mcp.json` 写到**项目根**（用户打开 IDE 的那一层，不是解决方案根），并加入版本库根的 `.gitignore`。用户说不需要就跳过，之后随时用 `tool-mcp` 补装。
+
+**8. 项目根 README**: 在项目根创建 `README.md`，记录三端协调说明与目录布局（指向 `backend/` 与 `frontend/{web,minigram}/`）。
+
+**9. 验证**: 逐端过安装后验证清单（在对应参考文件里）。硬门槛：
+
+- 后端：`GET http://localhost:5000/health/ready` 返回 200（后端是纯 API，根地址 404 属正常）；`dotnet sln {ProjectName}.slnx list` 看到 4 个工程。种子账号 admin / admin@2026，首次登录强制改密。
+- 管理后台前端：`npm run dev` 后访问 `http://localhost:3000` 登录页正常；Mock 模式（`VITE_MOCK_ENABLED=true`）可无后端独立运行。
+- 小程序：`npm run dev:h5` 可用 Mock 登录；`npm run type-check` 0 错误。
+- 微服务：在 Admin 解决方案根 `dotnet build` 通过，`dotnet sln {ProjectName}.slnx list` 有 8 个工程。
+
+模板内置了哪些功能见 `framework-guide` 手册的 [admin-template.md](../framework-guide/references/admin-template.md)「内置模块对照」——建完项要先看一遍，已有功能不重复做。建完项要新增**业务模块**，进 ② 规划。
+
+## 目标目录布局
+
+全栈项目统一在工作区根目录采用**嵌套布局**，各端命令必须落在对应目录内：
 
 ```
-backend/{ProjectName}.Admin/                    # Admin 解决方案根（共享根）
-├── {ProjectName}.slnx                          # 加入微服务后共 8 个工程
-├── .template-version.json                      # Admin 的版本标记
-├── docker-compose.yml                          # 两个服务共用的本地环境（微服务不自带 compose）
-├── plan.md / changelog.md / spec.md            # 非模板产物，由「文档先行」生成
-├── Admin/
-│   ├── {ProjectName}.Admin.APIService/
-│   └── {ProjectName}.Admin.Database/
-├── Tools/
-│   ├── {ProjectName}.Common/                   # Admin 的
-│   ├── {ProjectName}.Cache/                    # Admin 的
-│   ├── {ServiceName}.Common/                   # 微服务自带的副本，命名空间仍是 {ProjectName}.Common.*
-│   └── {ServiceName}.Cache/                    # 微服务自带的副本，命名空间仍是 {ProjectName}.Cache.*
-└── {ServiceName}/                              # 微服务实例根（dotnet new 生成）
-    ├── .template-version.json                  # 微服务自己的版本标记
-    ├── .vscode/
-    ├── README.md                               # 模板自带的启动说明
-    ├── {ServiceName}.API/                      # API 宿主
-    │   ├── Controllers/Manager/HealthManagerController.cs
-    │   ├── DTOs/Shared/HealthStatusMap.cs
-    │   ├── Data/ServiceMenuSync.cs
-    │   ├── MigrateHelper.cs
-    │   ├── Program.cs / Startup.cs
-    │   ├── appsettings.json                    # 入库；说明性占位串
-    │   └── appsettings.Development.json        # 随包的开发配置；不入库
-    └── {ServiceName}.Database/                 # 数据层
-        ├── DbContext/ServiceDbContext.cs
-        └── EntityConfigurations/               # 生成时没有，首次构建由模板补建；实体放 Models/，按需创建
+{项目根}/
+├── README.md                 # 项目总览 + 三端协调说明
+├── .mcp.json                 # Postgres MCP（建了后端时默认装配；含真实账密，不入库）
+├── backend/                  # .NET Admin 后端（dotnet new thirdnet-admin）
+│   └── {ProjectName}.Admin/  # Admin 解决方案根（.slnx 所在目录）：模板产物有 {ProjectName}.slnx、docker-compose.yml、e2e/（Admin 模板 ≥ 0.0.71 起带）、Admin/、Tools/ 等；plan.md/changelog.md/spec.md 由 ② 规划生成，建项不产出
+│       └── {ServiceName}/    # 微服务（按需，生成在解决方案根内）
+└── frontend/
+    ├── web/                  # 管理后台前端（create-thirdnet-admin，项目名传 web）
+    └── minigram/             # 用户端小程序（uni-app，create-thirdnet-uniapp，按需创建）
 ```
 
-> 上树仅 seed 了 `Controllers/Manager/`（健康检查占位）。`Controllers/`、`DTOs/` 的**官方命名端子目录**（`Manager/`、`App/`、`Cockpit/`、`Third/`、`Shared/`；脚手架仅 seed Manager 占位，其余按需创建，其他端可扩展）由 be-api「端类型分层组织」规定，**按需创建**；Service 不按端分目录、按业务域归档（同见该节）——不要把此处仅含 Manager 的脚手架误读为完整布局。
+> ⚠️ 各端脚手架都在 cwd 下创建命名文件夹，因此 **cwd 必须精确**——否则会产生扁平布局（如 `admin-frontend/` 直接出现在根目录）。
 
-## 生成后校验
+只做后端、没有同级 `frontend/` 时，解决方案根就是「项目根」：`.mcp.json`、版本库根的忽略规则都放这一层。
 
-```bash
-# 在 Admin 解决方案根执行，编译整个解决方案
-dotnet build
-```
+## 产出文档
 
-编译通过、`dotnet sln {ProjectName}.slnx list` 有 8 个工程，创建就完成了。
+| 产出 | 位置 |
+|---|---|
+| 项目骨架 | 目标目录布局（见上） |
+| `README.md` | 项目根：三端协调说明与目录布局 |
+| `.mcp.json`（可选） | 项目根；被版本库根的 `.gitignore` 忽略 |
+| changelog 三件套（前端） | 模板自带（Web 在 `public/`、小程序在 `src/static/`）；仅在缺失或损坏时按 [markdown-viewer](references/markdown-viewer.md) 与 [marked-js-setup](references/marked-js-setup.md) 重新生成 |
 
-> 旧模板的两处缺陷已不存在，不要再做手工修补。2026-11-28 复核时，Service 模板的 API 工程把 Tools 引用写死成 `..\..\Tools\{ProjectName}.*`，并残留 bare `ThirdNetVibe.` 命名空间字面量，需要改 ProjectReference 路径、替换残留字面量。2026-12-14 用已发布的 Service 模板 0.0.62 实际生成核对：API 工程引用的是 `..\..\Tools\{ServiceName}.Cache` 与 `..\..\Tools\{ServiceName}.Common`，在标准布局下路径正确；生成文件里没有 bare `ThirdNetVibe.`。`dotnet new list thirdnet-service` 显示的版本更低时，先按强制流程升级模板再判断。
+`plan.md`、两侧 `spec.md` 与页面 `specs/` 不在本环节产出，归 ② 规划（模板自带的前端 `spec.md` / `specs/` 在其基础上增补）。
 
-## 模板升级
+## 完成判据
 
-模板升级（`thirdnet-migrate`）的完整流程见 `tool-upgrade` 技能（单一事实来源）。
+- [ ] 建了后端：`/health/ready` 返回 200；`dotnet sln {ProjectName}.slnx list` 看到 4 个工程（加微服务后 8 个）
+- [ ] 建了管理后台前端：[web-creation](references/web-creation.md) 的安装后验证清单通过
+- [ ] 建了小程序：[minigram-creation](references/minigram-creation.md) 的安装后验证清单通过
+- [ ] 建了微服务：[service-creation](references/service-creation.md) 的生成后校验通过
+- [ ] 模板版本 ≥ 0.0.72 时没有多写 `e2e/target.json`；0.0.71 及更早时已登记前端工程位置
+- [ ] `.mcp.json` 已装配或用户明确说不需要；版本库根的忽略规则盖住了 `.mcp.json` 与 `appsettings.Development.json`
+- [ ] 项目根 `README.md` 已写
 
-## Service 模板的结构与配置
+**发现不合规项时，先修正再交付，不要遗留问题。**
 
-`ServiceDbContext`、`Startup.cs` 配置、框架管道与中间件顺序、Redis 与 appsettings 配置、`Program.cs` 启动流程、微服务里加业务模块与迁移命令、连接字符串——都收在 `framework-guide` 手册的 [service-template.md](../framework-guide/references/service-template.md)，这里不重复。改微服务的 `Program.cs` / `Startup.cs` / `appsettings*.json` 之前先读它。
+## 用到的技能
 
-## 相关技能
+- `tool-mcp`：Postgres MCP 装配（步骤 7）。
+- `framework-guide`：源地址（registries.md）、各模板的包名与结构（admin-template / web-template / minigram-template / service-template）。
+- `fe-admin`、`fe-miniapp`：建项**不需要加载**——安装步骤与验证清单已在本技能的参考文件里；建完项要做页面时再加载。
+- 环节技能：上游 `thirdnet-fullstack`（任务路由）；下游 `flow-plan`。
 
-- **framework-guide**：Service 模板的结构与配置（[service-template.md](../framework-guide/references/service-template.md)）、可复用的框架与模板类清单（[backend-framework.md](../framework-guide/references/backend-framework.md)、[admin-template.md](../framework-guide/references/admin-template.md)）
-- **flow-backend**：后端开发入口与文档驱动流程（→ 见该技能）
-- **be-data**: 数据库实体开发
-- **be-api**: API 接口开发
-- **be-cache**: 缓存集成
-- **be-auth**: 认证与授权系统（共享 Admin 认证体系、`[PermissionAuthorize]` 权限字符串）
+## 下一步
+
+→ `flow-plan`：模板内置功能不够用、要新增业务模块时，在那里做需求澄清、写 spec 与任务清单。模板创建的项目首次进入功能开发时 `plan.md` / 后端 `changelog.md` 还没有，由 ② 规划补建（文档位置与规则见 [shared-rules](../thirdnet-fullstack/references/shared-rules.md)）。

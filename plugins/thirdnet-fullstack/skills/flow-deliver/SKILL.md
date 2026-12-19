@@ -197,8 +197,8 @@ metadata:
 | 技能                                                          | 关系                                                                                                             |
 | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `thirdnet-fullstack:flow-review` | 同级交付技能：功能完成后做全栈审查，产出审查报告；本技能产出项目文档（用 Skill 工具加载） |
-| `thirdnet-fullstack:flow-backend` | 其`references/project-spec-template.md` 是系统设计文档的数据/接口表结构参考来源 |
-| `thirdnet-fullstack:flow-frontend` | 其`references/page-spec-template.md` 是用户手册功能点梳理的参考 |
+| `thirdnet-fullstack:flow-plan` | 其 `references/backend-spec-template.md` 是系统设计文档的数据 / 接口表结构参考来源 |
+| `thirdnet-fullstack:flow-plan` | 其 `references/page-spec-template.md` 是用户手册功能点梳理的参考 |
 | `thirdnet-fullstack:tool-md-to-word` | Step 5 Word 转换执行者（用 Skill 工具加载） |
 | Playwright MCP（`playwright@claude-plugins-official` 插件） | 用户手册 Step 3.5 截图执行者：`browser_navigate` / `browser_snapshot` / `browser_take_screenshot` 逐页截图 |
 | `thirdnet-fullstack:tool-mcp` | 数据库表结构文档 Step 3.7 的前置：装配 `@bytebase/dbhub` Postgres MCP，让本技能经 `execute_sql` / `search_objects` 直查实时库 |
