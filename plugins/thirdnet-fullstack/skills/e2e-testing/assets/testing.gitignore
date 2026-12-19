@@ -1,6 +1,0 @@
-# e2e-testing：Python 套件的运行产物与本地环境不进版本库；报告（reports/）入库
-.e2e-runtime/
-artifacts/
-__pycache__/
-.venv/
-run_state.json

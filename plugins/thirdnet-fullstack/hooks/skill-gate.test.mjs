@@ -134,68 +134,68 @@ test('内容非空但无任何可识别行：同样 fail-open 且不写缓存', 
 test('能识别 Skill 调用（裸名与前缀名）', (t) => {
   const file = tempTranscript(t, JSON.stringify({ type: 'assistant', message: { content: [
     { type: 'tool_use', name: 'Skill', input: { skill: 'vue-best-practices:vue-best-practices' } },
-    { type: 'tool_use', name: 'Skill', input: { skill: 'api-typescript-spec' } },
+    { type: 'tool_use', name: 'Skill', input: { skill: 'fe-api' } },
   ] } }) + '\n')
   const called = collectSkillCalls(file)
   assert.ok(called.has('vue-best-practices:vue-best-practices'))
-  assert.ok(called.has('api-typescript-spec'))
+  assert.ok(called.has('fe-api'))
 })
 
 // ---- 增量缓存规则（钉住 skill-gate.mjs 头注释里声明的行为）----
 
 test('增量缓存：末行撕裂时不纳入解析、不推进偏移，补全后下次读到', (t) => {
   const head = userLine() + skillCall('vue-best-practices:vue-best-practices')
-  const full = skillCall('api-typescript-spec', 'toolu_torn')
+  const full = skillCall('fe-api', 'toolu_torn')
   const torn = full.slice(0, 20) // 半行：不含 "Skill" 子串，正则兜底也不会命中
   assert.equal(torn.includes('Skill'), false)
   const file = tempTranscript(t, head + torn)
   let called = collectSkillCalls(file)
   assert.ok(called.has('vue-best-practices:vue-best-practices'))
-  assert.equal(called.has('api-typescript-spec'), false)
+  assert.equal(called.has('fe-api'), false)
   assert.equal(JSON.parse(fs.readFileSync(cacheFile(file), 'utf8')).size, bytes(head))
 
   fs.appendFileSync(file, full.slice(20))
   called = collectSkillCalls(file)
-  assert.ok(called.has('api-typescript-spec'))
+  assert.ok(called.has('fe-api'))
   assert.equal(JSON.parse(fs.readFileSync(cacheFile(file), 'utf8')).size, fs.statSync(file).size)
 })
 
 test('增量缓存：transcript 变小时回退全量解析，不残留旧集合', (t) => {
-  const long = userLine('旧会话的第一条消息，占一些长度') + skillCall('net-api-developer') + userLine('再来一行让文件更长一些') + skillCall('net-efcore-developer')
-  const short = userLine('新') + skillCall('net-auth')
+  const long = userLine('旧会话的第一条消息，占一些长度') + skillCall('be-api') + userLine('再来一行让文件更长一些') + skillCall('be-data')
+  const short = userLine('新') + skillCall('be-auth')
   assert.ok(bytes(short) < bytes(long))
   const file = tempTranscript(t, long)
-  assert.ok(collectSkillCalls(file).has('net-api-developer'))
+  assert.ok(collectSkillCalls(file).has('be-api'))
 
   fs.writeFileSync(file, short)
   const called = collectSkillCalls(file)
-  assert.equal(called.has('net-api-developer'), false)
-  assert.equal(called.has('net-efcore-developer'), false)
-  assert.ok(called.has('net-auth'))
+  assert.equal(called.has('be-api'), false)
+  assert.equal(called.has('be-data'), false)
+  assert.ok(called.has('be-auth'))
   assert.equal(JSON.parse(fs.readFileSync(cacheFile(file), 'utf8')).size, bytes(short))
 })
 
 test('增量缓存：已有缓存时追加无法识别的内容，沿用缓存集合而不 fail-open', (t) => {
-  const body = userLine() + skillCall('net-cache-use')
+  const body = userLine() + skillCall('be-cache')
   const file = tempTranscript(t, body)
   collectSkillCalls(file)
   fs.appendFileSync(file, 'garbage that is not json\n{"type":"user","mess') // 一行垃圾 + 一段撕裂残片
 
   const called = collectSkillCalls(file)
   assert.ok(called instanceof Set)
-  assert.ok(called.has('net-cache-use'))
+  assert.ok(called.has('be-cache'))
   assert.equal(JSON.parse(fs.readFileSync(cacheFile(file), 'utf8')).size, bytes(body + 'garbage that is not json\n'))
 })
 
 test('增量缓存：单行完整 JSON 且无结尾换行时可识别', (t) => {
-  const file = tempTranscript(t, skillCall('net-enum-dict').trimEnd())
+  const file = tempTranscript(t, skillCall('be-dict').trimEnd())
   let called = collectSkillCalls(file)
-  assert.ok(called && called.has('net-enum-dict'))
+  assert.ok(called && called.has('be-dict'))
   assert.equal(JSON.parse(fs.readFileSync(cacheFile(file), 'utf8')).size, fs.statSync(file).size)
 
-  fs.appendFileSync(file, '\n' + skillCall('net-auth'))
+  fs.appendFileSync(file, '\n' + skillCall('be-auth'))
   called = collectSkillCalls(file)
-  assert.ok(called.has('net-enum-dict') && called.has('net-auth'))
+  assert.ok(called.has('be-dict') && called.has('be-auth'))
 })
 
 test('反斜杠与正斜杠路径得到相同的路由', () => {
@@ -211,35 +211,35 @@ const ADMIN_API = 'src/Admin/ThirdNetVibe.Admin.APIService/'
 
 test('后端路由：模板真实文件——原先不命中任何关键字（可零技能写入）的落点各有必需技能', () => {
   // 每条新增关键字一个正例
-  assert.deepEqual(be('Library/ThirdNet.Vibe.WebAPI/Filters/CustomExceptionFilter.cs'), ['net-api-developer']) // filters/
-  assert.deepEqual(be(ADMIN_API + 'Hosting/DisplayTimeZoneValidator.cs'), ['net-api-developer']) // hosting/
-  assert.deepEqual(be(ADMIN_API + 'Filters/AppAuthGateAttribute.cs'), ['net-api-developer', 'net-auth']) // appauthgate
-  assert.deepEqual(be(ADMIN_API + 'Filters/AppUserActiveAttribute.cs'), ['net-api-developer', 'net-auth']) // appuseractive
-  assert.deepEqual(be(ADMIN_API + 'Filters/ManagerUserTypeGuardAttribute.cs'), ['net-api-developer', 'net-auth']) // usertypeguard
-  assert.deepEqual(be(ADMIN_API + 'Data/MenuSync.cs'), ['net-auth']) // menusync
-  assert.deepEqual(be('src/Service/ThirdNetVibe.Service.API/Data/ServiceMenuSync.cs'), ['net-auth'])
-  assert.deepEqual(be('Template/ThirdNet.Service.Template/src/ThirdNetVibe.Service.API/Data/ServiceMenuSync.cs'), ['net-auth'])
-  assert.deepEqual(be(ADMIN_API + 'MigrateHelper.cs'), ['net-efcore-developer']) // migratehelper
-  assert.deepEqual(be('src/Service/ThirdNetVibe.Service.API/MigrateHelper.cs'), ['net-efcore-developer'])
-  assert.deepEqual(be('src/Admin/ThirdNetVibe.Admin.Database/SeedData.cs'), ['net-efcore-developer']) // seeddata
-  assert.deepEqual(be(ADMIN_API + 'Data/ConfigSync.cs'), ['net-efcore-developer']) // configsync
-  assert.deepEqual(be(ADMIN_API + 'Data/DeptNameUniquenessGuard.cs'), ['net-efcore-developer']) // deptnameuniquenessguard
-  assert.deepEqual(be(ADMIN_API + 'Data/SystemEnumDictSync.cs'), ['net-enum-dict']) // systemenumdict（原 systemdict 关键字覆盖不到）
+  assert.deepEqual(be('Library/ThirdNet.Vibe.WebAPI/Filters/CustomExceptionFilter.cs'), ['be-api']) // filters/
+  assert.deepEqual(be(ADMIN_API + 'Hosting/DisplayTimeZoneValidator.cs'), ['be-api']) // hosting/
+  assert.deepEqual(be(ADMIN_API + 'Filters/AppAuthGateAttribute.cs'), ['be-api', 'be-auth']) // appauthgate
+  assert.deepEqual(be(ADMIN_API + 'Filters/AppUserActiveAttribute.cs'), ['be-api', 'be-auth']) // appuseractive
+  assert.deepEqual(be(ADMIN_API + 'Filters/ManagerUserTypeGuardAttribute.cs'), ['be-api', 'be-auth']) // usertypeguard
+  assert.deepEqual(be(ADMIN_API + 'Data/MenuSync.cs'), ['be-auth']) // menusync
+  assert.deepEqual(be('src/Service/ThirdNetVibe.Service.API/Data/ServiceMenuSync.cs'), ['be-auth'])
+  assert.deepEqual(be('Template/ThirdNet.Service.Template/src/ThirdNetVibe.Service.API/Data/ServiceMenuSync.cs'), ['be-auth'])
+  assert.deepEqual(be(ADMIN_API + 'MigrateHelper.cs'), ['be-data']) // migratehelper
+  assert.deepEqual(be('src/Service/ThirdNetVibe.Service.API/MigrateHelper.cs'), ['be-data'])
+  assert.deepEqual(be('src/Admin/ThirdNetVibe.Admin.Database/SeedData.cs'), ['be-data']) // seeddata
+  assert.deepEqual(be(ADMIN_API + 'Data/ConfigSync.cs'), ['be-data']) // configsync
+  assert.deepEqual(be(ADMIN_API + 'Data/DeptNameUniquenessGuard.cs'), ['be-data']) // deptnameuniquenessguard
+  assert.deepEqual(be(ADMIN_API + 'Data/SystemEnumDictSync.cs'), ['be-dict']) // systemenumdict（原 systemdict 关键字覆盖不到）
   // 反斜杠路径与正斜杠路径同路由
-  assert.deepEqual(requiredBackendSkills('E:\\x\\backend\\src\\Admin\\ThirdNetVibe.Admin.APIService\\Data\\MenuSync.cs'), ['net-auth'])
+  assert.deepEqual(requiredBackendSkills('E:\\x\\backend\\src\\Admin\\ThirdNetVibe.Admin.APIService\\Data\\MenuSync.cs'), ['be-auth'])
 })
 
 test('后端路由：新增关键字不改变既有路由（控制器 / DTO / Service / 迁移 / DbContext / Program.cs / 枚举字典 / 缓存）', () => {
-  assert.deepEqual(be(ADMIN_API + 'Controllers/Manager/MenuManagerController.cs'), ['net-api-developer'])
-  assert.deepEqual(be(ADMIN_API + 'Controllers/App/AppAuthController.cs'), ['net-api-developer']) // appauthgate 不误伤 AppAuth* 控制器
-  assert.deepEqual(be(ADMIN_API + 'DTOs/Manager/AppAuth/AppQueryManagerMap.cs'), ['net-api-developer', 'net-auth'])
-  assert.deepEqual(be(ADMIN_API + 'Services/AppAuth/AppAuthService.cs'), ['net-api-developer', 'net-auth'])
-  assert.deepEqual(be(ADMIN_API + 'Startup.cs'), ['net-api-developer'])
-  assert.deepEqual(be('src/Admin/ThirdNetVibe.Admin.Database/Migrations/Admin/20261120054059_AddAppAuthTables.cs'), ['net-efcore-developer'])
-  assert.deepEqual(be('src/Admin/ThirdNetVibe.Admin.Database/DbContext/AdminDbContext.cs'), ['net-efcore-developer'])
-  assert.deepEqual(be('src/Tools/ThirdNetVibe.Common/Enums/SystemDictAttribute.cs'), ['net-enum-dict'])
-  assert.deepEqual(be('src/Tools/ThirdNetVibe.Cache/View/RoleMenuIdsView.cs'), ['net-auth', 'net-cache-use'])
-  assert.deepEqual(be(ADMIN_API + 'Program.cs'), ['net-microservice-generator'])
+  assert.deepEqual(be(ADMIN_API + 'Controllers/Manager/MenuManagerController.cs'), ['be-api'])
+  assert.deepEqual(be(ADMIN_API + 'Controllers/App/AppAuthController.cs'), ['be-api']) // appauthgate 不误伤 AppAuth* 控制器
+  assert.deepEqual(be(ADMIN_API + 'DTOs/Manager/AppAuth/AppQueryManagerMap.cs'), ['be-api', 'be-auth'])
+  assert.deepEqual(be(ADMIN_API + 'Services/AppAuth/AppAuthService.cs'), ['be-api', 'be-auth'])
+  assert.deepEqual(be(ADMIN_API + 'Startup.cs'), ['be-api'])
+  assert.deepEqual(be('src/Admin/ThirdNetVibe.Admin.Database/Migrations/Admin/20261120054059_AddAppAuthTables.cs'), ['be-data'])
+  assert.deepEqual(be('src/Admin/ThirdNetVibe.Admin.Database/DbContext/AdminDbContext.cs'), ['be-data'])
+  assert.deepEqual(be('src/Tools/ThirdNetVibe.Common/Enums/SystemDictAttribute.cs'), ['be-dict'])
+  assert.deepEqual(be('src/Tools/ThirdNetVibe.Cache/View/RoleMenuIdsView.cs'), ['be-auth', 'be-cache'])
+  assert.deepEqual(be(ADMIN_API + 'Program.cs'), ['flow-scaffold'])
 })
 
 test('--pre 端到端：模板真实后端文件（菜单对账 / 迁移助手 / 认证过滤器）未加载对应技能时阻断，加载后放行', (t) => {
@@ -247,9 +247,9 @@ test('--pre 端到端：模板真实后端文件（菜单对账 / 迁移助手 /
   const transcript = path.join(dir, 'transcript.jsonl')
   t.after(() => fs.rmSync(cacheFile(transcript), { force: true }))
   const cases = [
-    ['backend/src/Admin/ThirdNetVibe.Admin.APIService/Data/MenuSync.cs', ['net-auth']],
-    ['backend/src/Admin/ThirdNetVibe.Admin.APIService/MigrateHelper.cs', ['net-efcore-developer']],
-    ['backend/src/Admin/ThirdNetVibe.Admin.APIService/Filters/AppAuthGateAttribute.cs', ['net-api-developer', 'net-auth']],
+    ['backend/src/Admin/ThirdNetVibe.Admin.APIService/Data/MenuSync.cs', ['be-auth']],
+    ['backend/src/Admin/ThirdNetVibe.Admin.APIService/MigrateHelper.cs', ['be-data']],
+    ['backend/src/Admin/ThirdNetVibe.Admin.APIService/Filters/AppAuthGateAttribute.cs', ['be-api', 'be-auth']],
   ]
   for (const [file, skills] of cases) {
     // transcript 可核验且没有任何 Skill 调用 → 阻断，原因点名全部必需技能
@@ -264,35 +264,35 @@ test('--pre 端到端：模板真实后端文件（菜单对账 / 迁移助手 /
   }
 })
 
-test('小程序工程：新建页面与样式路由到 uniapp-template-setup，web 规则不变', () => {
-  // 新建小程序页面：anyOf 组加入 uniapp-template-setup，提示以它为首选
+test('小程序工程：新建页面与样式路由到 fe-miniapp，web 规则不变', () => {
+  // 新建小程序页面：anyOf 组加入 fe-miniapp，提示以它为首选
   const page = requiredFrontendSkills('x/frontend/minigram/src/pages/order/index.vue', true)
   const group = page.find(s => typeof s === 'object' && Array.isArray(s.anyOf))
   assert.ok(group, '应包含 anyOf 组')
-  assert.deepEqual(group.anyOf, ['uniapp-template-setup', 'admin-template-setup', 'frontend-design', 'design-apple'])
-  assert.ok(group.hint.includes('uniapp-template-setup（小程序页面开发指南，首选）'))
+  assert.deepEqual(group.anyOf, ['fe-miniapp', 'fe-admin', 'frontend-design', 'fe-style'])
+  assert.ok(group.hint.includes('fe-miniapp（小程序页面开发指南，首选）'))
 
-  // 小程序样式：由 uniapp-template-setup 约束（--tn-* token），不再要求 design-apple
+  // 小程序样式：由 fe-miniapp 约束（--tn-* token），不再要求 fe-style
   const scss = requiredFrontendSkills('x/frontend/minigram/src/styles/themes.scss', false)
-  assert.ok(scss.includes('uniapp-template-setup'))
-  assert.equal(scss.includes('design-apple'), false)
-  assert.ok(requiredFrontendSkills('x/frontend/minigram/src/uni.scss', false).includes('uniapp-template-setup'))
+  assert.ok(scss.includes('fe-miniapp'))
+  assert.equal(scss.includes('fe-style'), false)
+  assert.ok(requiredFrontendSkills('x/frontend/minigram/src/uni.scss', false).includes('fe-miniapp'))
 
   // web 样式与 web 新建页面保持原规则
-  assert.deepEqual(requiredFrontendSkills('x/frontend/web/src/styles/a.scss', false), ['design-apple'])
+  assert.deepEqual(requiredFrontendSkills('x/frontend/web/src/styles/a.scss', false), ['fe-style'])
   const webGroup = requiredFrontendSkills('x/frontend/web/src/views/notice/index.vue', true)
     .find(s => typeof s === 'object')
-  assert.deepEqual(webGroup.anyOf, ['admin-template-setup', 'frontend-design', 'design-apple'])
-  assert.equal(webGroup.hint.includes('uniapp-template-setup'), false)
+  assert.deepEqual(webGroup.anyOf, ['fe-admin', 'frontend-design', 'fe-style'])
+  assert.equal(webGroup.hint.includes('fe-miniapp'), false)
 
   // 反斜杠路径与相对路径同样识别小程序工程
   assert.ok(requiredFrontendSkills('D:\\x\\frontend\\minigram\\src\\pages\\a.vue', true)
-    .some(s => typeof s === 'object' && s.anyOf[0] === 'uniapp-template-setup'))
+    .some(s => typeof s === 'object' && s.anyOf[0] === 'fe-miniapp'))
   assert.ok(requiredFrontendSkills('src/pages/a/index.vue', true)
-    .some(s => typeof s === 'object' && s.anyOf[0] === 'uniapp-template-setup'))
+    .some(s => typeof s === 'object' && s.anyOf[0] === 'fe-miniapp'))
 })
 
-test('--pre 端到端：小程序新建页面未加载技能时阻断并点名 uniapp-template-setup，加载后放行', (t) => {
+test('--pre 端到端：小程序新建页面未加载技能时阻断并点名 fe-miniapp，加载后放行', (t) => {
   const dir = slash(tempDir(t, 'gate-pre-mp-'))
   const transcript = path.join(dir, 'transcript.jsonl')
   t.after(() => fs.rmSync(cacheFile(transcript), { force: true }))
@@ -309,11 +309,11 @@ test('--pre 端到端：小程序新建页面未加载技能时阻断并点名 u
   const blocked = run()
   assert.equal(blocked.status, 2)
   const reason = JSON.parse(blocked.out).reason
-  assert.ok(reason.includes('uniapp-template-setup'))
+  assert.ok(reason.includes('fe-miniapp'))
   assert.ok(reason.includes('vue-best-practices'))
 
-  // 加载 vue-best-practices 与 uniapp-template-setup 后放行
-  fs.appendFileSync(transcript, skillCall('vue-best-practices:vue-best-practices') + skillCall('uniapp-template-setup'))
+  // 加载 vue-best-practices 与 fe-miniapp 后放行
+  fs.appendFileSync(transcript, skillCall('vue-best-practices:vue-best-practices') + skillCall('fe-miniapp'))
   const passed = run()
   assert.equal(passed.status, 0)
   assert.equal(passed.out, '')
@@ -377,19 +377,19 @@ test('routing.json：清单缺失时合规门 fail-open（无必需技能）', (
 
 test('routing 规则：路径、write 与工程条件与现行一致', () => {
   const hasSkill = (list, name) => list.some(r => typeof r === 'string' ? r === name : r.anyOf.includes(name))
-  assert.ok(requiredBackendSkills('Admin/X.APIService/Program.cs').includes('net-microservice-generator'))
-  assert.ok(requiredBackendSkills('Admin/X.APIService/Controllers/Manager/NoticeManagerController.cs').includes('net-api-developer'))
-  assert.ok(requiredBackendSkills('Admin/X.Database/Models/NoticeModel.cs').includes('net-efcore-developer'))
-  assert.ok(requiredBackendSkills('Tools/X.Cache/Domain/NoticeCache.cs').includes('net-cache-use'))
-  assert.ok(requiredFrontendSkills('frontend/web/src/views/notice/index.vue', true).some(r => typeof r === 'object' && r.anyOf.includes('admin-template-setup')))
+  assert.ok(requiredBackendSkills('Admin/X.APIService/Program.cs').includes('flow-scaffold'))
+  assert.ok(requiredBackendSkills('Admin/X.APIService/Controllers/Manager/NoticeManagerController.cs').includes('be-api'))
+  assert.ok(requiredBackendSkills('Admin/X.Database/Models/NoticeModel.cs').includes('be-data'))
+  assert.ok(requiredBackendSkills('Tools/X.Cache/Domain/NoticeCache.cs').includes('be-cache'))
+  assert.ok(requiredFrontendSkills('frontend/web/src/views/notice/index.vue', true).some(r => typeof r === 'object' && r.anyOf.includes('fe-admin')))
   assert.equal(requiredFrontendSkills('frontend/web/src/views/notice/index.vue', false).some(r => typeof r === 'object'), false)
-  assert.ok(requiredFrontendSkills('frontend/minigram/src/pages/order/index.vue', true).some(r => typeof r === 'object' && r.anyOf.includes('uniapp-template-setup')))
-  assert.ok(requiredFrontendSkills('frontend/web/src/styles/a.scss', false).includes('design-apple'))
-  assert.ok(requiredFrontendSkills('frontend/minigram/src/styles/a.scss', false).includes('uniapp-template-setup'))
-  assert.ok(hasSkill(requiredFrontendSkills('frontend/web/src/api/modules/manager/notice.ts', false), 'api-typescript-spec'))
+  assert.ok(requiredFrontendSkills('frontend/minigram/src/pages/order/index.vue', true).some(r => typeof r === 'object' && r.anyOf.includes('fe-miniapp')))
+  assert.ok(requiredFrontendSkills('frontend/web/src/styles/a.scss', false).includes('fe-style'))
+  assert.ok(requiredFrontendSkills('frontend/minigram/src/styles/a.scss', false).includes('fe-miniapp'))
+  assert.ok(hasSkill(requiredFrontendSkills('frontend/web/src/api/modules/manager/notice.ts', false), 'fe-api'))
   // 只带 project 条件的规则对 Write 同样生效（不能因为没有 write 条件就按 isWrite 过滤掉）
-  assert.ok(requiredFrontendSkills('frontend/minigram/src/styles/a.scss', true).includes('uniapp-template-setup'))
-  assert.deepEqual(requiredFrontendSkills('frontend/web/src/styles/a.scss', true), ['design-apple'])
+  assert.ok(requiredFrontendSkills('frontend/minigram/src/styles/a.scss', true).includes('fe-miniapp'))
+  assert.deepEqual(requiredFrontendSkills('frontend/web/src/styles/a.scss', true), ['fe-style'])
 })
 
 test('routing 规则：字符串技能的提示文案来自清单的 hint，阻断原因里照常带出（行为不变）', (t) => {
@@ -519,9 +519,9 @@ test('App 控制器不再被提示缺权限标注', () => {
 // ---- 外部技能调用名（技能由外部插件提供后，调用名为 `插件名:技能名`）----
 
 test('has()：自有技能只认裸名与 thirdnet-fullstack: 前缀，外部技能认裸名与任意其他插件前缀', () => {
-  assert.equal(has(new Set(['net-api-developer']), 'net-api-developer'), true)
-  assert.equal(has(new Set(['thirdnet-fullstack:admin-template-setup']), 'admin-template-setup'), true)
-  assert.equal(has(new Set(['foo:admin-template-setup']), 'admin-template-setup'), false)
+  assert.equal(has(new Set(['be-api']), 'be-api'), true)
+  assert.equal(has(new Set(['thirdnet-fullstack:fe-admin']), 'fe-admin'), true)
+  assert.equal(has(new Set(['foo:fe-admin']), 'fe-admin'), false)
 
   const ext = new Set([
     'vue-best-practices', 'vue-best-practices:vue-best-practices', 'vue-skills-bundle:vue-pinia-best-practices',
@@ -563,10 +563,10 @@ test('--pre 端到端：自有技能不因陌生插件前缀放行，且任一�
   const dir = slash(tempDir(t, 'gate-own-'))
   const transcript = path.join(dir, 'transcript.jsonl')
   t.after(() => fs.rmSync(cacheFile(transcript), { force: true }))
-  fs.writeFileSync(transcript, skillCall('vue-best-practices:vue-best-practices') + skillCall('foo:admin-template-setup'))
+  fs.writeFileSync(transcript, skillCall('vue-best-practices:vue-best-practices') + skillCall('foo:fe-admin'))
   const r = runPre(dir, 'x/frontend/web/src/views/notice/index.vue', transcript)
   assert.equal(r.status, 2)
-  assert.ok(r.reason.includes('admin-template-setup'))
+  assert.ok(r.reason.includes('fe-admin'))
   assert.ok(r.reason.includes('/plugin install'))
   assert.ok(r.reason.includes('@thirdnet-plugins'))
 })
@@ -614,30 +614,30 @@ test('会话内合并：主与子代理都没加载则不含；两份缓存各�
 
 test('会话内合并：会话中途才出现的子代理记录，下次收集即并入', (t) => {
   const file = tempSession(t, userLine())
-  assert.equal(has(collectSkillCalls(file), 'net-auth'), false)
-  put(path.dirname(file), 'transcript/subagents/agent-late.jsonl', skillCall('net-auth'))
-  assert.ok(has(collectSkillCalls(file), 'net-auth'))
+  assert.equal(has(collectSkillCalls(file), 'be-auth'), false)
+  put(path.dirname(file), 'transcript/subagents/agent-late.jsonl', skillCall('be-auth'))
+  assert.ok(has(collectSkillCalls(file), 'be-auth'))
 })
 
 test('会话内合并：主记录与每个子代理记录各自推进偏移', (t) => {
-  const main = userLine() + skillCall('net-api-developer')
-  const sub = userLine('子任务') + skillCall('net-auth', 's1')
+  const main = userLine() + skillCall('be-api')
+  const sub = userLine('子任务') + skillCall('be-auth', 's1')
   const file = tempSession(t, main, { 'agent-a1.jsonl': sub })
   const subPath = subFile(file, 'agent-a1.jsonl')
   const called = collectSkillCalls(file)
-  assert.ok(called.has('net-api-developer') && called.has('net-auth'))
+  assert.ok(called.has('be-api') && called.has('be-auth'))
   assert.equal(JSON.parse(fs.readFileSync(cacheFile(file), 'utf8')).size, bytes(main))
   assert.equal(JSON.parse(fs.readFileSync(cacheFile(subPath), 'utf8')).size, bytes(sub))
 
-  fs.appendFileSync(subPath, skillCall('net-cache-use', 's2'))
-  assert.ok(collectSkillCalls(file).has('net-cache-use'))
+  fs.appendFileSync(subPath, skillCall('be-cache', 's2'))
+  assert.ok(collectSkillCalls(file).has('be-cache'))
   assert.equal(JSON.parse(fs.readFileSync(cacheFile(file), 'utf8')).size, bytes(main))
   assert.equal(JSON.parse(fs.readFileSync(cacheFile(subPath), 'utf8')).size, fs.statSync(subPath).size)
 })
 
 test('会话内合并：transcript_path 为空或主记录不存在时返回 null，不去扫子代理目录', (t) => {
   const dir = slash(tempDir(t, 'gate-noscan-'))
-  put(dir, 'nope/subagents/agent-1.jsonl', skillCall('net-auth')) // 旁边有可识别的子代理记录，也不得被读取
+  put(dir, 'nope/subagents/agent-1.jsonl', skillCall('be-auth')) // 旁边有可识别的子代理记录，也不得被读取
   const missing = path.join(dir, 'nope.jsonl')
   t.after(() => fs.rmSync(cacheFile(missing), { force: true }))
   assert.equal(collectSkillCalls(missing), null)
@@ -647,7 +647,7 @@ test('会话内合并：transcript_path 为空或主记录不存在时返回 nul
 })
 
 test('会话内合并：主记录不可核验则整体 fail-open，任何缓存都不写', (t) => {
-  const file = tempSession(t, '', { 'agent-1.jsonl': skillCall('net-auth') })
+  const file = tempSession(t, '', { 'agent-1.jsonl': skillCall('be-auth') })
   assert.equal(collectSkillCalls(file), null)
   assert.equal(fs.existsSync(cacheFile(file)), false)
   assert.equal(fs.existsSync(cacheFile(subFile(file, 'agent-1.jsonl'))), false)
@@ -663,14 +663,14 @@ test('会话内合并：子代理记录不可核验只是跳过该文件', (t) =
 
 test('会话内合并：只认 subagents/ 下的 agent-*.jsonl 文件', (t) => {
   const file = tempSession(t, userLine(), {
-    'agent-1.jsonl': skillCall('net-auth'),
-    'notes.jsonl': skillCall('net-enum-dict'),
+    'agent-1.jsonl': skillCall('be-auth'),
+    'notes.jsonl': skillCall('be-dict'),
   })
-  put(path.dirname(file), 'transcript/subagents/agent-dir.jsonl/x.jsonl', skillCall('net-cache-use')) // 同名的是目录，不是文件
+  put(path.dirname(file), 'transcript/subagents/agent-dir.jsonl/x.jsonl', skillCall('be-cache')) // 同名的是目录，不是文件
   const called = collectSkillCalls(file)
-  assert.ok(called.has('net-auth'))
-  assert.equal(called.has('net-enum-dict'), false)
-  assert.equal(called.has('net-cache-use'), false)
+  assert.ok(called.has('be-auth'))
+  assert.equal(called.has('be-dict'), false)
+  assert.equal(called.has('be-cache'), false)
 })
 
 test('--pre 端到端：子代理加载了技能后写 src 下的文件不再被拦（复现子代理被误拦的场景）', (t) => {
@@ -705,10 +705,10 @@ test('失败的调用不计：同一技能先失败后成功，只计成功的�
 })
 
 test('失败的调用不计：结果后到时增量撤回', (t) => {
-  const file = tempTranscript(t, userLine() + skillCall('net-auth', 't1'))
-  assert.ok(collectSkillCalls(file).has('net-auth')) // 结果尚未返回：暂按已加载
+  const file = tempTranscript(t, userLine() + skillCall('be-auth', 't1'))
+  assert.ok(collectSkillCalls(file).has('be-auth')) // 结果尚未返回：暂按已加载
   fs.appendFileSync(file, toolResult('t1', true))
-  assert.equal(collectSkillCalls(file).has('net-auth'), false)
+  assert.equal(collectSkillCalls(file).has('be-auth'), false)
   assert.ok(JSON.parse(fs.readFileSync(cacheFile(file), 'utf8')).failed.includes('t1'))
 })
 
@@ -716,8 +716,8 @@ test('失败的调用不计：Write 被钩子拦截留下的错误结果不影�
   const writeUse = JSON.stringify({ type: 'assistant', message: { content: [
     { type: 'tool_use', id: 'w1', name: 'Write', input: { file_path: 'x/src/a.ts' } },
   ] } }) + '\n'
-  const file = tempTranscript(t, userLine() + skillCall('net-auth', 't1') + toolResult('t1') + writeUse + toolResult('w1', true))
-  assert.ok(collectSkillCalls(file).has('net-auth'))
+  const file = tempTranscript(t, userLine() + skillCall('be-auth', 't1') + toolResult('t1') + writeUse + toolResult('w1', true))
+  assert.ok(collectSkillCalls(file).has('be-auth'))
   assert.equal(JSON.parse(fs.readFileSync(cacheFile(file), 'utf8')).failed.length, 0)
 })
 
@@ -733,13 +733,13 @@ test('--pre 端到端：子代理的 Skill 调用失败则仍阻断，追加成�
 })
 
 test('--pre 端到端：主代理里自有技能调用失败同样不计', (t) => {
-  const file = tempTranscript(t, userLine() + skillCall('net-api-developer', 'm1') + toolResult('m1', true))
+  const file = tempTranscript(t, userLine() + skillCall('be-api', 'm1') + toolResult('m1', true))
   const dir = slash(path.dirname(file))
   const target = 'x/Admin/Controllers/NoticeController.cs'
   let r = runPre(dir, target, file, 'Edit')
   assert.equal(r.status, 2)
-  assert.ok(r.reason.includes('net-api-developer'))
-  fs.appendFileSync(file, skillCall('net-api-developer', 'm2') + toolResult('m2'))
+  assert.ok(r.reason.includes('be-api'))
+  fs.appendFileSync(file, skillCall('be-api', 'm2') + toolResult('m2'))
   r = runPre(dir, target, file, 'Edit')
   assert.equal(r.status, 0, r.out)
 })
@@ -770,40 +770,40 @@ test('hooks.json：Skill 重复调用守卫把外部技能的裸名与其插件�
 // ---- 缓存格式（带版本号；旧格式 / 损坏 / 偏移越界一律忽略后重算）----
 
 test('缓存格式：旧格式缓存（无版本号）忽略后重算，并覆盖为新格式', (t) => {
-  const file = tempTranscript(t, userLine() + skillCall('net-auth', 't1'))
-  fs.writeFileSync(cacheFile(file), JSON.stringify({ size: fs.statSync(file).size, set: ['net-enum-dict'] })) // 旧格式：伪造一个没调用过的技能
+  const file = tempTranscript(t, userLine() + skillCall('be-auth', 't1'))
+  fs.writeFileSync(cacheFile(file), JSON.stringify({ size: fs.statSync(file).size, set: ['be-dict'] })) // 旧格式：伪造一个没调用过的技能
   const called = collectSkillCalls(file)
-  assert.ok(called.has('net-auth'))
-  assert.equal(called.has('net-enum-dict'), false)
+  assert.ok(called.has('be-auth'))
+  assert.equal(called.has('be-dict'), false)
   const c = JSON.parse(fs.readFileSync(cacheFile(file), 'utf8'))
   assert.equal(c.v, 2)
-  assert.ok(c.byId.some(pair => pair[0] === 't1' && pair[1] === 'net-auth'))
+  assert.ok(c.byId.some(pair => pair[0] === 't1' && pair[1] === 'be-auth'))
 })
 
 test('缓存格式：损坏、偏移越界或字段类型不对的缓存一律忽略', (t) => {
-  const file = tempTranscript(t, userLine() + skillCall('net-auth', 't1'))
+  const file = tempTranscript(t, userLine() + skillCall('be-auth', 't1'))
   const bad = ['{not json',
     JSON.stringify({ v: 2, size: 100000, byId: [], noId: [], failed: [] }),
     JSON.stringify({ v: 2, size: 0, byId: 'x', noId: [], failed: [] })]
   for (const content of bad) {
     fs.writeFileSync(cacheFile(file), content)
-    assert.ok(collectSkillCalls(file).has('net-auth'), content)
+    assert.ok(collectSkillCalls(file).has('be-auth'), content)
   }
 })
 
 test('失败的调用不计：parseSkillCallsFromText 区分结果出错、正常、未返回与正则兜底四种情形', () => {
   // 不完整的 JSON 行只能走正则兜底，拿不到 id
-  const tornLine = '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t4","name":"Skill","input":{"skill":"net-background-job"\n'
+  const tornLine = '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t4","name":"Skill","input":{"skill":"be-job"\n'
   const st = newFileState()
-  parseSkillCallsFromText(skillCall('net-auth', 't1') + toolResult('t1', true)
-    + skillCall('net-cache-use', 't2') + toolResult('t2')
-    + skillCall('net-enum-dict', 't3')
+  parseSkillCallsFromText(skillCall('be-auth', 't1') + toolResult('t1', true)
+    + skillCall('be-cache', 't2') + toolResult('t2')
+    + skillCall('be-dict', 't3')
     + tornLine + toolResult('t4', true), st)
   const live = liveSkills(st)
-  assert.equal(live.has('net-auth'), false) // 结果是错误：不计
-  assert.ok(live.has('net-cache-use')) // 结果正常
-  assert.ok(live.has('net-enum-dict')) // 结果尚未返回：暂按已加载
-  assert.ok(live.has('net-background-job')) // 正则兜底行拿不到 id，撤不回
+  assert.equal(live.has('be-auth'), false) // 结果是错误：不计
+  assert.ok(live.has('be-cache')) // 结果正常
+  assert.ok(live.has('be-dict')) // 结果尚未返回：暂按已加载
+  assert.ok(live.has('be-job')) // 正则兜底行拿不到 id，撤不回
   assert.deepEqual([...st.failed], ['t1'])
 })
 
@@ -818,14 +818,14 @@ const toBackslash = p => p.split('/').join('\\')
 const userSkill = name => slash(path.join(os.homedir(), '.agents', 'skills', name, 'SKILL.md'))
 
 test('Read 拦截：skillEntryName 只认 skills/<名>/SKILL.md（大小写不敏感、反斜杠归一）', () => {
-  assert.equal(skillEntryName(OWN + '/net-auth/SKILL.md'), 'net-auth')
-  assert.equal(skillEntryName(toBackslash(OWN) + '\\NET-Auth\\skill.md'), 'net-auth')
+  assert.equal(skillEntryName(OWN + '/be-auth/SKILL.md'), 'be-auth')
+  assert.equal(skillEntryName(toBackslash(OWN) + '\\BE-Auth\\skill.md'), 'be-auth')
   assert.equal(skillEntryName('skills/foo/SKILL.md'), 'foo') // 相对路径
   assert.equal(skillEntryName('C:/x/.claude/skills/banner-design/SKILL.md'), 'banner-design')
   // 非技能入口一律返回 ''
   for (const p of [
-    OWN + '/net-auth/references/a.md', OWN + '/net-auth/README.md', OWN + '/net-auth/SKILL.md.bak',
-    OWN + '/net-auth/sub/SKILL.md', 'C:/x/myskills/foo/SKILL.md', 'README.md',
+    OWN + '/be-auth/references/a.md', OWN + '/be-auth/README.md', OWN + '/be-auth/SKILL.md.bak',
+    OWN + '/be-auth/sub/SKILL.md', 'C:/x/myskills/foo/SKILL.md', 'README.md',
   ]) assert.equal(skillEntryName(p), '', p)
   assert.equal(skillEntryName(''), '')
   assert.equal(skillEntryName(undefined), '')
@@ -835,7 +835,7 @@ test('Read 拦截：skillEntryName 只认 skills/<名>/SKILL.md（大小写不�
 test('Read 拦截：ownSkillNames 取自插件 skills/ 目录名——覆盖全部自有技能，不含外部技能', () => {
   const own = ownSkillNames()
   assert.ok(own instanceof Set)
-  for (const name of ['net-auth', 'frontend-workflow', 'thirdnet-fullstack', 'fullstack-review', 'token-usage-analysis']) {
+  for (const name of ['be-auth', 'flow-frontend', 'thirdnet-fullstack', 'flow-review', 'tool-token-usage']) {
     assert.ok(own.has(name), name)
   }
   for (const name of EXTERNAL_SKILLS) assert.equal(own.has(name), false, name)
@@ -844,7 +844,7 @@ test('Read 拦截：ownSkillNames 取自插件 skills/ 目录名——覆盖全�
 test('Read 拦截：readBlockReason——工作区内放行；工作区外只拦自有技能与 6 个外部技能', () => {
   const own = ownSkillNames()
   // 工作区外：自有技能与外部技能逐个都拦，文案是同一份
-  const reason = readBlockReason(OWN + '/net-auth/SKILL.md', WORKSPACE, own)
+  const reason = readBlockReason(OWN + '/be-auth/SKILL.md', WORKSPACE, own)
   assert.ok(reason.includes('请改用 Skill 工具'))
   for (const name of [...own, ...EXTERNAL_SKILLS]) {
     assert.equal(readBlockReason(CACHE + '/x-plugin/1.0.0/skills/' + name + '/SKILL.md', WORKSPACE, own), reason, name)
@@ -853,32 +853,32 @@ test('Read 拦截：readBlockReason——工作区内放行；工作区外只拦
   assert.equal(readBlockReason(OTHER, WORKSPACE, own), '')
   assert.equal(readBlockReason(userSkill('brainstorming-1.0.0'), WORKSPACE, own), '')
   assert.equal(readBlockReason(userSkill('frontend-design-3-0.1.0'), WORKSPACE, own), '')
-  assert.equal(readBlockReason(OWN + '/net-auth/references/a.md', WORKSPACE, own), '')
+  assert.equal(readBlockReason(OWN + '/be-auth/references/a.md', WORKSPACE, own), '')
   // 工作区内：插件源码维护场景照常可读
   const pluginRoot = OWN.slice(0, -'/skills'.length)
-  assert.equal(readBlockReason(OWN + '/net-auth/SKILL.md', pluginRoot, own), '')
+  assert.equal(readBlockReason(OWN + '/be-auth/SKILL.md', pluginRoot, own), '')
   // 前缀同级目录不算工作区内（/a/b 不得豁免 /a/bc/…）；cwd 是文件系统根时整个盘都算工作区内
-  assert.ok(readBlockReason(OWN + '/net-auth/SKILL.md', pluginRoot.slice(0, -1), own))
+  assert.ok(readBlockReason(OWN + '/be-auth/SKILL.md', pluginRoot.slice(0, -1), own))
   const root = path.parse(path.resolve(os.tmpdir())).root
-  assert.equal(readBlockReason(path.join(root, 'x', 'skills', 'net-auth', 'SKILL.md'), root, own), '')
+  assert.equal(readBlockReason(path.join(root, 'x', 'skills', 'be-auth', 'SKILL.md'), root, own), '')
   // 名单取不到（null）或为空：退回宽口径「工作区外任意技能入口都拦」，不让守卫静默失效
   assert.ok(readBlockReason(OTHER, WORKSPACE, null))
   assert.ok(readBlockReason(userSkill('brainstorming-1.0.0'), WORKSPACE, new Set()))
   // Windows 下 tool_input.file_path 的真实形态是反斜杠；大小写差异不影响判定
   if (process.platform === 'win32') {
-    assert.equal(readBlockReason(toBackslash(OWN) + '\\net-auth\\SKILL.md', pluginRoot.toUpperCase(), own), '')
-    assert.ok(readBlockReason(toBackslash(OWN) + '\\net-auth\\SKILL.md', WORKSPACE, own))
+    assert.equal(readBlockReason(toBackslash(OWN) + '\\be-auth\\SKILL.md', pluginRoot.toUpperCase(), own), '')
+    assert.ok(readBlockReason(toBackslash(OWN) + '\\be-auth\\SKILL.md', WORKSPACE, own))
   }
 })
 
 test('--read 端到端：工作区外的自有技能与外部技能被拦，阻断原因同时出现在 stdout JSON 与 stderr', (t) => {
   const dir = slash(tempDir(t, 'gate-read-block-')) // 工作区
   const blocked = [
-    OWN + '/net-auth/SKILL.md', // 自有技能，缓存布局
+    OWN + '/be-auth/SKILL.md', // 自有技能，缓存布局
     CACHE + '/thirdnet-plugins/vue-best-practices/0.0.0/skills/vue-best-practices/SKILL.md', // 6 个外部技能之一
-    dir + '-backup/plugins/thirdnet-fullstack/skills/frontend-workflow/SKILL.md', // cwd 的前缀同级目录
+    dir + '-backup/plugins/thirdnet-fullstack/skills/flow-frontend/SKILL.md', // cwd 的前缀同级目录
   ]
-  if (process.platform === 'win32') blocked.push(toBackslash(OWN) + '\\net-auth\\SKILL.md')
+  if (process.platform === 'win32') blocked.push(toBackslash(OWN) + '\\be-auth\\SKILL.md')
   for (const file_path of blocked) {
     const r = runRead(dir, file_path)
     assert.equal(r.status, 2, file_path + ' 应阻断')
@@ -896,9 +896,9 @@ test('--read 端到端：其他插件的技能、用户级技能、工作区内�
     OTHER, // 其他插件的技能
     CACHE + '/zcode-plugins-official/browser-use/0.5.3/skills/control-browser/SKILL.md',
     userSkill('brainstorming-1.0.0'), // 用户级技能目录
-    dir + '/plugins/thirdnet-fullstack/skills/net-auth/SKILL.md', // 工作区内副本（插件源码维护）
-    OWN + '/net-auth/references/x.md', // 附属参考文档
-    OWN + '/net-auth/README.md', // 技能目录下的非入口文件
+    dir + '/plugins/thirdnet-fullstack/skills/be-auth/SKILL.md', // 工作区内副本（插件源码维护）
+    OWN + '/be-auth/references/x.md', // 附属参考文档
+    OWN + '/be-auth/README.md', // 技能目录下的非入口文件
     dir + '/README.md',
   ]
   for (const file_path of allowed) {
@@ -958,8 +958,8 @@ test('hooks.json：Stop 收尾门含测试门——有底座才查、以工作�
   // 既有的「仅测试修改」豁免保持；用户明示跳过 / 延后可放行
   assert.ok(prompt.includes('仅文档/注释/配置/测试修改'))
   assert.ok(prompt.includes('先不跑测试'))
-  // 3.6.0 测试技能合并：统一指到 e2e-testing；旧技能名不得再出现
-  assert.ok(prompt.includes('thirdnet-fullstack:e2e-testing'))
+  // 3.6.0 测试技能合并：统一指到 flow-test；旧技能名不得再出现
+  assert.ok(prompt.includes('thirdnet-fullstack:flow-test'))
   assert.ok(prompt.includes('testing/reports/TEST_REPORT.md'))
   assert.equal(prompt.includes('thirdnet-fullstack:test-automation'), false)
   assert.equal(prompt.includes('e2e-test-generator'), false)

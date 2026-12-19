@@ -1,5 +1,54 @@
 # Changelog
 
+## 4.0.0 - 2026-12-19
+
+**技能体系按项目开发流程重构**——同事反馈插件「整体凌乱、规划与规则不够清晰、命名不统一」。根因在结构：没有总图，路由有四份且靠人工对齐，同一条规则在许多技能里复述，流程、编码规范、框架说明、模板安装四类内容混在一个目录里。本次把 24 个自有技能重排为四层 26 个，路由收敛到一份 `routing.json`。
+
+### Changed
+
+- **四层结构**：入口（`thirdnet-fullstack`，名称不变）、阶段（7 个 `flow-*`）、模块（11 个 `be-*` / `fe-*`）、手册（`framework-guide`）、工具（6 个 `tool-*`）。1 + 7 + 11 + 1 + 6 = 26。
+- **路由清单**（新增 `plugins/thirdnet-fullstack/routing.json`）：合规门的「路径 → 必需技能」规则与外部技能名单由它派生，合规门改读清单，检查范围与拦截行为不变；清单缺失或损坏时放行。
+- **阶段技能不带序号**：环节顺序记在路由清单与技能描述开头（「环节 N·」），以后调整顺序不改技能名。
+- 目录清单（marketplace）0.109.0 → 0.110.0。
+
+（各技能正文的改写见后续条目。）
+
+### 新旧技能名对照
+
+| 旧名 | 新名 |
+|------|------|
+| `backend-workflow` | `flow-backend` |
+| `frontend-workflow` | `flow-frontend` |
+| `e2e-testing` | `flow-test` |
+| `fullstack-review` | `flow-review` |
+| `thirdnet-doc-generator` | `flow-deliver` |
+| `net-api-developer` | `be-api` |
+| `net-efcore-developer` | `be-data` |
+| `net-auth` | `be-auth` |
+| `net-cache-use` | `be-cache` |
+| `net-background-job` | `be-job` |
+| `net-enum-dict` | `be-dict` |
+| `api-typescript-spec` | `fe-api` |
+| `admin-template-setup` | `fe-admin` |
+| `uniapp-template-setup` | `fe-miniapp` |
+| `vue-enum-dict` | `fe-dict` |
+| `design-apple` | `fe-style` |
+| `thirdnet-template-upgrade` | `tool-upgrade` |
+| `proto-workflow` | `tool-prototype` |
+| `thirdnet-mcp-setup` | `tool-mcp` |
+| `token-usage-analysis` | `tool-token-usage` |
+| `md-to-word` | `tool-md-to-word` |
+| `thirdnet-digital-twin` | `tool-digital-twin` |
+| `net-microservice-generator` | `flow-scaffold` |
+
+`thirdnet-fullstack` 未改名。另有三个新建技能：`flow-scaffold`（建项，沿用 `net-microservice-generator` 的目录，内容重新组装）、`flow-plan`（规划）、`framework-guide`（框架与模板说明手册）。
+
+### 升级指引
+
+1. **更新插件**：做法见《全栈开发手册》2.4「插件更新」或插件 README「安装」一节；更新后重启会话。
+2. **旧名调用换新名**：按上面的对照表，把 prompt、子代理指令、自定义钩子里的 `thirdnet-fullstack:<旧名>` 换成新名。旧名不再可用，不保留别名。
+3. **自然语言触发不受影响**：各技能的描述保留了原来的触发场景，照常说要做的事即可。
+
 ## 3.8.0 - 2026-12-19
 
 **e2e-testing 支持多个项目同时跑**——用户反馈：两个项目各跑一轮 E2E 会互相冲突。原因是两边用的是同一套默认端口（后端 5100 / 管理后台 3100 …）、同一个 compose 项目名与同一个测试库 `thirdnet_e2e`（每轮起环境都会清空），编排器还把对方的项目当成「上一轮的残留」。现在由编排器给每个项目分配独立的槽位身份（端口 / 测试库 / Redis 键前缀），数据层共用一套它管理的 PostgreSQL / Redis；未升级的老底座照旧走原来的 docker 模式。

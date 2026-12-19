@@ -9,12 +9,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ```
 thirdnet-dev/
 ├── .claude-plugin/marketplace.json          # 插件集合注册清单（顶层 metadata.version + 各 plugin 条目）
-    └── plugins/thirdnet-fullstack/               # 唯一的本地插件（v3.8.0）：24 个自有技能 + 引用 6 个外部技能
+    └── plugins/thirdnet-fullstack/               # 唯一的本地插件（v4.0.0）：26 个自有技能 + 引用 6 个外部技能
     ├── .claude-plugin/plugin.json            # 插件清单（.claude-plugin/ 只放清单，其余组件都在插件根）
     ├── hooks/hooks.json                      # 1 Stop + 3 PreToolUse + 1 PostToolUse（2 prompt + 3 command）——必须在插件根，Claude Code 只认 <插件根>/hooks/hooks.json
     ├── hooks/skill-gate.mjs                  # Write|Edit 合规门、Read 拦截与软规范告警脚本（command 型钩子）
     ├── agents/                               # 子代理：backend-developer.md / frontend-developer.md
-    └── skills/                               # 24 个自有技能（见下「技能体系」）
+    └── skills/                               # 26 个自有技能（见下「技能体系」）
 ```
 
 marketplace 还声明了若干外部插件（superpowers / supabase-postgres-best-practices / ui-ux-pro-max / webapp-testing），不在本仓库内。其中 superpowers / ui-ux-pro-max 按仓库根 URL source 引用（跟随上游插件名）；supabase-postgres-best-practices / webapp-testing 使用 git-subdir source 直指上游仓库的技能子目录（上游已将它们并入插件集合、不再单独暴露插件名，git-subdir + strict:false + 内联 skills 可绕过上游清单按名解析）。
@@ -63,7 +63,7 @@ thirdnet-fullstack 另引用 6 个外部技能（不在本仓库内，使用前�
 
 每次同步在 `plugins/thirdnet-fullstack/.claude-plugin/CHANGELOG.md` 记录条目。发版前运行 `node scripts/check-layout.mjs`：断言各本地插件的钩子位于插件根 `hooks/hooks.json`——Claude Code 不读取 `.claude-plugin/hooks/`（thirdnet-fullstack ≤2.55.1 曾因此整组钩子静默失效）；并断言 thirdnet-fullstack 版本号在 plugin.json / marketplace 条目 / 协调技能 frontmatter / README / 仓库根 CLAUDE.md 五处一致；插件 README 的版本行按格式断言（插件版本与 marketplace 顶层 `metadata.version` 各占一位，仓库根 README 的两处引用同步），CHANGELOG 首个版本标题须等于 plugin.json 的版本、同一版本不得有两个标题。另断言合规门的外部技能名单（`skill-gate.mjs` 的 `EXTERNAL_SKILLS`）在 marketplace.json 里都有外部条目，且 `skills/` 下无残留副本；清单里所有对象形 `source` 的条目须为 `git-subdir`（含 url/path/ref）或 `url`（含 url/ref）形态，条目级 `strict` 若出现须为布尔。另有四组断言（3.5.0 起）：marketplace.json、plugin.json、hooks.json 无重复键；每个技能 frontmatter 的 `name` 等于目录名；技能正文与 `references/` 里指向 `.md` 的相对链接目标存在（文档模板里给生成文档用的占位链接不算）；仓库根 README 的「### 技能名 (vX.Y.Z)」与该技能版本一致。另有一组「过期说法」断言（3.5.1 起）：技能目录下的 `.md`（各级 `CHANGELOG.md` 与 `evals/` 除外）、`agents/*.md`、仓库根三份文档、插件 `README.md`、`hooks.json` 的 description 与各 prompt 型钩子的提示词、`plugin.json` 与 marketplace 的 description 里，不得再出现已纠正的旧口径——菜单对账方式、日期时间格式、类型检查命令、代理占位符位置、Service 目录组织、`e2e/` 所在目录、小程序 web-view 取址、Mock 开关常量、e2e 请求写法等，逐条的命中式、豁免词与现行口径见规则表 `STALE_CLAIM_RULES`；框架 / 模板侧再改口径时，先改文档、再往规则表加一条（纯规则在 `scripts/check-layout-rules.mjs`，测试 `scripts/check-layout.test.mjs` 在仓库副本上做变异验证）。
 
-## 技能体系（24 个自有技能，统一 thirdnet-fullstack: 命名空间；另有 6 个外部技能经插件市场引用）
+## 技能体系（26 个自有技能，统一 thirdnet-fullstack: 命名空间；另有 6 个外部技能经插件市场引用）
 
 - **后端（8）**：`backend-workflow`（后端总工作流，含框架/模板目录）、`net-microservice-generator`、`net-api-developer`、`net-efcore-developer`（含批量操作）、`net-auth`、`net-cache-use`、`net-background-job`、`net-enum-dict`
 - **前端（6）**：`frontend-workflow`、`api-typescript-spec`（策略工厂 Real/Mock 切换）、`design-apple`、`admin-template-setup`、`uniapp-template-setup`（小程序模板安装与页面开发）、`vue-enum-dict`

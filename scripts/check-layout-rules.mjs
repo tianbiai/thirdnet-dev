@@ -233,7 +233,7 @@ export { changelogVersionErrors }
 //   why    报出的原因（写清现行口径，改的人不用再翻别处）
 // staleClaimErrors(sources)：sources 是 { 路径: 文本 }，逐行判断，返回「路径:行号 原因」。
 const NOT_ISO = /不是|非(?=\s*ISO)|没有|不带|不含|不用|不要|不使用|禁止|而非/
-// 「独立脚手架」豁免：thirdnet-digital-twin 的独立工程是单一 tsconfig，那里的 vue-tsc --noEmit 是有效的
+// 「独立脚手架」豁免：tool-digital-twin 的独立工程是单一 tsconfig，那里的 vue-tsc --noEmit 是有效的
 const NOT_WEB_TYPECHECK = /不是|空跑|不适用|只适用|无效|失效|不要|禁止|而非|没有|不会|不对|小程序|minigram|uni-?app|mp-weixin|独立脚手架/
 const STALE_CLAIM_RULES = [
   { hit: /INSERT\s+INTO\s+admin\.t_sys_menu/i, exempt: null,
@@ -259,7 +259,7 @@ const STALE_CLAIM_RULES = [
     exempt: /0\.0\.72|0\.0\.71\s*(及更早|才|需要)|仅 0\.0\.71|更早|旧模板/,
     why: '测试底座从 Admin 模板 0.0.72 起自动识别嵌套布局（两层内扫不到时回退上两级 frontend/），建项不再写 e2e/target.json——只有 0.0.71 及更早的模板才需要；提「target.json 指路」必须带版本限定' },
   { hit: /e2e-test-generator|test-automation/, exempt: /^\s*\|\s*\d{4}-\d{2}-\d{2}\s*\|/,
-    why: '测试技能已合并为统一的 e2e-testing（3.6.0，两条通道由 detect 自动识别）：不要再写旧技能名 test-automation / e2e-test-generator（更新日志的历史行除外）' },
+    why: '测试技能 3.6.0 合并为 e2e-testing、4.0.0 改名为 flow-test：不要再写旧技能名 test-automation / e2e-test-generator / e2e-testing（更新日志的历史行除外）' },
   // 小程序用例的现行口径（3.7.0）：运行时可选（微信开发者工具为默认、产品的最终形态；H5 为界面演示），
   // 一套用例两个运行时，跑哪端由底座决定——「只跑 H5」「微信运行时自动化不做」是 12-02 被改判的旧口径
   { hit: /小程序(用例|界面用例)[^\n。]{0,12}(只|仅)?跑(在)?\s*H5|微信运行时自动化\s*(不做|不采用)/, exempt: /CHANGELOG|原口径|改判|历史/,
@@ -273,13 +273,13 @@ const STALE_CLAIM_RULES = [
   { hit: /get\w*Detail\(\)[^\n。]{0,10}返回\s*`?(?:\{Entity\})?Item\b/, exempt: /CHANGELOG|原口径|改判|历史|已改|不再|不要|禁止/,
     why: '详情接口的返回类型是 `{Entity}Detail`（前端）↔ `{Entity}Detail{Endpoint}Map`（后端），不是 `{Entity}Item`（3.7.1 起）；不要再写「getXxxDetail() 返回 Item」' },
   // ---- 3.7.3：对照框架仓源码整体审核后加的四条 ----
-  // 小程序 web-view 取址：域名白名单已删除，改为 ?app_id= 反查（uniapp-template-setup）
+  // 小程序 web-view 取址：域名白名单已删除，改为 ?app_id= 反查（fe-miniapp）
   { hit: /webviewAllowlist|isAllowedWebUrl/, exempt: /已删除|已随白名单删除|无\s*`?webviewAllowlist|不要|禁止|不再|原口径|历史口径|旧口径|CHANGELOG/,
     why: '小程序 web-view 没有域名白名单：`config/webviewAllowlist.ts` 与 `isAllowedWebUrl` 已随白名单删除，取址是 `?app_id=` 经 `utils/appJump.ts` 的 `resolveWebviewUrl(apps, appId)` 反查（只放行 https）' },
   // Admin 模板的 Mock 开关是 @/config 导出的常量，框架仓里没有 isMockEnabled
   { hit: /isMockEnabled/, exempt: /不要|禁止|不再|已删|已改|改名|原口径|历史口径|旧口径|CHANGELOG/,
     why: 'Admin 模板的 Mock 开关是 `@/config` 导出的常量 `MOCK_ENABLED`，框架里没有 `isMockEnabled`——条件渲染写 `v-if="MOCK_ENABLED"`' },
-  // e2e 骨架的请求写法：ThirdNet 端点只有 GET / POST，删除与状态变更也是 POST（e2e-testing）
+  // e2e 骨架的请求写法：ThirdNet 端点只有 GET / POST，删除与状态变更也是 POST（flow-test）
   { hit: /request\.(?:delete|put)\(/, exempt: /不要|禁止|不再|原口径|历史口径|旧口径|CHANGELOG/,
     why: 'ThirdNet 端点只有 GET / POST（删除、状态变更也是 POST），e2e 骨架没有 `request.delete` / `request.put`——用 `adminApi.postRaw(url, body)`' },
 ]

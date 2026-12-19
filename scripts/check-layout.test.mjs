@@ -155,17 +155,17 @@ test('routing.json 缺失或不是合法 JSON → FAIL routing 且退出码 1', 
 test('自有技能计数有一处漏改 → FAIL 且退出码 1；删掉一个技能目录而文档不改同样 FAIL', (t) => {
   const dir = copyRepo(t)
   const readme = path.join(dir, 'plugins/thirdnet-fullstack/README.md')
-  fs.writeFileSync(readme, fs.readFileSync(readme, 'utf8').replace('技能清单（24 个自有', '技能清单（25 个自有'))
+  fs.writeFileSync(readme, fs.readFileSync(readme, 'utf8').replace('技能清单（26 个自有', '技能清单（27 个自有'))
   const r = run(dir)
   assert.equal(r.status, 1, r.out + r.err)
-  assert.match(r.err, /FAIL 自有技能计数: 插件 README\.md: 应含「技能清单（24 个自有」.*共 24 个/)
+  assert.match(r.err, /FAIL 自有技能计数: 插件 README\.md: 应含「技能清单（26 个自有」.*共 26 个/)
   assert.equal(r.out.includes('OK   自有技能计数'), false)
 
   const dir2 = copyRepo(t)
-  fs.rmSync(path.join(dir2, 'plugins/thirdnet-fullstack/skills/admin-template-setup'), { recursive: true, force: true })
+  fs.rmSync(path.join(dir2, 'plugins/thirdnet-fullstack/skills/fe-admin'), { recursive: true, force: true })
   const r2 = run(dir2)
   assert.equal(r2.status, 1, r2.out + r2.err)
-  assert.match(r2.err, /FAIL 自有技能计数: plugin\.json description: 应含「等 23 个自有技能」.*共 23 个/)
+  assert.match(r2.err, /FAIL 自有技能计数: plugin\.json description: 应含「等 25 个自有技能」.*共 25 个/)
 })
 
 // ---- 纯规则：JSON 重复键 ----
@@ -189,10 +189,10 @@ test('JSON 重复键：字符串里的花括号、转义引号与冒号不会被
 // ---- 纯规则：技能入口 frontmatter ----
 
 test('技能入口 name：与目录名一致返回 null，不一致或找不到时返回原因', () => {
-  const ok = '---\nname: net-auth\ndescription: x\nmetadata:\n  version: "1.2.0"\n---\n# 正文\n'
-  assert.equal(frontmatterNameError('net-auth', ok), null)
-  assert.match(frontmatterNameError('net-auth', ok.replace('name: net-auth', 'name: net-authx')), /name 为「net-authx」，目录名为「net-auth」/)
-  assert.match(frontmatterNameError('net-auth', ok.replace('name: net-auth\n', '')), /找不到 name/)
+  const ok = '---\nname: be-auth\ndescription: x\nmetadata:\n  version: "1.2.0"\n---\n# 正文\n'
+  assert.equal(frontmatterNameError('be-auth', ok), null)
+  assert.match(frontmatterNameError('be-auth', ok.replace('name: be-auth', 'name: net-authx')), /name 为「net-authx」，目录名为「be-auth」/)
+  assert.match(frontmatterNameError('be-auth', ok.replace('name: be-auth\n', '')), /找不到 name/)
 })
 
 test('Markdown 链接：只取指向 .md 的相对链接，代码块、外部地址、锚点与模板占位都不算', () => {
@@ -211,15 +211,15 @@ test('Markdown 链接：只取指向 .md 的相对链接，代码块、外部地
 })
 
 test('根 README 技能版本行：与技能版本不一致才报，不是技能的标题跳过', () => {
-  const versions = { 'md-to-word': '0.1.1', 'thirdnet-fullstack': '3.5.0' }
+  const versions = { 'tool-md-to-word': '0.1.1', 'thirdnet-fullstack': '3.5.0' }
   const readme = [
     '### thirdnet-fullstack (v3.5.0)',
-    '### md-to-word (v0.1.0)',
+    '### tool-md-to-word (v0.1.0)',
     '### 不是技能的名字 (v9.9.9)',
-    '#### md-to-word (v0.1.1)',
+    '#### tool-md-to-word (v0.1.1)',
   ].join('\n')
-  assert.deepEqual(readmeSkillVersionErrors(readme, versions), ['仓库根 README.md: 「### md-to-word (v0.1.0)」与技能 md-to-word 的版本 0.1.1 不一致'])
-  assert.deepEqual(readmeSkillVersionErrors('### md-to-word (v0.1.1)', versions), [])
+  assert.deepEqual(readmeSkillVersionErrors(readme, versions), ['仓库根 README.md: 「### tool-md-to-word (v0.1.0)」与技能 tool-md-to-word 的版本 0.1.1 不一致'])
+  assert.deepEqual(readmeSkillVersionErrors('### tool-md-to-word (v0.1.1)', versions), [])
 })
 
 // ---- 纯规则：版本引用与 CHANGELOG 版本标题 ----
@@ -303,11 +303,11 @@ test('过期说法：旧测试技能名（test-automation / e2e-test-generator�
     'a.md': '委派 `thirdnet-fullstack:test-automation` 跑回归',
     'b.md': '非 ThirdNet 项目走 e2e-test-generator。',
     'c.md': '| 2026-12-13 | V2.4 | 新增 test-automation 测试编排技能 |',
-    'd.md': '| 2026-12-14 | V2.7 | test-automation 与 e2e-test-generator 并为 e2e-testing |',
-    'e.md': '统一的 e2e-testing 技能',
+    'd.md': '| 2026-12-14 | V2.7 | test-automation 与 e2e-test-generator 并为 flow-test |',
+    'e.md': '统一的 flow-test 技能',
   })
   assert.deepEqual(errors.map(e => e.split(' ')[0]), ['a.md:1', 'b.md:1'])
-  assert.match(errors[0], /e2e-testing/)
+  assert.match(errors[0], /flow-test/)
 })
 
 test('过期说法：小程序运行时——「只跑 H5」旧口径命中即报，现行口径与豁免词不报', () => {
@@ -410,61 +410,61 @@ test('JSON 重复键：清单里写重一个键 → FAIL 且退出码 1', (t) =>
 
 test('技能入口 name 与目录名不一致 → FAIL 且退出码 1', (t) => {
   const dir = copyRepo(t)
-  const file = path.join(dir, 'plugins/thirdnet-fullstack/skills/net-auth/SKILL.md')
-  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('name: net-auth\n', 'name: net-authx\n'))
+  const file = path.join(dir, 'plugins/thirdnet-fullstack/skills/be-auth/SKILL.md')
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('name: be-auth\n', 'name: net-authx\n'))
   const r = run(dir)
   assert.equal(r.status, 1, r.out + r.err)
-  assert.match(r.err, /FAIL 自有技能入口: skills\/net-auth\/SKILL\.md frontmatter name 为「net-authx」，目录名为「net-auth」/)
+  assert.match(r.err, /FAIL 自有技能入口: skills\/be-auth\/SKILL\.md frontmatter name 为「net-authx」，目录名为「be-auth」/)
   assert.equal(r.out.includes('OK   自有技能入口与引用'), false)
 })
 
 test('删掉一个被链接的参考文件 → 引用它的链接全部报 FAIL 且退出码 1', (t) => {
   const dir = copyRepo(t)
-  fs.rmSync(path.join(dir, 'plugins/thirdnet-fullstack/skills/backend-workflow/references/project-creation.md'))
+  fs.rmSync(path.join(dir, 'plugins/thirdnet-fullstack/skills/flow-backend/references/project-creation.md'))
   const r = run(dir)
   assert.equal(r.status, 1, r.out + r.err)
   const lines = r.err.split(/\r?\n/).filter(l => l.startsWith('FAIL 技能引用:'))
-  // 同技能内的引用与跨技能的引用（../backend-workflow/references/…）都要报出来
-  // 条数 = 当前全仓指向 project-creation.md 的链接数（backend-workflow/SKILL.md 3 条 + thirdnet-mcp-setup/SKILL.md 1 条 + net-microservice-generator/references/appsettings-management.md 1 条）；增删链接时同步改这里
+  // 同技能内的引用与跨技能的引用（../flow-backend/references/…）都要报出来
+  // 条数 = 当前全仓指向 project-creation.md 的链接数（flow-backend/SKILL.md 3 条 + tool-mcp/SKILL.md 1 条 + flow-scaffold/references/appsettings-management.md 1 条）；增删链接时同步改这里
   assert.equal(lines.length, 5, r.err)
   assert.ok(lines.every(l => /的链接（[^）]*project-creation\.md）目标不存在$/.test(l)), r.err)
-  assert.ok(lines.some(l => l.includes('backend-workflow/SKILL.md')), r.err)
-  assert.ok(lines.some(l => l.includes('（../backend-workflow/references/project-creation.md）')), r.err)
-  assert.ok(lines.some(l => l.includes('（../../backend-workflow/references/project-creation.md）')), r.err)
+  assert.ok(lines.some(l => l.includes('flow-backend/SKILL.md')), r.err)
+  assert.ok(lines.some(l => l.includes('（../flow-backend/references/project-creation.md）')), r.err)
+  assert.ok(lines.some(l => l.includes('（../../flow-backend/references/project-creation.md）')), r.err)
   assert.equal(r.out.includes('OK   自有技能入口与引用'), false)
 })
 
 test('根 README 的技能版本行写错 → FAIL 且退出码 1', (t) => {
   const dir = copyRepo(t)
   const file = path.join(dir, 'README.md')
-  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('### md-to-word (v0.1.2)', '### md-to-word (v0.1.0)'))
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('### tool-md-to-word (v0.1.3)', '### tool-md-to-word (v0.1.0)'))
   const r = run(dir)
   assert.equal(r.status, 1, r.out + r.err)
-  assert.match(r.err, /FAIL 仓库根 README 技能版本行: 仓库根 README\.md: 「### md-to-word \(v0\.1\.0\)」与技能 md-to-word 的版本 0\.1\.2 不一致/)
+  assert.match(r.err, /FAIL 仓库根 README 技能版本行: 仓库根 README\.md: 「### tool-md-to-word \(v0\.1\.0\)」与技能 tool-md-to-word 的版本 0\.1\.3 不一致/)
   assert.equal(r.out.includes('OK   仓库根 README 技能版本行'), false)
 })
 
 test('过期说法：往副本的参考文档写回「INSERT INTO admin.t_sys_menu」 → FAIL 且退出码 1，报出路径与行号', (t) => {
   const dir = copyRepo(t)
-  const file = path.join(dir, 'plugins/thirdnet-fullstack/skills/net-auth/references/rbac-flow.md')
+  const file = path.join(dir, 'plugins/thirdnet-fullstack/skills/be-auth/references/rbac-flow.md')
   fs.appendFileSync(file, "\n旧做法：\n```sql\nINSERT INTO admin.t_sys_menu (menu_name) VALUES ('x');\n```\n")
   const r = run(dir)
   assert.equal(r.status, 1, r.out + r.err)
-  assert.match(r.err, /FAIL 过期说法: plugins\/thirdnet-fullstack\/skills\/net-auth\/references\/rbac-flow\.md:\d+ 菜单是代码定义/)
+  assert.match(r.err, /FAIL 过期说法: plugins\/thirdnet-fullstack\/skills\/be-auth\/references\/rbac-flow\.md:\d+ 菜单是代码定义/)
   assert.equal(r.out.includes('OK   过期说法'), false)
 })
 
 test('过期说法：往技能文档写回「小程序用例只跑 H5」 → FAIL 且退出码 1；现行口径不报', (t) => {
   const dir = copyRepo(t)
-  const file = path.join(dir, 'plugins/thirdnet-fullstack/skills/e2e-testing/SKILL.md')
+  const file = path.join(dir, 'plugins/thirdnet-fullstack/skills/flow-test/SKILL.md')
   fs.appendFileSync(file, '\n小程序用例只跑 H5。\n')
   const r = run(dir)
   assert.equal(r.status, 1, r.out + r.err)
-  assert.match(r.err, /FAIL 过期说法: plugins\/thirdnet-fullstack\/skills\/e2e-testing\/SKILL\.md:\d+ 小程序用例的运行时/)
+  assert.match(r.err, /FAIL 过期说法: plugins\/thirdnet-fullstack\/skills\/flow-test\/SKILL\.md:\d+ 小程序用例的运行时/)
   assert.equal(r.out.includes('OK   过期说法'), false)
 
   const dir2 = copyRepo(t)
-  const file2 = path.join(dir2, 'plugins/thirdnet-fullstack/skills/e2e-testing/SKILL.md')
+  const file2 = path.join(dir2, 'plugins/thirdnet-fullstack/skills/flow-test/SKILL.md')
   fs.appendFileSync(file2, '\n小程序用例运行时可选，默认微信。\n')
   const r2 = run(dir2)
   assert.equal(r2.status, 0, r2.out + r2.err)
@@ -528,26 +528,26 @@ test('过期说法：清单 description 与钩子的 description / 提示词写�
 
 test('过期说法：往技能文档写回 request.delete( / isMockEnabled / 不写位置的「项目自带 e2e/」 → FAIL 且退出码 1；写明位置的不报', (t) => {
   const dir = copyRepo(t)
-  fs.appendFileSync(path.join(dir, 'plugins/thirdnet-fullstack/skills/e2e-testing/references/case-design.md'), '\n      await request.delete(`/api/manager/order/delete/${id}`)\n')
+  fs.appendFileSync(path.join(dir, 'plugins/thirdnet-fullstack/skills/flow-test/references/case-design.md'), '\n      await request.delete(`/api/manager/order/delete/${id}`)\n')
   let r = run(dir)
   assert.equal(r.status, 1, r.out + r.err)
-  assert.match(r.err, /FAIL 过期说法: plugins\/thirdnet-fullstack\/skills\/e2e-testing\/references\/case-design\.md:\d+ ThirdNet 端点只有 GET \/ POST/)
+  assert.match(r.err, /FAIL 过期说法: plugins\/thirdnet-fullstack\/skills\/flow-test\/references\/case-design\.md:\d+ ThirdNet 端点只有 GET \/ POST/)
   assert.equal(r.out.includes('OK   过期说法'), false)
 
   const dir2 = copyRepo(t)
-  fs.appendFileSync(path.join(dir2, 'plugins/thirdnet-fullstack/skills/frontend-workflow/references/page-spec-template.md'), '\n- **条件渲染**：使用 `v-if="isMockEnabled"`，演示模式显示\n')
+  fs.appendFileSync(path.join(dir2, 'plugins/thirdnet-fullstack/skills/flow-frontend/references/page-spec-template.md'), '\n- **条件渲染**：使用 `v-if="isMockEnabled"`，演示模式显示\n')
   r = run(dir2)
   assert.equal(r.status, 1, r.out + r.err)
-  assert.match(r.err, /FAIL 过期说法: plugins\/thirdnet-fullstack\/skills\/frontend-workflow\/references\/page-spec-template\.md:\d+ Admin 模板的 Mock 开关是/)
+  assert.match(r.err, /FAIL 过期说法: plugins\/thirdnet-fullstack\/skills\/flow-frontend\/references\/page-spec-template\.md:\d+ Admin 模板的 Mock 开关是/)
 
   const dir3 = copyRepo(t)
-  fs.appendFileSync(path.join(dir3, 'plugins/thirdnet-fullstack/skills/e2e-testing/references/verification.md'), '\nThirdNet 模板生成的项目自带 e2e/ 时走 TS 通道。\n')
+  fs.appendFileSync(path.join(dir3, 'plugins/thirdnet-fullstack/skills/flow-test/references/verification.md'), '\nThirdNet 模板生成的项目自带 e2e/ 时走 TS 通道。\n')
   r = run(dir3)
   assert.equal(r.status, 1, r.out + r.err)
-  assert.match(r.err, /FAIL 过期说法: plugins\/thirdnet-fullstack\/skills\/e2e-testing\/references\/verification\.md:\d+ 测试底座 e2e\/ 在 Admin 解决方案根（backend/)
+  assert.match(r.err, /FAIL 过期说法: plugins\/thirdnet-fullstack\/skills\/flow-test\/references\/verification\.md:\d+ 测试底座 e2e\/ 在 Admin 解决方案根（backend/)
 
   const dir4 = copyRepo(t)
-  fs.appendFileSync(path.join(dir4, 'plugins/thirdnet-fullstack/skills/e2e-testing/references/verification.md'), '\nThirdNet 模板生成的项目自带 e2e/（Admin 解决方案根 `backend/{ProjectName}.Admin/`）时走 TS 通道。\n')
+  fs.appendFileSync(path.join(dir4, 'plugins/thirdnet-fullstack/skills/flow-test/references/verification.md'), '\nThirdNet 模板生成的项目自带 e2e/（Admin 解决方案根 `backend/{ProjectName}.Admin/`）时走 TS 通道。\n')
   assert.equal(run(dir4).status, 0)
 })
 

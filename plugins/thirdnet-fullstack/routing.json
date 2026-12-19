@@ -4,25 +4,68 @@
     "vue-best-practices", "vue-pinia-best-practices", "vue-router-best-practices",
     "vue-jsx-best-practices", "create-adaptable-composable", "frontend-design"
   ],
+  "layers": {
+    "brain": ["thirdnet-fullstack"],
+    "flow": ["flow-scaffold", "flow-plan", "flow-frontend", "flow-backend", "flow-test", "flow-review", "flow-deliver"],
+    "module": ["be-api", "be-data", "be-auth", "be-cache", "be-job", "be-dict", "fe-api", "fe-admin", "fe-miniapp", "fe-dict", "fe-style"],
+    "guide": ["framework-guide"],
+    "tool": ["tool-upgrade", "tool-prototype", "tool-mcp", "tool-token-usage", "tool-md-to-word", "tool-digital-twin"]
+  },
+  "stages": [
+    { "order": 1, "skill": "flow-scaffold", "name": "建项", "produces": ["项目骨架", "README.md", ".mcp.json"], "next": [2] },
+    { "order": 2, "skill": "flow-plan", "name": "规划", "produces": ["plan.md", "spec.md", "specs/{页面}.md", "changelog.md"], "next": [3, 4] },
+    { "order": 3, "skill": "flow-frontend", "name": "前端开发", "produces": ["契约文件", "页面", "changelog 条目", "页面 spec"], "next": [4] },
+    { "order": 4, "skill": "flow-backend", "name": "后端开发", "produces": ["后端八件套", "changelog.md", "spec.md"], "next": [5] },
+    { "order": 5, "skill": "flow-test", "name": "测试", "produces": ["用例", "测试报告", "coverage.md"], "next": [6] },
+    { "order": 6, "skill": "flow-review", "name": "审查验证", "produces": ["review-report.md"], "next": [7] },
+    { "order": 7, "skill": "flow-deliver", "name": "文档与交付", "produces": ["交付套件文档", "交付说明"], "next": [] }
+  ],
+  "tasks": [
+    { "id": "new-project", "task": "新建项目（全栈 / 仅后端 / 仅管理后台 / 仅小程序）", "skills": ["flow-scaffold", "tool-mcp"] },
+    { "id": "new-service", "task": "给已有解决方案加 Service 微服务", "skills": ["flow-scaffold"] },
+    { "id": "new-module", "task": "新增完整模块 / 跨端改造 / 需求变更", "skills": ["flow-plan", "flow-frontend", "flow-backend", "flow-test", "flow-review", "flow-deliver"] },
+    { "id": "small-change", "task": "既有模块小改（轻量路径）", "skills": ["flow-frontend", "flow-backend", "flow-test", "flow-review"] },
+    { "id": "frontend-only", "task": "仅前端（页面 / 组件 / 路由 / 类型）", "skills": ["flow-frontend"] },
+    { "id": "backend-only", "task": "仅后端（实体 / 接口 / 权限 / 缓存 / 任务）", "skills": ["flow-backend"] },
+    { "id": "miniapp", "task": "新建小程序门户 / 在小程序里加业务模块", "skills": ["flow-scaffold", "flow-frontend"] },
+    { "id": "test-only", "task": "跑 E2E / 回归 / 起测试环境 / 补用例 / 出测试报告", "skills": ["flow-test"] },
+    { "id": "review-only", "task": "审查 / 上线前检查 / 排查前后端数据、格式、权限不一致", "skills": ["flow-review"] },
+    { "id": "deliver-docs", "task": "生成 / 导出交付文档", "skills": ["flow-deliver", "tool-md-to-word"] },
+    { "id": "framework-lookup", "task": "查框架与模板提供了什么、模板结构", "skills": ["framework-guide"] },
+    { "id": "tools", "task": "模板升级 / 原型分支同步 / MCP 装配 / Token 分析 / 数字孪生 / md 转 Word", "skills": ["tool-upgrade", "tool-prototype", "tool-mcp", "tool-token-usage", "tool-digital-twin", "tool-md-to-word"] }
+  ],
+  "modules": [
+    { "skill": "be-api", "loads": "写或改后端 Controller / Service / DTO / 端点与 DI 注册" },
+    { "skill": "be-data", "loads": "写或改实体、DbContext、迁移、查询、批量与启动期数据对账" },
+    { "skill": "be-auth", "loads": "写或改认证、登录、Token、权限标注、角色菜单与加密" },
+    { "skill": "be-cache", "loads": "写或改缓存域、缓存键与分布式锁" },
+    { "skill": "be-job", "loads": "写或改后台任务与非关键写入批量落库" },
+    { "skill": "be-dict", "loads": "新增或修改枚举字典 / 自定义字典" },
+    { "skill": "fe-api", "loads": "写或改前端契约层（类型 / IXxxApi / Real / Mock / 工厂）" },
+    { "skill": "fe-admin", "loads": "写或改管理后台（frontend/web）页面、组件与模板规则" },
+    { "skill": "fe-miniapp", "loads": "写或改小程序（frontend/minigram）页面、组件与样式" },
+    { "skill": "fe-dict", "loads": "涉及下拉选项、*_label、字典业务判断" },
+    { "skill": "fe-style", "loads": "编写 Web 端样式或用 Apple 风格视觉规范" }
+  ],
   "gate": {
     "backend": [
-      { "skill": "net-microservice-generator", "regex": ["program\\.cs$"], "hint": "创建微服务项目必须" },
-      { "skill": "net-api-developer", "any": ["controller", "services/", "dtos/", "filters/", "hosting/"], "regex": ["startup\\.cs$"], "hint": "API/Controller/Service/DTO/DI 注册开发必须" },
-      { "skill": "net-efcore-developer", "any": ["models/", "configurations/", "dbcontext", "migrations", "sqlgroup", "groupquery", "wherequerytype", "bulkcopy", "migratehelper", "seeddata", "deptnameuniquenessguard", "configsync"], "hint": "数据库实体/迁移/批量操作必须" },
-      { "skill": "net-auth", "any": ["auth/", "crypto", "signer", "passwordhasher", "jwt", "permissionauthorize", "rolemenu", "appauthgate", "appuseractive", "usertypeguard", "menusync"], "hint": "认证授权必须" },
-      { "skill": "net-cache-use", "any": ["cache/"], "regex": ["cache\\.cs$"], "hint": "缓存功能必须" },
-      { "skill": "net-background-job", "regex": ["(jobs?|tasks?|workers?)/", "(job|task|worker)\\.cs$"], "hint": "后台任务必须" },
-      { "skill": "net-enum-dict", "any": ["enums/", "systemdict", "systemenumdict", "enummeta"], "hint": "枚举字典必须" }
+      { "skill": "flow-scaffold", "regex": ["program\\.cs$"], "hint": "创建微服务项目必须" },
+      { "skill": "be-api", "any": ["controller", "services/", "dtos/", "filters/", "hosting/"], "regex": ["startup\\.cs$"], "hint": "API/Controller/Service/DTO/DI 注册开发必须" },
+      { "skill": "be-data", "any": ["models/", "configurations/", "dbcontext", "migrations", "sqlgroup", "groupquery", "wherequerytype", "bulkcopy", "migratehelper", "seeddata", "deptnameuniquenessguard", "configsync"], "hint": "数据库实体/迁移/批量操作必须" },
+      { "skill": "be-auth", "any": ["auth/", "crypto", "signer", "passwordhasher", "jwt", "permissionauthorize", "rolemenu", "appauthgate", "appuseractive", "usertypeguard", "menusync"], "hint": "认证授权必须" },
+      { "skill": "be-cache", "any": ["cache/"], "regex": ["cache\\.cs$"], "hint": "缓存功能必须" },
+      { "skill": "be-job", "regex": ["(jobs?|tasks?|workers?)/", "(job|task|worker)\\.cs$"], "hint": "后台任务必须" },
+      { "skill": "be-dict", "any": ["enums/", "systemdict", "systemenumdict", "enummeta"], "hint": "枚举字典必须" }
     ],
     "frontend": [
       { "skill": "vue-best-practices", "regex": ["\\.(vue|ts|tsx)$"], "hint": "所有 Vue/TS 开发必须" },
-      { "skill": "api-typescript-spec", "any": ["api/", "mock/"], "hint": "API/Mock 模块必须" },
+      { "skill": "fe-api", "any": ["api/", "mock/"], "hint": "API/Mock 模块必须" },
       { "skill": "vue-pinia-best-practices", "any": ["stores/"], "hint": "Store 开发必须" },
       { "skill": "vue-router-best-practices", "any": ["router/"], "hint": "路由开发必须" },
-      { "if": { "write": true, "project": "minigram" }, "regex": ["(^|/)(views|pages|components)/"], "ext": ["vue"], "anyOf": ["uniapp-template-setup", "admin-template-setup", "frontend-design", "design-apple"], "hint": "新建小程序页面必须先加载：uniapp-template-setup（小程序页面开发指南，首选）/ frontend-design（设计方向参考）/ admin-template-setup、design-apple（Admin 模板规则，对小程序仅作参考）" },
-      { "if": { "write": true, "project": "web" }, "regex": ["(^|/)(views|pages|components)/"], "ext": ["vue"], "anyOf": ["admin-template-setup", "frontend-design", "design-apple"], "hint": "新建页面/组件必须先加载其一：admin-template-setup（Admin CRUD 页，首选）/ frontend-design（设计方向参考）/ design-apple（Apple 风格视觉规范）" },
-      { "if": { "project": "minigram" }, "skill": "uniapp-template-setup", "any": ["styles/"], "regex": ["\\.(scss|css)$"], "hint": "小程序模板的页面、样式与契约模块开发必须（--tn-* token、pages.json 注册、埋点）" },
-      { "if": { "project": "web" }, "skill": "design-apple", "any": ["styles/"], "regex": ["\\.(scss|css)$"], "hint": "编写样式（.scss/.css/styles/）时必须（Apple 风格视觉规范）" }
+      { "if": { "write": true, "project": "minigram" }, "regex": ["(^|/)(views|pages|components)/"], "ext": ["vue"], "anyOf": ["fe-miniapp", "fe-admin", "frontend-design", "fe-style"], "hint": "新建小程序页面必须先加载：fe-miniapp（小程序页面开发指南，首选）/ frontend-design（设计方向参考）/ fe-admin、fe-style（Admin 模板规则，对小程序仅作参考）" },
+      { "if": { "write": true, "project": "web" }, "regex": ["(^|/)(views|pages|components)/"], "ext": ["vue"], "anyOf": ["fe-admin", "frontend-design", "fe-style"], "hint": "新建页面/组件必须先加载其一：fe-admin（Admin CRUD 页，首选）/ frontend-design（设计方向参考）/ fe-style（Apple 风格视觉规范）" },
+      { "if": { "project": "minigram" }, "skill": "fe-miniapp", "any": ["styles/"], "regex": ["\\.(scss|css)$"], "hint": "小程序模板的页面、样式与契约模块开发必须（--tn-* token、pages.json 注册、埋点）" },
+      { "if": { "project": "web" }, "skill": "fe-style", "any": ["styles/"], "regex": ["\\.(scss|css)$"], "hint": "编写样式（.scss/.css/styles/）时必须（Apple 风格视觉规范）" }
     ]
   }
 }

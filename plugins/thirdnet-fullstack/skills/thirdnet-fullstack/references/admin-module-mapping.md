@@ -47,11 +47,11 @@ ThirdNet Admin 模板内置 26 个 Manager 控制器 + 6 个 App 控制器（以
 | `AppConfigController` | `/api/app/config` | `api/modules/appConfigApi.ts` |
 | `AppTrackController` | `/api/app/track` | 不走契约模块：`tracker/tracker.ts` 直发 `track/batch` |
 
-App 端业务端点只有 POST + JSON body（列表、详情也是）；两端的认证、模块开关与用户域隔离见 `net-auth`「App 用户认证体系」，控制器写法见 `net-api-developer`「App 端（用户端）端点模板」。
+App 端业务端点只有 POST + JSON body（列表、详情也是）；两端的认证、模块开关与用户域隔离见 `be-auth`「App 用户认证体系」，控制器写法见 `be-api`「App 端（用户端）端点模板」。
 
 ## 命名模式
 
 新增业务模块时，参考上表的命名模式：
 
 - 上述 Manager 控制器命名遵循 `{Entity}ManagerController` 模式（多数系统 / 业务实体**不带** `Sys` 前缀，仅 `SysConfigManagerController` 等个别带前缀——以生成代码实际类名为准），权限字符串遵循 `{module}:{entity}:{action}` 格式。
-- 管理端新增模块的前端文件落在 `manager/` 子目录（契约与类型仍在 `api/interfaces/`、`api/types/`）；小程序新增模块用 `{entity}Api.ts` 命名（见 `api-typescript-spec`「前端按工程分端」）。
+- 管理端新增模块的前端文件落在 `manager/` 子目录（契约与类型仍在 `api/interfaces/`、`api/types/`）；小程序新增模块用 `{entity}Api.ts` 命名（见 `fe-api`「前端按工程分端」）。

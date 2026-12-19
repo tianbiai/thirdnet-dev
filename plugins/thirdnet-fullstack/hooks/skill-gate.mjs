@@ -319,7 +319,7 @@ const SKILL_HINT = (() => {
 // ---- 五件套配套检查：被编辑的契约层文件对应的「必须存在」的工程相对路径（按模板真实布局）----
 // web（frontend/web/）：契约 api/interfaces/{m}.ts、Real+工厂 api/modules/manager/{m}.ts、Mock 实现 mock/api/manager/{m}.ts、Mock 数据 mock/data/manager/{m}.ts
 // 小程序（frontend/minigram/）：契约 api/interfaces/{e}Api.ts、Real+工厂 api/modules/{e}Api.ts、Mock 实现 mock/api/{e}Api.ts、Mock 数据 mock/data/{e}.ts
-// 与 api-typescript-spec 技能的落点表一致：新模块照同工程邻近模块的落点与命名。
+// 与 fe-api 技能的落点表一致：新模块照同工程邻近模块的落点与命名。
 // types / interfaces 只定义类型、mock 侧的非模块文件（如 web 的 mock/api/helpers.ts）与测试文件（*.test.ts / *.spec.ts）
 // 不参与检查，返回 null。
 function companionPaths(p) {
@@ -439,7 +439,7 @@ function main() {
       const functional = ['controllers/', 'models/', 'configurations/', 'services/', 'dtos/', 'migrations/', 'dbcontext', 'program.cs'].some(k => p.toLowerCase().includes(k))
         || /(job|task|worker)\.cs$/i.test(p) || p.toLowerCase().includes('cache/') || /cache\.cs$/i.test(p);
       if (functional && !/(spec|changelog|plan)\.md$/.test(p.toLowerCase())) {
-        msgs.push('本次编辑可能涉及后端功能性变更。完成前请确保更新对应的 spec.md（项目级）和 changelog.md。模板参考：backend-workflow 技能中的 project-spec-template 与 changelog-template（references/ 下）。');
+        msgs.push('本次编辑可能涉及后端功能性变更。完成前请确保更新对应的 spec.md（项目级）和 changelog.md。模板参考：flow-plan 技能中的 backend-spec-template 与 changelog-template（references/ 下）。');
       }
       if (/controller\.cs$/i.test(p)) {
         if (/Http(Put|Delete|Patch)\s*[\(\]]/.test(content)) msgs.push('API 规范：仅允许 [HttpGet] / [HttpPost]（网关限制），发现 HttpPut/HttpDelete/HttpPatch。');

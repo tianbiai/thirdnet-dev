@@ -1,0 +1,332 @@
+# 前端模板生成项目结构
+
+本文档详细描述 `npm exec --registry <NPM_REGISTRY> -- create-thirdnet-admin` 模板安装后生成的项目结构。模板安装后的项目是一个完整的 Vue 3 + TypeScript 管理后台前端应用。
+
+## 技术栈版本
+
+| 依赖 | 版本 |
+|------|------|
+| Vue | 3.5.x |
+| Vite | 8.x |
+| Pinia | 3.x（以 npm 最新稳定版为准） |
+| Element Plus | 2.x |
+| Vue Router | 4.x |
+| Axios | 1.x |
+| TypeScript | 6.x（以 npm 最新稳定版为准） |
+
+## 项目根目录
+
+```
+frontend/web/
+├── index.html              # SPA 入口 HTML（品牌名称已替换）
+├── package.json            # override 文件：项目名称已替换
+├── vite.config.ts          # override 文件：开发端口 3000，代理 target 读 .env 的 VITE_API_TARGET；生产构建经 mockDataStripPlugin 剥离 Mock 数据
+├── .env                    # override 文件，共享默认值：VITE_MOCK_ENABLED（默认 false 连真实 API；设 true 走 Mock）/ VITE_API_BASE_URL / VITE_AUTH_CLIENT_ID / VITE_API_TARGET（--api-target 写入）/ VITE_LOGIN_SCOPE
+├── .env.local / .env.production   # 模板不下发；按需自建的 Vite mode 覆盖文件（.env.local 不入库）
+├── tsconfig.json
+├── tsconfig.app.json
+├── tsconfig.node.json
+├── eslint.config.js      # ESLint flat config（注意：不是 .eslintrc.cjs）
+├── .prettierrc
+├── auto-imports.d.ts     # unplugin-auto-import 生成（注意：不是 env.d.ts）
+├── components.d.ts       # unplugin-vue-components 生成
+├── public/
+│   ├── changelog.md        # 版本变更日志
+│   ├── viewer.html         # Markdown 查看器
+│   └── marked.min.js       # Markdown 渲染引擎
+└── src/
+```
+
+## src/ 目录结构
+
+```
+src/
+├── main.ts                 # 应用入口（Vue + Pinia + Router + Element Plus）
+├── App.vue                 # 根组件
+│
+├── api/                    # API 策略工厂模块（Real + 工厂在 modules/manager/，URL 走 /api/manager/...）
+│   ├── adapter.ts          # API 适配器接口
+│   ├── adapter.web.ts      # Web 适配器（Axios + token 刷新队列）
+│   ├── request.ts          # Axios 请求封装
+│   ├── interfaces/         # 接口契约 I{Module}Api（与模块一一对应）
+│   ├── modules/
+│   │   └── manager/        # Real{Module}Api + 工厂函数 + 模块单例（全部收在 manager/ 子目录）
+│   └── types/              # TypeScript 类型定义（{module}.ts，另有 common.ts / enums.ts）
+│
+├── views/                  # 页面组件
+│   ├── login/              # 登录页（粒子动画背景）
+│   ├── welcome/            # 首页/欢迎页
+│   ├── error/              # 404 错误页
+│   ├── redirect/           # 路由重定向辅助
+│   ├── system/             # 系统管理页面
+│   ├── api/                # API 管理页面
+│   └── app/                # 应用接入页面（application / user / tag / appitem / announcement / analytics / track）
+│
+├── layouts/                # 布局组件
+│   ├── AdminLayout.vue     # 主布局外壳
+│   ├── Navbar.vue          # 顶部导航栏
+│   ├── Sidebar.vue         # 侧边栏菜单
+│   ├── TagsView.vue        # 标签页导航
+│   └── components/         # 布局子组件（修改密码/个人资料/设置面板）
+│
+├── components/             # 公共组件（10 个，以模板实际为准）
+│   ├── HelpBubble.vue      # 帮助气泡（演示模式专用，给开发人员看）
+│   ├── ModuleHelp.vue      # 模块帮助气泡（非 Mock 模式渲染，给后台使用者讲模块用途与场景）
+│   ├── IconSelect.vue      # 图标选择器
+│   ├── PaginationBar.vue   # 统一分页栏（CRUD 列表必用，禁用 el-pagination）
+│   ├── RichTextEditor.vue  # 富文本编辑器（wangEditor-next 封装；运营文案等 HTML 字段用；内部异步加载 RichTextEditorCore）
+│   ├── RichTextEditorCore.vue  # 富文本核心（只经 RichTextEditor 加载，不要直接引用）
+│   ├── FileUpload.vue      # 文件 / 图片上传（封装 el-upload，经 fileApi 上传，v-model 绑定返回的 url）
+│   ├── ResetPwdResultDialog.vue  # 重置密码结果弹层（新密码一次性展示 + 一键复制，关闭即焚毁）
+│   ├── TableEmpty.vue      # 表格空状态
+│   └── TableSkeleton.vue   # 表格骨架屏
+│
+├── composables/            # 13 个组合式函数（以模板实际为准）
+│   ├── useActionLoading.ts
+│   ├── useBreadcrumb.ts
+│   ├── useBreakpoint.ts
+│   ├── useComponentPrefetch.ts
+│   ├── useCrudTable.ts
+│   ├── useDialogFocus.ts
+│   ├── useDict.ts            # 枚举字典下拉/翻译（/dict/options，int）
+│   ├── useECharts.ts         # ECharts 图表（数据分析页用）
+│   ├── useHeartbeat.ts
+│   ├── useIdleTimeout.ts
+│   ├── useMenuItems.ts
+│   ├── usePagination.ts
+│   └── usePermission.ts
+│
+├── stores/                 # Pinia Store（5 个）
+│   ├── app.ts              # 应用全局状态（loading、菜单折叠等）
+│   ├── auth.ts             # 认证与权限（token、用户信息、权限码列表）
+│   ├── dict.ts             # 枚举字典缓存（按 dict_type 幂等加载，登出清空）
+│   ├── theme.ts            # 主题配置（亮/暗模式 + 6 套品牌色预设）
+│   └── tagsView.ts         # 标签页导航状态
+│
+├── router/                 # 路由配置
+│   ├── index.ts            # 路由实例 + 导航守卫
+│   ├── dynamic.ts          # 动态路由生成（菜单树 → 路由）
+│   └── constants.ts        # 路由路径常量（不 import vue-router，供登录页等与守卫共用落点路径）
+│
+├── config/                 # 配置文件
+│   ├── index.ts            # 应用配置（MOCK_ENABLED、API_BASE_URL、AUTH_CLIENT_ID、LOGIN_SCOPE）
+│   └── brand.ts            # 品牌常量（BRAND_NAME、BRAND_INITIAL、BRAND_ABBR）
+│
+├── mock/                   # Mock 数据与实现（与 api/modules 同构，收在 manager/ 子目录）
+│   ├── api/
+│   │   ├── helpers.ts      # Mock 辅助工具
+│   │   └── manager/        # Mock{Module}Api 处理器（与 API 模块一一对应）
+│   └── data/
+│       └── manager/        # Mock 数据文件（与 API 模块一一对应）
+│
+├── styles/                 # 样式文件
+│   ├── index.scss           # 主样式表（Element Plus 主题覆盖 + 布局）
+│   ├── _mixins.scss         # SCSS 混入
+│   ├── login.scss / navbar.scss / sidebar.scss / tags-view.scss / welcome.scss   # 登录页、顶栏、侧边栏、标签栏、首页的页面级样式
+│   ├── themes.ts            # 主题配置
+│   └── variables.css        # CSS 自定义属性
+│
+├── directives/             # 自定义指令
+│   └── permission.ts       # v-permission（声明式权限控制）
+│
+├── icons/                  # 图标注册
+│   ├── SettingIcon.ts       # 自定义设置图标
+│   └── registered.ts        # Element Plus 图标注册
+│
+├── utils/                  # 工具函数
+│   ├── richText.ts          # 富文本工具（运营文案纯文本 ↔ HTML 转换与规整）
+│   ├── confirm.ts           # 确认对话框封装
+│   ├── debounce.ts          # 防抖
+│   ├── format.ts            # 格式化（日期、数字；后端时间串是 yyyy-MM-dd HH:mm:ss，formatDateTime 直接截取前 16 位）
+│   ├── iconMap.ts           # 图标名称映射（后端菜单定义里的 icon 取这里的键名）
+│   ├── menuPath.ts          # 菜单路径工具
+│   ├── permission.ts        # 权限匹配（通配符支持）
+│   ├── sensitiveMask.ts     # 敏感载荷展示前掩码（令牌 / 密钥 / Authorization 头）
+│   ├── token.ts             # Token 存储（sessionStorage，降低 XSS 跨标签页窃取风险）
+│   ├── tree.ts              # 树形数据工具
+│   ├── validators.ts        # 表单验证规则
+│   ├── componentModules.ts  # 动态组件加载
+│   ├── download.ts          # 文件下载（Blob 落盘，纯原生 <a download>）
+│   ├── image.ts             # imgproxy 图片变体 URL 构造（?type=thumb/medium/large）
+│   ├── password.ts          # 随机密码生成（App 用户页口径）
+│   ├── passwordGen.ts       # 随机默认密码生成（用户管理页口径；与 password.ts 字母表不同，不可互相替换）
+│   └── redirect.ts          # 重定向路径安全校验（防开放重定向）
+```
+
+## 页面清单
+
+### 系统管理页面（views/system/）
+
+| 页面 | 路径 | 功能 |
+|------|------|------|
+| 用户管理 | `system/user/` | 用户 CRUD、角色分配、状态管理 |
+| 角色管理 | `system/role/` | 角色 CRUD、权限分配 |
+| 菜单管理 | `system/menu/` | 菜单树 CRUD、图标配置 |
+| 部门管理 | `system/dept/` | 部门树 CRUD |
+| 字典管理 | `system/dict/` | 字典类型 + 字典项 CRUD |
+| 配置管理 | `system/config/` | 系统参数配置 CRUD |
+| 操作日志 | `system/oper-log/` | 操作日志查询（只读） |
+| 缓存管理 | `system/cache/` | 缓存查看与清理 |
+| 权限查看 | `system/permission/` | 权限码查看（只读；由服务启动时自动同步到权限目录） |
+| API Key | `system/api-key/` | API 密钥 CRUD、查看密钥 |
+
+### API 管理页面（views/api/）
+
+| 页面 | 路径 | 功能 |
+|------|------|------|
+| 应用管理 | `api/application/` | API 应用注册管理 |
+| 服务管理 | `api/service/` | API 服务配置 |
+| 动作列表 | `api/action-list/` | API 动作权限管理 |
+| IP 黑名单 | `api/blacklist/` | IP 黑名单管理 |
+| IP 白名单 | `api/whitelist/` | IP 白名单管理 |
+| 角色权限 | `api/role/` | API 角色权限分配 |
+| 访问日志 | `api/visit-log/` | API 访问日志查询 |
+
+### 应用接入页面（views/app/）
+
+模板内置模块，与 `system/`、`api/` 同样受保护（业务逻辑不可改）。页面路由由后端菜单定义（`dir:app`「应用接入」）生成。
+
+| 页面 | 路径 | 功能 |
+|------|------|------|
+| 客户端应用 | `app/application/` | App 应用管理（含富文本字段用法，是「应用接入类页面」的标准参考实现） |
+| App 用户 | `app/user/` | App 用户管理、标签与部门设置 |
+| 身份标签 | `app/tag/` | 应用标签管理 |
+| 门户应用 | `app/appitem/` | 门户应用管理 |
+| 公告 | `app/announcement/` | 运营文案 / 公告管理 |
+| 数据分析 | `app/analytics/` | 埋点数据分析（图表） |
+| 埋点明细 | `app/track/` | 埋点事件明细查询 |
+
+### 其他页面
+
+| 页面 | 路径 | 功能 |
+|------|------|------|
+| 登录 | `login/` | 用户名密码登录（粒子动画背景） |
+| 欢迎页 | `welcome/` | 系统首页：统计卡与快捷入口读 `authStore`，不调用业务接口；改造成仪表盘时遵守 `flow-frontend`「接口调用与加载」 |
+| 404 | `error/` | 页面不存在 |
+
+## API 模块清单（27 个，以模板实际为准）
+
+来源：`frontend/web/src/api/modules/manager/`。每个 API 模块遵循策略工厂模式：`I{Entity}Api` 接口 + `Real{Module}Api` 实现 + `create{Module}Api()` 工厂；文件落点：契约 `api/interfaces/{module}.ts`、Real + 工厂 `api/modules/manager/{module}.ts`、Mock `mock/api/manager/{module}.ts` + `mock/data/manager/{module}.ts`。后端 Controller 类名以生成代码实际为准（多数系统/业务实体**不带** `Sys` 前缀，仅 `SysConfigManagerController` 个别带前缀）。
+
+| 模块 | 文件 | 对应后端 Controller |
+|------|------|---------------------|
+| auth | `auth.ts` | `AuthManagerController` |
+| user | `user.ts` | `UserManagerController` |
+| role | `role.ts` | `RoleManagerController` |
+| menu | `menu.ts` | `MenuManagerController` |
+| dept | `dept.ts` | `DeptManagerController` |
+| dict | `dict.ts` | `DictManagerController` |
+| config | `config.ts` | `SysConfigManagerController` |
+| permission | `permission.ts` | `PermissionManagerController` |
+| oper-log | `oper-log.ts` | `OperLogManagerController` |
+| cache | `cache.ts` | `CacheAdminManagerController` |
+| online-user | `online-user.ts` | （后端无独立控制器，已并入 `UserManagerController`：`/user/heartbeat`、`/user/kick` + `OnlineUserService`；本模块仅保留心跳上报，列表/强退走 `user.ts`） |
+| api-key | `api-key.ts` | `ApiKeyManagerController` |
+| api-application | `api-application.ts` | `ApiApplicationManagerController` |
+| api-service | `api-service.ts` | `ApiServiceManagerController` |
+| api-action | `api-action.ts` | `ApiActionListManagerController` |
+| api-blacklist | `api-blacklist.ts` | `ApiBlacklistManagerController` |
+| api-whitelist | `api-whitelist.ts` | `ApiWhitelistManagerController` |
+| api-role | `api-role.ts` | `ApiRoleManagerController` |
+| api-visitlog | `api-visitlog.ts` | `ApiVisitLogManagerController` |
+| file | `file.ts` | `CommonManagerController`（`/common/upload`、`/common/download`） |
+| app | `app.ts` | `AppManagerController`（客户端应用） |
+| appuser | `appuser.ts` | `AppUserManagerController`（App 用户） |
+| apptag | `apptag.ts` | `AppTagManagerController`（应用标签） |
+| appitem | `appitem.ts` | `AppItemManagerController`（门户应用） |
+| announcement | `announcement.ts` | `AppAnnouncementManagerController`（运营公告 / 文案） |
+| analytics | `analytics.ts` | `AppAnalyticsManagerController`（埋点数据分析） |
+| track | `track.ts` | `AppTrackManagerController`（埋点明细） |
+
+## Composable 清单（13 个，以模板实际为准）
+
+| Composable | 文件 | 用途 |
+|------------|------|------|
+| useActionLoading | `useActionLoading.ts` | 按钮级 loading 状态管理 |
+| useBreadcrumb | `useBreadcrumb.ts` | 面包屑导航生成 |
+| useBreakpoint | `useBreakpoint.ts` | 响应式断点检测 |
+| useComponentPrefetch | `useComponentPrefetch.ts` | 组件预加载 |
+| useCrudTable | `useCrudTable.ts` | 通用增删改查表格逻辑 |
+| useDialogFocus | `useDialogFocus.ts` | 对话框打开后自动聚焦 |
+| useDict | `useDict.ts` | 枚举字典下拉/翻译（`/dict/options`，int；供表单/筛选下拉） |
+| useECharts | `useECharts.ts` | ECharts 生命周期封装（惰性 init、resize 自适应、卸载 dispose；数据分析页用） |
+| useHeartbeat | `useHeartbeat.ts` | 心跳检测（在线状态） |
+| useIdleTimeout | `useIdleTimeout.ts` | 空闲超时自动登出 |
+| useMenuItems | `useMenuItems.ts` | 菜单项构建工具 |
+| usePagination | `usePagination.ts` | 分页逻辑封装 |
+| usePermission | `usePermission.ts` | 编程式权限检查 |
+
+## Store 清单（5 个）
+
+| Store | 文件 | 职责 |
+|-------|------|------|
+| auth | `auth.ts` | Token 管理、用户信息、登录/登出、权限码列表、Token 自动刷新 |
+| app | `app.ts` | 侧边栏折叠、全局 loading、设备类型 |
+| dict | `dict.ts` | 枚举字典缓存：按 dict_type 幂等加载、并发去重、登出清空（供 `useDict` 使用） |
+| theme | `theme.ts` | 亮/暗模式切换、Element Plus 主题覆盖、6 套品牌色预设 |
+| tagsView | `tagsView.ts` | 标签页导航：添加/关闭/缓存已访问路由 |
+
+## Override 文件机制
+
+脚手架（`create-thirdnet-admin`，0.0.44 起）用 5 个 override 文件覆盖模板里的同名文件；其中 4 个含占位符，由 `create.js` 在创建项目时替换为用户指定的实际值。
+
+### 占位符对照表
+
+| 占位符 | CLI 参数 | 默认值 | 用途 |
+|--------|----------|--------|------|
+| `__BRAND_NAME__` | `--brand` | `ThirdNet` | 品牌名称，出现在登录页、侧边栏、导航栏、欢迎页、HTML 标题 |
+| `__BRAND_INITIAL__` | `--initial` | `T` | 品牌首字母，显示在 Logo 图标方块内（导航栏和侧边栏） |
+| `__BRAND_ABBR__` | `--abbr` | `TN` | 品牌缩写，侧边栏折叠时显示 |
+| `__API_PROXY_TARGET__` | `--api-target` | `http://localhost:5000` | 开发代理目标地址，写入 `.env` 的 `VITE_API_TARGET`；`vite.config.ts` 的代理 target 读这个环境变量（为空才回退 `http://localhost:5000`） |
+| `__PROJECT_NAME__` | 位置参数（项目名） | — | npm 包名，写入 package.json |
+
+### Override 文件清单
+
+| Override 文件 | 覆盖的模板文件 | 包含的占位符 / 作用 |
+|------------------------|---------------|-------------|
+| `overrides/package.json.tmpl` | `web/package.json` | `__PROJECT_NAME__` |
+| `overrides/index.html` | `web/index.html` | `__BRAND_NAME__` |
+| `overrides/src/config/brand.ts` | `web/src/config/brand.ts` | `__BRAND_NAME__`、`__BRAND_INITIAL__`、`__BRAND_ABBR__` |
+| `overrides/.env` | `web/.env` | `__API_PROXY_TARGET__`（0.0.44 起占位符从 `vite.config.ts` 挪到这里——原先 `.env` 里的值非空，代理占位符永远轮不到，`--api-target` 静默失效） |
+| `overrides/vite.config.ts` | `web/vite.config.ts` | 不含占位符：开发端口改为 3000，代理 target 读 `env.VITE_API_TARGET` |
+
+### 品牌常量在应用中的使用
+
+`src/config/brand.ts` 导出三个常量，被以下组件引用：
+
+- **Navbar.vue** — 导入 `BRAND_NAME`、`BRAND_INITIAL`，渲染顶部导航栏 Logo
+- **Sidebar.vue** — 导入 `BRAND_NAME`、`BRAND_INITIAL`、`BRAND_ABBR`，渲染侧边栏 Logo（展开/折叠）
+- **login/index.vue** — 导入 `BRAND_NAME`，渲染登录页标题和版权信息
+- **welcome/index.vue** — 导入 `BRAND_NAME`，渲染欢迎页标题
+
+## 核心架构模式
+
+### API 策略工厂
+
+每个 API 模块遵循统一的架构模式（落点对齐 `fe-api`「前端按工程分端」）：
+
+```
+api/types/{module}.ts               → 类型定义（枚举 + 出入参 interface）
+api/interfaces/{module}.ts          → I{Module}Api 接口定义
+api/modules/manager/{module}.ts     → Real{Module}Api（Axios HTTP）+ create{Module}Api() 工厂 + 模块单例
+mock/api/manager/{module}.ts        → Mock{Module}Api（本地数据）
+mock/data/manager/{module}.ts       → 纯数据导出
+```
+
+> Admin 模板属管理后台工程，URL 前缀固定为 `/api/manager/...`（由工程所属端决定）。契约层照模板既有布局：Real + 工厂、Mock 实现、Mock 数据都收在 `manager/` 子目录，接口契约与类型在 `api/interfaces/`、`api/types/`——新建模块照邻近模块的落点与命名，不要在 `api/modules/` 下直接放文件。
+
+通过 `VITE_MOCK_ENABLED` 环境变量切换 Real/Mock 实现。生产构建时由 `vite.config.ts` 的 `mockDataStripPlugin()` 插件拦截 `/mock/data/**` 导入，为每个具名导出生成空对象桩模块（export const xxx = {}），配合 `VITE_MOCK_ENABLED=false` + tree-shaking 彻底移除 Mock 代码；同一文件还配有 `stripMockPublicFilesPlugin`（Mock 关闭的构建删除 `dist/` 中来自 `public/` 的演示文件）与 `viteCompression`（详见 `fe-api` 技能「生产构建排除机制」与 [mock-stripping.md](../../fe-api/references/mock-stripping.md)）。
+
+### 动态路由
+
+`router/dynamic.ts` 的 `buildDynamicRoutes()` 在运行时从后端菜单树 API 响应生成 Vue Router 路由配置，支持多层嵌套菜单。
+
+### 权限系统
+
+- **声明式**：`v-permission` 指令（接收数组，如 `v-permission="['sys:user:add']"`），隐藏无权限元素
+- **编程式**：`usePermission()` composable，返回 `hasPermi()` 和 `hasPermiOr()` 函数
+- **通配符**：支持 `*`（所有权限）、`sys:*`（模块级）、`sys:user:add`（精确匹配）
+
+## CRUD 页面开发
+
+新增业务页面时，参见 [crud-page-development-guide](crud-page-development-guide.md) 获取完整的代码模板、Composable 使用说明和标准参考实现。

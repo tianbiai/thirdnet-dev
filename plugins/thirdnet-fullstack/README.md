@@ -4,7 +4,7 @@ ThirdNet 全栈 Admin 开发插件—— Claude Code 插件，为后端 .NET 10 
 
 是 ThirdNet 自有前后端开发技能的**唯一来源**：后端 .NET 微服务与 ThirdNet 前端工程规范收录于此，统一 `thirdnet-fullstack:` 命名空间；通用 Vue 规范与设计方向技能不内置，经插件市场引用 6 个外部技能（见下「外部技能（引用，6 个）」），安装本插件后需另行安装。
 
-- **版本**：3.8.0（目录清单 `thirdnet-plugins` v0.109.0）
+- **版本**：4.0.0（目录清单 `thirdnet-plugins` v0.110.0）
 - **许可**：MIT（仅指 ThirdNet 自有技能；外部技能沿用各自上游许可）
 
 ## 技术栈
@@ -13,7 +13,7 @@ ThirdNet 全栈 Admin 开发插件—— Claude Code 插件，为后端 .NET 10 
 - **前端**：Vue 3 + Element Plus + Vite（Web 端）；uni-app 小程序模板（H5 + 微信小程序 mp-weixin 双端，`create-thirdnet-uniapp`）
 - **全栈协调**：前端先行、Admin CRUD 页面模式、前后端类型映射、RBAC 权限桥接、共享 API 约定同步；新增模块先冻结契约，再让页面开发与后端实现并行；含 `backend-developer` / `frontend-developer` 两个子代理隔离重型阶段
 
-## 技能清单（24 个自有 + 6 个外部引用）
+## 技能清单（26 个自有 + 6 个外部引用）
 
 ### 后端（8 个 · `.NET`）
 | 技能 | 用途 |
