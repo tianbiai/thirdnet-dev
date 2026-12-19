@@ -6,48 +6,90 @@
 
 ### Changed
 
-- **四层结构**：入口（`thirdnet-fullstack`，名称不变）、阶段（7 个 `flow-*`）、模块（11 个 `be-*` / `fe-*`）、手册（`framework-guide`）、工具（6 个 `tool-*`）。1 + 7 + 11 + 1 + 6 = 26。
-- **路由清单**（新增 `plugins/thirdnet-fullstack/routing.json`）：合规门的「路径 → 必需技能」规则与外部技能名单由它派生，合规门改读清单，检查范围与拦截行为不变；清单缺失或损坏时放行。
+**结构与命名**
+
+- **四层结构**：入口（`thirdnet-fullstack`，名称不变）、阶段（7 个 `flow-*`：建项 → 规划 → 前端开发 → 后端开发 → 测试 → 审查验证 → 文档与交付）、模块（11 个 `be-*` / `fe-*`）、手册（`framework-guide`）、工具（6 个 `tool-*`）。1 + 7 + 11 + 1 + 6 = 26。
 - **阶段技能不带序号**：环节顺序记在路由清单与技能描述开头（「环节 N·」），以后调整顺序不改技能名。
+- **入口技能重写为流程总图**：只留三张表（环节表、任务路由表、模块加载表）、任务分解与执行方式；原来的建项步骤、开发流程、子代理派发长例分别归到对应技能与参考文件。
+- **阶段技能统一七节**（何时进入 / 前置条件 / 步骤 / 产出文档 / 完成判据 / 用到的技能 / 下一步），只写流程，靠「用到的技能」指向模块技能与手册。原两个工作流里的需求澄清与文档模板拆出新的 `flow-plan`；模板安装章节并入 `flow-scaffold`。
+- **模块技能统一三节**（适用范围 / 代码审查清单 / 相关规则），只讲编码规则，并补上代码审查清单。`be-api` 的「框架类型速查」表、`fe-api` 的目录树与 env / 构建模式表收成一行指向手册（手册里缺的事实先补进去）；原两个工作流里复述模块规则的条目一并删去。
+- **新增手册 `framework-guide`**：讲框架类库与各模板「提供了什么、结构在哪」，七个参考文件（Admin 模板、Service 模板、框架类库、启动管道、管理后台前端脚手架、小程序脚手架、源与登记表）。本轮只把散在各技能里的资料搬迁归拢，没有对照最新框架代码校准（见下「下一轮」）。
+- **每条规则只有一个出处**：「测试阶段委派」只在 `flow-test`，「交付前最后一步（全栈审查）」只在 `flow-review`，外部技能安装命令块只在 `flow-frontend` 与三份安装说明，「Admin 模板 0.0.72 起自动识别嵌套布局」只在 `flow-scaffold` 与 `tool-upgrade`，模板安装四步只在 `flow-scaffold`；别处一行指向。
+
+**路由与默认流程**
+
+- **路由清单**（新增 `plugins/thirdnet-fullstack/routing.json`）：分层、环节、任务 → 技能、模块加载时机、合规门的「路径 → 必需技能」规则与外部技能名单都在这一份里。合规门改读清单，检查范围与拦截行为不变；清单缺失或损坏时放行。
+- **默认在主会话顺序推进**：按任务清单依次走规划 → 前端开发 → 后端开发 → 测试 → 审查 → 交付，同一时间只有一个后端写者。`backend-developer` / `frontend-developer` 两个子代理改为点名才用——你明确要求并行（或问怎么提速）时，才按「契约冻结 → 并行派发 → 汇合」派发。
 - 目录清单（marketplace）0.109.0 → 0.110.0。
 
-（各技能正文的改写见后续条目。）
+**连带改动**
+
+- **技能描述**统一为三句（做什么 / 何时用 / 边界），不超过 300 字符；触发词保留，自然语言触发不受影响。
+- **钩子与子代理**：合规门规则与外部技能名单改由路由清单派生；四道收尾门（文档、注释、审查、测试）的判定不变；两个子代理的强制调用改为新技能名。
+- **文档**：仓库根 README、CLAUDE.md（新增「技能编写约定」）、《全栈开发手册》（第 4 章按四层重写，V2.13）、新人手册（升到 1.1）同步；入口评测三条按新默认流程重写。
+- **发版断言**新增：路由清单结构、大脑三张表与清单一致、技能写作约定、规则的单一出处、插件 README 分层，以及 23 个旧技能名不得再出现在技能 / 子代理 / 钩子提示词 / 仓库级文档里。
 
 ### 新旧技能名对照
 
-| 旧名 | 新名 |
-|------|------|
-| `backend-workflow` | `flow-backend` |
-| `frontend-workflow` | `flow-frontend` |
-| `e2e-testing` | `flow-test` |
-| `fullstack-review` | `flow-review` |
-| `thirdnet-doc-generator` | `flow-deliver` |
-| `net-api-developer` | `be-api` |
-| `net-efcore-developer` | `be-data` |
-| `net-auth` | `be-auth` |
-| `net-cache-use` | `be-cache` |
-| `net-background-job` | `be-job` |
-| `net-enum-dict` | `be-dict` |
-| `api-typescript-spec` | `fe-api` |
-| `admin-template-setup` | `fe-admin` |
-| `uniapp-template-setup` | `fe-miniapp` |
-| `vue-enum-dict` | `fe-dict` |
-| `design-apple` | `fe-style` |
-| `thirdnet-template-upgrade` | `tool-upgrade` |
-| `proto-workflow` | `tool-prototype` |
-| `thirdnet-mcp-setup` | `tool-mcp` |
-| `token-usage-analysis` | `tool-token-usage` |
-| `md-to-word` | `tool-md-to-word` |
-| `thirdnet-digital-twin` | `tool-digital-twin` |
-| `net-microservice-generator` | `flow-scaffold` |
+24 个旧技能里入口 `thirdnet-fullstack` 没有改名，其余 23 个改名如下；另有 `flow-plan`、`framework-guide` 两个新技能没有旧名。
 
-`thirdnet-fullstack` 未改名。另有三个新建技能：`flow-scaffold`（建项，沿用 `net-microservice-generator` 的目录，内容重新组装）、`flow-plan`（规划）、`framework-guide`（框架与模板说明手册）。
+| 旧名 → 新名 | 说明 |
+|------|------|
+| `backend-workflow` → `flow-backend` | 后端开发环节；其中的需求规划拆入 `flow-plan` |
+| `frontend-workflow` → `flow-frontend` | 前端开发环节；其中的需求规划拆入 `flow-plan` |
+| `net-microservice-generator` → `flow-scaffold` | 并入建项环节的微服务创建步骤 |
+| `admin-template-setup` → `fe-admin` | 安装章节并入 `flow-scaffold`，模板结构说明并入 `framework-guide` |
+| `uniapp-template-setup` → `fe-miniapp` | 同上 |
+| `net-api-developer` → `be-api` | — |
+| `net-efcore-developer` → `be-data` | — |
+| `net-auth` → `be-auth` | — |
+| `net-cache-use` → `be-cache` | — |
+| `net-background-job` → `be-job` | — |
+| `net-enum-dict` → `be-dict` | — |
+| `api-typescript-spec` → `fe-api` | — |
+| `vue-enum-dict` → `fe-dict` | — |
+| `design-apple` → `fe-style` | — |
+| `fullstack-review` → `flow-review` | 审查验证环节 |
+| `e2e-testing` → `flow-test` | 测试环节 |
+| `thirdnet-doc-generator` → `flow-deliver` | 文档与交付环节 |
+| `thirdnet-template-upgrade` → `tool-upgrade` | — |
+| `proto-workflow` → `tool-prototype` | — |
+| `thirdnet-mcp-setup` → `tool-mcp` | — |
+| `token-usage-analysis` → `tool-token-usage` | — |
+| `md-to-word` → `tool-md-to-word` | — |
+| `thirdnet-digital-twin` → `tool-digital-twin` | — |
 
 ### 升级指引
 
 1. **更新插件**：做法见《全栈开发手册》2.4「插件更新」或插件 README「安装」一节；更新后重启会话。
 2. **旧名调用换新名**：按上面的对照表，把 prompt、子代理指令、自定义钩子里的 `thirdnet-fullstack:<旧名>` 换成新名。旧名不再可用，不保留别名。
 3. **自然语言触发不受影响**：各技能的描述保留了原来的触发场景，照常说要做的事即可。
+4. **验证情况**：钩子、测试编排器、发版断言等自动化测试全部通过；**尚未在真实项目上把「加一个模块」的完整流程实跑一遍**（上一次实跑结论是插件 3.7.6）。更新后建议先在一个练习项目上走一遍新人手册上篇的主线，遇到与文档不符的地方按手册附录 E 反馈。
+
+### 框架仓需要跟进的说明文字
+
+框架仓 `ThirdNet.AI` 里有 45 个文件提到旧技能名（2026-12-20 核对），全部是注释、文档与一条提示文案——没有按技能名读插件文件的功能依赖，改名后只是指向旧名。本次没有改它们；是否同步由维护者决定。按是否随模板下发分两组。
+
+会随模板或测试底座下发到生成项目的（20 个；改完要发新的模板 / 底座版本才生效）：
+
+- 后端模板内容文件：`backend/Template/ThirdNet.Admin.Template/content-files/gitignore.txt` 与 Service 模板下的同名文件（注释「thirdnet-mcp-setup 写入」）
+- 测试底座来源 `e2e-tests/`：`README.md`、`business/README.md`、`env/e2e.config.mjs`、`env/lib/preflight.mjs`（注释，外加一条给使用者看的提示文案）、`env/enums-sync.test.mjs`、`env/lib/redis.test.mjs`（注释）
+- 小程序源工程 `frontend/minigram/`：`spec.md`、`src/static/changelog.md`
+- Web 源工程 `frontend/web/`：`specs/*.md`（8 个）、`public/changelog.md`、`src/__tests__/sfcLineLimits.test.ts`（注释）。`create-thirdnet-admin/template/` 是打包时从 `web/` 同步出来的（未入库），改源工程即可
+
+框架仓自己的文档与代码（25 个）：
+
+- `CLAUDE.md`（技能表已过期，建议改成一行指向插件 README）、`docs/framework-overview.md`、`docs/oper-log-security.md`、`docs/test-cases-backend.md`、`docs/test-cases-integration.md`、`backend/changelog.md`、`backend/src/Admin/spec.md`
+- 代码注释：`backend/src/Admin/ThirdNetVibe.Admin.Tests/AppAuth/AppManagerControllerTests.cs`、`backend/Template/ThirdNet.Migrate/ThirdNet.Migrate.csproj`
+- `docs/superpowers/` 下 16 份历史计划与设计：历史记录，建议不动
+
+### 下一轮：对照最新代码校准
+
+本轮只整理结构；框架与模板的说明是搬迁而来的（最近一次对照源码的整体校准是 3.7.3）。等框架仓在途的两项（RBAC 鉴权 E2E 全量覆盖、API Key Scope）落地并发版后，在新结构上做一轮校准，范围：
+
+- `framework-guide/SKILL.md`「校准基线」列出的缺项：包版本从哪里看的统一说明、Admin 主工程 `appsettings.json` 的完整配置节清单、框架类库的包版本来源与 `ThirdNetDbContext` 实体清单、两个前端脚手架创建命令的参数全表与安装后验证、管理后台前端的启动方式（dev 命令、端口、代理）
+- 框架事实所在的几处：`framework-guide/references/*` 七个参考文件；`flow-scaffold` 的创建命令与模板版本差异；`flow-test` 的测试底座说明；`fe-admin` / `fe-miniapp` 的保护清单；`be-auth` / `be-api` 的鉴权规则；`tool-upgrade` 的命令
+- 结构上的一处小重叠：`admin-template.md` 与 `tool-upgrade` 的命令表
 
 ## 3.8.0 - 2026-12-19
 
