@@ -442,7 +442,7 @@ queryable = queryable.Where(x => visibleDeptIds.Contains(x.dept_id));
 
 ## 框架类型速查
 
-下列类型在本技能涉及的 Controller/Service 开发中频繁使用。**更完整的可复用类清单（命名空间 + 文件 + 用途）见 [framework-and-template-catalog](../flow-backend/references/framework-and-template-catalog.md)**。
+下列类型在本技能涉及的 Controller/Service 开发中频繁使用。**更完整的可复用类清单（命名空间 + 文件 + 用途）见 framework-guide 手册的 [backend-framework.md](../framework-guide/references/backend-framework.md) 与 [admin-template.md](../framework-guide/references/admin-template.md)**。
 
 | 类型 | 命名空间 | 说明 |
 |------|----------|------|

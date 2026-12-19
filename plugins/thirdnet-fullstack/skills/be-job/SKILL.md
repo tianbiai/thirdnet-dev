@@ -29,7 +29,7 @@ metadata:
 | `AsyncMemo<T>` | 轻量异步记忆化：`GetOrFetchAsync(fetchFunc)`，请求级懒加载缓存。`OperatorContext` 即基于它。 |
 | `IBackgroundLogger` / `BackgroundLog` | 后台任务**运行**日志的接口与日志条目 POCO（任务名 / 状态 / 备注）。`DatabaseBackgroundLogger`（框架 `ThirdNet.Vibe.WebAPI`）为写库实现，每次调用写一行。 |
 
-> 完整类清单见 [能力目录](../flow-backend/references/framework-and-template-catalog.md)「后台任务与异步缓存」小节。
+> 完整类清单见 framework-guide 手册的 [backend-framework.md](../framework-guide/references/backend-framework.md)「后台任务与异步缓存」小节。
 
 ## 核心属性
 

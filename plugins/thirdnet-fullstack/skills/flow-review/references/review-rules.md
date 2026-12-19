@@ -75,7 +75,7 @@
 | Admin **必须**注册 `IAccountValidator`；Service **不**注册 | `be-auth` / `flow-scaffold` | Admin Startup 有注册，Service 无 |
 | `[PermissionAuthorize("m:e:a")]` 走角色权限；`[ProviderAuthorize("scope")]` 读 scope claim | `be-auth` | 特性参数格式正确，未混用 |
 | Admin `Program.cs` 调 `InitializePermissionCatalogTableAsync()`；Service **不**调 | `be-auth` / `flow-scaffold` | Admin 有调用，Service 只调 `InitializeDatabasesAsync()`（迁移 ServiceDbContext + 菜单对账） |
-| 新模块的菜单（目录 / 页面 / 按钮）在 `Data/MenuSync.cs` 的 `BuildDefinitions()` 里有定义（页面 `Page(...)` + 按钮 `Buttons(...)`），按钮权限串与 `[PermissionAuthorize]` 一致；**禁**往 `admin.t_sys_menu` 手插数据（菜单是代码定义、启动对账入库，手插的行换库即丢） | `be-auth` / `flow-backend`（能力目录「菜单对账（Data/）」） | `BuildDefinitions()` 含该模块的页面与按钮；按钮权限串覆盖 Controller 上的权限串；变更集里没有手写菜单 INSERT |
+| 新模块的菜单（目录 / 页面 / 按钮）在 `Data/MenuSync.cs` 的 `BuildDefinitions()` 里有定义（页面 `Page(...)` + 按钮 `Buttons(...)`），按钮权限串与 `[PermissionAuthorize]` 一致；**禁**往 `admin.t_sys_menu` 手插数据（菜单是代码定义、启动对账入库，手插的行换库即丢） | `be-auth` / `flow-backend`（framework-guide 手册 admin-template.md「菜单对账（Data/）」） | `BuildDefinitions()` 含该模块的页面与按钮；按钮权限串覆盖 Controller 上的权限串；变更集里没有手写菜单 INSERT |
 | Token 失效用 `UserCacheInvalidation.InvalidateUserAuthAsync(...)`，**禁**直接 `_tokenCache.SetTokenInvalidationTime` | `be-auth` / `be-cache` | grep `_tokenCache.SetTokenInvalidationTime` → 命中即违例 |
 | Service **不**注册 `OperLogFilter`、端点**不**加 `[OperLog]`（操作日志统一由 Admin 处理） | `flow-scaffold` | Service 控制器无 `[OperLog]` |
 | 数据权限走应用层（`DeptFilterHelper` + `OperatorContext`），**禁** Postgres RLS | `be-auth` / `be-data` | 用 `OperatorContext`，无 RLS |
@@ -332,7 +332,7 @@
 17. 请求路径内循环写库 / 循环调用外部接口 / 超过 1000 行的批量处理 / 日志·埋点·审计类数据在请求内逐条写库 → **Major**
 18. 对未限制行数的数据集 `ToListAsync()` 后在应用层聚合（`GroupBy` / `Sum` / `Distinct`）→ **Major**
 19. 安全守卫只加在一个宿主——JWT 信任域横跨 Admin / Service，守卫必须放框架层或每个宿主都注册（M-001 的教训：需改密令牌可直连 Service 绕过强制）→ **Major**
-20. 配置键名以 `password` / `key` / `token` / `secret` / `salt` / `credential` / `pepper` 等敏感后缀结尾 → **Major**（配置页掩码成 `******`，布尔开关失效；完整后缀清单见能力目录 `SystemConfigKeys` 表下注）
+20. 配置键名以 `password` / `key` / `token` / `secret` / `salt` / `credential` / `pepper` 等敏感后缀结尾 → **Major**（配置页掩码成 `******`，布尔开关失效；完整后缀清单见 framework-guide 手册 admin-template.md 的 `SystemConfigKeys` 表下注）
 21. 新模块的菜单只插了库、没进 `Data/MenuSync.cs` 的 `BuildDefinitions()`（或按钮权限串与 `[PermissionAuthorize]` 不一致）→ **Major**（手插的行换库即丢；没有页面定义模块在后台里进不去）
 
 > 14–18 只对本次新写或改动的代码定级；模板内置模块的存量写法记为已知存量（Info），见「E. 性能」前的定级口径。

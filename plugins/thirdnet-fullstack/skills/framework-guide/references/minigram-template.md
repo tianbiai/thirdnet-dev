@@ -1,4 +1,4 @@
-# 小程序模板结构（minigram-template-structure）
+# 小程序模板（minigram）：结构
 
 > 何时需要读：定位模板内置模块、查导出清单、查启动认证闸门的行为与调用点、了解构建模式与 env 矩阵、配置微信开发者工具时。底本：模板仓库 `frontend/minigram/spec.md` §1–§5、§9；名称与路径以模板实际为准。
 
@@ -137,7 +137,7 @@ frontend/minigram/
 | 其他调用点 | `pages/webview/index.vue` 的 `onLoad`（按登录态分支的范例）、`stores/user.ts` 的 `logout()`、登录页 `useLoginActions` 的登录动作（与后台引导串行，防并发登录互相覆盖 token）、`tracker/tracker.ts` 的 flush（无 token 先等，冷启动的 launch / 首屏 PV 不被当作未登录丢弃） |
 | 与 401 单飞刷新的分工 | 闸门只管冷启动抢跑（引导完成前不发无凭据的业务请求）；运行中 token 过期仍走 401 单飞刷新 |
 
-页面侧的写法（不自建登录初始化、何时 `await waitAuthGate()`）见 [minigram-page-development-guide](minigram-page-development-guide.md) 第 4 步「写页面」。
+页面侧的写法（不自建登录初始化、何时 `await waitAuthGate()`）见 [minigram-page-development-guide](../../fe-miniapp/references/minigram-page-development-guide.md) 第 4 步「写页面」。
 
 ## 构建模式与 env 矩阵
 

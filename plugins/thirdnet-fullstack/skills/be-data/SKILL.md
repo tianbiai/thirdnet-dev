@@ -15,7 +15,7 @@ metadata:
 
 # ThirdNet 数据库实体开发
 
-> **统计类查询与已在库的复杂操作优先用原生 SQL 在数据库内一次算完**（见「统计与复杂查询」）：禁止把明细拉进内存再聚合、也禁止先拉全表再在内存过滤。维度 / 筛选条件要在运行时动态组合的多维分组，用框架的「分组查询构建器」（见文末）生成片段与参数，同样落到原生 SQL 执行。任何写法都不得用字符串拼接值来拼 SQL。完整的可复用类清单见 [能力目录](../flow-backend/references/framework-and-template-catalog.md)。
+> **统计类查询与已在库的复杂操作优先用原生 SQL 在数据库内一次算完**（见「统计与复杂查询」）：禁止把明细拉进内存再聚合、也禁止先拉全表再在内存过滤。维度 / 筛选条件要在运行时动态组合的多维分组，用框架的「分组查询构建器」（见文末）生成片段与参数，同样落到原生 SQL 执行。任何写法都不得用字符串拼接值来拼 SQL。完整的可复用类清单见 framework-guide 手册的 [backend-framework.md](../framework-guide/references/backend-framework.md)。
 
 ## 核心规则
 
@@ -457,7 +457,7 @@ await _bulkCopy.CopyToServer(_connectionString, "admin.t_sys_user", users);
 | `GroupQueryData` / `SqlGroup` | 输入（GroupType/QueryType/Values）/ 输出（GroupKey/Where/Join/OrderBy/参数列表） |
 | `DefaultQueryHandlerFactory` + 各 `IQueryHandler` | 按 `WhereQueryType` 生成条件片段（Between/In/Like/SingleSymbol） |
 
-**何时用**：维度或筛选条件需运行时动态组合的多维分组统计（前端传任意筛选组合）。**何时不用**：简单单表 CRUD、固定的 1-2 个条件查询（直接 LINQ `Where` 更清晰）；维度与条件固定的统计查询（直接写原生 SQL，见「统计与复杂查询」）。配合 CTE 批量模式可处理"分组统计 → 写回"场景。完整方法签名见 [能力目录](../flow-backend/references/framework-and-template-catalog.md)「分组查询构建器」。
+**何时用**：维度或筛选条件需运行时动态组合的多维分组统计（前端传任意筛选组合）。**何时不用**：简单单表 CRUD、固定的 1-2 个条件查询（直接 LINQ `Where` 更清晰）；维度与条件固定的统计查询（直接写原生 SQL，见「统计与复杂查询」）。配合 CTE 批量模式可处理"分组统计 → 写回"场景。完整方法签名见 framework-guide 手册的 [backend-framework.md](../framework-guide/references/backend-framework.md)「分组查询构建器」。
 
 ## 参考文件索引
 

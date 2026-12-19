@@ -1,12 +1,11 @@
 ---
 name: flow-scaffold
 description: >
-  ThirdNet Service 微服务模板开发指南：在 Admin 解决方案根内用 dotnet new thirdnet-service 创建微服务
-  （自带 Common/Cache 副本，共 4 个工程）、ServiceDbContext、共享认证、Startup.cs 与中间件顺序、
-  appsettings 管理、健康检查、按 Admin 模式添加业务模块。
-  当用户提到"new service"、"微服务"、"thirdnet-service"、"ServiceDbContext"、
-  "创建微服务"、"新建服务"、"AddThirdNetMvc"、"appsettings"、"中间件"时，必须使用此技能。
-  "appsettings / 中间件"仅指 Service 工程自己的；Admin 主工程的创建走 `flow-backend`，前后端一起建项走 `thirdnet-fullstack`。
+  ThirdNet Service 微服务创建指南：在 Admin 解决方案根内用 dotnet new thirdnet-service 创建微服务
+  （自带 Common/Cache 副本，共 4 个工程），并做生成后校验。
+  当用户提到"new service"、"微服务"、"thirdnet-service"、"创建微服务"、"新建服务"时，必须使用此技能。
+  Service 工程自带的 ServiceDbContext、Startup.cs、appsettings 等结构与配置在 framework-guide 手册的 service-template.md；
+  Admin 主工程的创建走 `flow-backend`，前后端一起建项走 `thirdnet-fullstack`。
   仅适用于 ThirdNet 模板生成的 Admin 解决方案（解决方案根有 .template-version.json）。
 license: MIT
 metadata:
@@ -20,7 +19,7 @@ metadata:
 
 Service 模板用于创建独立微服务：它与 Admin 项目共享认证、权限体系与本地环境，但拥有独立的业务数据库。微服务生成在 **Admin 解决方案根内**（与 `Admin/` 同级），并自带一份 Common / Cache 副本——目录名带服务名（`Tools/{ServiceName}.Common`、`Tools/{ServiceName}.Cache`），命名空间仍是 `{ProjectName}.Common.*`、`{ProjectName}.Cache.*`。API 工程引用的是这份副本，不是 Admin 工程的 Common / Cache。
 
-> 创建/维护微服务时，可复用的框架与模板类清单见 [能力目录](../flow-backend/references/framework-and-template-catalog.md)。
+> 创建/维护微服务时，可复用的框架与模板类清单见 `framework-guide` 手册的 [backend-framework.md](../framework-guide/references/backend-framework.md) 与 [admin-template.md](../framework-guide/references/admin-template.md)。
 
 ```
 Admin 解决方案根（backend/{ProjectName}.Admin/）
@@ -132,187 +131,13 @@ dotnet build
 
 模板升级（`thirdnet-migrate`）的完整流程见 `tool-upgrade` 技能（单一事实来源）。
 
-## ServiceDbContext
+## Service 模板的结构与配置
 
-Service 使用独立的 DbContext 和 schema：
-
-```csharp
-public class ServiceDbContext : DbContext
-{
-    protected override void OnModelCreating(ModelBuilder modelBuilder)
-    {
-        // 自定义 schema（如 "order"、"inventory" 等）
-        modelBuilder.HasDefaultSchema("service");
-
-        // 自动扫描配置类（实体配置统一放 EntityConfigurations/，约定优于配置）
-        modelBuilder.ApplyConfigurationsFromAssembly(typeof(ServiceDbContext).Assembly);
-
-        // 注意：Service 模板的 ServiceDbContext 不注册 xmin 乐观并发字段
-        // （与 Admin 的 AdminDbContext 不同；如个别实体需要并发控制，请在对应 EntityConfiguration 中单独配置）。
-    }
-}
-```
-
-## Startup.cs 配置
-
-Service 的 Startup.cs 复用 Admin 的基础设施层：
-
-```csharp
-public void ConfigureServices(IServiceCollection services)
-{
-    // 1. 基础设施（与 Admin 完全一致）
-    services.AddResponseCompression(options => { options.EnableForHttps = true; });
-    services.AddThirdNetCors(Configuration);
-    // AddAdminCommonInfrastructure 内部会调用 AddRedisExtensionService（先于 AddThirdNetMvcWithPostgresql），此处不要重复注册 Redis
-    // 第二参数为主程序集名字符串（与 di-pipeline 的 "{ProjectName}.Admin.APIService" 形式一致，Service 传 "{ServiceName}.API"）
-    services.AddAdminCommonInfrastructure(Configuration, "{ServiceName}.API");
-
-    // 2. Service 数据库
-    services.AddPooledDbContextFactory<ServiceDbContext>(options =>
-    {
-        options.UseNpgsql(connectionString,
-            b => b.MigrationsAssembly("{ServiceName}.Database"));
-    });
-
-    // 3. 缓存上下文（连接 Admin 业务库——缓存域回退 SQL 查询 admin.* schema 表，须与 AdminDbContext 同库；勿用框架库 DefaultConnectionString，否则 admin.* 不可达）
-    services.AddPooledDbContextFactory<CacheDbContext>(options =>
-    {
-        options.UseNpgsql(connectionString);  // 业务库连接串（ConnectionString，与第 2 步 ServiceDbContext 共用同一变量）
-    });
-
-    // 4. 健康检查
-    services.AddHealthChecks()
-        .AddNpgSql(...).AddRedisHealthCheck();
-
-    // 5. 认证授权（与 Admin 共享，无需 IAccountValidator）
-    services.AddAdminCacheServices();
-    services.AddScoped<OperatorContext>();
-    services.AddScoped<IOperatorContext>(sp => sp.GetRequiredService<OperatorContext>());  // IOperatorContext 接口来自 {ProjectName}.Common.Interfaces
-    services.AddScoped<IPermissionProvider, CachePermissionProvider>();
-    services.AddSingleton<IGetAccountTokenKey, AccountTokenKeyProvider>();  // 必须注册：否则用框架默认 DefaultGetAccountTokenKey（按用户名取 key），与 Admin 写入的 token.time.{userType}.{userId} 对不上，强退/改密对 Service 不生效（类在 {ProjectName}.Common.Auth，接口在 ThirdNet.Vibe.WebAPI）
-
-    // 6. 业务服务（按需添加）
-    // services.AddScoped<OrderService>();
-
-    // 7. 帮助页 + 控制器
-    services.AddAdminCommonHelpPage(Configuration);
-    services.AddAdminCommonControllers();
-}
-```
-
-**与 Admin 的区别**：
-- Service 不注册 `IAccountValidator`（用户认证由 Admin 处理）
-- Service 不注册 `IApiKeyValidator`（沿用框架默认的 `DefaultApiKeyValidator`，恒返回 null）——接受 `X-API-Key` 的 Service 必须像 Admin 一样自行注册，否则带 `X-API-Key` 的请求一律认证失败（见 be-auth）
-- Service 不注册 `OperLogFilter`、其端点也不加 `[OperLog]` 特性（操作日志统一由 Admin 处理）
-- Service 使用 `ServiceDbContext` 而非 `AdminDbContext`
-- CacheDbContext 连接 Admin 业务库（`ConnectionString`，与 ServiceDbContext 共用），勿用框架库 `DefaultConnectionString`——缓存域回退查询 admin.* schema 表，须与 AdminDbContext 同库
-
-> **全局守卫不需要在 Service 里添加**：框架已随 `AddMvc` 默认注册 `ManagerUserTypeGuardAttribute` 与 `PasswordChangeRequiredAttribute`（`AddThirdNetDefaultMvc` 内；Service 经第 1 步 `AddAdminCommonInfrastructure` → `AddThirdNetMvcWithPostgresql` 间接调用），Service 的 Startup 保持上面的 `services.AddAdminCommonControllers();` 即可。行为影响：需改密的管理员令牌调 Service 端点返回 403 `password_change_required`；`*.Controllers.Manager` 下的控制器拒收 miniapp 令牌（403 `invalid_user_type`）。若有端点有意接受 miniapp 令牌，标 `[AllowMiniAppUser]`；登录后自服务端点须在强制改密期间可用的，标 `[AllowDuringPasswordChange]`；或在该 Service 的 appsettings 配 `ThirdNetGuard:EnableUserTypeGuard=false`（优先用特性豁免）。规则与白名单清单见 be-auth「需改密令牌服务端强制」。
-
-## 框架管道与中间件
-
-`AddThirdNetMvcWithPostgresql` 自动注册的组件清单、`UseThirdNetMvc` 中间件执行顺序见 [framework-pipeline.md](references/framework-pipeline.md)——Service 与 Admin 共用同一套框架管道，了解执行顺序有助于排查认证/授权问题。
-
-## Redis 配置
-
-Redis 由第 1 步 `AddAdminCommonInfrastructure` 内部的 `AddRedisExtensionService(Configuration)` 注册（先于 `AddThirdNetMvcWithPostgresql`），Startup **无需**再写这一行；只有脱离 `AddAdminCommonInfrastructure` 单独装配框架时才自己调用，且必须先于 `AddThirdNetMvcWithPostgresql`。本项目只需在 `appsettings.json` 配置：
-
-```json
-{
-  "RedisExtension": {
-    "Connection": "Redis连接地址（host:port,password=xxx）",
-    "KeyPrefix": "myapp",
-    "DefaultDatabase": 0
-  }
-}
-```
-
-| 属性 | 说明 |
-|------|------|
-| `Connection` | Redis 连接字符串 |
-| `KeyPrefix` | 缓存键前缀，多应用隔离 |
-| `DefaultDatabase` | 默认数据库编号 |
-
-## 配置文件管理
-
-采用三层配置文件模型：
-
-| 文件 | 提交 Git | 内容 |
-|------|---------|------|
-| `appsettings.json` | ✅ | 配置模板，使用说明性字符串标识字段用途 |
-| `appsettings.Development.json` | ❌ | 本地开发真实值，覆盖模板中的对应项（Service 模板随包下发一份，指向共享根 compose 的库与 Redis） |
-| 生产环境配置 | ❌ | CI/CD 部署时直接替换 JSON 属性值 |
-
-**核心规则**：
-- 敏感值在 `appsettings.json` 中使用说明性字符串，不使用占位符
-- 两个文件的配置节结构必须保持一致
-- **禁止**将包含真实密码/密钥的文件提交至版本库
-
-详细规范见 [appsettings-management.md](references/appsettings-management.md)。
-
-## Program.cs
-
-> **关于 `BuildAdminWebHost` 命名**：虽然方法名包含"Admin"，但它是框架提供的通用构建方法，Admin 和 Service 项目均使用此方法。名称中的"Admin"是框架历史命名，不影响 Service 项目的功能。
-
-```csharp
-using ThirdNet.Vibe.WebAPI;
-using {ProjectName}.Common.Hosting;
-
-namespace {ServiceName}.API
-{
-    public class Program
-    {
-        public static async Task Main(string[] args)
-        {
-            var host = AdminHostBuilder.BuildAdminWebHost<Startup>(args);
-
-            // Service 调 await host.InitializeDatabasesAsync()（MigrateHelper 的 IHost 扩展）：迁移 ServiceDbContext，
-            // 再由 ServiceMenuSync.SyncAsync 把本服务菜单直写 admin.t_sys_menu，有变更则 MenuCache.RemoveMenuTree() 清菜单树缓存；
-            // 不调 Admin 的 InitializeFunctionTableAsync/InitializePermissionCatalogTableAsync（端点功能表/权限目录扫描，Service 不启用）。
-            await host.InitializeDatabasesAsync();
-
-            await host.RunAsync();
-        }
-    }
-}
-```
-
-## 添加业务模块
-
-在 Service 中添加业务模块的步骤与 Admin 一致，请参考以下技能：
-
-1. **实体** — `be-data`（使用 ServiceDbContext 和自定义 schema）
-2. **缓存** — `be-cache`（在 CacheServiceExtensions 中注册）
-3. **API** — `be-api`（Controller、Service、DTO）
-4. **权限** — `be-auth`（使用 `module:entity:action` 格式的权限字符串）
-
-### 迁移命令
-
-`dotnet ef migrations add` 需要手动执行以生成迁移文件；`dotnet ef database update` **不需要**——Service 启动时 `InitializeDatabasesAsync()` 自动应用迁移（见上文 Program.cs），只有本地调试要显式回滚到某个迁移时才用。在 Admin 解决方案根执行（路径相对解决方案根）：
-
-```bash
-dotnet ef migrations add AddOrderEntity \
-  --project {ServiceName}/{ServiceName}.Database \
-  --startup-project {ServiceName}/{ServiceName}.API
-
-# 仅显式回滚时使用
-dotnet ef database update <MigrationName> \
-  --project {ServiceName}/{ServiceName}.Database \
-  --startup-project {ServiceName}/{ServiceName}.API
-```
-
-## 连接字符串配置
-
-开发配置随模板就绪，不需要手填：`{ServiceName}.API/appsettings.Development.json` 与 Admin 指向同一个库、同一个 Redis db、同一对 JWT 密钥，监听 `http://localhost:5001`。在微服务实例根运行 `dotnet run --project {ServiceName}.API`，`GET http://localhost:5001/health/ready` 返回 200 即就绪。要连自己的库时改这个文件。
-
-容器只在共享根起（`docker-compose.yml` 在 Admin 解决方案根），微服务目录里不要再起一套——会撞端口。端口冲突时要改共享根的 `docker-compose.yml`，并同步根目录下每一份 `appsettings.Development.json`（Admin 一份，每个微服务各一份）。
-| 连接字符串 | 用途 |
-|-----------|------|
-| ConnectionString | Service 业务数据库（ServiceDbContext）+ 缓存回退查询目标（指向 Admin 业务库，CacheDbContext 据此读取 admin.* schema 表） |
-| DefaultConnectionString | 框架数据库（ThirdNetDbContext），仅框架库——admin.* 不在此库，勿用于 CacheDbContext |
+`ServiceDbContext`、`Startup.cs` 配置、框架管道与中间件顺序、Redis 与 appsettings 配置、`Program.cs` 启动流程、微服务里加业务模块与迁移命令、连接字符串——都收在 `framework-guide` 手册的 [service-template.md](../framework-guide/references/service-template.md)，这里不重复。改微服务的 `Program.cs` / `Startup.cs` / `appsettings*.json` 之前先读它。
 
 ## 相关技能
 
+- **framework-guide**：Service 模板的结构与配置（[service-template.md](../framework-guide/references/service-template.md)）、可复用的框架与模板类清单（[backend-framework.md](../framework-guide/references/backend-framework.md)、[admin-template.md](../framework-guide/references/admin-template.md)）
 - **flow-backend**：后端开发入口与文档驱动流程（→ 见该技能）
 - **be-data**: 数据库实体开发
 - **be-api**: API 接口开发

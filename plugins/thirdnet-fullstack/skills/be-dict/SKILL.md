@@ -17,7 +17,7 @@ metadata:
 
 # ThirdNet 枚举字典与自定义字典（后端）
 
-> 命名空间：`[SystemDict]`、`[EnumMeta]`、`SystemEnumRegistry`、`EnumHelper` 在 `{ProjectName}.Common.Enums`；同步器 `SystemEnumDictSync` 在 `{ProjectName}.Admin.APIService.Data`；`DictCache` 在 `{ProjectName}.Cache.Domain`。完整类清单见 [能力目录](../flow-backend/references/framework-and-template-catalog.md)「枚举字典」。
+> 命名空间：`[SystemDict]`、`[EnumMeta]`、`SystemEnumRegistry`、`EnumHelper` 在 `{ProjectName}.Common.Enums`；同步器 `SystemEnumDictSync` 在 `{ProjectName}.Admin.APIService.Data`；`DictCache` 在 `{ProjectName}.Cache.Domain`。完整类清单见 framework-guide 手册的 [admin-template.md](../framework-guide/references/admin-template.md)「枚举字典」。
 
 ## 概览：两条路径不混用
 

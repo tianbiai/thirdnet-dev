@@ -1,4 +1,4 @@
-# 前端模板生成项目结构
+# 管理后台前端模板（Web）：生成项目结构
 
 本文档详细描述 `npm exec --registry <NPM_REGISTRY> -- create-thirdnet-admin` 模板安装后生成的项目结构。模板安装后的项目是一个完整的 Vue 3 + TypeScript 管理后台前端应用。
 
@@ -329,4 +329,4 @@ mock/data/manager/{module}.ts       → 纯数据导出
 
 ## CRUD 页面开发
 
-新增业务页面时，参见 [crud-page-development-guide](crud-page-development-guide.md) 获取完整的代码模板、Composable 使用说明和标准参考实现。
+新增业务页面时，参见 [crud-page-development-guide](../../fe-admin/references/crud-page-development-guide.md) 获取完整的代码模板、Composable 使用说明和标准参考实现。

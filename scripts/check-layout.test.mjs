@@ -425,7 +425,7 @@ test('删掉一个被链接的参考文件 → 引用它的链接全部报 FAIL 
   assert.equal(r.status, 1, r.out + r.err)
   const lines = r.err.split(/\r?\n/).filter(l => l.startsWith('FAIL 技能引用:'))
   // 同技能内的引用与跨技能的引用（../flow-backend/references/…）都要报出来
-  // 条数 = 当前全仓指向 project-creation.md 的链接数（flow-backend/SKILL.md 3 条 + tool-mcp/SKILL.md 1 条 + flow-scaffold/references/appsettings-management.md 1 条）；增删链接时同步改这里
+  // 条数 = 当前全仓指向 project-creation.md 的链接数（flow-backend/SKILL.md 3 条 + tool-mcp/SKILL.md 1 条 + framework-guide/references/service-template.md 1 条）；增删链接时同步改这里
   assert.equal(lines.length, 5, r.err)
   assert.ok(lines.every(l => /的链接（[^）]*project-creation\.md）目标不存在$/.test(l)), r.err)
   assert.ok(lines.some(l => l.includes('flow-backend/SKILL.md')), r.err)

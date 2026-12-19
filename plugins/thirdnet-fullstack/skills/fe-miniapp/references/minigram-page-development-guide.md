@@ -18,7 +18,7 @@
 4. **写页面**：`src/pages/{name}/index.vue`，`<script setup lang="ts">`，节点顺序 `script → template → style`；只用 `uni.*` API（不碰 `window` / `document`）。
    - 尺寸用 `rpx`；颜色**只用 `--tn-*` token**（`var(--tn-border)` 等），禁硬编码色值——双主题与适老化靠 token 生效。
    - 字号写 `calc(28rpx * var(--tn-font-scale))`，适老缩放才会生效。
-   - **首屏要多块数据时用一个聚合接口**：门户首页的 `home/init` 是范本（App 冷启动仅此一个业务请求，见 [minigram-template-structure](minigram-template-structure.md) 的 `portal.ts`）。互不依赖的请求用 `Promise.all` 并行；portal / user store 里已有的数据不再请求。规则见 `flow-frontend`「接口调用与加载」。
+   - **首屏要多块数据时用一个聚合接口**：门户首页的 `home/init` 是范本（App 冷启动仅此一个业务请求，见 framework-guide 手册 [minigram-template.md](../../framework-guide/references/minigram-template.md) 的 `portal.ts`）。互不依赖的请求用 `Promise.all` 并行；portal / user store 里已有的数据不再请求。规则见 `flow-frontend`「接口调用与加载」。
    - **不在页面里自己做登录初始化**：不新增 `usePageInit` 之类的页面级封装，不在页面里直接调 `uni.login`。`App.onLaunch` 的 `startAuthBootstrap()` 是异步的，首个页面的 `onLoad` / `onShow` 会先于它执行，此时 store 的 `loggedIn` 恒为 `false`；模板用 `utils/authGate.ts` 的认证闸门收口——`request()` 对无凭据的业务请求会先等引导结束再发出，所以业务代码照常调 API，不要抢跑、不要自己补登录。
    - 页面确实要在发请求前按登录态分支时（深链直达的页面、web-view 包装页这类），先 `const waited = await waitAuthGate()`，再读 token / user store；`waited` 为 `true` 且仍无 token，表示启动引导已接管跳登录页，页面静默返回，不重复 toast / `reLaunch`（范例：`src/pages/webview/index.vue` 的 `onLoad`）。认证闸门与运行时 401 单飞刷新是两件事：闸门管冷启动抢跑，401 刷新管运行中 token 过期。
 

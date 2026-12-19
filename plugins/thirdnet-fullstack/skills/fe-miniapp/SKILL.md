@@ -17,7 +17,7 @@ metadata:
 
 # ThirdNet 小程序模板安装与使用指南
 
-本技能定义如何用 `create-thirdnet-uniapp` npm 包创建小程序（uni-app，微信小程序 + H5）项目，以及在模板里开发时必须遵守的约束。模板结构与页面开发的细节分别见 [minigram-template-structure.md](references/minigram-template-structure.md) 与 [minigram-page-development-guide.md](references/minigram-page-development-guide.md)。名称、路径与键值以模板实际为准（参考实现：模板仓库 `frontend/minigram/`，规格见其 `spec.md`）。
+本技能定义如何用 `create-thirdnet-uniapp` npm 包创建小程序（uni-app，微信小程序 + H5）项目，以及在模板里开发时必须遵守的约束。模板结构与页面开发的细节分别见 framework-guide 手册的 [minigram-template.md](../framework-guide/references/minigram-template.md) 与 [minigram-page-development-guide.md](references/minigram-page-development-guide.md)。名称、路径与键值以模板实际为准（参考实现：模板仓库 `frontend/minigram/`，规格见其 `spec.md`）。
 
 ## 核心原则
 
@@ -33,7 +33,7 @@ metadata:
 | 条件 | 要求 |
 |---|---|
 | Node.js | ≥ 18 |
-| npm registry | Verdaccio 私有仓库 `<NPM_REGISTRY>`，内网不可达时用外网地址（唯一来源：[internal-registry](../flow-backend/references/internal-registry.md)） |
+| npm registry | Verdaccio 私有仓库 `<NPM_REGISTRY>`，内网不可达时用外网地址（唯一来源：[registries](../framework-guide/references/registries.md)） |
 | 微信开发者工具 | 调试与上传 `mp-weixin`；只跑 H5 可暂不装。E2E 的小程序用例默认跑微信运行时（底座 `auto`，装了开发者工具就跑微信）；没装时先问用户（按 `thirdnet-fullstack:flow-test` 引导安装，或这一轮改用 `--mp-runtime h5`），用户主动提出或确认后才用 H5 |
 
 ## 安装步骤
@@ -83,7 +83,7 @@ frontend/minigram/
 └── spec.md  specs/            # 模板规格文档（新页面先写 specs/{页面名}.md）
 ```
 
-完整目录树、内置模块职责、导出清单与构建模式见 [minigram-template-structure.md](references/minigram-template-structure.md)。
+完整目录树、内置模块职责、导出清单与构建模式见 framework-guide 手册的 [minigram-template.md](../framework-guide/references/minigram-template.md)。
 
 ## 安装后验证清单
 
@@ -97,7 +97,7 @@ frontend/minigram/
 
 | 现象 | 原因与处理 |
 |---|---|
-| `npm exec` 报 404 或连接超时 | registry 不可达：按 [internal-registry](../flow-backend/references/internal-registry.md) 换外网地址重试 |
+| `npm exec` 报 404 或连接超时 | registry 不可达：按 [registries](../framework-guide/references/registries.md) 换外网地址重试 |
 | 登录 401 | appkey / Key 与后端「API 应用管理」不一致；或后端 `AppAuth:Enabled=false`（此时返回 503 `app_auth_disabled`） |
 | H5 能打开、请求被浏览器拦截（CORS） | 小程序工程没有 dev 代理，请求直连 `VITE_API_TARGET`。Admin 后端 appsettings 的 `Cors:AllowedOrigins`（字符串数组，支持 `*` 通配）为空时不放行任何来源（框架 `CorsOriginMatcher` 对空数组返回 false）——把 H5 开发地址（默认 `http://localhost:5173`）加进去 |
 | 微信端 web-view 不显示 | 先确认小程序后台「业务域名」已配置该 https 域名（微信平台限制）。模板没有域名白名单：web-view 页只收 `?app_id=`，地址由 `utils/appJump.ts` 的 `resolveWebviewUrl` 从门户应用数据（`home/init` 下发）反查，查无此 id、非 Web 类型或非 https 一律拒绝——外部链接要先在管理后台的门户应用里登记 |

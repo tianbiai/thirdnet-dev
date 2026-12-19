@@ -1,6 +1,6 @@
-# Program.cs 与 Startup.cs DI 管道参考
+# Admin 模板：Program.cs 与 Startup.cs DI 管道
 
-本文档包含 Admin 项目的 Program.cs 启动模式和 Startup.cs 完整的 10 步 DI 注册顺序。
+本文档包含 Admin 项目的 Program.cs 启动模式和 Startup.cs 完整的 10 步 DI 注册顺序。Service 微服务用自己的 Startup.cs 与 Program.cs，见 [service-template.md](service-template.md)。
 
 ## Program.cs
 
@@ -27,7 +27,7 @@ await host.RunAsync();
 
 > 说明：
 > - `AdminHostBuilder.BuildAdminWebHost<Startup>(args)` 虽然名字带"Admin"，但它是**通用宿主构建方法**（`{ProjectName}.Common.Hosting` 命名空间），返回标准 `IHost`，Service 微服务也用它。
-> - `host.InitializeDatabasesAsync()` 是 `MigrateHelper`（`Admin/{ProjectName}.Admin.APIService/MigrateHelper.cs`）提供的扩展：先迁移框架库 `ThirdNetDbContext`（+ seed），再迁移 `AdminDbContext`，随后依次执行——`MenuSync.SyncAsync`（**菜单对账**：把代码里的菜单定义幂等写入 `admin.t_sys_menu`，有变更则清 `MenuCache` 菜单树缓存）→ `ConfigSync.SyncAsync`（默认配置对账：缺则补、不覆盖、不删）→ `SeedData.EnsureAdminSeedData`（首次种子）→ `SystemEnumDictSync.SyncAsync`（**枚举字典自动同步**）。菜单是代码定义：新增模块在 `Data/MenuSync.cs` 的 `BuildDefinitions()` 里加，不手插库（见 [能力目录](framework-and-template-catalog.md)「菜单对账（Data/）」）。
+> - `host.InitializeDatabasesAsync()` 是 `MigrateHelper`（`Admin/{ProjectName}.Admin.APIService/MigrateHelper.cs`）提供的扩展：先迁移框架库 `ThirdNetDbContext`（+ seed），再迁移 `AdminDbContext`，随后依次执行——`MenuSync.SyncAsync`（**菜单对账**：把代码里的菜单定义幂等写入 `admin.t_sys_menu`，有变更则清 `MenuCache` 菜单树缓存）→ `ConfigSync.SyncAsync`（默认配置对账：缺则补、不覆盖、不删）→ `SeedData.EnsureAdminSeedData`（首次种子）→ `SystemEnumDictSync.SyncAsync`（**枚举字典自动同步**）。菜单是代码定义：新增模块在 `Data/MenuSync.cs` 的 `BuildDefinitions()` 里加，不手插库（见 [admin-template.md](admin-template.md)「菜单对账（Data/）」）。
 > - `DisplayTimeZoneValidator.Validate(...)`（`{ProjectName}.Admin.APIService.Hosting`）是模板自带的启动校验，新写宿主时别漏。
 > - `InitializeFunctionTableAsync()` 扫描端点生成功能表；`InitializePermissionCatalogTableAsync()` 扫描 `[PermissionAuthorize]` 同步权限目录（只读的「权限查看」页，与菜单对账无关）。
 
@@ -43,7 +43,7 @@ public void ConfigureServices(IServiceCollection services)
     services.AddThirdNetCors(Configuration);
 
     // 第 2 步：基础设施（框架DB、JWT、Redis、限流、加密、MVC）
-    //（Redis 由本步内 AddRedisExtensionService 注册，须先于 AddThirdNetMvcWithPostgresql 调用——Service 微服务单独装配时注意此顺序，见 framework-pipeline）
+    //（Redis 由本步内 AddRedisExtensionService 注册，须先于 AddThirdNetMvcWithPostgresql 调用——Service 微服务单独装配时注意此顺序，见 [service-template.md](service-template.md)「框架管道与中间件」）
     services.AddAdminCommonInfrastructure(Configuration, "{ProjectName}.Admin.APIService");
 
     // 第 3 步：业务数据库（AdminDbContext）
@@ -89,4 +89,4 @@ public void ConfigureServices(IServiceCollection services)
 
 > 上面的 10 步是本文档的编号约定，模板的 `Startup.cs` 里没有步骤号。现行模板在「在线用户心跳」与业务服务之间还有三组内置后台任务的注册（`AppTrackWriter`、`AppUserHeartbeatLogger`、`AppTrackAggregateJob`），业务服务之后还有 App 认证相关的一批注册（微信出口、登录方法处理器、刷新与手机号绑定服务等）——都是模板内置功能，照原样保留、不要重复注册。新模块的 Service 加在 `// 业务服务层` 注释块里。
 
-> 第 2 步的 `AddAdminCommonInfrastructure`（`ConfigureServices` 阶段）内部会调用框架的 `AddThirdNetMvcWithPostgresql`（一次注册 MVC/认证/授权/缓存/日志/批量等组件）；`UseThirdNetMvc`（9 个中间件的执行顺序）是 `Configure` 阶段经 `UseAdminCommonMiddleware` 装配的，不是 DI 注册方法内部调用。这些**框架级**注册清单与中间件顺序见 [`flow-scaffold` 的 framework-pipeline.md](../../flow-scaffold/references/framework-pipeline.md)——本文档只管「你在 Startup.cs 里要写的项目级 10 步」，框架内部细节不在本文重复。
+> 第 2 步的 `AddAdminCommonInfrastructure`（`ConfigureServices` 阶段）内部会调用框架的 `AddThirdNetMvcWithPostgresql`（一次注册 MVC/认证/授权/缓存/日志/批量等组件）；`UseThirdNetMvc`（9 个中间件的执行顺序）是 `Configure` 阶段经 `UseAdminCommonMiddleware` 装配的，不是 DI 注册方法内部调用。这些**框架级**注册清单与中间件顺序见 [service-template.md](service-template.md)「框架管道与中间件」（Service 与 Admin 共用同一套框架管道）——本文档只管「你在 Startup.cs 里要写的项目级 10 步」，框架内部细节不在本文重复。

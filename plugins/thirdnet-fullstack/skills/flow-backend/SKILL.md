@@ -29,19 +29,19 @@ metadata:
 | **② 模板生成层** | 生成项目的 `Tools/{ProjectName}.Common` / `Tools/{ProjectName}.Cache` / `Admin/{ProjectName}.Admin.APIService` | `AdminControllerBase`、`OperatorContext`、`SystemConfigKeys`、`[OperLog]`、`[SystemDict]`、各缓存域等。随 `dotnet new thirdnet-admin` 生成。 |
 | **③ 业务代码** | 生成项目的 `Admin/{ProjectName}.Admin.APIService`（Controllers/Services/DTOs）与 `.Database`（Models/EntityConfigurations） | 你自己写的实体、Service、Controller。 |
 
-**完整的可复用类清单（命名空间 + 文件 + 用途）见 [framework-and-template-catalog](references/framework-and-template-catalog.md)**。不确定「框架是否已提供某个能力」时，先查目录，不要重复造轮子。
+**完整的可复用类清单（命名空间 + 文件 + 用途）见 framework-guide 手册的 [backend-framework.md](../framework-guide/references/backend-framework.md)（框架库）与 [admin-template.md](../framework-guide/references/admin-template.md)（模板生成层）**。不确定「框架是否已提供某个能力」时，先查目录，不要重复造轮子。
 
 > 命名校准：生成项目中类命名空间以 `{ProjectName}` 前缀（由模板 `sourceName` 替换而来）；描述文件位置时一律用生成路径 `Admin/{ProjectName}.Admin.APIService/...`、`Tools/{ProjectName}.Common/...`。
 
 ## 框架内置能力（开箱即用，无需自研）
 
-下列能力已由框架提供，遇到对应需求**直接用**，不要自己实现：分页（`ToPageListAsync`）、文件上传（`MultipartData`）、访问日志（`RequestLoggerMiddleware`）、分布式锁（`RedisLock`）、模板升级（`thirdnet-migrate`，**非数据库迁移工具**）。各项命名空间、方法签名与配置详见 [能力目录](references/framework-and-template-catalog.md)。
+下列能力已由框架提供，遇到对应需求**直接用**，不要自己实现：分页（`ToPageListAsync`）、文件上传（`MultipartData`）、访问日志（`RequestLoggerMiddleware`）、分布式锁（`RedisLock`）、模板升级（`thirdnet-migrate`，**非数据库迁移工具**）。各项命名空间、方法签名与配置详见 framework-guide 手册的 [backend-framework.md](../framework-guide/references/backend-framework.md)（模板升级见 [admin-template.md](../framework-guide/references/admin-template.md)「`ThirdNet.Migrate`」）。
 
 > **需要显式开启／接入的能力**：限流（`AddThirdNetIpAndApplicationPathRateLimiting` 只注册命名策略，`RateLimiting:Enabled` 默认 `false`——显式置 `true` 才启用全局限流，或给端点加 `[EnableRateLimiting]` 消费命名策略）；IP 黑名单（`BlackIpMiddleware` 需显式接入中间件管道，现行模板 `UseThirdNetMvc` 未自动挂载）。不要把它们当成默认已生效的防护。
 
 ### 框架过滤器（由 `AddThirdNetDefaultMvc` 自动注册）
 
-框架自动注册五个过滤器，开发者无需手动处理：`ValidateModelAttribute`（`ModelState` 无效抛 `WebApiException(400)`，**Controller 无需手查 `ModelState.IsValid`**）、`CustomExceptionFilter`（`WebApiException`→结构化 JSON，其它异常→500）、`DefaultResultHeaderFilter`（自动加 `nosniff`/`deny` 安全头）；以及两个全局守卫 `ManagerUserTypeGuardAttribute`（Manager 端拒收 miniapp 令牌，403 `invalid_user_type`）与 `PasswordChangeRequiredAttribute`（需改密令牌只放行标 `[AllowDuringPasswordChange]` 的端点，403 `password_change_required`）——Admin / Service 等全部宿主自动获得，**Startup 不要重复注册**；开关与错误码经 `ThirdNetGuardOptions`（配置节 `ThirdNetGuard`）调整。详见 [能力目录](references/framework-and-template-catalog.md)「过滤器」。
+框架自动注册五个过滤器，开发者无需手动处理：`ValidateModelAttribute`（`ModelState` 无效抛 `WebApiException(400)`，**Controller 无需手查 `ModelState.IsValid`**）、`CustomExceptionFilter`（`WebApiException`→结构化 JSON，其它异常→500）、`DefaultResultHeaderFilter`（自动加 `nosniff`/`deny` 安全头）；以及两个全局守卫 `ManagerUserTypeGuardAttribute`（Manager 端拒收 miniapp 令牌，403 `invalid_user_type`）与 `PasswordChangeRequiredAttribute`（需改密令牌只放行标 `[AllowDuringPasswordChange]` 的端点，403 `password_change_required`）——Admin / Service 等全部宿主自动获得，**Startup 不要重复注册**；开关与错误码经 `ThirdNetGuardOptions`（配置节 `ThirdNetGuard`）调整。详见 framework-guide 手册的 [backend-framework.md](../framework-guide/references/backend-framework.md)「过滤器」。
 
 ## 相关技能
 
@@ -80,7 +80,7 @@ metadata:
 
 ### 创建 Admin 管理后台项目
 
-前提：配置 NuGet 源（地址唯一来源见 [internal-registry](references/internal-registry.md)）；模板**每次必须取最新**——清 http-cache → 卸载 → `--force` 安装 → `list` 核对（四步作用见 [template-install](references/template-install.md)）。
+前提：配置 NuGet 源（地址唯一来源见 [registries](../framework-guide/references/registries.md)）；模板**每次必须取最新**——清 http-cache → 卸载 → `--force` 安装 → `list` 核对（四步作用见 [template-install](references/template-install.md)）。
 
 核心命令：`dotnet new thirdnet-admin -n {ProjectName} -o {ProjectName}.Admin`（在 `backend/` 目录内执行）。模板自带解决方案 `{ProjectName}.slnx`（Admin / Tools 两个文件夹共 4 个工程）、本地环境 `docker-compose.yml` 与可直接使用的开发配置，所以**不要手动建解决方案、不要让用户手填连接串、不要手动跑迁移**。随后在解决方案根依次：`docker compose up -d` → `dotnet run`（首次启动自动迁移、对账、播种）→（默认开启可跳过）装配 Postgres MCP。**完整 8 步命令、配置口径与生成产物结构树见 [project-creation](references/project-creation.md)（用 Read 打开）。** 带测试底座时，仅 Admin 模板 0.0.71 及更早需要在第 8 步给 `e2e/target.json` 登记前端工程位置（全栈布局下前端在解决方案根外面，旧底座只扫两层内、找不到）；0.0.72 起底座自动识别嵌套布局，跳过第 8 步。
 
@@ -96,7 +96,7 @@ Admin 使用框架数据库（`ThirdNetDbContext`，public schema）+ 业务数�
 
 Admin 项目的 Program.cs 和 Startup.cs 遵循固定的启动模式和 10 步 DI 注册顺序（不可调换）。新增模块时只需在第 9 步添加 `services.AddScoped<YourService>();`。
 
-完整的代码模板和每一步的详细说明见 [di-pipeline-and-startup](references/di-pipeline-and-startup.md)。
+完整的代码模板和每一步的详细说明见 framework-guide 手册的 [startup-pipeline.md](../framework-guide/references/startup-pipeline.md)。
 
 ## 功能开发流程
 
@@ -132,7 +132,7 @@ Admin 项目的 Program.cs 和 Startup.cs 遵循固定的启动模式和 10 步 
 9. 菜单定义 — thirdnet-fullstack:be-auth
    └── 在 Admin/{ProjectName}.Admin.APIService/Data/MenuSync.cs 的 BuildDefinitions() 里追加
        页面 Page(...) + 按钮 Buttons(...)（按钮权限串与第 7 步一致）；启动时自动对账入库，
-       不要往 t_sys_menu 手插数据（写法与对账策略见能力目录「菜单对账（Data/）」）
+       不要往 t_sys_menu 手插数据（写法与对账策略见 framework-guide 手册 admin-template.md「菜单对账（Data/）」）
 ```
 
 ## 技能路由表
@@ -170,7 +170,7 @@ Admin 项目的 Program.cs 和 Startup.cs 遵循固定的启动模式和 10 步 
 
 如果当前任务为**创建 Admin 管理后台项目**（用户明确提出"创建 admin"、"新建管理后台"、"thirdnet-admin"等），**直接跳过本节后续的 3 轮澄清流程**。原因：Admin 模板已内置完整的系统管理和 API 管理模块，功能范围固定不变，无需确认。
 
-**替代操作**：使用一次 `AskUserQuestion` 仅确认项目名称（`{ProjectName}`，用于 `dotnet new thirdnet-admin -n {ProjectName} -o {ProjectName}.Admin`）。NuGet 源地址见 [internal-registry](references/internal-registry.md)（默认内网，不可达改外网）。
+**替代操作**：使用一次 `AskUserQuestion` 仅确认项目名称（`{ProjectName}`，用于 `dotnet new thirdnet-admin -n {ProjectName} -o {ProjectName}.Admin`）。NuGet 源地址见 [registries](../framework-guide/references/registries.md)（默认内网，不可达改外网）。
 
 > 配置口径（创建阶段不需要向用户确认任何配置值）：本地开发不靠 `appsettings.json`（只有说明性占位串），随包下发的 `appsettings.Development.json` 已指向根目录 compose；只有连自己的数据库或做生产部署时才动配置。完整说明见 [project-creation](references/project-creation.md)「配置口径」。
 
@@ -246,7 +246,7 @@ Admin 项目的 Program.cs 和 Startup.cs 遵循固定的启动模式和 10 步 
 - [ ] spec.md 已生成且内容与实际代码一致
 - [ ] changelog.md 已记录本次变更
 - [ ] 编码前已调用所有相关技能
-- [ ] 新模块的菜单（目录 / 页面 / 按钮）已在 `Data/MenuSync.cs` 的 `BuildDefinitions()` 里定义，未手工往 `t_sys_menu` 插数据（见能力目录「菜单对账（Data/）」）
+- [ ] 新模块的菜单（目录 / 页面 / 按钮）已在 `Data/MenuSync.cs` 的 `BuildDefinitions()` 里定义，未手工往 `t_sys_menu` 插数据（见 framework-guide 手册 admin-template.md「菜单对账（Data/）」）
 
 ### 代码规范
 
@@ -304,7 +304,7 @@ Admin 项目的 Program.cs 和 Startup.cs 遵循固定的启动模式和 10 步 
 | DB 上下文获取 | `IDbContextFactory<T>`（非直接注入 DbContext） → 见 be-data |
 | Fluent API / 数据注解 | 仅 Fluent API，禁止数据注解（`[DbBulk]` 例外） → 见 be-data |
 | 权限注解 | `[PermissionAuthorize("module:entity:action")]`、`[ProviderAuthorize]` → 见 be-auth |
-| 菜单定义 | 目录 / 页面 / 按钮写在 `Data/MenuSync.cs` 的 `BuildDefinitions()`（`Page(...)` / `Buttons(...)`），启动自动对账入库，不手插库 → 见 be-auth「新增权限保护模块的步骤」、能力目录「菜单对账（Data/）」 |
+| 菜单定义 | 目录 / 页面 / 按钮写在 `Data/MenuSync.cs` 的 `BuildDefinitions()`（`Page(...)` / `Buttons(...)`），启动自动对账入库，不手插库 → 见 be-auth「新增权限保护模块的步骤」、framework-guide 手册 admin-template.md「菜单对账（Data/）」 |
 | 操作日志 | `[OperLog(Title = "...", BusinessType = BusinessTypeEnum.xxx)]` → 见 be-api |
 | 认证/授权 | Basic + Bearer(JWT) + ApiKey；`[PermissionAuthorize]`/`[Authorize(Policy=...)]` → 见 be-auth |
 | 后台任务 | `BackgroundRunner`（设 SleepTime/Check，实现 WorkAsync） → 见 be-job |

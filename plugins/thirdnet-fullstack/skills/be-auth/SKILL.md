@@ -21,7 +21,7 @@ metadata:
 
 认证（你是谁）与授权（你能做什么）本就是一个安全域，合并为一份技能。
 
-> 类的归属：授权相关类（`[PermissionAuthorize]`/`[ProviderAuthorize]`/`PermissionMatcher`/`IPermissionProvider`）命名空间在框架库 `ThirdNet.Vibe.WebAPI`；`OperatorContext`/`CachePermissionProvider` 在模板生成层 `{ProjectName}.Cache.*`（即 `Tools/{ProjectName}.Cache`，命名空间**无 `.Admin.` 中缀**）。完整可复用类清单见 [能力目录](../flow-backend/references/framework-and-template-catalog.md)。
+> 类的归属：授权相关类（`[PermissionAuthorize]`/`[ProviderAuthorize]`/`PermissionMatcher`/`IPermissionProvider`）命名空间在框架库 `ThirdNet.Vibe.WebAPI`；`OperatorContext`/`CachePermissionProvider` 在模板生成层 `{ProjectName}.Cache.*`（即 `Tools/{ProjectName}.Cache`，命名空间**无 `.Admin.` 中缀**）。完整可复用类清单见 framework-guide 手册的 [backend-framework.md](../framework-guide/references/backend-framework.md)（框架库）与 [admin-template.md](../framework-guide/references/admin-template.md)（模板生成层）。
 
 ---
 
@@ -141,7 +141,7 @@ Admin 项目中的 `AdminAccountValidator` 查询 `AdminDbContext`，用 PBKDF2 
 - 构造 Claims：`user_id`、`user_type=admin`（`UserClaimTypes.UserType`，与 miniapp 域隔离的关键声明）、`dept_id`、`admin_roles`（逗号分隔）、`name`
 - `BuildClaimsAsync(long userId)`：不校验密码，按 userId 重建同一套 Claims——供 `POST /api/manager/auth/reissue` 无密码重签自己的令牌（用户自改角色后令牌立即反映新角色）；Admin 的 `AdminAccountValidator` 已覆写，框架默认实现抛 `NotSupportedException`。需改密声明（`pwd_change_required`）**不在**其产物里——Admin 服务层的 `Login` 与 `ReissueSelfTokenAsync` 按 DB 现值（`SecurityHelper.MustChangePassword`）计算后追加（见下文「需改密令牌服务端强制」）
 
-> 完整源码（含 `AtomicIncrementFailedAttempts`/`AtomicResetFailedAttempts` 等原子 SQL）见生成项目 `Admin/{ProjectName}.Admin.APIService/Auth/AdminAccountValidator.cs`。上例用到的 `SystemConfigKeys`（`{ProjectName}.Common.Constants`）对应 `t_sys_config.config_key`，避免硬编码字符串；本处相关键：`MaxLoginAttempts`（默认 5）、`LockoutDurationHours`（默认 12）、`ShowLoginErrorDetail`，经 `ConfigCache.GetConfigInt/GetConfigBool` 读取，完整键清单见 [能力目录](../flow-backend/references/framework-and-template-catalog.md)。
+> 完整源码（含 `AtomicIncrementFailedAttempts`/`AtomicResetFailedAttempts` 等原子 SQL）见生成项目 `Admin/{ProjectName}.Admin.APIService/Auth/AdminAccountValidator.cs`。上例用到的 `SystemConfigKeys`（`{ProjectName}.Common.Constants`）对应 `t_sys_config.config_key`，避免硬编码字符串；本处相关键：`MaxLoginAttempts`（默认 5）、`LockoutDurationHours`（默认 12）、`ShowLoginErrorDetail`，经 `ConfigCache.GetConfigInt/GetConfigBool` 读取，完整键清单见 framework-guide 手册的 [admin-template.md](../framework-guide/references/admin-template.md)「分页 / 常量」。
 
 注册：
 - **AdminService（Admin 主项目）**：必须注册 `services.AddScoped<IAccountValidator, AdminAccountValidator>();`
@@ -466,7 +466,7 @@ var visibleDeptIds = await _operatorContext.GetVisibleDeptIds();
        ["列表", "查询", "新增", "修改", "删除"], ["list", "query", "add", "edit", "remove"]));
    ```
 
-   需要新目录时先加一行目录定义（`new("dir:biz", null, "业务管理", MenuTypeEnum.Directory, "", "biz", "", "", "tools", 5, VisibleEnum.Show, StatusEnum.Normal, false, "")`），页面再挂到它下面。页面权限前缀的首段要跟所在目录的 `permission_prefix` 一致（`dir:sys` → `sys:notice`，新目录 `dir:biz` → `biz:notice`）——角色管理里整目录授权会压缩成 `{目录前缀}:*`。写法、合成键约定与对账策略见 [能力目录](../flow-backend/references/framework-and-template-catalog.md)「菜单对账（Data/）」。微服务的菜单写进 `{ServiceName}.API/Data/ServiceMenuSync.cs` 的 `BuildDefinitions()`，用服务专属权限前缀。下次启动服务时自动入库，不执行手工 SQL。
+   需要新目录时先加一行目录定义（`new("dir:biz", null, "业务管理", MenuTypeEnum.Directory, "", "biz", "", "", "tools", 5, VisibleEnum.Show, StatusEnum.Normal, false, "")`），页面再挂到它下面。页面权限前缀的首段要跟所在目录的 `permission_prefix` 一致（`dir:sys` → `sys:notice`，新目录 `dir:biz` → `biz:notice`）——角色管理里整目录授权会压缩成 `{目录前缀}:*`。写法、合成键约定与对账策略见 framework-guide 手册的 [admin-template.md](../framework-guide/references/admin-template.md)「菜单对账（Data/）」。微服务的菜单写进 `{ServiceName}.API/Data/ServiceMenuSync.cs` 的 `BuildDefinitions()`，用服务专属权限前缀。下次启动服务时自动入库，不执行手工 SQL。
 
 4. **分配权限给角色**：通过管理后台的角色管理界面，将菜单/按钮权限分配给角色。
 

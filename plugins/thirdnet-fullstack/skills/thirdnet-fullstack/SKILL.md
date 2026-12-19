@@ -97,4 +97,4 @@ metadata:
 - [shared-rules.md](references/shared-rules.md)：行为准则、澄清规则、文档驱动通用规则与两侧文档位置——各阶段技能共用
 - [cross-side-contracts.md](references/cross-side-contracts.md)：前后端类型映射、RBAC 桥接、共享 API 约定、约定同步检查清单
 - [dispatch-examples.md](references/dispatch-examples.md)：并行模式下派给子代理的三段示例与回退做法（只在用户要求并行时加载）
-- [admin-module-mapping.md](references/admin-module-mapping.md)：Admin 模板内置模块对照（控制器 ↔ 前端模块）
+- [admin-template.md](../framework-guide/references/admin-template.md)「内置模块对照」（在 `framework-guide` 手册里）：Admin 模板控制器 ↔ 前端模块

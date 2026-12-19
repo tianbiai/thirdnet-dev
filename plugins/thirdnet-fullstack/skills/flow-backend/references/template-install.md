@@ -25,4 +25,4 @@ dotnet new list {TemplateShortName}
 
 ## NuGet 源
 
-内外网地址唯一来源：[internal-registry](internal-registry.md)。
+内外网地址唯一来源：[registries](../../framework-guide/references/registries.md)。

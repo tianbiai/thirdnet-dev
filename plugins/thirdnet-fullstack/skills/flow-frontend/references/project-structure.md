@@ -46,7 +46,7 @@ frontend/
             └── data/{entity}.ts
 ```
 
-小程序的完整目录树、内置模块职责与导出清单见 [minigram-template-structure](../../fe-miniapp/references/minigram-template-structure.md)。
+小程序的完整目录树、内置模块职责与导出清单见 framework-guide 手册的 [minigram-template.md](../../framework-guide/references/minigram-template.md)。
 
 ## 结构适配
 

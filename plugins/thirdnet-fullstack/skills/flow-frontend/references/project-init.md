@@ -6,7 +6,7 @@
 
 | 项目类型 | 初始化方式 | 说明 |
 |----------|-----------|------|
-| 管理后台 Web（Admin） | **调用 `fe-admin` 技能**，使用 `npm exec --registry <NPM_REGISTRY> -- create-thirdnet-admin` 创建（在 `frontend/` 目录内执行、项目名传 `web`；registry 地址唯一来源见 flow-backend 的 [internal-registry](../../flow-backend/references/internal-registry.md)，默认内网） | 模板已实现完整后台功能（用户/角色/菜单/权限等），采用真实 API + Mock 数据并行模式，禁止手动搭建 |
+| 管理后台 Web（Admin） | **调用 `fe-admin` 技能**，使用 `npm exec --registry <NPM_REGISTRY> -- create-thirdnet-admin` 创建（在 `frontend/` 目录内执行、项目名传 `web`；registry 地址唯一来源见 framework-guide 的 [registries.md](../../framework-guide/references/registries.md)，默认内网） | 模板已实现完整后台功能（用户/角色/菜单/权限等），采用真实 API + Mock 数据并行模式，禁止手动搭建 |
 | 用户端 / 小程序（Client / Minigram） | **调用 `fe-miniapp` 技能**，使用 `npm exec --registry <NPM_REGISTRY> -- create-thirdnet-uniapp` 创建（在 `frontend/` 目录内执行、项目名传 `minigram`；可用 `--brand <应用名>`、`--api-target <URL>`） | **ThirdNet 小程序模板**（uni-app：Vue 3.4 + Vite 5 + Pinia 2，见 SKILL.md「平台技术栈分工总则」）：预置登录、首页门户、埋点 SDK、双主题，面向 C 端用户的移动端项目（H5 + 微信小程序双端编译）；禁止用官方脚手架或手动搭建 |
 
 **判断依据**：如果项目需要登录认证、RBAC 权限管理、后台菜单管理等管理后台特征，则为 Admin 类型；面向终端用户的移动应用（无论 H5 还是小程序）均为用户端，**框架锁定 ThirdNet 小程序模板（uni-app），禁止原生小程序 / Taro / mpvue 等任何其他方案**。API 后端一律 .NET 栈，由 `flow-backend` 负责，不在前端初始化范围内。

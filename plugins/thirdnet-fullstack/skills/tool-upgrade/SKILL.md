@@ -18,7 +18,7 @@ metadata:
 - **范围（默认 = 前后端一起升）**：在用户工作区检测后端根（`.slnx` / `.template-manifest.json`）和前端根（`.template-version.json` / 含 admin 模板的 `package.json`）。前端根除看 `.template-version.json` 是否存在外，**按其中的 `templateIdentity` 区分模板**：`ThirdNet.Admin.Frontend` 走 `create-thirdnet-admin`，`ThirdNet.Uniapp.Minigram` 走 `create-thirdnet-uniapp`（小程序工程固定在 `frontend/minigram/`，与 `frontend/web/` 并存时两个前端各跑一遍）。检测到的每一端都升（各自跑一遍 Phase 0→4）；只检测到一端 → 只升那一端。**只有用户本轮主动说**"只升后端 / 只升前端 / 只升某一侧"才收窄——AI 不主动开口。
 - **网络源（默认 = 内网优先，不通自动转外网）**：所有 `--add-source` / `--registry` 先填内网地址；命令因**连接类错误**（超时 / 拒接 / DNS 失败 / 拉不到包）失败时，**自动换外网地址重试一次，不问用户**（前端的 `--registry` 写在子命令之后，换外网换的就是它；包名之前的 `--registry` 只管 npx 拉 CLI 本身，见 Phase 0）；重试切外网时在报告里记一句"内网不通，已切外网"。**唯一允许就网络开口的情形**：内网 + 外网都连不上——此时也优先写进升级报告（列两条地址 + 失败原因 + 走离线模式的建议），**不要用 `AskUserQuestion` 阻塞式提问**。
 
-**源地址**（NuGet / npm 内外网映射，含 npm 外网端口 **14873** 非 4873 的坑）以 [`flow-backend` → internal-registry](../flow-backend/references/internal-registry.md) 为唯一源，本技能不重复罗列。
+**源地址**（NuGet / npm 内外网映射，含 npm 外网端口 **14873** 非 4873 的坑）以 [`framework-guide` → registries](../framework-guide/references/registries.md) 为唯一源，本技能不重复罗列。
 
 > 可选的轻量探测（非强制，省一次失败往返）：跑命令前用 `curl -sS -m 3 -o /dev/null -w "%{http_code}" <内网地址>`，非 2xx/3xx 直接走外网。Windows git bash 自带 curl。
 
@@ -51,7 +51,7 @@ metadata:
 
 确保 diff 用的是最新版工具，否则查到的是旧模板。**前后端工具都更新**（按上方「执行铁律」：两端都跑、不问用户；源地址内网优先、失败自动转外网）。
 
-**后端（dotnet 全局工具）**——在任意目录（`<NuGet源>` 取自 [internal-registry](../flow-backend/references/internal-registry.md)，内网先、失败换外网）：
+**后端（dotnet 全局工具）**——在任意目录（`<NuGet源>` 取自 [registries](../framework-guide/references/registries.md)，内网先、失败换外网）：
 
 ```bash
 dotnet tool uninstall -g ThirdNet.Migrate
@@ -62,7 +62,7 @@ dotnet tool list -g | grep -i migrate
 
 更轻的等价做法：`dotnet tool update -g ThirdNet.Migrate --add-source <NuGet源>`。
 
-**前端（npx，无持久安装）**——`npx create-thirdnet-admin@latest <cmd> --registry <npm源>`（管理后台）与 `npx create-thirdnet-uniapp@latest <cmd> --registry <npm源>`（小程序）每次从 registry 拉最新（`<npm源>` 取自 [internal-registry](../flow-backend/references/internal-registry.md)，内网先、失败换外网）。**`--registry` 必须写在子命令之后**——CLI 只解析子命令之后的参数，写在包名**之前**的 `--registry` 只告诉 npx 去哪拉 CLI 本身，不会传给 CLI。因此内网不通换外网时，换的是子命令之后的 `--registry`；只改包名之前的地址（`npx --registry <外网地址> create-thirdnet-admin@latest <cmd>`）时，CLI 下载模板仍走包内默认的内网地址，重试照样失败。若 npx 这一步就拉不到 CLI（本机 npm 配置指向的源不通），再在包名前补一个 `--registry <外网地址>`。
+**前端（npx，无持久安装）**——`npx create-thirdnet-admin@latest <cmd> --registry <npm源>`（管理后台）与 `npx create-thirdnet-uniapp@latest <cmd> --registry <npm源>`（小程序）每次从 registry 拉最新（`<npm源>` 取自 [registries](../framework-guide/references/registries.md)，内网先、失败换外网）。**`--registry` 必须写在子命令之后**——CLI 只解析子命令之后的参数，写在包名**之前**的 `--registry` 只告诉 npx 去哪拉 CLI 本身，不会传给 CLI。因此内网不通换外网时，换的是子命令之后的 `--registry`；只改包名之前的地址（`npx --registry <外网地址> create-thirdnet-admin@latest <cmd>`）时，CLI 下载模板仍走包内默认的内网地址，重试照样失败。若 npx 这一步就拉不到 CLI（本机 npm 配置指向的源不通），再在包名前补一个 `--registry <外网地址>`。
 - 若曾 `npm i -g create-thirdnet-admin` / `create-thirdnet-uniapp`，先 `npm uninstall -g` 清掉全局旧版，避免 npx 命中缓存。
 - 前端命令**必须在对应前端项目目录内**运行（`frontend/web/` 或 `frontend/minigram/`）。生成的项目**不带 `.npmrc`**，不会自动指向私有源——所以子命令之后显式带 `--registry`（CLI 不读本机 npm 配置，省略时用包内默认的内网地址）。
 

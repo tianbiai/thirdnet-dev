@@ -9,7 +9,7 @@
 ## 创建 Admin 管理后台项目
 
 ```bash
-# 1. 配置 NuGet 源（一次性；地址唯一来源见 [internal-registry](internal-registry.md)，勿在正文写死）
+# 1. 配置 NuGet 源（一次性；地址唯一来源见 [registries](../../framework-guide/references/registries.md)，勿在正文写死）
 #    源是 HTTP：.NET 10 SDK 下要带 --allow-insecure-connections，否则报「NuGet 需要 HTTPS 源」
 dotnet nuget add source <NUGET_REGISTRY_URL> -n ThirdNet --allow-insecure-connections
 

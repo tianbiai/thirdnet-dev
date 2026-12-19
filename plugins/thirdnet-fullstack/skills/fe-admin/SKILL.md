@@ -37,7 +37,7 @@ metadata:
 | npm          | 随 Node.js 安装                                  |
 | npm registry（内网） | Verdaccio 私有仓库 `<NPM_REGISTRY>`（内网不可达时改用外网，见下方说明） |
 
-> **网络环境说明**：模板包同时通过内网和外网两条路径提供，二选一即可。默认使用内网 registry；若处于非内网环境或内网不可达，改用外网 registry（命令中替换 `--registry` 后的地址即可）。两条路径均能访问 `create-thirdnet-admin` 包。内外网地址唯一来源：[internal-registry](../flow-backend/references/internal-registry.md)。
+> **网络环境说明**：模板包同时通过内网和外网两条路径提供，二选一即可。默认使用内网 registry；若处于非内网环境或内网不可达，改用外网 registry（命令中替换 `--registry` 后的地址即可）。两条路径均能访问 `create-thirdnet-admin` 包。内外网地址唯一来源：[registries](../framework-guide/references/registries.md)。
 
 ## 安装步骤
 
@@ -48,7 +48,7 @@ metadata:
 使用 `npm exec` 命令从私有 registry 安装并执行模板脚手架：
 
 ```bash
-# 基础安装（使用默认品牌 ThirdNet）；<NPM_REGISTRY> 内网不可达时替换为外网地址（唯一来源：internal-registry）
+# 基础安装（使用默认品牌 ThirdNet）；<NPM_REGISTRY> 内网不可达时替换为外网地址（唯一来源：framework-guide 的 registries.md）
 npm exec --registry <NPM_REGISTRY> -- create-thirdnet-admin web
 
 # 带品牌定制
@@ -58,7 +58,7 @@ npm exec --registry <NPM_REGISTRY> -- create-thirdnet-admin web \
 
 **命令说明：**
 
-- `--registry` — 指定从私有 npm registry 获取模板包（`<NPM_REGISTRY>`，内外网地址唯一来源：[internal-registry](../flow-backend/references/internal-registry.md)，内网不可达时替换为外网地址）
+- `--registry` — 指定从私有 npm registry 获取模板包（`<NPM_REGISTRY>`，内外网地址唯一来源：[registries](../framework-guide/references/registries.md)，内网不可达时替换为外网地址）
 - `--` — 分隔 npm 参数和包名参数
 - `web` — 项目名称（会成为目录名和 npm 包名）；全栈布局固定传 `web`，见上方落点约束
 - `--brand` — 品牌名称，出现在登录页、侧边栏、导航栏、HTML 标题
@@ -114,7 +114,7 @@ frontend/web/
 └── package.json          # 项目名称已替换
 ```
 
-详细的项目结构、页面清单、API 模块列表和 Composable 列表参见 [frontend-template-structure](references/frontend-template-structure.md)。
+详细的项目结构、页面清单、API 模块列表和 Composable 列表参见 framework-guide 手册的 [web-template.md](../framework-guide/references/web-template.md)。
 
 CRUD 页面开发详细指南（Composable 使用、页面布局模板、工具函数）参见 [crud-page-development-guide](references/crud-page-development-guide.md)。
 
@@ -148,9 +148,9 @@ CRUD 页面开发详细指南（Composable 使用、页面布局模板、工具�
 
 模板包提供内网、外网两条路径，二选一即可。**先尝试内网，内网不可达时改用外网：**
 
-1. 确认 Verdaccio 服务器可达——内网 `<NPM_REGISTRY>` 或外网地址（内外网地址唯一来源：[internal-registry](../flow-backend/references/internal-registry.md)）
+1. 确认 Verdaccio 服务器可达——内网 `<NPM_REGISTRY>` 或外网地址（内外网地址唯一来源：[registries](../framework-guide/references/registries.md)）
 2. 在浏览器中访问 `<NPM_REGISTRY>/create-thirdnet-admin` 确认包存在（将 `<NPM_REGISTRY>` 替换为实际 registry 地址）
-3. 若当前网络无法访问内网，直接在命令中将 `--registry` 替换为外网地址（见 [internal-registry](../flow-backend/references/internal-registry.md)）
+3. 若当前网络无法访问内网，直接在命令中将 `--registry` 替换为外网地址（见 [registries](../framework-guide/references/registries.md)）
 
 ### 前端代理 404
 

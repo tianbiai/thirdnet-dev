@@ -498,7 +498,7 @@ namespace {ProjectName}.Admin.APIService.Controllers.Manager
 }
 ```
 
-权限串 `biz:dashboard:list` 要在 `Data/MenuSync.cs` 的 `BuildDefinitions()` 里登记为页面下的按钮定义（`Buttons(...)`），启动时自动对账入库、再由角色管理分配给角色，否则 `[PermissionAuthorize]` 会拒绝。**不要往 `admin.t_sys_menu` 手插数据**——写法见 `be-auth`「新增权限保护模块的步骤」，对账机制见 flow-backend 能力目录「菜单对账（Data/）」。
+权限串 `biz:dashboard:list` 要在 `Data/MenuSync.cs` 的 `BuildDefinitions()` 里登记为页面下的按钮定义（`Buttons(...)`），启动时自动对账入库、再由角色管理分配给角色，否则 `[PermissionAuthorize]` 会拒绝。**不要往 `admin.t_sys_menu` 手插数据**——写法见 `be-auth`「新增权限保护模块的步骤」，对账机制见 framework-guide 手册 [admin-template.md](../../framework-guide/references/admin-template.md)「菜单对账（Data/）」。
 
 **3. Service**：`Services/Dashboard/DashboardManagerService.cs`（Scoped）
 
