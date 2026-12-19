@@ -57,7 +57,7 @@
 | **时间赋值**：应用层用 `DateTime.UtcNow`，**禁** `DateTime.Now`（`timestamptz` 要求 `Kind==Utc`，否则 Npgsql 抛 `InvalidCastException`） | `be-data` | grep Service/Handler 中 `DateTime.Now` → 命中即 Critical |
 | 数据范围过滤列（`dept_id` 等）**必建索引**；jsonb/array 用 GIN | `be-auth` / `be-data` | 含 `dept_id` 属性的实体有 `HasIndex(x=>x.dept_id)` |
 | DbContext 用 `AddPooledDbContextFactory`，经 `IDbContextFactory<>` + `await using`，**禁**直接注入 `DbContext` | `be-data` | 构造参数为 `IDbContextFactory<>`，无裸 `AdminDbContext` |
-| Admin `OnModelCreating` 自动注册 `xmin` 乐观并发；Service `ServiceDbContext` **不**注册 | `be-data` / `flow-scaffold` | Admin 有 xmin 循环，Service 无 |
+| Admin `OnModelCreating` 自动注册 `xmin` 乐观并发；Service `ServiceDbContext` **不**注册 | `be-data` / `framework-guide` | Admin 有 xmin 循环，Service 无 |
 | 中间关联表为独立实体（`long id` + 两 FK 列 + 复合唯一索引），**不**实现 `IAuditableEntity`，**不**用导航属性 | `be-data` | 无 `HasMany`/`WithMany`；`SysUserRoleModel` 等为纯 POCO |
 | 批量操作用 `IDbAsyncBulk`（COPY 协议），**禁** `SaveChanges` 循环；**批量后必须手动删缓存** | `be-data` | `_bulkCopy.*` 调用后紧跟 `_xxxCache.Remove*` |
 | 已在库的多步操作用**单语句 CTE**，**禁**拆成多次 `SaveChanges()`；SQL 必参数化、表名带 schema 前缀 | `be-data` | 无字符串拼接 SQL；多步未拆 SaveChanges |
@@ -72,12 +72,12 @@
 | 三层认证（Basic + Bearer/JWT(SM2) + APIKey），加密走 `AddCrypto`，**禁**自实现 | `be-auth` | 无自研加密代码 |
 | Web 前端登录 `POST /api/manager/auth/public-login`、刷新 `public-refresh`（`AllowAnonymous`，不做 Basic 签名；`client_id` 是公开标识）；`login` / `refresh`（Basic+HMAC-SM3）保留给机对机客户端；refresh_token 单次失效 | `be-auth` | 端点路径/方法匹配；`public-login` 标 `[AllowAnonymous]`；刷新逻辑作废旧 token |
 | JWT claim 名固定：`user_id`(long)/`dept_id`/`admin_roles`/`name` | `be-auth` | `User.FindFirst("user_id")` 等 |
-| Admin **必须**注册 `IAccountValidator`；Service **不**注册 | `be-auth` / `flow-scaffold` | Admin Startup 有注册，Service 无 |
+| Admin **必须**注册 `IAccountValidator`；Service **不**注册 | `be-auth` / `framework-guide` | Admin Startup 有注册，Service 无 |
 | `[PermissionAuthorize("m:e:a")]` 走角色权限；`[ProviderAuthorize("scope")]` 读 scope claim | `be-auth` | 特性参数格式正确，未混用 |
-| Admin `Program.cs` 调 `InitializePermissionCatalogTableAsync()`；Service **不**调 | `be-auth` / `flow-scaffold` | Admin 有调用，Service 只调 `InitializeDatabasesAsync()`（迁移 ServiceDbContext + 菜单对账） |
+| Admin `Program.cs` 调 `InitializePermissionCatalogTableAsync()`；Service **不**调 | `be-auth` / `framework-guide` | Admin 有调用，Service 只调 `InitializeDatabasesAsync()`（迁移 ServiceDbContext + 菜单对账） |
 | 新模块的菜单（目录 / 页面 / 按钮）在 `Data/MenuSync.cs` 的 `BuildDefinitions()` 里有定义（页面 `Page(...)` + 按钮 `Buttons(...)`），按钮权限串与 `[PermissionAuthorize]` 一致；**禁**往 `admin.t_sys_menu` 手插数据（菜单是代码定义、启动对账入库，手插的行换库即丢） | `be-auth` / `flow-backend`（framework-guide 手册 admin-template.md「菜单对账（Data/）」） | `BuildDefinitions()` 含该模块的页面与按钮；按钮权限串覆盖 Controller 上的权限串；变更集里没有手写菜单 INSERT |
 | Token 失效用 `UserCacheInvalidation.InvalidateUserAuthAsync(...)`，**禁**直接 `_tokenCache.SetTokenInvalidationTime` | `be-auth` / `be-cache` | grep `_tokenCache.SetTokenInvalidationTime` → 命中即违例 |
-| Service **不**注册 `OperLogFilter`、端点**不**加 `[OperLog]`（操作日志统一由 Admin 处理） | `flow-scaffold` | Service 控制器无 `[OperLog]` |
+| Service **不**注册 `OperLogFilter`、端点**不**加 `[OperLog]`（操作日志统一由 Admin 处理） | `framework-guide` | Service 控制器无 `[OperLog]` |
 | 数据权限走应用层（`DeptFilterHelper` + `OperatorContext`），**禁** Postgres RLS | `be-auth` / `be-data` | 用 `OperatorContext`，无 RLS |
 | 登录端点 `[OperLog]` 必须 `RecordResponse = false` + `RecordFailure = true`；签发令牌 / 密钥或返回敏感信息的端点必须 `RecordResponse = false` | `be-api` / `be-auth` | `auth/login`、`public-login` 的 `[OperLog(...)]` 两标志齐全；`api-key/create`、`regenerate`、查看完整手机号等敏感端点 `RecordResponse = false` |
 | App 端两层认证：登录前端点 `[Authorize(AuthenticationSchemes = AppAuthSchemes.AppBasic)]`，用户态端点 `[Authorize(Policy = AppAuthSchemes.AppUserPolicy)]`；miniapp 令牌打 `/api/manager/*` 由 `ManagerUserTypeGuardAttribute` 拒绝（403 `invalid_user_type`）。该守卫与 `PasswordChangeRequiredAttribute` 均为框架级（`AddThirdNetDefaultMvc` 随 `AddMvc` 默认注册），Service 宿主同样生效 | `be-auth` | App 控制器只用 `AppAuthSchemes` 常量；Startup 注册 `AppBasic` scheme 与 `AppUserPolicy`；Service 的 Startup 不应重复注册守卫 |
@@ -103,13 +103,13 @@
 | `.csproj` 的 `TargetFramework` 一律 `net10.0`，EF Core/Npgsql 10.x | `flow-backend` | 所有后端 `.csproj` 有 `<TargetFramework>net10.0</TargetFramework>` |
 | Admin 目录布局（`Admin/{Project}.Admin.APIService` + `Database`、`Tools/{Project}.Common` + `Cache`），解决方案文件夹分离 | `flow-backend` | 目录树匹配 |
 | Controller 按端分目录 `Controllers/{Manager,App,Cockpit,Third}/`（Cockpit 按需） | `be-api` | `*Controller.cs` 在匹配后缀的子目录 |
-| Service 微服务生成在 Admin 解决方案根内（`{ServiceName}/{ServiceName}.API` + `.Database` 两层，无字面 `Service/` 子层）；API 工程引用微服务**自带**的 `Tools/{ServiceName}.Common` + `{ServiceName}.Cache` 副本与 `.Database`（三条 ProjectReference），不引用 Admin 工程的 Common / Cache；4 个工程都加进了 Admin 的解决方案 | `flow-scaffold` | 目录层级；`{ServiceName}.API.csproj` 的 ProjectReference；`dotnet sln list` |
-| 双数据库：Admin 用 `ThirdNetDbContext`+`AdminDbContext`；Service 用 `ServiceDbContext`；appsettings 有 `DefaultConnectionString`+`ConnectionString` | `flow-backend` / `flow-scaffold` | 配置键齐全 |
+| Service 微服务生成在 Admin 解决方案根内（`{ServiceName}/{ServiceName}.API` + `.Database` 两层，无字面 `Service/` 子层）；API 工程引用微服务**自带**的 `Tools/{ServiceName}.Common` + `{ServiceName}.Cache` 副本与 `.Database`（三条 ProjectReference），不引用 Admin 工程的 Common / Cache；4 个工程都加进了 Admin 的解决方案 | `flow-scaffold` / `framework-guide` | 目录层级；`{ServiceName}.API.csproj` 的 ProjectReference；`dotnet sln list` |
+| 双数据库：Admin 用 `ThirdNetDbContext`+`AdminDbContext`；Service 用 `ServiceDbContext`；appsettings 有 `DefaultConnectionString`+`ConnectionString` | `flow-backend` / `framework-guide` | 配置键齐全 |
 | 10 步 DI 注册顺序（不可调换），业务 Service 在第 9 步 | `flow-backend` | 新 Service 注册在步骤 9 |
-| 中间件顺序固定（`UseThirdNetMvc` 内），不在外部重复加认证/授权/路由中间件 | `flow-scaffold` | `Startup.Configure` 无重复中间件 |
+| 中间件顺序固定（`UseThirdNetMvc` 内），不在外部重复加认证/授权/路由中间件 | `framework-guide` | `Startup.Configure` 无重复中间件 |
 | 新模块 8 件套齐全（Model→Configuration→migration→View+Cache→DTO→Service→Controller→权限→DI→菜单定义） | `flow-backend` | 各产物文件均存在 |
 | Tools 层命名空间**无** `.Admin.` 中缀（`{Project}.Common.*` / `{Project}.Cache.*`） | `be-api` / `be-cache` | `Tools/**/*.cs` 命名空间正确 |
-| `appsettings.json` 提交且用占位描述串（非真实密钥）；`Development.json`/`Production.json` 不提交（`.gitignore`）；`JwtOptions.type=SM2` | `flow-scaffold` | `.gitignore` 含 Development/Production；无真实密钥入库 |
+| `appsettings.json` 提交且用占位描述串（非真实密钥）；`Development.json`/`Production.json` 不提交（`.gitignore`）；`JwtOptions.type=SM2` | `framework-guide` | `.gitignore` 含 Development/Production；无真实密钥入库 |
 
 ### A7. 枚举 / 字典 / 后台任务
 
@@ -282,7 +282,7 @@
 | 检查点 | 来源 | 检查方法 |
 |--------|------|----------|
 | **禁**自实现加密/哈希/随机，必须走框架 `AddCrypto` | `be-auth` | 无自研 crypto 代码 |
-| `appsettings.json` 无真实密钥/密码（用占位描述串）；`Development.json`/`Production.json` 在 `.gitignore` | `flow-scaffold` | 配置文件无真实秘密；gitignore 齐全 |
+| `appsettings.json` 无真实密钥/密码（用占位描述串）；`Development.json`/`Production.json` 在 `.gitignore` | `framework-guide` | 配置文件无真实秘密；gitignore 齐全 |
 | `View`/缓存对象**不含**敏感字段（`password_hash`/token/PII） | `be-cache` | View/缓存类无敏感字段 |
 | SQL **必参数化**，**禁**字符串拼接（`$"{var}"` 拼进 SQL） | `be-data` | 用 `NpgsqlParameter` 或安全插值 |
 | 权限全覆盖：所有变更端点带 `[PermissionAuthorize]`；公开端点（登录/刷新）例外且有理由 | `be-auth` | 端点权限覆盖核查 |

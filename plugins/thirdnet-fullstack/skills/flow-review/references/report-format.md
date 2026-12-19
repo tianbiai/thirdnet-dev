@@ -114,7 +114,7 @@
 - **下一步建议**：{修复路径建议，如「回到 flow-backend 修复 C-003 后重跑 flow-review」}
 ```
 
-> 报告写入位置见本技能正文（Skill 已注入的 SKILL.md）「报告输出」：默认被审模块 docs 目录，跨模块/全项目放仓库根。
+> 报告写入位置见本技能正文（Skill 已注入的 SKILL.md）「产出文档」：默认被审模块 docs 目录，跨模块/全项目放仓库根。
 
 ---
 
@@ -156,7 +156,7 @@
 
 【必做】
 1. 先通过 Skill 工具调用 thirdnet-fullstack:be-api 与 thirdnet-fullstack:be-cache
-   读取其「代码审查清单」；调用 thirdnet-fullstack:flow-backend 读取「开发完成校验」；
+   读取其「代码审查清单」；调用 thirdnet-fullstack:flow-backend 读取「完成判据」；
    变更涉及统计 / 原生 SQL 时再读 thirdnet-fullstack:be-data「统计与复杂查询」，
    涉及后台任务 / 日志类写入时再读 thirdnet-fullstack:be-job「非关键写入：异步批量落库」。
 2. 按 references/review-rules.md 的 A1-A7、D、E、F、G 逐项检查。
@@ -182,10 +182,10 @@
 【范围】{VCS 模式 + 受影响前端文件清单 + 模块名}
 
 【必做】
-0. 先确认 6 个外部前端技能（`vue-best-practices`、`vue-pinia-best-practices`、`vue-router-best-practices`、`vue-jsx-best-practices`、`create-adaptable-composable`、`frontend-design`）在可用技能列表里；**任一缺失：不得给出「通过」结论**，在报告开头写明哪些规则源无法核对并附安装命令（`/plugin install <技能名>@thirdnet-plugins`，清单见 `flow-frontend`「外部技能依赖检查」）。
+0. 先确认 6 个外部前端技能（`vue-best-practices`、`vue-pinia-best-practices`、`vue-router-best-practices`、`vue-jsx-best-practices`、`create-adaptable-composable`、`frontend-design`）在可用技能列表里；**任一缺失：不得给出「通过」结论**，在报告开头写明哪些规则源无法核对并附安装命令（`/plugin install <技能名>@thirdnet-plugins`，清单见 `flow-frontend`「外部技能依赖」）。
 1. 先通过 Skill 工具调用 thirdnet-fullstack:fe-api、vue-best-practices、
    thirdnet-fullstack:fe-admin、thirdnet-fullstack:fe-dict 读取规范；
-   调用 thirdnet-fullstack:flow-frontend 读取「开发完成校验」与「接口调用与加载」。
+   调用 thirdnet-fullstack:flow-frontend 读取「完成判据」与「通用交互约定 → 接口调用与加载」。
 2. 按 references/review-rules.md 的 B1-B4、D、E、F、G 逐项检查。
 3. 高优先扫：5 文件契约齐全性、策略工厂三件、useCrudTable/PaginationBar/useDialogFocus/validators、
    el-pagination 违禁、v-permission 数组与 action 混用、MOCK_ENABLED 守卫、按钮防重复点击、
@@ -204,7 +204,7 @@
 【范围】{受影响模块清单 + 前后端契约文件路径}
 
 【必做】
-1. 调用 thirdnet-fullstack:thirdnet-fullstack 读取「前后端类型映射规则」「RBAC 前后端桥接」「约定同步检查清单」。
+1. 调用 thirdnet-fullstack:thirdnet-fullstack，读它的 `references/cross-side-contracts.md`（「前后端类型映射规则」「RBAC 前后端桥接」「约定同步检查清单」三节）。
 2. 逐模块对照：
    - 命名映射：{Entity}QueryParams↔QueryMap、CreateParams↔CreateMap、UpdateParams↔UpdateMap、Item↔ItemMap
    - 字段逐个：名称(snake_case)、类型(number↔long 等)、可空(?↔?)、枚举值

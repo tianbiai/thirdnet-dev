@@ -1,23 +1,18 @@
 ---
 name: flow-test
 description: >
-  统一的 E2E 测试技能，两条通道由探测自动识别：ThirdNet 模板生成的项目自带测试底座 e2e/（在 Admin 解决方案根）时只编排
-  （补用例 → 隔离环境，Docker 优先 → 后台执行 → 报告与风险分级 → 覆盖对账 → 修复闭环）；非 ThirdNet 项目（含老项目）
-  从代码库生成纯 UI 驱动的 Playwright（Python）套件 testing/ 并迭代补用例。执行前先问执行模式：自动修复（默认，
-  走修复闭环）或只测不修（列失败与归因、不修复不隔离）。每轮报告都带功能覆盖率与未覆盖清单（测点 × 本轮用例对账，
-  未覆盖项逐条给原因编码与手工测试建议）。当用户说"跑一下 e2e /
-  跑全量 / 回归一遍 / 起测试环境 / 出测试报告 / 给这次改动补用例 / 生成 E2E 测试套件 / generate UI tests /
-  在微信开发者工具里跑小程序 / 一键部署小程序测试环境 / 微信开发者工具没装 / e2e 太慢 / 能不能两轮并行 /
-  只测不修 / 覆盖率多少 / 哪些没测到 / 未覆盖清单 / 剩下的我自己手工测"，
-  或功能开发完成（编码后、审查前）要走测试阶段时使用。不用于：代码审查（flow-review）、
-  交付用测试文档（flow-deliver）、一次性页面可用性检查（webapp-testing）、单元 / 组件测试。
+  环节 5·测试。跑一轮 E2E 并出报告——补用例 → 起隔离环境 → 后台执行 → 报告与风险分级 → 覆盖对账 → 修复闭环；
+  ThirdNet 项目编排自带底座，其他项目生成 Playwright（Python）套件。
+  功能开发完成后的测试阶段、跑回归、起测试环境、出测试报告、补用例、在微信开发者工具里跑小程序，或问覆盖率 / 未覆盖清单、只测不修时用，
+  执行前先问自动修复还是只测不修；
+  只编排不改产品代码（修复回 flow-backend / flow-frontend），不做代码审查与交付用测试文档（flow-review / flow-deliver）。
 license: MIT
 metadata:
   version: "1.6.0"
   author: thirdnet
 ---
 
-# flow-test：统一 E2E 测试（编排 + 生成，两条通道一个入口）
+# 测试（环节 5）
 
 被测项目形态决定走哪条通道，`detect` 自动识别，不需要人选：
 
@@ -31,9 +26,8 @@ metadata:
 
 > **术语与位置（TS 通道）**：命令里的 `<项目根>` 指 **Admin 解决方案根**——`dotnet new thirdnet-admin` 生成的
 > `{ProjectName}.Admin/`，即 `.slnx`、`.template-version.json` 与 `e2e/` 所在目录；协调技能建的嵌套布局里它在
-> `backend/{ProjectName}.Admin/`，**不是**全栈项目最外层。底座从 Admin 模板 0.0.72 起自动识别两层内、以及上两级
-> `frontend/` 的前端工程，协调技能建的这种布局不用登记；
-> 旧模板（≤ 0.0.71）才要在 `e2e/target.json` 里指路（`webDir` / `minigramDir` 两个键，如 `{ "webDir": "../../frontend/web" }`，小程序目录不存在就不要写）。
+> `backend/{ProjectName}.Admin/`，**不是**全栈项目最外层。底座怎么找前端工程、哪些模板版本要写 `e2e/target.json`，
+> 只在 `flow-scaffold` 写全（「步骤 → 测试底座接线」），这里不重复。
 
 编排器 `scripts/e2e-orchestrator.mjs` 是唯一的执行入口：不手写轮询、不自己解析测试输出。两条通道的
 报告格式、风险分级、覆盖对账、修复闭环同一套标准。
@@ -86,7 +80,12 @@ metadata:
     功能覆盖、不是代码行覆盖，不设硬阈值、不用它定风险级别——它回答的是「哪些还没测到、为什么、怎么手工补」。细则见
     `references/coverage.md`。
 
-## 何时用 / 何时不用
+## 何时进入
+
+- **流程内**：③ 前端开发、④ 后端开发完成后进本环节。带测试底座（Admin 解决方案根有 `e2e/`）或项目里有 `testing/`（Python 通道）才做；没有就跳过，直接进 ⑥ 审查，并在交付说明写明「项目无测试底座，未补用例」——不要为了跑测试去引入底座。底座怎么找前端工程（模板版本差异）只在 `flow-scaffold` 写全。
+- **单独使用**：跑一轮、补业务用例、出报告、起测试环境、在微信开发者工具里跑小程序、给非 ThirdNet 代码库生成 E2E 套件，都直接用本技能。
+
+### 何时用 / 何时不用
 
 **用**：TS——Admin 解决方案根带 `e2e/`，要跑一轮、补业务用例、出报告，或走「功能开发完成 → 测试 → 审查」
 里的测试阶段（框架仓自己的 `e2e-tests/` 同样可用，把套件目录当项目根传进去）；Python——给非 ThirdNet
@@ -101,7 +100,26 @@ metadata:
 - ThirdNet 项目没有 `e2e/` → 升级模板获得（`tool-upgrade`）；**不要**手工拷入底座，也**不要**
   为 ThirdNet 项目另建 `testing/` 走 Python 通道。
 
-## 工作流（六阶段，按顺序；执行前先确认模式）
+### 测试阶段委派（带测试底座时）
+
+上游（`thirdnet-fullstack` 或各开发环节）把本环节整体交给本技能，自己不手跑编排器命令：
+
+- **交给它**：项目根、本次改动的范围、可测清单（端点 + 权限串 + 有校验的字段；页面按钮 + 权限串 + 表单校验）。要连 Service 微服务一起测时说明。
+- **执行模式由本技能问用户**：进入执行前用 `AskUserQuestion` 问「自动修复（默认）/ 只测不修」；上游不替用户默认，也不要在用户选了只测不修后擅自接着修。
+- **要改产品代码的**，本技能带着证据回来过确认门，再交回 `flow-backend` / `flow-frontend` 修（Write / Edit 要过合规门）；技能只编排、不重写底座。
+- **拿回来**：一段测试结论，原样写进交付说明——内容见「产出文档」最后一条，交付说明的格式见 `flow-deliver`。
+- **旧版模板的项目没有 `e2e/`**：先建议用 `tool-upgrade` 升级模板获得底座；用户不升级就跳过本环节，并在交付说明写明——不要手工拷入底座，也不要为 ThirdNet 项目另建 `testing/` 走 Python 通道。
+
+## 前置条件
+
+- **探测已过**：`detect` 已跑且没有阻断项；有就按「步骤 → 阶段 0」的表逐项处理。
+- **工具前提**（状态以 `detect` 输出为准）：TS 通道要 Node 与 .NET，Python 通道要 Python 解释器与 playwright；环境用 Docker（装不了就给外部测试组件）；小程序用例默认跑微信运行时，需要微信开发者工具——没装先问用户。
+- **输入齐**：项目根、本次改动范围、可测清单；没有可测清单时从 Controller 的权限标注与 Service 分支自己推导（阶段 2）。
+- **执行模式已确认**（见「步骤 → 执行模式确认门」）。
+
+## 步骤
+
+### 六阶段工作流（按顺序；执行前先确认模式）
 
 ```
 阶段 0 探测 → 确认执行模式 → 阶段 1 环境 → 阶段 2 补用例 → 阶段 3 执行（先子集、后全量）→ 阶段 4 报告 → 阶段 5 修复闭环
@@ -147,7 +165,7 @@ node ${CLAUDE_PLUGIN_ROOT}/skills/flow-test/scripts/e2e-orchestrator.mjs detect 
 | `blocking`：Docker（`prerequisites.docker.state`） | `not-installed` → 问用户：装 Docker（Windows: Docker Desktop + WSL2）还是 `env external` 给外部组件；`daemon-down` → 先启动 Docker Desktop / 服务再重跑；`timeout` → 确认 Docker 正常后重跑 |
 | `blocking`：外部模式配置不完整 | 两组 HOST 必须都给（缺的会落回本机默认地址）；库名 / 库号 / 端口范围照提示改 |
 | `blocking`：Python 解释器 / playwright / 退出码行 | 照提示装解释器或补依赖；`run_all.py` 缺退出码行按提示补骨架收尾 |
-| `blocking`：没找到管理后台前端目录（TS） | 先核对识别范围与前端已建（0.0.72 起认两层内 + 上两级 `frontend/`，须声明 `element-plus` / `@dcloudio/uni-app`）；位置特殊才在 `e2e/target.json` 写 `webDir`（小程序同 `minigramDir`）后重跑 `detect`。旧模板（≤ 0.0.71）没有这条回退——`detect` 过了、起环境时仍会报，同样写键后重新 `start` |
+| `blocking`：没找到管理后台前端目录（TS） | 先核对前端已建、且在底座的识别范围内（识别范围随模板版本不同，见 `flow-scaffold`「步骤 → 测试底座接线」）；位置特殊才在 `e2e/target.json` 写 `webDir`（小程序同 `minigramDir`）后重跑 `detect`。旧模板（≤ 0.0.71）没有这条回退——`detect` 过了、起环境时仍会报，同样写键后重新 `start` |
 | 起环境报 `E2E_WEB_DIR` / `E2E_MINIGRAM_DIR 指向的目录不存在` | `target.json` 目录写错或小程序没建就写了：核对路径（相对 Admin 解决方案根），不存在的项删掉——`minigramDir` 这项 `detect` 不拦、起环境才报 |
 | `warnings`：有上一轮的残留 | 先 `cleanup`；清不掉的按输出里的进程号、端口名确认与本项目无关，再考虑 `start --force` |
 | `features.mpRuntime` = `false` 且 `layout.minigram` 非空 | 底座版本不含微信小程序运行时：提示用 `tool-upgrade` 升级模板获得，不手工拷入；没有小程序前端的项目不用管 |
@@ -197,7 +215,7 @@ node ${CLAUDE_PLUGIN_ROOT}/skills/flow-test/scripts/e2e-orchestrator.mjs detect 
 适配层（`selectors.py` 等）、产品代码都不动；把**本轮新写的用例**写到位不算修复——静态检查（`tsc`、编号唯一性、
 `py_compile`）与 Python 首次生成的活校准门（`calibrate.py`）照常做到通过。两种模式都不许为了让它绿而放宽断言。
 
-- **TS**：输入是两个子代理返回的「可测清单」（端点 + 权限串 + 有校验的字段）、项目的 `spec.md` /
+- **TS**：输入是前端、后端两个环节带回的「可测清单」（端点 + 权限串 + 有校验的字段）、项目的 `spec.md` /
   `specs/{页面}.md`、Controller 权限标注与 Service 分支。新增 / 变更功能写进 `e2e/business/`：每端点至少
   一条正向，带权限串的加「不授该权限」，有校验的字段加负向。推导方法、编号、骨架、写法约定见
   `references/case-design.md`。写完先过静态检查：`cd e2e && npx tsc --noEmit -p tsconfig.json`（0 错误）与
@@ -289,7 +307,7 @@ Python 套件不记录分段，只有整轮）。多项目并行的一轮，环�
 把每个失败项的类别、证据、建议修法与建议回归范围写进报告第 7 节「失败归因与建议」，交付后停止。用户随后要求修复时，
 从该归因结论转入自动修复模式（产品代码修复照旧过确认门）。
 
-## 编排器速查
+### 编排器速查
 
 | 子命令 | 作用 | 退出码 |
 |---|---|---|
@@ -309,7 +327,33 @@ Python 套件不记录分段，只有整轮）。多项目并行的一轮，环�
 `e2e/playwright-report/index.html`，失败现场在 `e2e/test-results/<用例>/`；Python 的失败截图在
 `testing/artifacts/screenshots/`。
 
-## 与其它技能的边界
+## 产出文档
+
+- **用例**：TS——`e2e/business/<模块>.spec.ts`（小程序 `e2e/business/minigram/<模块>.spec.ts`），要跳过框架
+  用例改 `e2e/target.json`，只动这两处；Python——`testing/tests/test_s<N>_<模块>.py` + `STAGES` 登记 +
+  `TEST_PLAN.md` 同步。
+- **结果附录**：`<套件目录>/.e2e-runtime/orchestrator/<runId>/results.md`（编排器生成，含耗时构成）。
+- **覆盖对账**：同目录 `coverage.md` / `coverage.json`（编排器 `coverage` 生成：测点与模块覆盖率、按模块、用例台账、
+  未覆盖清单、全量测点台账）与 `coverage-notes.json`（你写的判定：原因编码、手工测试建议、补的流程）。
+- **正式报告**：同目录 `report.md`（按 `report-format.md` 写）；第 1 节写明执行模式（自动修复 / 只测不修），
+  小程序用例本轮用的运行时（`wechat` / `h5` / 无小程序）写进「范围与环境」，第 3 节是「覆盖率与未覆盖清单」
+  （数字与清单取自 `coverage.md`，不自己数）；多项目并行的一轮，「范围与环境」带本轮的隔离身份（槽位、端口、
+  测试库、Redis 前缀）。只测不修模式第 7 节是「失败归因与建议」。
+- **交付说明里的测试结论**（交给协调技能与 `flow-review`）：执行模式、本轮范围、通过 / 失败 / 隔离数、风险级别、
+  覆盖率（测点与模块，注明是功能覆盖）、未覆盖项与原因、需要用户手工验证的清单（测点 + 原因 + 手工测试建议；`todo`
+  类单独点名问要不要现在补）、隔离中的产品缺陷清单（只测不修为「无（未隔离）」）、本轮用到的外部组件（环境未隔离的部分）。
+  只测不修时注明「未修复」，不把失败写成已修或已隔离。**最后的回复里把未覆盖清单原样列给用户**，不要只报一个百分比。
+
+## 完成判据
+
+- [ ] 正式报告 `report.md` 已写（按 `references/report-format.md`），结论在第一屏
+- [ ] 结论写全：执行模式、本轮范围、通过 / 失败 / 隔离数、风险级别、功能覆盖率（测点与模块，注明是功能覆盖）、未覆盖项与原因、需要用户手工验证的清单、隔离中的产品缺陷清单、本轮用到的外部组件
+- [ ] `coverage` 退出码 0——未覆盖项逐条有原因编码与手工测试建议
+- [ ] `cleanup` 无残留；清不掉的已按 `notes` 处理并写进报告
+- [ ] 没全绿时：自动修复模式已走修复闭环（产品代码的修复回了 `flow-backend` / `flow-frontend` 并过了确认门，全量重跑过）；只测不修模式报告第 7 节有失败归因与建议，结论注明「未修复」
+- [ ] 最后的回复里把未覆盖清单原样列给用户，不只报一个百分比
+
+## 用到的技能
 
 | 技能 | 分工 |
 |---|---|
@@ -317,8 +361,15 @@ Python 套件不记录分段，只有整轮）。多项目并行的一轮，环�
 | `flow-backend` / `flow-frontend` | 实际修复（产品代码）；本技能只带结论回去，不动手 |
 | `flow-review` | 代码审查；修复闭环结束后重新过一遍 |
 | `tool-upgrade` | ThirdNet 项目没有 `e2e/` 时升级模板；升级后回归由它自己按「两轮协议」跑，本技能不介入 |
+| `flow-scaffold` | 测试底座接线（底座怎么找前端工程、旧模板怎么写 `e2e/target.json`）只在它那里写全 |
 | `flow-deliver` | 交付用文档（含测试用例文档）；本技能的结论可以作为它的素材 |
 | `webapp-testing` | 一次性浏览器验证，不入库 |
+
+## 下一步
+
+- 全绿，或结论已交付 → `flow-review`（带上测试结论与报告路径）。
+- 没有测试底座 → 跳过本环节直接审查，并在交付说明写明「项目无测试底座，未补用例」。
+- 只测不修且没全绿 → 交付后停止，等用户决定是否转自动修复模式；用户要求修复时从报告第 7 节的归因结论转入。
 
 ## 参考索引（到了对应阶段再读，别一次全读）
 
@@ -335,6 +386,7 @@ Python 套件不记录分段，只有整轮）。多项目并行的一轮，环�
 **ThirdNet 通道**：
 - `references/wechat-devtools.md`——微信运行时：开发者工具的安装三步、各状态引导、运行时选择与一键部署。
 - `references/case-design.md`——阶段 2：从端点 / 权限标注 / 校验规则推导用例，编号规则、骨架、写法约定。
+- `references/ts-test-index.md`——底座的目录索引：框架用例按目录的分布（spec / 用例数 / 覆盖的范围）、项目自维护的部分、给新模块补用例落在哪。
 - `scripts/skeleton-typecheck.mjs`——维护用：底座夹具 / 辅助 API 变了之后，拿一份真实 `e2e/` 给 case-design
   的骨架做类型检查（`node scripts/skeleton-typecheck.mjs <e2e 套件目录>`）。日常不需要跑。
 - 被测项目里的 `e2e/README.md` 与 `e2e/business/README.md`——底座契约（随模板下发，永远以项目里那份为准）。
@@ -349,23 +401,6 @@ Python 套件不记录分段，只有整轮）。多项目并行的一轮，环�
 - `references/verification.md`——py_compile、活校准门（可达即强制）、降级标注 UNVERIFIED、交付。
 - `examples/worked-example.md`——一套完整建好的参考套件。
 - `assets/`——lib-skeletons（通用层）+ adapt-skeletons（适配层）+ testing.gitignore。
-
-## 输出形态
-
-- **用例**：TS——`e2e/business/<模块>.spec.ts`（小程序 `e2e/business/minigram/<模块>.spec.ts`），要跳过框架
-  用例改 `e2e/target.json`，只动这两处；Python——`testing/tests/test_s<N>_<模块>.py` + `STAGES` 登记 +
-  `TEST_PLAN.md` 同步。
-- **结果附录**：`<套件目录>/.e2e-runtime/orchestrator/<runId>/results.md`（编排器生成，含耗时构成）。
-- **覆盖对账**：同目录 `coverage.md` / `coverage.json`（编排器 `coverage` 生成：测点与模块覆盖率、按模块、用例台账、
-  未覆盖清单、全量测点台账）与 `coverage-notes.json`（你写的判定：原因编码、手工测试建议、补的流程）。
-- **正式报告**：同目录 `report.md`（按 `report-format.md` 写）；第 1 节写明执行模式（自动修复 / 只测不修），
-  小程序用例本轮用的运行时（`wechat` / `h5` / 无小程序）写进「范围与环境」，第 3 节是「覆盖率与未覆盖清单」
-  （数字与清单取自 `coverage.md`，不自己数）；多项目并行的一轮，「范围与环境」带本轮的隔离身份（槽位、端口、
-  测试库、Redis 前缀）。只测不修模式第 7 节是「失败归因与建议」。
-- **交付说明里的测试结论**（交给协调技能与 `flow-review`）：执行模式、本轮范围、通过 / 失败 / 隔离数、风险级别、
-  覆盖率（测点与模块，注明是功能覆盖）、未覆盖项与原因、需要用户手工验证的清单（测点 + 原因 + 手工测试建议；`todo`
-  类单独点名问要不要现在补）、隔离中的产品缺陷清单（只测不修为「无（未隔离）」）、本轮用到的外部组件（环境未隔离的部分）。
-  只测不修时注明「未修复」，不把失败写成已修或已隔离。**最后的回复里把未覆盖清单原样列给用户**，不要只报一个百分比。
 
 ## 非目标
 
