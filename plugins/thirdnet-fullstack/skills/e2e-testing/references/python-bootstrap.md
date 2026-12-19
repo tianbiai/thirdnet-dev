@@ -42,6 +42,8 @@
 
 评判四条：(a) 每阶段是可独立报告的单元；(b) 顺序尊重数据依赖（主数据由 `run_state.json` 跨阶段携带）；(c) 阶段是合理的失败隔离边界；(d) 阶段数适中，通常 3–7 个。
 
+**阶段里留一个「逐页冒烟」**：不管按哪种方案划分，都要有一个用例（或一个阶段）把每个页面打开一遍——断言页面特有的标识可见、收尾 `h.findings.assert_clean_since(mark)`，不做业务操作（写法见 `test_template.py.tpl` 的第 0 段，标识登记在 `selectors.py` 的 `PAGE_ROOT`）。它同时是生产构建产物验证的载体：前端有构建期转换（Mock 剥离、条件编译、分包等）时，把被测地址换成构建产物的地址重跑它（`--env E2E_WEB_URL=<静态服务地址>`），见 [production-build](production-build.md) 第 3 节。
+
 ### 第 3 步——生成套件
 
 - **拷骨架**（`assets/lib-skeletons/` + `assets/testing.gitignore`），落点以骨架代码的 import 为准：
@@ -83,7 +85,7 @@
 2. **写用例**：新模块放 `tests/test_s<N>_<模块>.py`（照 `test_template.py.tpl` 的形态：`ID, NAME, run(h)`，模块级只声明不执行）；既有模块行为变了就改那条用例，并在 TEST_PLAN.md 标「变更」。复用既有 lib 原子与实体构造器；selector 有变就改 `lib/selectors.py`——它是唯一事实源。
 3. **过静态检查**：`python -m py_compile` 全过；模块名加进 `run_all.py` 对应阶段的 `STAGES`。
 4. **子集验证**：`node e2e-orchestrator.mjs start <项目根> --only tests.test_s<N>_<模块>`（或环境可达时直接 `E2E_MODE=3 E2E_ONLY=... python run_all.py`），绿了再全量。
-5. **覆盖对账**：全量 `report` 之后跑 `coverage`，把 TEST_PLAN.md 功能清单里的每个功能点写进 `coverage-notes.json` 的 `add`（`by` 指向本轮通过的用例编号；没自动化的写 `uncovered` + 原因编码 + 手工测试建议），退出码 0 才算对账完成——见 `coverage.md`。
+5. **覆盖对账**：全量 `report` 之后跑 `coverage`，把 TEST_PLAN.md 功能清单里的每个功能点写进 `coverage-notes.json` 的 `add`（`by` 指向本轮通过的用例编号；没自动化的写 `uncovered` + 原因编码 + 手工测试建议），退出码 0 才算对账完成——见 `coverage.md`。前端有构建期转换而本轮被测地址是 dev server 时，没在构建产物上验证过的页面按 `coverage.md` 第 4 节改判未覆盖（`env-missing`）。
 6. **同步文档**：TEST_PLAN.md 的用例映射与功能清单（新模块 / 新页面补一行）、README 的已知边界、环境有变时 config.py 说明。
 
 ## 输出形态（正确落点，与骨架 import 一致）
@@ -99,7 +101,7 @@
 │   ├── __init__.py
 │   ├── state.py         # 跨用例共享状态（run_state.json 落套件根，被 .gitignore 忽略）
 │   ├── data_factory.py  # 确定性测试数据生成器
-│   ├── harness.py       # Playwright 引擎 + Findings 被动监听器 + 失败截图
+│   ├── harness.py       # Playwright 引擎 + Findings 被动监听器 + 页面冒烟断言（mark / assert_clean_since）+ 失败截图
 │   ├── sessions.py      # 身份缓存登录 + 每访客独立移动端上下文
 │   ├── calibrate.py     # 活校准探针（第 4b 步用）
 │   ├── selectors.py     # 项目的选择器/路由登记表（适配，唯一事实源）

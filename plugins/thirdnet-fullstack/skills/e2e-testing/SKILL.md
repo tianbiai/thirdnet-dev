@@ -36,7 +36,7 @@ metadata:
 > 旧模板（≤ 0.0.71）才要在 `e2e/target.json` 里指路（`webDir` / `minigramDir` 两个键，如 `{ "webDir": "../../frontend/web" }`，小程序目录不存在就不要写）。
 
 编排器 `scripts/e2e-orchestrator.mjs` 是唯一的执行入口：不手写轮询、不自己解析测试输出。两条通道的
-报告格式、风险分级、覆盖对账、修复闭环同一套标准。
+报告格式、风险分级、覆盖对账、修复闭环、页面冒烟判定同一套标准。
 
 ## 铁律
 
@@ -197,6 +197,12 @@ node ${CLAUDE_PLUGIN_ROOT}/skills/e2e-testing/scripts/e2e-orchestrator.mjs detec
 适配层（`selectors.py` 等）、产品代码都不动；把**本轮新写的用例**写到位不算修复——静态检查（`tsc`、编号唯一性、
 `py_compile`）与 Python 首次生成的活校准门（`calibrate.py`）照常做到通过。两种模式都不许为了让它绿而放宽断言。
 
+- **页面冒烟的判定（两条通道的页面用例通用）**：导航之前挂好 `pageerror` / console `error` / `requestfailed` 收集器
+  （可忽略项显式维护白名单，每条带原因），用初始化脚本捕获 `unhandledrejection`，并断言页面主体确实渲染（`#app` /
+  主内容区非空，页面标题或该页特有的标识可见）。只听 `pageerror`、只看 URL 有没有被弹走，白屏也能通过；白屏、chunk
+  加载失败、路由组件加载失败一律判失败。TS 用 `e2e/business/page-health.ts` 辅助（骨架见 `references/case-design.md`
+  第 6.1 节），Python 用 `h.findings.mark()` / `assert_clean_since()`；四条的来由见 `references/production-build.md` 第 2 节。
+
 - **TS**：输入是两个子代理返回的「可测清单」（端点 + 权限串 + 有校验的字段）、项目的 `spec.md` /
   `specs/{页面}.md`、Controller 权限标注与 Service 分支。新增 / 变更功能写进 `e2e/business/`：每端点至少
   一条正向，带权限串的加「不授该权限」，有校验的字段加负向。推导方法、编号、骨架、写法约定见
@@ -247,10 +253,11 @@ node $ORCH start <项目根> --compose [--compose-service db,redis]
 - 后台轮次不能带 `--debug` / `--ui`；TS 要保留现场用 `-- --trace on`。
 - Python `--stage > 1` / `--only` 依赖 `run_state.json` 的前置主数据：换了环境先清掉或从头跑。
 
-### 阶段 4——报告（结果附录 → 覆盖对账 → 正式报告 → 清理）
+### 阶段 4——报告（结果附录 → 生产构建产物冒烟 → 覆盖对账 → 正式报告 → 清理）
 
 ```bash
 node $ORCH report <项目根> --run-id <runId>     # 写 <套件目录>/.e2e-runtime/orchestrator/<runId>/results.md
+#    前端有 build-only 逻辑（TS 通道按有处理）：先做生产构建产物冒烟，再做覆盖对账——做法见 references/production-build.md 第 4 节
 node $ORCH coverage <项目根> --run-id <runId>   # ① 覆盖对账草稿：测点清单 × 本轮用例台账；todo 列出还没交代的测点
 #    → 把 todo 写进同目录的 coverage-notes.json（未覆盖项的原因编码 + 手工测试建议、待对账页面的归属、业务流程）
 node $ORCH coverage <项目根> --run-id <runId>   # ② 合并 notes 再算，写 coverage.md；退出码 0 才算对账完成
@@ -270,6 +277,15 @@ Python 套件不记录分段，只有整轮）。多项目并行的一轮，环�
 按 `TEST_PLAN.md` 给）。已覆盖必须指到本轮通过的
 用例，工具会核对。每轮都跑（只读、秒级）；正式报告引用结论所依据的那一轮。口径、`coverage-notes.json` 的格式、原因编码表、
 两条通道各补什么，见 `references/coverage.md`。
+
+**生产构建产物冒烟（TS 通道默认要做：一轮 `report` 之后、`coverage` 定稿之前，`cleanup` 之前）**。默认 E2E 跑在底座起的
+Vite dev server 上，只在 `vite build` 时执行的逻辑——模板自带的 `mockDataStripPlugin`、按 mode / env 的条件编译、自定义
+Vite / Rollup 插件、`manualChunks` 与路由懒加载分包、生产环境变量替换——一条都没执行：dev-mode 全绿不代表生产构建可用
+（漏检过「E2E 全绿、生产包某页面 chunk 一加载就抛错、白屏」）。所以前端有 build-only 逻辑（TS 通道按有处理），就要在
+`npm run build` 的产物上（静态服务或 nginx + 本轮真实后端）把关键页面冒烟一遍；这轮没做或没做成，相关页面在覆盖对账里
+**不得标已覆盖**，按 `env-missing` 列进未覆盖清单并给手工补测建议。冒烟失败或构建失败是失败项，结论按产品缺陷定级（P0），
+Playwright 的全绿盖不过它。Python 通道把冒烟阶段指向构建产物的地址重跑即可。步骤、脚本与配置的写法见
+`references/production-build.md`。
 
 在其基础上写正式报告 `report.md`（同目录）：结论（风险级别与执行模式放第一屏）、范围与环境、覆盖率与未覆盖清单、执行结果
 （含跳过项及原因）、被动发现、风险分级与阻断结论；自动修复模式有修复轮次再加修复过程，只测不修模式第 7 节写
@@ -314,9 +330,9 @@ Python 套件不记录分段，只有整轮）。多项目并行的一轮，环�
 | 技能 | 分工 |
 |---|---|
 | `thirdnet-fullstack` | 流程路由：功能开发完成后把「可测清单」交给本技能，收尾清单核对测试结论 |
-| `backend-workflow` / `frontend-workflow` | 实际修复（产品代码）；本技能只带结论回去，不动手 |
+| `backend-workflow` / `frontend-workflow` | 实际修复（产品代码，含 Mock 实现、`vite.config.ts` 这类构建配置）；本技能只带结论回去，不动手 |
 | `fullstack-review` | 代码审查；修复闭环结束后重新过一遍 |
-| `thirdnet-template-upgrade` | ThirdNet 项目没有 `e2e/` 时升级模板；升级后回归由它自己按「两轮协议」跑，本技能不介入 |
+| `thirdnet-template-upgrade` | ThirdNet 项目没有 `e2e/` 时升级模板；升级后回归由它自己按「两轮协议」跑，本技能不介入。模板下发的构建配置出了问题（如 Mock 剥离桩的形状）也归模板仓修——本技能只记「被动发现」 |
 | `thirdnet-doc-generator` | 交付用文档（含测试用例文档）；本技能的结论可以作为它的素材 |
 | `webapp-testing` | 一次性浏览器验证，不入库 |
 
@@ -328,6 +344,9 @@ Python 套件不记录分段，只有整轮）。多项目并行的一轮，环�
 - `references/coverage.md`——阶段 4：覆盖对账的口径（功能覆盖，不是代码行覆盖）、证据级别、`coverage-notes.json` 的格式、
   原因编码表、两条通道各补什么、未覆盖清单怎么交给用户手工测。
 - `references/fix-loop.md`——阶段 5：两类执行模式的边界、三类归因判据、确认门、重跑顺序、何时停下回报。
+- `references/production-build.md`——阶段 2 / 4：页面冒烟判定标准（两条通道通用）；生产构建产物冒烟——为什么 dev-mode
+  全绿不算、五个步骤、冒烟脚本（`assets/build-smoke/build-smoke.mjs`）与配置文件的写法；「构建产物上红、dev server 上绿」
+  的归因；附 Mock 剥离桩须保持导出形状的反例。
 - `scripts/e2e-orchestrator.mjs`——编排器；`e2e-isolation.mjs`（槽位 / 端口 / 库名 / 键前缀的派生与机器级状态）与
   `e2e-shared-infra.mjs`（共享 PostgreSQL / Redis 的起停）是多项目并行的实现，`e2e-coverage.mjs` 是覆盖对账的实现；
   同目录的 `*.test.mjs` 是它们的单测（`node --test`）。
@@ -362,8 +381,11 @@ Python 套件不记录分段，只有整轮）。多项目并行的一轮，环�
   小程序用例本轮用的运行时（`wechat` / `h5` / 无小程序）写进「范围与环境」，第 3 节是「覆盖率与未覆盖清单」
   （数字与清单取自 `coverage.md`，不自己数）；多项目并行的一轮，「范围与环境」带本轮的隔离身份（槽位、端口、
   测试库、Redis 前缀）。只测不修模式第 7 节是「失败归因与建议」。
+- **生产构建产物冒烟**（做了才有）：同目录 `build-smoke.md` / `build-smoke.json`，以及冒烟用的 `dist` 与路由、登录、
+  页面标识三个配置文件；正式报告第 2 节写构建口径，第 4 节贴失败明细。
 - **交付说明里的测试结论**（交给协调技能与 `fullstack-review`）：执行模式、本轮范围、通过 / 失败 / 隔离数、风险级别、
-  覆盖率（测点与模块，注明是功能覆盖）、未覆盖项与原因、需要用户手工验证的清单（测点 + 原因 + 手工测试建议；`todo`
+  覆盖率（测点与模块，注明是功能覆盖）、生产构建产物是否已冒烟（没有就写原因，指向未覆盖清单）、未覆盖项与原因、
+  需要用户手工验证的清单（测点 + 原因 + 手工测试建议；`todo`
   类单独点名问要不要现在补）、隔离中的产品缺陷清单（只测不修为「无（未隔离）」）、本轮用到的外部组件（环境未隔离的部分）。
   只测不修时注明「未修复」，不把失败写成已修或已隔离。**最后的回复里把未覆盖清单原样列给用户**，不要只报一个百分比。
 

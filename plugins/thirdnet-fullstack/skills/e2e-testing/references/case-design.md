@@ -11,6 +11,7 @@
 | 走哪个项目 | 管理后台的功能 → `e2e/business/<模块>.spec.ts`（`admin` 项目）；小程序侧 → `e2e/business/minigram/<模块>.spec.ts`（`minigram` 项目，运行时可选、默认微信） |
 | 已有用例要不要动 | `e2e/business/` 里已有同模块 spec 就往里加；行为变了的老用例按新行为改，并在清单里标「变更」 |
 | 框架行为被项目改了 | 不改框架用例——把对应用例列进 `e2e/target.json` 的 `exclude`，在清单里写明原因 |
+| 页面「能不能打开」怎么算 | 新增 / 变更的页面，至少一条界面用例带页面冒烟判定（第 6.1 节）：主体渲染 + 无前端报错。只听 `pageerror`、只看 URL 的不算 |
 
 ## 2. 读什么（输入与用途）
 
@@ -33,7 +34,7 @@
 | 来源 | 至少要有 | 断言要点 |
 |---|---|---|
 | 每个端点 | 一条正向 | 接口返回符合 `ProducesResponseType`；写操作后**回读**（详情 / 列表）与提交的一致 |
-| 界面能走到的功能 | 一条界面正向 | 从侧边栏进页面 → 操作 → 界面回读（表格、详情、提示条），不只测接口 |
+| 界面能走到的功能 | 一条界面正向 | 从侧边栏进页面 → 先过页面冒烟（主体渲染、无前端报错，第 6.1 节）→ 操作 → 界面回读（表格、详情、提示条），不只测接口 |
 | `[PermissionAuthorize("x:y:z")]` | 一条权限负向 | 不授该权限的账号：接口 403；界面上入口 `toBeHidden()`（`v-permission` 是 `display:none`，元素还在 DOM 里，不能用数量为 0） |
 | 多个 `[PermissionAuthorize]` | 一条「只授其一」 | 只授其中一个权限串也应通过（任一满足即通过） |
 | 权限串挂在菜单下 | （随上一行） | 受限账号通过「角色 → 菜单」造出来：`createRole` + `assignRoleMenus` + `createUser` + `activateUser`（骨架里有） |
@@ -273,6 +274,161 @@ npx tsc --noEmit -p tsconfig.json            # 0 错误
 node --test env/test-id-uniqueness.test.mjs  # 编号唯一
 ```
 
+### 6.1 页面冒烟判定（每条界面用例都要有）
+
+「页面能打开」要能拦住白屏：只听 `pageerror`、只看 URL 有没有被弹走的冒烟，chunk 加载失败时照样通过。四条缺一不可——
+导航前挂好 `pageerror` / console `error` / `requestfailed` 收集器、捕获 `unhandledrejection`、断言页面主体确实渲染、
+出问题一律判失败；每条的来由见 [production-build](production-build.md) 第 2 节。底座的夹具若已经把其中某条判了失败
+（看 `e2e/fixtures` 与 `e2e/README.md`），不重复；缺的在业务用例里用下面的辅助补上（`e2e/business/` 下的非 spec 文件，归项目所有）：
+
+```ts
+// e2e/business/page-health.ts —— 页面冒烟判定（项目自有辅助，放 e2e/business/ 下的非 spec 文件）。
+// 页面冒烟四条，缺一不可：① 导航前挂好收集器（pageerror + console error + requestfailed）② 捕获 unhandledrejection
+// ③ 断言页面主体确实渲染 ④ 白屏 / chunk 加载失败 / 路由组件加载失败一律判失败。
+// 标准与来由见 e2e-testing 的 references/production-build.md 第 2 节。
+import type { Locator, Page, Request } from '@playwright/test'
+import { expect } from '../fixtures'
+
+/** 可忽略项：pattern 是整行的子串（console.error 原文加来源 URL、requestfailed 行），reason 写明为什么与被测行为无关 */
+export interface IgnoreRule {
+  pattern: string
+  reason: string
+}
+
+export interface PageHealthOptions {
+  /** 应用根节点，默认 #app */
+  root?: string
+  /** 显式维护的可忽略白名单；chunk 加载失败类的报错不许进来 */
+  ignore?: IgnoreRule[]
+}
+
+export interface PageHealth {
+  /** ③ 页面主体渲染：应用根节点非空 + 这个页面特有的标识可见（选择器或页面对象里的定位器） */
+  expectRendered(marker: string | Locator): Promise<void>
+  /** ①②④ 收尾断言：挂上之后没有 console.error / pageerror / requestfailed / unhandledrejection（命中白名单的除外） */
+  assertHealthy(): Promise<void>
+}
+
+const REJECTION_TAG = '[e2e-unhandledrejection]'
+
+/** 在导航【之前】调用：收集器要早于页面加载 */
+export async function trackPageHealth(page: Page, options: PageHealthOptions = {}): Promise<PageHealth> {
+  const root = options.root ?? '#app'
+  const ignore = options.ignore ?? []
+  const consoleErrors: string[] = []
+  const pageErrors: string[] = []
+  const requestFailures: string[] = []
+  const aborted: { line: string; requestedAt: number; abortedAt: number }[] = []
+  // 脚本 / 样式请求到达的时刻，与主框架整页导航请求到达的时刻——都用本机的钟、按事件先后比。
+  // 别用 timing().startTime：失败的请求读出来是 0；也别拿 framenavigated 当锚点：一次导航触发多次，实测会把真正的 chunk 失败吞掉
+  const requestedAt = new Map<Request, number>()
+  const navigations: number[] = []
+  page.on('request', request => {
+    const now = Date.now()
+    if (request.isNavigationRequest() && !request.serviceWorker() && request.frame() === page.mainFrame()) navigations.push(now)
+    if (['script', 'stylesheet'].includes(request.resourceType())) requestedAt.set(request, now)
+  })
+  const forget = (request: Request) => {
+    requestedAt.delete(request)
+  }
+  page.on('requestfinished', forget)
+  // 白名单按整行匹配：浏览器打的「Failed to load resource」原文里没有地址，只按原文匹配就放行不了指定的第三方资源
+  const ignored = (line: string) => ignore.some(rule => line.includes(rule.pattern))
+
+  // ② chunk 求值时抛错走的是 promise rejection，只听 pageerror 的冒烟遇到白屏也会通过：
+  //    init script 管之后的整页加载；页面已经打开时（夹具已登录、站内跳转不换文档）再给当前文档注入一次。
+  //    钩子自带防重复标记，两条路径都生效也只挂一个监听器
+  const hook = (tag: string) => {
+    const w = window as unknown as { __e2eRejectionHook?: boolean }
+    if (w.__e2eRejectionHook) return
+    w.__e2eRejectionHook = true
+    window.addEventListener('unhandledrejection', event => {
+      const reason: unknown = event.reason
+      const detail = reason instanceof Error ? (reason.stack || reason.message) : String(reason)
+      console.error(`${tag} ${detail}`)
+    })
+  }
+  await page.addInitScript(hook, REJECTION_TAG)
+  await page.evaluate(hook, REJECTION_TAG).catch(() => {})
+
+  // ① 收集器
+  page.on('console', message => {
+    if (message.type() !== 'error') return
+    const location = message.location()
+    // 浏览器给 favicon 的 404 与被测前端无关；别的「Failed to load resource」不放过——chunk 的 404 就是这个样子
+    if (/\/favicon\.ico$/.test(location.url ?? '')) return
+    const line = `${message.text()}${location.url ? `（${location.url}${location.lineNumber ? `:${location.lineNumber}` : ''}）` : ''}`
+    if (ignored(line)) return
+    consoleErrors.push(line)
+  })
+  page.on('pageerror', error => pageErrors.push(String(error.stack || error)))
+  page.on('requestfailed', request => {
+    const error = request.failure()?.errorText ?? ''
+    const type = request.resourceType()
+    const line = `${request.method()} ${type} ${request.url()} → ${error}`
+    const requested = requestedAt.get(request) ?? Date.now()
+    forget(request)
+    if (ignored(line)) return
+    // 离开页面时在途请求被取消（net::ERR_ABORTED）不是缺陷：非脚本 / 样式的直接忽略；脚本 / 样式的先记下，
+    // 收尾时再分——被整页导航取消的是离开页面造成的，其余是 chunk 加载失败的直接信号，不放过
+    if (error.includes('ERR_ABORTED')) {
+      if (['script', 'stylesheet'].includes(type)) aborted.push({ line, requestedAt: requested, abortedAt: Date.now() })
+      return
+    }
+    requestFailures.push(line)
+  })
+
+  return {
+    async expectRendered(marker) {
+      // ③ URL 落在预期页面不算渲染：根节点要有内容，页面特有的标识要可见（侧边栏 / 顶栏哪个页面都有，不能当标识）
+      await expect(page.locator(root), `应用根节点 ${root} 应有内容（空的是白屏）`).not.toBeEmpty()
+      const target = typeof marker === 'string' ? page.locator(marker) : marker
+      await expect(target.first(), `页面标识应可见：${typeof marker === 'string' ? marker : '页面特有的元素'}`).toBeVisible()
+    },
+    async assertHealthy() {
+      // ④ 每条用例最后调用；失败信息逐类列出，报告里原样带
+      // 被取消的脚本请求：发起在某个整页导航之前、取消又发生在那次导航发起之后——是离开页面造成的，不算；
+      // 当前文档自己发起后加载失败的 chunk（发起在导航之后）不满足前一条，照报
+      const cancelledByNavigation = (item: { line: string; requestedAt: number; abortedAt: number }) =>
+        navigations.some(at => item.requestedAt < at && item.abortedAt >= at - 50)
+      const problems = [
+        ...consoleErrors.map(text => `console.error：${text}`),
+        ...pageErrors.map(text => `pageerror：${text}`),
+        ...requestFailures.map(text => `requestfailed：${text}`),
+        ...aborted.filter(item => !cancelledByNavigation(item)).map(item => `requestfailed：${item.line}`),
+      ]
+      expect(problems, '页面冒烟：导航后不应有 console.error / pageerror / requestfailed / unhandledrejection').toEqual([])
+    },
+  }
+}
+```
+
+用法三步——收集器在导航**之前**挂，渲染断言用这个页面特有的标识，收尾断言放在用例最后：
+
+```ts
+// e2e/business/order-smoke.spec.ts
+import { test } from '../fixtures'
+import { AdminLayout } from '../pages/AdminLayout'
+import { OrderPage } from './pages/OrderPage'
+import { trackPageHealth } from './page-health'
+
+test('BIZ-ORDER-010: 订单管理页打开后主体渲染、没有前端报错', async ({ adminPage }) => {
+  const health = await trackPageHealth(adminPage)
+  await new AdminLayout(adminPage).navigateToMenuByText('订单管理')
+  await health.expectRendered(new OrderPage(adminPage).container) // 页面特有的根容器；侧边栏、顶栏不算
+  await health.assertHealthy()
+})
+```
+
+- **标识不能是「哪个页面都有」的元素**：路由组件加载失败时，侧边栏、顶栏、面包屑照样渲染，拿它们当标识等于没断言。
+  用页面标题文字、页面根容器（如 `OrderPage.container`）这类该页特有的元素。文字标识要限定到主内容区：`text=订单管理`
+  会先匹配到侧边栏的菜单项——写成 `page.locator('main').getByText('订单管理')` 这种带上主内容区的形式（实测过：不限定区域的
+  文字标识在一个生产包渲染为空的页面上照样「可见」）。
+- **白名单每条带原因**，只放确认与被测行为无关的第三方噪音；`is not iterable`、`Failed to fetch dynamically imported module`、
+  脚本与样式的 `requestfailed` 不许进白名单。冒出来的报错按 [fix-loop](fix-loop.md) 归因（多数是产品缺陷），不要为了绿加白名单。
+- **`assertHealthy()` 抓的是「挂上之后」的报错**，放在用例最后。同一条用例里既测页面冒烟又测业务操作的，操作过程中的前端报错
+  同样会让它失败——这是想要的。
+
 ## 7. 用例清单与缺口（交给覆盖对账）
 
 用例清单是一张表，写进报告的「覆盖率与未覆盖清单」一节：
@@ -281,6 +437,7 @@ node --test env/test-id-uniqueness.test.mjs  # 编号唯一
 |---|---|---|---|---|
 | BIZ-ORDER-001 | 新增订单后列表与详情回读一致 | 正向 | `OrderController.Create` | 已落地 / 已通过 |
 | BIZ-ORDER-003 | 无权限账号看不到入口、接口 403 | 权限负向 | `[PermissionAuthorize("order:add")]` | 已隔离（缺陷 PD1） |
+| BIZ-ORDER-010 | 订单管理页打开后主体渲染、没有前端报错 | 页面冒烟 | `views/order/index.vue` | 已通过 |
 
 推不出的缺口不用自己另列清单——`coverage` 会把「没有任何用例引用的端点」机械地找出来，你只要在 `coverage-notes.json` 里
 给它们写原因编码与手工测试建议（见 [coverage](coverage.md)）；本次改动涉及的跨模块流程用 `add` 加进清单。
@@ -289,6 +446,8 @@ node --test env/test-id-uniqueness.test.mjs  # 编号唯一
 ## 8. 自检清单
 
 - [ ] 可测清单里的每个端点都有至少一条正向用例，带权限串的都有权限负向
+- [ ] 每条界面用例都带页面冒烟判定（第 6.1 节）：`trackPageHealth` 在导航前调用、`expectRendered` 用页面特有的标识、收尾
+      `assertHealthy()`；白名单每条带原因，没有 chunk 加载失败类的报错
 - [ ] Service 里每个校验分支都有对应用例，或在 `coverage-notes.json` 里给了原因编码与手工测试建议
 - [ ] 编号 `BIZ-` 前缀、全项目唯一、标题一句话说清前提与预期
 - [ ] spec 平铺在 `e2e/business/`（或 `business/minigram/`），辅助文件是非 spec 文件

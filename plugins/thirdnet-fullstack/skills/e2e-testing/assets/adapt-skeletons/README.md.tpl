@@ -64,7 +64,9 @@ node e2e-orchestrator.mjs start <项目根> --compose             # 先用项目
 2. **写入即回验**——每次 create/update/delete 后立即在同端 DOM 确认。
 3. **跨端一致性**——数据在一端产生后，在相关端断言可见/状态。
 4. **多角色 + 数据范围 + 负向**——越权断言按钮/菜单 DOM **不存在**（非 403）。
-5. **被动监听**——console/pageerror/4xx-5xx 只观察；预期失败（如冲突 409）在代码里标记为预期。
+5. **被动监听**——console / pageerror / requestfailed / unhandledrejection / 4xx-5xx 只观察；预期失败（如冲突 409）在代码里标记为预期。
+   页面冒烟用例在收尾用 `h.findings.assert_clean_since(mark)` 断言「导航后无报错」——白屏、chunk 加载失败、路由组件加载失败都算失败；
+   渲染断言用主内容区里该页特有的元素（侧边栏的菜单文字不行，主内容为空时它照样可见）。
 
 ## 校准点（首次真跑需重点核对）
 

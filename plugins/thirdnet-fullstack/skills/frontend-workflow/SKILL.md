@@ -358,7 +358,16 @@ metadata:
 ### 测试同步（带测试底座时——Admin 解决方案根 `backend/{ProjectName}.Admin/e2e/`）
 
 - [ ] 本次新增 / 变更的页面在 `e2e/business/` 有对应用例：页面能打开并渲染，CRUD 主流程走通，按钮随权限显隐
+- [ ] 页面用例带页面冒烟判定：页面特有的标识可见（主体确实渲染），导航后没有 console.error / pageerror / requestfailed / unhandledrejection——只听 pageerror、只看 URL 的不算（`e2e-testing` 的 [case-design](../e2e-testing/references/case-design.md) 第 6.1 节）
 - [ ] 用例已跑通（由 `thirdnet-fullstack:e2e-testing` 编排执行；写法见 `e2e/README.md`、`e2e/business/README.md`）；不带测试底座时跳过并在交付说明里写明，不要为此引入底座
+
+### 构建检查（改过 `vite.config.ts`、Mock 实现或路由懒加载时）
+
+E2E 跑在 Vite dev server 上，不经过生产构建；只在 `vite build` 时执行的逻辑（Mock 剥离插件、按 mode / env 的条件编译、自定义 Vite / Rollup 插件、`manualChunks` 分包、环境变量替换）出了问题，E2E 全绿也拦不住。
+
+- [ ] 在 `npm run build` 的产物上冒烟过关键页面（一轮 E2E 之后由 `thirdnet-fullstack:e2e-testing` 做，见其 [production-build](../e2e-testing/references/production-build.md)）；没冒烟的把「生产构建产物未验证」列进交付说明的未覆盖项，不把 dev-mode 全绿当成生产构建已覆盖
+- [ ] Mock 数据剥离 / 替换桩保持导出形状：数组导出的桩是 `[]`（或别的可迭代结构），不用 `{}`；对象导出才是 `{}`。Mock 实现只在 `MockXxxApi` 的方法 / 构造函数里读 Mock 数据，不在模块顶层展开——`let stored = [...mockList]` 写在模块顶层时，桩一变成 `{}`，生产包加载该 chunk 就抛 `TypeError`、页面白屏（反例见 `e2e-testing` 的 production-build 第 6 节、`api-typescript-spec` 的 [mock-stripping](../api-typescript-spec/references/mock-stripping.md)「桩必须保持导出形状」）
+- [ ] 改过 `vite.config.ts` 的剥离插件：给它补了单测或构建后检查（桩与原导出形状一致），再交付
 
 **发现不合规项时，先修正再交付，不要遗留问题。**
 

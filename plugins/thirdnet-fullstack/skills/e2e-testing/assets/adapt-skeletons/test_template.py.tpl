@@ -11,7 +11,10 @@ run_all.py 启动时会逐阶段执行：每阶段跑完出 reports/stage_NN.md�
 - 写入即回验：每步 create/update/delete 后立即在同一端 DOM 断言（原则 #2）。
 - 跨端：数据在一端产生后，在相关端断言可见/状态（原则 #3）。
 - 多角色 + 负向：换 scoped 角色跑，断言「只见自己范围数据」与「越权按钮 DOM 不存在」（原则 #4）。
-- 被动监听由 harness.attach 在 sessions 里自动挂上；预期失败用 h.findings.expect_response 注册（原则 #5）。
+- 被动监听由 harness.attach 在 sessions 里自动挂上（console / pageerror / requestfailed / unhandledrejection / 4xx-5xx）；
+  预期失败用 h.findings.expect_response 注册（原则 #5）。
+- 页面冒烟要断言、不只记录：导航前 h.findings.mark()，进页面后断言页面特有的标识可见，收尾 assert_clean_since(mark)——
+  只听 pageerror、只看 URL 的冒烟，白屏 / chunk 加载失败时照样通过（见 references/production-build.md 第 2 节）。
 """
 from lib import sessions, state, data_factory
 from lib import web_crud as crud
@@ -29,9 +32,15 @@ def run(h):
 
     admin = sessions.admin_page(h)
 
+    # ---- 0. 页面冒烟（每个页面打开时都要有这一段；逐页冒烟用例只有这一段）----
+    admin.wait_for_timeout(0)                                  # 同步 API 的事件到下一次 Playwright 调用才派发：先让上一个页面攒着的落账
+    mark = h.findings.mark()                                   # 导航【之前】取
+    crud.open_module(h, admin, "entity_a", use_route_first=True)
+    expect(admin.locator(S.PAGE_ROOT["entity_a"]).first).to_be_visible()   # 页面特有的标识（限定在主内容区），{{ADAPT}} 在 selectors.py 登记
+    h.findings.assert_clean_since(mark)                        # 白屏 / chunk 加载失败 / 路由组件加载失败在这里失败
+
     # ---- 1. 建业务项 + 写入即回验（B 端）----
-    title = data_factory.something(1)["title"]
-    crud.open_module(h, admin, "entity_a")
+    title = data_factory.something(1)["title"]                 # 页面已在步骤 0 打开；删了步骤 0 的话在这里补一次 crud.open_module
     crud.open_create_dialog(admin)
     crud.fill_text(admin, "标题", title)            # {{ADAPT}}
     crud.submit_dialog(admin)

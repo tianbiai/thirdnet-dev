@@ -86,6 +86,16 @@ WEB_ROUTE = {
     # "entity_a": "/biz/entity-a",
 }
 
+# ============ 页面冒烟：每个页面「特有的标识」（逐页冒烟用例的渲染断言用）============
+# {{ADAPT}} 每个页面一个只有它才有的元素：页面标题文字或页面根容器。侧边栏 / 顶栏 / 面包屑哪个页面都有，
+# 路由组件加载失败时照样渲染，不能当标识。用文字的要带上主内容区（如 'main .page-title:has-text("用户管理")'）：
+# 不限定区域的文字会先匹配到侧边栏的菜单项，主内容为空时照样「可见」（实测过）。
+# 逐页冒烟的写法见 references/production-build.md 第 2 节。
+PAGE_ROOT = {
+    # "user": ".system-user-page",
+    # "entity_a": ".entity-a-page",
+}
+
 # ============ 移动端（H5，hash 路由；无移动端则整段删）============
 # {{ADAPT}} 路由取自 pages.json；class 取自项目移动端组件源（自研库 / uView / uni-ui 等，差异大，务必逐个核对真实 DOM）。
 MOBILE_ROUTES = {

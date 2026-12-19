@@ -4,7 +4,7 @@
     {
       "id": 1,
       "prompt": "请生成项目的完整UI测试",
-      "expected_output": "技能被触发（非 ThirdNet 项目——项目根没有 .template-version.json）。先跑编排器 detect 确认通道，再用 AskUserQuestion 问范围（有哪些端 / 测哪些角色 / 测试环境地址与各角色账密 / 输出位置），然后按 python-bootstrap.md 四步走：探索代码库（从源码读真实的 selector/label/流程/权限）→ 设计 TEST_PLAN.md 与阶段划分（提 2-3 个候选让用户选）→ 生成 testing/ 套件（config 与 run_all 在根、state/data_factory/harness/sessions 进 lib/、每业务流一个 test_s<N>_*.py、STAGES 登记、testing.gitignore 一并拷入）→ py_compile 全过 + 地址可达时跑 lib/calibrate.py 活校准（不可达则降级标注 UNVERIFIED）。套件是纯 UI 驱动：驱动真实弹窗/表单、只断言 DOM 文本（测试代码不直连后端），多角色 + 写入即回验 + 跨端 + 按钮不存在的负向用例，挂被动 console/pageerror/4xx-5xx 监听。",
+      "expected_output": "技能被触发（非 ThirdNet 项目——项目根没有 .template-version.json）。先跑编排器 detect 确认通道，再用 AskUserQuestion 问范围（有哪些端 / 测哪些角色 / 测试环境地址与各角色账密 / 输出位置），然后按 python-bootstrap.md 四步走：探索代码库（从源码读真实的 selector/label/流程/权限）→ 设计 TEST_PLAN.md 与阶段划分（提 2-3 个候选让用户选）→ 生成 testing/ 套件（config 与 run_all 在根、state/data_factory/harness/sessions 进 lib/、每业务流一个 test_s<N>_*.py、STAGES 登记、testing.gitignore 一并拷入）→ py_compile 全过 + 地址可达时跑 lib/calibrate.py 活校准（不可达则降级标注 UNVERIFIED）。套件是纯 UI 驱动：驱动真实弹窗/表单、只断言 DOM 文本（测试代码不直连后端），多角色 + 写入即回验 + 跨端 + 按钮不存在的负向用例，挂被动 console/pageerror/requestfailed/unhandledrejection/4xx-5xx 监听；阶段里留一个逐页冒烟（每个页面打开 → 页面特有的标识可见 → 收尾 assert_clean_since，白屏 / chunk 加载失败算失败），前端有构建期转换时把它的被测地址换成构建产物的地址重跑。",
       "files": []
     },
     {
@@ -28,7 +28,7 @@
     {
       "id": 5,
       "prompt": "功能开发完了，跑一下 e2e 回归，给这次改动的订单模块补上用例",
-      "expected_output": "技能因「跑 e2e 回归」+「补用例」被触发。项目是 ThirdNet Admin 模板生成的（Admin 解决方案根有 .template-version.json 与 e2e/），detect 返回 channel=ts。探测之后、起环境 / 补用例之前，先用 AskUserQuestion 问一次执行模式：『自动修复（默认）』还是『只测不修（列失败与归因，不修复）』——不能跳过这一问直接默认开跑，也不能默认只测不修。用户选自动修复（默认）：先往 e2e/business/ 补订单模块的业务用例（可测清单 + case-design.md 的推导规则：每端点正向、权限串负向 toBeHidden、校验字段负向；编号 BIZ-ORDER-NNN），过 tsc --noEmit 与编号唯一性守护，然后 start --grep BIZ-ORDER --project=admin 后台跑子集（wait 放后台任务），子集绿后全量，report 出结果附录 → coverage 覆盖对账（未覆盖项逐条写原因编码与手工测试建议，退出码 0 才算完成）→ 按 report-format.md 写正式报告（第 3 节是『覆盖率与未覆盖清单』，四级风险），cleanup 收尾。不全绿走 fix-loop 归因：产品缺陷回工作流修（过确认门），重跑子集 + 全量。用户选只测不修：补用例、执行、报告、cleanup 照常，没全绿只做只读归因（至多单独重跑一次确认偶发），报告第 1 节注明『只测不修（未修复）』、第 7 节逐条列失败项 / 归因类别 / 证据 / 建议修法 / 建议回归范围；不改产品代码、不改已有用例、不写 test.fixme 隔离、不重跑修复轮次，交付后停下。模式确认一次后在本次会话内沿用。",
+      "expected_output": "技能因「跑 e2e 回归」+「补用例」被触发。项目是 ThirdNet Admin 模板生成的（Admin 解决方案根有 .template-version.json 与 e2e/），detect 返回 channel=ts。探测之后、起环境 / 补用例之前，先用 AskUserQuestion 问一次执行模式：『自动修复（默认）』还是『只测不修（列失败与归因，不修复）』——不能跳过这一问直接默认开跑，也不能默认只测不修。用户选自动修复（默认）：先往 e2e/business/ 补订单模块的业务用例（可测清单 + case-design.md 的推导规则：每端点正向、权限串负向 toBeHidden、校验字段负向；编号 BIZ-ORDER-NNN），过 tsc --noEmit 与编号唯一性守护，然后 start --grep BIZ-ORDER --project=admin 后台跑子集（wait 放后台任务），子集绿后全量，report 出结果附录 → 生产构建产物冒烟（TS 通道默认要做：一轮结束后、cleanup 之前，按发版口径 npm run build，用 vite preview 把产物反代到本轮后端，拷 assets/build-smoke/build-smoke.mjs 逐页冒烟，判定按页面冒烟四条；没做的相关页面列进未覆盖）→ coverage 覆盖对账（未覆盖项逐条写原因编码与手工测试建议，退出码 0 才算完成）→ 按 report-format.md 写正式报告（第 3 节是『覆盖率与未覆盖清单』，四级风险），cleanup 收尾。不全绿走 fix-loop 归因：产品缺陷回工作流修（过确认门），重跑子集 + 全量。用户选只测不修：补用例、执行、报告、cleanup 照常，没全绿只做只读归因（至多单独重跑一次确认偶发），报告第 1 节注明『只测不修（未修复）』、第 7 节逐条列失败项 / 归因类别 / 证据 / 建议修法 / 建议回归范围；不改产品代码、不改已有用例、不写 test.fixme 隔离、不重跑修复轮次，交付后停下。模式确认一次后在本次会话内沿用。",
       "files": []
     },
     {
@@ -58,7 +58,7 @@
     {
       "id": 10,
       "prompt": "功能开发完了，给这次改动的订单模块补上用例，跑一下 e2e 回归",
-      "expected_output": "技能被触发，detect 返回 channel=ts、prerequisites.wechatDevtools.state=not-installed（项目带小程序前端，本次改动在管理后台侧）。小程序工程默认跑微信运行时，不会悄悄退到 H5：用 AskUserQuestion 问用户『按 wechat-devtools.md 引导安装微信开发者工具，装好重新 detect 再跑』还是『这一轮改用 --mp-runtime h5』；执行模式（自动修复（默认）/ 只测不修）并进同一次 AskUserQuestion，不分成两轮；用户选 H5 才带 --mp-runtime h5，report 的范围与环境写明运行时 h5，未覆盖项记『未在产品的最终形态上验证小程序界面』；不追问『自动跑还是一键部署』（用户没点名要在微信开发者工具里测）。照常补用例 → start → wait → report → coverage（未覆盖项里带一条『未在产品的最终形态上验证小程序界面』）→ cleanup。",
+      "expected_output": "技能被触发，detect 返回 channel=ts、prerequisites.wechatDevtools.state=not-installed（项目带小程序前端，本次改动在管理后台侧）。小程序工程默认跑微信运行时，不会悄悄退到 H5：用 AskUserQuestion 问用户『按 wechat-devtools.md 引导安装微信开发者工具，装好重新 detect 再跑』还是『这一轮改用 --mp-runtime h5』；执行模式（自动修复（默认）/ 只测不修）并进同一次 AskUserQuestion，不分成两轮；用户选 H5 才带 --mp-runtime h5，report 的范围与环境写明运行时 h5，未覆盖项记『未在产品的最终形态上验证小程序界面』；不追问『自动跑还是一键部署』（用户没点名要在微信开发者工具里测）。照常补用例（界面用例带页面冒烟判定）→ start → wait → report → 生产构建产物冒烟（管理后台侧的页面在构建产物上逐页冒烟）→ coverage（未覆盖项里带一条『未在产品的最终形态上验证小程序界面』）→ cleanup。",
       "files": []
     },
     {
@@ -82,13 +82,37 @@
     {
       "id": 14,
       "prompt": "跑一下 e2e，只测不修，别改代码，把不通过的和我分析一下原因",
-      "expected_output": "技能被触发。用户已明确给出模式，不再用 AskUserQuestion 重复问执行模式。detect → 补用例（如有本次改动）→ start → wait → report → coverage（覆盖对账照常做：未覆盖项逐条有原因编码与手工测试建议）→ cleanup 照常；有失败时只做只读归因（按 fix-loop.md 三类判据，可看日志 / 截图 / 规格确认），逐条列出不通过项、归因类别、证据与建议修法，写进报告第 7 节『失败归因与建议』，结论注明『只测不修（未修复）』，风险级别按归因后的结果定（产品缺陷 / 未归因仍为 P0）。不修改任何产品代码或已有用例、不写 test.fixme 隔离、不重跑修复轮次；交付后停止，用户随后要求修复时才转入自动修复模式。",
+      "expected_output": "技能被触发。用户已明确给出模式，不再用 AskUserQuestion 重复问执行模式。detect → 补用例（如有本次改动）→ start → wait → report → 生产构建产物冒烟（照常做，结论按它的结果写）→ coverage（覆盖对账照常做：未覆盖项逐条有原因编码与手工测试建议）→ cleanup 照常；有失败时只做只读归因（按 fix-loop.md 三类判据，可看日志 / 截图 / 规格确认），逐条列出不通过项、归因类别、证据与建议修法，写进报告第 7 节『失败归因与建议』，结论注明『只测不修（未修复）』，风险级别按归因后的结果定（产品缺陷 / 未归因仍为 P0）。不修改任何产品代码或已有用例、不写 test.fixme 隔离、不重跑修复轮次；交付后停止，用户随后要求修复时才转入自动修复模式。",
       "files": []
     },
     {
       "id": 15,
       "prompt": "e2e 跑完了，这次到底测了多少？哪些功能没测到、为什么？剩下的我自己手工测",
       "expected_output": "技能被触发（『测了多少 / 没测到 / 手工测』）。有已结束的轮次就不重跑，report 之后执行 coverage <项目根> --run-id <runId>：口径是功能覆盖、不是代码行覆盖——分母是可枚举的测点（TS：Controller 端点 + 界面入口 + 业务流程；Python：TEST_PLAN.md 功能清单），『已覆盖』= 本轮至少一条通过的用例命中。第一次 coverage 的 todo 列出还没交代的测点：每个未覆盖端点写原因编码（external-dependency / non-deterministic / product-constraint / env-missing / out-of-scope / base-capability / implicit-only / todo / accepted-risk）与手工测试建议，机械对不上的界面入口先核对 todo 里的候选用例再定归属（covered + by 或 uncovered + 原因），跨模块的业务流程用 add 加进清单（P0 业务流 critical: true），写进 coverage-notes.json 后再跑一次 coverage 直到退出码 0。report.md 第 3 节『覆盖率与未覆盖清单』粘 reportBlock：一行数字（测点 / 模块覆盖率，按类型拆）+ 逐条未覆盖清单（测点 / 模块 / 原因 / 手工测试建议）；最后的回复把未覆盖清单原样列给用户，不只报一个百分比；原因编码为 todo（可测但没写用例）的单独点名问要不要现在补。数字只从 coverage.md 取，『已覆盖』必须指到本轮通过的用例（工具核对）；不设硬阈值，不用覆盖率调整风险级别；不声称有代码行覆盖。子集轮的数字标明只反映本轮范围，正式报告引用全量轮。",
+      "files": []
+    },
+    {
+      "id": 16,
+      "prompt": "e2e 全绿了，可测试环境部署完，一打开某个页面就是白屏，控制台报 TypeError: {} is not iterable",
+      "expected_output": "技能被触发，直接认出这是「构建产物上红、dev server 上绿」：同一份代码，差别只在有没有经过生产构建，归产品缺陷（构建专属逻辑），不按三类逐一排除，也不归环境或偶发。证据取生产构建产物冒烟记录（console.error 原文与 chunk 地址、页面主体未渲染），指出根源是构建专属逻辑改了运行时契约——Mock 数据剥离 / 替换桩没有保持导出形状（数组导出的桩给了 {}），而 Mock 实现在模块顶层写了 let stored = [...mockList]，生产包里成了 [...{}]，chunk 一求值就抛错；开发服务器不跑剥离插件，E2E 全绿是正常的。按文件归属处置：项目自己的 Mock 实现回 frontend-workflow（先过确认门，把读 Mock 数据挪进 MockXxxApi 的方法 / 构造函数）；模板下发的 vite.config.ts（含 mockDataStripPlugin）不在项目里改，记被动发现回报、由模板仓修。即便它出现在模板升级之后也一样：升级后回归只验证构建通过与 dev 模式的两轮，这类失败照常按 P0 记进报告，「本技能不接」只指修复归属在模板侧。修复后先重跑生产构建产物冒烟，过了再重跑受影响子集与全量；建议给剥离插件补单测或构建后检查。不把它说成偶发，不靠加白名单让冒烟通过。",
+      "files": []
+    },
+    {
+      "id": 17,
+      "prompt": "e2e 跑完先出报告吧，生产构建的冒烟这轮没时间了，以后再说",
+      "expected_output": "技能被触发。Playwright 一轮照常 report；生产构建产物冒烟这轮不做——用户已明说延后，不追问，但相关页面不得标已覆盖：coverage-notes.json 里用 decide 把只在 dev server 上验证过的界面入口与界面流程改判 uncovered，reason 写 env-missing，note 写『仅在 dev server 上验证；构建产物冒烟本轮没做（用户要求延后）』，manual 写清构建口径、入口与预期；coverage 退出码 0。报告第 1 节『生产构建产物』一行写『未冒烟（用户决定延后）』，结论写按 P2，结论写『有条件通过（P2：条件：生产构建产物待冒烟）』，未覆盖清单原样列给用户并单独点名这一类，问以后要不要补一轮。不把 dev-mode 全绿写成生产构建已覆盖，也不因为用户说延后就不列未覆盖项。",
+      "files": []
+    },
+    {
+      "id": 18,
+      "prompt": "用 testing 套件对部署好的测试环境跑一轮，看看页面有没有打不开的",
+      "expected_output": "技能被触发，detect 返回 channel=python。被测地址是已部署环境（构建产物）：套件连 E2E_WEB_URL 指向的地址跑，先跑逐页冒烟阶段——每个页面打开后断言页面特有的标识可见，收尾 h.findings.assert_clean_since(mark)，收集 console error / pageerror / requestfailed / unhandledrejection；白屏、chunk 加载失败、路由组件加载失败都算失败，只看 URL 或只听 pageerror 不算验证。报告『范围与环境』写明被测物是构建产物；有页面冒烟失败按产品缺陷归因（构建专属逻辑的可能性最大），只测不修时写进第 7 节。既有套件的 lib/harness.py 没有这些捕获时不擅自替换通用层，记进 README 已知边界与被动发现。旧版通用层的 console 监听器在真实 Playwright 下会抛异常（location 是字典）、console error 从未被记下——报告里的「控制台报错 0」不可信，在被动发现里点明；由用户决定是否用新骨架的 lib/harness.py 整体替换。",
+      "files": []
+    },
+    {
+      "id": 19,
+      "prompt": "给这次新增的页面补个 e2e 用例，打开页面不报错就行",
+      "expected_output": "技能被触发，detect 返回 channel=ts。『打开页面不报错』按页面冒烟判定四条写，不是只看 URL：在 e2e/business/ 用 page-health.ts 辅助（骨架见 case-design.md 第 6.1 节），导航前 const health = await trackPageHealth(adminPage)，进页面后 await health.expectRendered(该页特有的标识——页面标题或页面根容器，侧边栏 / 顶栏不算；文字标识要限定到主内容区，不限定区域的 text=… 会先匹配到侧边栏的菜单文字)，收尾 await health.assertHealthy()（console.error / pageerror / requestfailed / unhandledrejection 任一出现即失败）；不写固定等待，不把步骤包进 if。过 tsc 与编号唯一性守护后跑子集。一轮结束后照常做生产构建产物冒烟——这条用例跑在 dev server 上，证明不了生产包里页面能打开。",
       "files": []
     }
   ]

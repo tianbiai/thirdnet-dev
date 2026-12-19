@@ -102,6 +102,6 @@ python lib/calibrate.py
 - 每个 create/update/delete 都紧跟一个回验断言（P2）。
 - 跨端数据在两端都有断言（P3）。
 - 每个权限受限动作都有一条通过 DOM 不存在实现的「缺权限角色」负向断言（P4）。
-- 每个 page 都挂了 `console`/`pageerror`/`response` 监听器；预期失败已登记（P5）。
+- 每个 page 都挂了 `console`/`pageerror`/`response`/`requestfailed` 监听器与 `unhandledrejection` 钩子（骨架的 `attach` 自带；只听 `pageerror` 的冒烟遇到白屏也会通过）；页面冒烟用例在导航前 `h.findings.mark()`、断言页面特有的标识可见（`selectors.PAGE_ROOT`）、收尾 `assert_clean_since(mark)`；预期失败已登记（P5）。
 
 任何一个缺失，套件就没完成——补上。

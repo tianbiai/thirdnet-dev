@@ -315,7 +315,7 @@ mock/data/manager/{module}.ts       → 纯数据导出
 
 > Admin 模板属管理后台工程，URL 前缀固定为 `/api/manager/...`（由工程所属端决定）。契约层照模板既有布局：Real + 工厂、Mock 实现、Mock 数据都收在 `manager/` 子目录，接口契约与类型在 `api/interfaces/`、`api/types/`——新建模块照邻近模块的落点与命名，不要在 `api/modules/` 下直接放文件。
 
-通过 `VITE_MOCK_ENABLED` 环境变量切换 Real/Mock 实现。生产构建时由 `vite.config.ts` 的 `mockDataStripPlugin()` 插件拦截 `/mock/data/**` 导入，为每个具名导出生成空对象桩模块（export const xxx = {}），配合 `VITE_MOCK_ENABLED=false` + tree-shaking 彻底移除 Mock 代码；同一文件还配有 `stripMockPublicFilesPlugin`（Mock 关闭的构建删除 `dist/` 中来自 `public/` 的演示文件）与 `viteCompression`（详见 `api-typescript-spec` 技能「生产构建排除机制」与 [mock-stripping.md](../../api-typescript-spec/references/mock-stripping.md)）。
+通过 `VITE_MOCK_ENABLED` 环境变量切换 Real/Mock 实现。生产构建时由 `vite.config.ts` 的 `mockDataStripPlugin()` 插件拦截 `/mock/data/**` 导入，为每个具名导出生成桩模块，桩值统一是空对象（`export const xxx = {}`。这是已知风险：桩必须保持原导出形状，数组导出的桩是 `{}` 时生产包加载该 chunk 会抛错、页面白屏，见 mock-stripping.md「桩必须保持导出形状」），配合 `VITE_MOCK_ENABLED=false` + tree-shaking 彻底移除 Mock 代码；同一文件还配有 `stripMockPublicFilesPlugin`（Mock 关闭的构建删除 `dist/` 中来自 `public/` 的演示文件）与 `viteCompression`（详见 `api-typescript-spec` 技能「生产构建排除机制」与 [mock-stripping.md](../../api-typescript-spec/references/mock-stripping.md)）。
 
 ### 动态路由
 

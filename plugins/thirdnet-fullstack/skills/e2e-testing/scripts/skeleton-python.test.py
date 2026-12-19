@@ -9,6 +9,8 @@
 - 结尾打印「[run_all] 退出码：N」且进程退出码一致；
 - 失败现场截图多页时文件名不重复（harness.TestRunner，进程内注入假 playwright）；
 - 首登强制改密三态：无弹窗不动 / 空密码报错 / 有密码改密并回写（web_login）；
+- 页面冒烟捕获（harness.Findings / Harness.attach，进程内假页面）：四类监听器都挂上、unhandledrejection 钩子两种注入、
+  脚本 404 与请求失败不当噪音、导航离开取消的非脚本请求不算失败、assert_clean_since 的白名单与报错内容；
 - 两个骨架目录（lib-skeletons / adapt-skeletons）的全部骨架在临时副本上 py_compile（不在 assets/ 留 __pycache__）。
 
 由 Node 侧的 e2e-orchestrator.test.mjs 调用，也可直接跑：
@@ -23,6 +25,7 @@ import sys
 import tempfile
 import types
 import unittest
+import unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LIB_SKELETONS = os.path.normpath(os.path.join(HERE, '..', 'assets', 'lib-skeletons'))
@@ -331,8 +334,54 @@ class _FakeShotPage:
             f.write(b'png')
 
 
+class _FakeEventPage:
+    """Harness.attach() 用的假页面：记下注册的监听器与两种注入，随后由测试手动触发事件。"""
+
+    def __init__(self, log, evaluate_error=False):
+        self._log = log
+        self.handlers = {}
+        self._evaluate_error = evaluate_error
+        self.main_frame = object()  # request 回调里用它判断导航请求是不是主框架的
+
+    def on(self, event, handler):
+        self.handlers[event] = handler
+
+    def add_init_script(self, script):
+        self._log.append(('init_script', script))
+
+    def evaluate(self, script):
+        if self._evaluate_error:
+            raise RuntimeError('Target page, context or browser has been closed')
+        self._log.append(('evaluate', script))
+
+
+class _FakeConsole:
+    def __init__(self, text, msg_type='error', url='http://web/assets/page-1.js'):
+        self.text, self.type = text, msg_type
+        # 真实 API 里 location 是字典（SourceLocation），不是对象
+        self.location = {'url': url, 'lineNumber': 1, 'columnNumber': 1}
+
+
+class _FakeResponse:
+    def __init__(self, status, url):
+        self.status, self.url = status, url
+
+    def text(self):
+        return ''
+
+
+class _FakeRequest:
+    def __init__(self, url, failure, resource_type='script', method='GET', navigation=False, frame=None):
+        self.url, self.failure, self.resource_type, self.method = url, failure, resource_type, method
+        self._navigation, self.frame = navigation, frame
+        self.service_worker = None  # 真实 API 里是属性不是方法（is_navigation_request 才是方法）
+
+    def is_navigation_request(self):
+        return self._navigation
+
+
 class SkeletonHelpersTest(unittest.TestCase):
-    """harness.TestRunner 的失败截图与 web_login 的首登改密三态（进程内，假 playwright）。"""
+    """harness.TestRunner 的失败截图、web_login 的首登改密三态、harness 的页面冒烟捕获（进程内，假 playwright）。"""
 
     @classmethod
     def setUpClass(cls):
@@ -417,6 +466,149 @@ class SkeletonHelpersTest(unittest.TestCase):
         self.assertIn(('confirm.click', ''), log)
         self.assertIn(('dialog.hidden', 'hidden'), log)
         self.assertEqual(self.cfg.ADMIN_PWD, 'N3w-Pwd!')
+
+    # ---- 页面冒烟捕获：只听 pageerror 的冒烟遇到白屏也会通过，所以四类信号都要收，并且能断言 ----
+
+    def _findings(self):
+        return self.harness_module.Findings()
+
+    def test_attach_registers_page_health_listeners(self):
+        """四类监听器都挂上，外加主框架导航提交的记录；unhandledrejection 钩子走 init script（之后的整页加载）与 evaluate
+        （当前文档）两条注入；当前文档注入失败（页面已关闭）不报错——后续整页加载仍由 init script 覆盖。"""
+        log = []
+        page = _FakeEventPage(log)
+        harness = self.harness_module.Harness()
+        harness.attach(page, 'web/admin')
+        self.assertEqual(sorted(page.handlers), ['console', 'pageerror', 'request', 'requestfailed', 'requestfinished', 'response'])
+        injected = [entry[1] for entry in log]
+        self.assertEqual([entry[0] for entry in log], ['init_script', 'evaluate'])
+        self.assertTrue(all(self.harness_module.REJECTION_TAG in script for script in injected))
+        self.assertIn('__e2eRejectionHook', injected[0], '钩子要带防重复标记：两条注入都生效时也只挂一个监听器')
+        # 主框架的整页导航请求记下到达时刻，子框架的不算；脚本请求到达时记时刻，结束后忘掉
+        page.handlers['request'](_FakeRequest('http://web/frame.html', None, resource_type='document', navigation=True,
+                                              frame=object()))
+        self.assertEqual(harness.findings._navigations, [])
+        page.handlers['request'](_FakeRequest('http://web/order/list', None, resource_type='document', navigation=True,
+                                              frame=page.main_frame))
+        self.assertEqual(len(harness.findings._navigations), 1)
+        slow = _FakeRequest('http://web/slow.js', None)
+        page.handlers['request'](slow)
+        self.assertIn(slow, harness.findings._requested_at)
+        page.handlers['requestfinished'](slow)
+        self.assertNotIn(slow, harness.findings._requested_at)
+
+        closed = _FakeEventPage([], evaluate_error=True)
+        self.harness_module.Harness().attach(closed, 'web/admin')  # 不抛
+        self.assertIn('requestfailed', closed.handlers)
+
+    def test_requestfailed_capture_rules(self):
+        """脚本 / 样式加载失败是 chunk 加载失败的直接信号，必收；离开页面时在途的非脚本请求被取消不算；
+        被取消的脚本 / 样式不当场下结论，收尾断言时按「是不是被一次整页导航取消的」再分（见下一个用例）。"""
+        findings = self._findings()
+        findings.on_requestfailed('web/admin', _FakeRequest(
+            'http://web/assets/order-9f2c.js', 'net::ERR_CONNECTION_RESET'))
+        findings.on_requestfailed('web/admin', _FakeRequest(
+            'http://web/assets/index.css', 'net::ERR_ABORTED', resource_type='stylesheet'))
+        findings.on_requestfailed('web/admin', _FakeRequest(
+            'http://web/api/order/list', 'net::ERR_ABORTED', resource_type='xhr', method='POST'))
+        findings.on_requestfailed('web/admin', _FakeRequest(
+            'http://web/logo.png', 'net::ERR_ABORTED', resource_type='image'))
+        self.assertEqual([(item['kind'], item['message']) for item in findings.items], [
+            ('requestfailed', 'GET script http://web/assets/order-9f2c.js → net::ERR_CONNECTION_RESET')])
+        # 一直没发生导航：被取消的样式就是加载失败，收尾断言时报出来
+        with self.assertRaises(AssertionError) as ctx:
+            findings.assert_clean_since(0)
+        self.assertIn('GET stylesheet http://web/assets/index.css → net::ERR_ABORTED', str(ctx.exception))
+        self.assertNotIn('logo.png', str(ctx.exception))
+
+    def test_cancelled_script_requests_settled_by_navigation(self):
+        """离开页面时在途的脚本被这次整页导航取消——不算；当前文档发起后失败的 chunk、自己先失败应用才跳走的——算。
+        三个时刻都是本机的钟、按事件先后比：脚本请求到达 < 导航请求到达 <= 脚本被取消（允许略早几十毫秒）。"""
+        def judged_cancelled_by_navigation(requested_at, navigation_at, aborted_at):
+            findings = self._findings()
+            request = _FakeRequest('http://web/slow.js', 'net::ERR_ABORTED')
+            findings.note_request(request, requested_at)
+            if navigation_at is not None:
+                findings.note_navigation(navigation_at)
+            with unittest.mock.patch('time.time', return_value=aborted_at):
+                findings.on_requestfailed('web/admin', request)
+            try:
+                findings.assert_clean_since(0)
+                return True
+            except AssertionError as error:
+                self.assertIn('GET script http://web/slow.js → net::ERR_ABORTED', str(error))
+                return False
+
+        self.assertTrue(judged_cancelled_by_navigation(100.0, 101.0, 101.1), '在途请求被导航取消')
+        self.assertTrue(judged_cancelled_by_navigation(100.0, 101.0, 100.96), '取消事件略早于导航请求事件')
+        self.assertFalse(judged_cancelled_by_navigation(102.0, 101.0, 102.2), '当前文档发起后失败的 chunk')
+        self.assertFalse(judged_cancelled_by_navigation(100.0, None, 101.0), '没有导航')
+        self.assertFalse(judged_cancelled_by_navigation(100.0, 102.0, 101.0), '自己先失败，应用才跳走')
+
+    def test_script_and_style_4xx_are_not_noise(self):
+        """静态资源 4xx 里只有图片 / 字体 / 图标 / source map 是噪音；chunk 的 404 必须留痕。"""
+        findings = self._findings()
+        findings.on_response('web/admin', _FakeResponse(404, 'http://web/assets/order-9f2c.js'))
+        findings.on_response('web/admin', _FakeResponse(404, 'http://web/assets/index.css'))
+        findings.on_response('web/admin', _FakeResponse(404, 'http://web/logo.png'))
+        findings.on_response('web/admin', _FakeResponse(404, 'http://web/fonts/icon.woff2'))
+        findings.on_response('web/admin', _FakeResponse(404, 'http://web/assets/order-9f2c.js.map'))
+        self.assertEqual([item['message'] for item in findings.items], [
+            'HTTP 404 http://web/assets/order-9f2c.js', 'HTTP 404 http://web/assets/index.css'])
+        self.assertTrue(all(item['severity'] == 'error' and not item['expected'] for item in findings.items))
+
+    def test_assert_clean_since(self):
+        """只看 mark 之后的报错级捕获：警告与已登记的预期失败不算；unhandledrejection 钩子发的 console.error 要抓到；
+        白名单按 message 子串放行；有问题时报错内容点明每一类。"""
+        findings = self._findings()
+        findings.on_console('web/admin', _FakeConsole('登录前的一条报错，不该算到页面冒烟头上'))
+        mark = findings.mark()
+        findings.on_console('web/admin', _FakeConsole('ElementPlusDeprecatedWarning', msg_type='warning'))
+        findings.expect_response('/api/order/duplicate', 409)
+        findings.on_response('web/admin', _FakeResponse(409, 'http://web/api/order/duplicate'))
+        self.assertEqual(findings.mark(), mark + 2, '警告与预期失败照常入账，只是不进断言')
+        findings.assert_clean_since(mark)  # 此时没有报错级捕获：通过
+
+        findings.on_console('web/admin', _FakeConsole(
+            f"{self.harness_module.REJECTION_TAG} TypeError: {{}} is not iterable"))
+        findings.on_pageerror('web/admin', RuntimeError('boom'))
+        findings.on_requestfailed('web/admin', _FakeRequest('http://web/api/x', 'net::ERR_FAILED', resource_type='xhr'))
+        findings.on_response('web/admin', _FakeResponse(500, 'http://web/api/order/list'))
+        with self.assertRaises(AssertionError) as ctx:
+            findings.assert_clean_since(mark)
+        message = str(ctx.exception)
+        self.assertTrue(message.startswith('页面冒烟未通过，导航后捕获到：'))
+        for piece in ('console: [e2e-unhandledrejection] TypeError: {} is not iterable', 'pageerror: boom',
+                      'requestfailed: GET xhr http://web/api/x → net::ERR_FAILED',
+                      'http: HTTP 500 http://web/api/order/list'):
+            self.assertIn(piece, message)
+        self.assertNotIn('登录前的一条报错', message)
+        # 白名单只按子串放行命中的那几条，其余照报
+        findings.assert_clean_since(mark, allow=('is not iterable', 'boom', 'net::ERR_FAILED', 'HTTP 500'))
+        findings.on_console('web/admin', _FakeConsole('TypeError: Cannot read properties of undefined'))
+        with self.assertRaises(AssertionError) as ctx:
+            findings.assert_clean_since(mark, allow=('is not iterable', 'boom', 'net::ERR_FAILED', 'HTTP 500'))
+        self.assertIn('Cannot read properties of undefined', str(ctx.exception))
+        # 第三方脚本自己打的 console.error 原文里没有地址（地址在来源 URL 里）：白名单要能按来源 URL 放行指定的第三方资源，别的照报
+        noise = _FakeConsole('Tracker initialization failed', url='https://e2e-noise.invalid/stats.js')
+        findings.on_console('web/admin', noise)
+        with self.assertRaises(AssertionError) as ctx:
+            findings.assert_clean_since(mark, allow=('is not iterable', 'boom', 'net::ERR_FAILED', 'HTTP 500',
+                                                     'Cannot read properties of undefined'))
+        self.assertIn('e2e-noise.invalid', str(ctx.exception))
+        findings.assert_clean_since(mark, allow=('is not iterable', 'boom', 'net::ERR_FAILED', 'HTTP 500',
+                                                 'Cannot read properties of undefined', 'e2e-noise.invalid'))
+
+    def test_report_counts_frontend_errors_once(self):
+        """阶段报告的「控制台/页面错误」把 console error / pageerror / requestfailed 各算一次，不再把页面异常重复计。"""
+        harness = self.harness_module
+        findings = self._findings()
+        findings.on_console('web/admin', _FakeConsole('first'))
+        findings.on_pageerror('web/admin', RuntimeError('second'))
+        findings.on_requestfailed('web/admin', _FakeRequest('http://web/a.js', 'net::ERR_FAILED'))
+        findings.on_console('web/admin', _FakeConsole('just a warning', msg_type='warning'))
+        lines, _ = harness.TestRunner._render_section(1, '冒烟', [], findings.items, with_detail=False)
+        self.assertIn('- 控制台/页面错误：3（其中页面未捕获异常 1）', lines)
 
 
 if __name__ == '__main__':

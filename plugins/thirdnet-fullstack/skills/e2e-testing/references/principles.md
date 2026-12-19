@@ -49,7 +49,9 @@
 
 ## 5. 被动监听（只观察，不连接）
 
-给**每个** page 挂监听器：`console`（error/warning）、`pageerror`（未捕获异常）、`response`（4xx/5xx）。这些*观察的是前端自身的行为*——**不是**测试工具在连后端。它们是整套件的首要抓 bug 网：一条通过的流程里出现 console 报错或意外的 5xx，就是一个真实发现。
+给**每个** page 挂监听器：`console`（error/warning）、`pageerror`（未捕获异常）、`response`（4xx/5xx）、`requestfailed`（请求失败），并用初始化脚本把 `unhandledrejection` 转成带标记的 console error（骨架的 `harness.attach` 自带）。这些*观察的是前端自身的行为*——**不是**测试工具在连后端。它们是整套件的首要抓 bug 网：一条通过的流程里出现 console 报错或意外的 5xx，就是一个真实发现。
+
+**页面冒烟要断言，不只记录。** 被动发现默认与 pass/fail 分开；但「页面能打开」这类冒烟要在收尾调用 `h.findings.assert_clean_since(mark)`（`mark` 在导航**之前**取），并断言页面特有的标识可见。只听 `pageerror`、只看 URL 的冒烟，白屏也能通过：动态 import 的 chunk 求值时抛错，走的是 console.error / unhandledrejection，`pageerror` 不一定触发，而白屏时 body 是空的。白屏、chunk 加载失败、路由组件加载失败一律判失败——四条的来由与逐页冒烟的写法见 `production-build.md` 第 2 节。
 
 **预期内的失败：** 有些 4xx 是预期的（例如前端预检放过了重复/重叠，后端返回冲突 409）。通过一个 `expect_response(url_substring, status)` 机制把它们登记起来，这样监听器就不会把它们标成 bug。原则是：*把预期内的失败显式标记；其余的全部上报。*
 
@@ -64,6 +66,6 @@
 - **P2** C 的列表显示该记录，状态「待处理」；B 的列表也显示它，状态「待处理」。
 - **P3** B 受理/处理 → 状态「处理中」；该流程的驾驶舱面板渲染出来。
 - **P4** 用一个范围受限的角色跑一遍——只看到自己的记录；无权限的角色根本没那条流程的菜单项。
-- **P5** 全程捕获 console/pageerror/5xx；预期的 409（如有冲突子分支）预先登记好。
+- **P5** 全程捕获 console/pageerror/requestfailed/unhandledrejection/5xx；页面冒烟收尾断言 `assert_clean_since`；预期的 409（如有冲突子分支）预先登记好。
 
 套件里的每条测试都该长这样——每条原则都体现为具体的断言。

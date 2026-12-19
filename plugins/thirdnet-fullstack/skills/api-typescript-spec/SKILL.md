@@ -391,6 +391,9 @@ export class MockOrderApi implements IOrderApi {
 - 只放 Mock 实现类，不硬编码数据（数据从 `@/mock/data/` 导入）
 - 实现 `IXxxApi` 接口，方法签名与接口契约一致
 - 使用 `export class` 导出，供 `api/modules/` 中的工厂函数引用
+- **Mock 数据只在类的方法 / 构造函数里读，不在模块顶层展开**（如 `let stored = [...mockOrderList]` 不能写在模块顶层）：生产构建会把
+  `mock/data/**` 换成空桩，模块顶层语句不随 Mock 类被 tree-shaking，桩的形状对不上时页面 chunk 一加载就抛错、白屏——只在生产包
+  出现，开发服务器与跑在 dev server 上的 E2E 都复现不了（见 [mock-stripping.md](references/mock-stripping.md)「桩必须保持导出形状」）
 
 #### 不同工程的 URL 前缀
 
@@ -446,7 +449,7 @@ export const MOCK_ENABLED: boolean = import.meta.env.VITE_MOCK_ENABLED === 'true
 
 #### 生产构建排除机制
 
-生产构建（`vite build`）**且 Mock 关闭**时，自定义 Vite 插件 `mockDataStripPlugin()` 拦截 `/mock/data/` 导入替换为空对象桩（`export const xxx = {}`），配合 `MOCK_ENABLED` 静态为 `false` 让 `new MockXxxApi()` 分支成为死代码被 Rollup tree-shaking 移除；开发模式与 Mock 开启的生产构建（原型/演示）插件不启用。
+生产构建（`vite build`）**且 Mock 关闭**时，自定义 Vite 插件 `mockDataStripPlugin()` 拦截 `/mock/data/` 导入替换为空桩，配合 `MOCK_ENABLED` 静态为 `false` 让 `new MockXxxApi()` 分支成为死代码被 Rollup tree-shaking 移除；开发模式与 Mock 开启的生产构建（原型/演示）插件不启用。桩必须保持原导出形状（数组导出 → `[]`，对象导出 → `{}`）；模板当前统一给空对象桩（`export const xxx = {}`），是已知风险，见 [mock-stripping.md](references/mock-stripping.md)「桩必须保持导出形状」。
 
 完整 `mockDataStripPlugin()` 源码、tree-shaking 原理与开发辅助文案剥离示例见 [mock-stripping.md](references/mock-stripping.md)，当修改 `vite.config.ts` 或排查 tree-shaking 问题时再读。
 

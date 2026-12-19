@@ -8,12 +8,12 @@
 
 下面是一份完整、可直接运行的通用实现——含 `fs` 读文件、`@/` 别名解析、导出名提取、空桩生成、`loadEnv` 读 Mock 开关、`command === 'build' && !mockEnabled` 双守卫、`.filter(Boolean)` 挂载。它**不是** `frontend/web/vite.config.ts` 的逐字拷贝，与真实文件的差异如下：
 
-- **桩值**：本块为空数组 `[]`；`frontend/web/vite.config.ts` 与脚手架所用 `frontend/create-thirdnet-admin/overrides/vite.config.ts` 均为空对象 `{}`（空数组会破坏消费方对导出的对象访问类型）。
+- **桩值**：本块统一给空数组 `[]`；`frontend/web/vite.config.ts` 与脚手架所用 `frontend/create-thirdnet-admin/overrides/vite.config.ts` 均统一给空对象 `{}`（空数组会破坏消费方对导出的对象访问类型）。**两种统一写法都不安全**：数组导出的桩是 `{}`、或对象导出的桩是 `[]`，生产包加载该 chunk 就抛错、页面白屏，见下文「桩必须保持导出形状」。
 - **`resolveId`**：本块对 `@/` 别名基于 `srcDir` 解析；两处真实文件均为 `source.replace('@/', '')` 后按 importer 目录解析。
 - **`loadEnv`**：本块为 `loadEnv(mode, process.cwd())`（默认只读 `VITE_` 前缀）；两处真实文件均为 `loadEnv(mode, process.cwd(), '')`。
 - **额外插件**：两处真实文件（参考工程与脚手架 override）都另配有 `stripMockPublicFilesPlugin`（Mock 关闭的构建删除 `dist/` 中来自 `public/` 的文件）与 `viteCompression`（gzip 预压缩）；只有下面这份通用粘贴示例没有。
 
-照抄本块即可运行；要与现有工程逐字一致时，以该工程的 `vite.config.ts` 为准：
+照抄本块即可运行（桩值是统一的，有上面说的已知风险——新工程照抄后按「桩必须保持导出形状」一节补上形状判断）；要与现有工程逐字一致时，以该工程的 `vite.config.ts` 为准：
 
 ```typescript
 // vite.config.ts
@@ -67,9 +67,10 @@ function mockDataStripPlugin(): Plugin {
         .map(m => m[1])
       if (names.length === 0) return 'export {}'
 
-      // 生成空桩 —— 桩值不影响正确性：该分支为死代码（MOCK_ENABLED=false 时永不执行），仅为占位。
-      // 这里用空数组是通用示例；真实模板（web 参考工程与 create-thirdnet-admin override）用空对象 {}，
-      // 因为消费方会按对象访问导出（空数组会破坏类型），与现有工程逐字一致时以工程文件为准
+      // 生成空桩。桩值影响正确性——它不是「死代码的占位」：消费方在模块顶层读它时（如 Mock 实现里的
+      // `let stored = [...list]`），桩的形状不对，生产包的 chunk 一求值就抛错、页面白屏。
+      // 本块与真实模板（web 参考工程与 create-thirdnet-admin override）都是统一桩值（这里 []，真实文件 {}）——
+      // 已知风险，按原导出的形状给的做法见下文「桩必须保持导出形状」；与现有工程逐字一致时以工程文件为准
       return names.map(n => `export const ${n} = []`).join('\n')
     },
   }
@@ -99,7 +100,7 @@ export default defineConfig(({ command, mode }) => {
 
 插件**只拦截 `/mock/data/`**（Mock 数据文件），**不拦截 `/mock/api/`**。
 
-- `/mock/data/**`：被替换为空桩模块（真实模板为空对象 `{}`，上文通用示例为 `[]`），真实 Mock 数据不进生产包。
+- `/mock/data/**`：被替换为空桩模块（上面这份示例与两处真实文件目前都是统一的桩值——已知风险，见下文「桩必须保持导出形状」），真实 Mock 数据不进生产包。
 - `/mock/api/**`（`MockXxxApi` 类）：不靠本插件。它通过 `MOCK_ENABLED=false` 让工厂函数中 `new MockXxxApi()` 所在分支不可达，再由 Rollup tree-shaking 移除整个类。
 
 开发模式（`command !== 'build'`）插件不启用，Mock 模块正常加载。**Mock 开启的生产构建**（`command === 'build'` 且 `VITE_MOCK_ENABLED=true`，即原型/演示构建）也不启用——此时 Mock 分支存活，需保留真实 Mock 数据。
@@ -136,6 +137,43 @@ export default defineConfig(({ command, mode }) => {
 
 > Web 端 `defineConfig` 已是函数形式；只在小程序端需注意从对象形式改为函数形式（并解构 `mode`）。
 
+## 桩必须保持导出形状
+
+桩替换的是「同一个 import」，消费方按原来的形状用它。**桩的值不是占位，会影响正确性**——「`MOCK_ENABLED=false` 时 Mock 分支
+是死代码，桩给什么都无所谓」只对**不可达**的代码成立；模块顶层的语句不是死代码，打包器不会删。
+
+反例（真实漏检）：桩被统一成 `{}`，而某个 Mock API 模块顶层写着
+
+```typescript
+// src/mock/api/manager/order.ts
+import { mockList } from '@/mock/data/manager/order'
+let stored = [...mockList] // 模块顶层：chunk 一被加载就执行
+```
+
+生产包里成了 `[...{}]`——用户打开该页面，chunk 求值即抛 `TypeError: {} is not iterable`，页面白屏。开发服务器不挂载剥离插件，
+E2E 全绿；只有生产构建才复现。反过来统一成 `[]` 也一样出事，只是换成按对象访问导出的消费方遭殃。所以桩按**原导出的形状**给：
+
+| 原导出 | 桩 | 不能给 |
+|---|---|---|
+| `export const list = [...]` | `export const list = []` | `{}`——`[...list]`、`list.map()` 在 chunk 求值时抛错 |
+| `export const map = {...}` | `export const map = {}` | `[]`——按对象访问的消费方类型与运行时都不对 |
+
+实现上要做的判断：读不出形状的导出（函数、`[].map(…)` 这类以字面量开头的表达式）不剥离、报构建错误——宁可构建失败，不要生产包白屏。
+判断形状别用正则数括号：字符串里的括号、`as const`、`satisfies` 都会骗过它，把合法导出误判成「读不出形状」，构建直接失败（试过，四种写法全中）；
+用 TypeScript 编译器 API（`ts.createSourceFile` 读变量声明的类型标注与初始化表达式）才稳。上面的粘贴示例没有做这一步，照抄到新工程时要补。
+消费方那一侧同样要守：**Mock 实现只在 `MockXxxApi` 的方法 / 构造函数里读 Mock 数据，不在模块顶层展开**——那样 Mock 分支被消除时，
+语句一起消失。
+
+构建配置要有**静态检查或单测**，让改插件、模板升级时先红：
+
+- 单测（Vitest 或 `node --test`）：对一个同时含数组、对象导出的夹具 mock 文件调用插件的 `load`，断言每个桩与原导出形状一致
+  （数组导出的桩可迭代）、读不出形状时报错；
+- 构建产物上逐页冒烟：桩的形状错误只在运行时暴露，下面的特征字面量检查查不出来——做法见
+  [e2e-testing 的 production-build](../../e2e-testing/references/production-build.md)。
+
+两处真实文件的 `vite.config.ts` 仍是统一 `{}` 的写法，上面的粘贴示例是统一 `[]`。真实文件是模板下发的 brand 文件，升级时按合并协议吸收模板的构建配置变更——
+在项目里改桩的形状只撑到下一次升级。出了这类问题回报，由模板仓修。
+
 ## 生产包验证
 
 > 仅适用于 **Mock 关闭**的正式/测试构建。原型/演示构建（`VITE_MOCK_ENABLED=true`）产物**应含** Mock 数据，本验证不适用。
@@ -143,6 +181,9 @@ export default defineConfig(({ command, mode }) => {
 构建后验证生产包确实不含 Mock 数据：在产物目录（如 `dist/`）grep 一个**只存在于 `mock/data/**`** 的特征字面量（如某条 mock 订单号、测试手机号），应**无命中**。
 
 > 注意：`mock/api/**` 的 Mock 类方法体中硬编码的值（如某些测试手机号）即使成为死代码也可能在 tree-shaking 阶段残留——这是 Mock 类死代码遗留（与 web 一致）。因此验证字面量应挑选 `mock/data` 文件**独有**的，而非 `mock/api` 类方法体里的。
+
+特征字面量检查只证明「Mock 数据没进包」，证明不了「进了包的桩不会让页面白屏」——那要在构建产物上逐页冒烟
+（[e2e-testing 的 production-build](../../e2e-testing/references/production-build.md)）。
 
 ## 生产环境剥离开发辅助文案
 

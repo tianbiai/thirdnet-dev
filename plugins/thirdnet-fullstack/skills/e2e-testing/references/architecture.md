@@ -9,7 +9,7 @@
 | `config.py` | 可被环境变量覆盖的 URL、账号、超时、数据前缀 | 通用 | `lib-skeletons/config.py.tpl` |
 | `state.py` | 跨用例共享状态（创建出的实体名/id） | 通用 | `lib-skeletons/state.py` |
 | `data_factory.py` | 确定性测试数据生成器（`run_tag + idx`） | 通用（形态需适配） | `lib-skeletons/data_factory.py.tpl` |
-| `lib/harness.py` | Playwright 引擎 + `Findings` 被动监听器 + `expect_response` | 通用 | `lib-skeletons/harness.py` |
+| `lib/harness.py` | Playwright 引擎 + `Findings` 被动监听器（console / pageerror / requestfailed / unhandledrejection / 4xx-5xx）+ 页面冒烟断言（`mark` / `assert_clean_since`）+ `expect_response` + 失败截图 | 通用 | `lib-skeletons/harness.py` |
 | `lib/sessions.py` | 身份缓存的 web 登录 + 每访客独立移动端上下文 | 通用 | `lib-skeletons/sessions.py` |
 | `run_all.py` | 分阶段交互式运行器 + 阶段报告 + 滚动总报告（`reports/stage_NN.md` + `TEST_REPORT.md` + `findings.json` + 截图） | 通用 | `lib-skeletons/run_all.py.tpl` |
 | `lib/selectors.py` | 集中选择器/路由登记表 | **适配** | `adapt-skeletons/selectors.py.tpl` |
@@ -62,6 +62,7 @@ STAGES = [
 - `crud.find_row/row_exists/assert_row_exists/assert_row_gone(page, keyword)`。
 - `crud.submit_dialog(page)` / `crud.confirm_msgbox(page)` / `crud.expect_success(page)`。
 - `sessions.get_web(h, persona)`——缓存的 web 登录；`sessions.new_mobile(h, tag)`——全新的访客上下文。
+- `mark = h.findings.mark()` → 导航 + 页面特有标识的渲染断言 → `h.findings.assert_clean_since(mark, allow=…)`——页面冒烟的收尾断言（白屏 / chunk 加载失败 / 路由组件加载失败都算失败）。
 - 实体构造器：`ensure_<entity>(h, page, ..., idx) -> (name, ...ids)`，幂等（搜索 → 不存在才建 → 断言 → 返回）。
 - 每条测试：`ID, NAME = "TC-NN", "..."`，`def run(h): ...`。
 
