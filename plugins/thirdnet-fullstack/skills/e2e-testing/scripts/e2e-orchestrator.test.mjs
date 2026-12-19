@@ -51,6 +51,7 @@ import {
   validateOptionsForChannel,
   writeReport,
 } from './e2e-orchestrator.mjs'
+import { ensureIdentity, renderIsolatedEnv } from './e2e-isolation.mjs'
 
 const E2E = path.resolve('D:/proj/e2e')
 const artifact = name => path.join(E2E, 'test-results', 'a', name)
@@ -784,6 +785,129 @@ test('externalModeProblem：库名防呆、Redis 库号范围、端口范围', (
 test('externalModeProblem：没配外部模式或配置完整时返回空数组', () => {
   assert.deepEqual(externalModeProblem({}), [])
   assert.deepEqual(externalModeProblem({ E2E_PG_HOST: '10.0.0.8', E2E_REDIS_HOST: '10.0.0.8', E2E_PG_DB: 'thirdnet_e2e' }), [])
+})
+
+test('externalModeProblem：接受受控的项目测试库名，拒绝其它库名', () => {
+  assert.deepEqual(externalModeProblem({ E2E_PG_HOST: 'h', E2E_REDIS_HOST: 'h', E2E_PG_DB: 'thirdnet_e2e_tokenhub_ab12cd_01' }), [])
+  assert.deepEqual(externalModeProblem({ E2E_PG_HOST: 'h', E2E_REDIS_HOST: 'h', E2E_PG_DB: 'thirdnet_e2e' }), [])
+  assert.equal(externalModeProblem({ E2E_PG_HOST: 'h', E2E_REDIS_HOST: 'h', E2E_PG_DB: 'web_test' }).length, 1)
+  assert.equal(externalModeProblem({ E2E_PG_HOST: 'h', E2E_REDIS_HOST: 'h', E2E_PG_DB: 'thirdnet_e2e__x' }).length, 1)
+})
+
+test('buildExternalValues：--pg-db 接受受控后缀，拒绝非法库名', () => {
+  const ok = buildExternalValues({ pgHost: 'h', redisHost: 'h', pgDb: 'thirdnet_e2e_tokenhub_ab12cd_01' })
+  assert.equal(ok.values.E2E_PG_DB, 'thirdnet_e2e_tokenhub_ab12cd_01')
+  assert.throws(() => buildExternalValues({ pgHost: 'h', redisHost: 'h', pgDb: 'web_test' }), /thirdnet_e2e/)
+})
+
+test('resolvePorts：隔离槽位含全部槽位端口（桩/Service/自动化），无槽位行为不变', () => {
+  const names = ports => ports.map(item => `${item.name}:${item.port}`)
+  assert.deepEqual(names(resolvePorts({}, { slot: 1 })), [
+    '后端:5110', '管理后台:3110', '小程序 H5:5283', '微信接口桩:5118', 'Service:5111', '微信自动化:9430',
+  ])
+  assert.deepEqual(names(resolvePorts({}, { slot: 1, withMinigram: false })), [
+    '后端:5110', '管理后台:3110', '微信接口桩:5118', 'Service:5111',
+  ])
+  // 用户显式覆盖的端口以覆盖值为准（与底座实际绑定的端口一致）
+  assert.deepEqual(names(resolvePorts({ E2E_BACKEND_PORT: '6100' }, { slot: 2 })), [
+    '后端:6100', '管理后台:3120', '小程序 H5:5293', '微信接口桩:5128', 'Service:5121', '微信自动化:9440',
+  ])
+  assert.deepEqual(names(resolvePorts({})), ['后端:5100', '管理后台:3100', '小程序 H5:5273', 'PostgreSQL:55432', 'Redis:56379'])
+})
+
+// ---- detect：底座能力标记与隔离身份（多项目并行） ----
+
+/** 临时目录里搭一份「支持隔离」的最小 TS 底座：入口脚本 + 能力清单 */
+function makeIsolationCapableBase() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-detect-iso-'))
+  const e2e = path.join(root, 'e2e')
+  fs.mkdirSync(path.join(e2e, 'env'), { recursive: true })
+  fs.writeFileSync(path.join(e2e, 'env', 'e2e-env.mjs'), 'process.exit(1)\n')
+  fs.writeFileSync(path.join(e2e, 'env', 'base-capabilities.json'),
+    JSON.stringify({ baseCapabilitiesVersion: 1, isolatedEnv: true, scopedTestDatabase: true }))
+  fs.writeFileSync(path.join(e2e, 'package.json'), JSON.stringify({
+    name: 'e2e',
+    version: '0.0.0',
+    scripts: {
+      'test:isolated': 'node env/e2e-env.mjs run-isolated',
+      'env:down': 'node env/e2e-env.mjs down',
+      'mp:doctor': 'node env/e2e-env.mjs mp-doctor',
+      deploy: 'node env/e2e-env.mjs deploy',
+    },
+  }))
+  return { root, e2e, cleanup: () => fs.rmSync(root, { recursive: true, force: true }) }
+}
+
+test('detectProject：读取能力标记与隔离槽位身份，有效配置走外部模式并按槽位端口查残留', async () => {
+  const base = makeIsolationCapableBase()
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-detect-state-'))
+  try {
+    const identity = (await ensureIdentity({ suiteDir: base.e2e, dir: state, isPortBusy: async () => false })).identity
+    fs.mkdirSync(path.join(base.e2e, '.e2e-runtime'), { recursive: true })
+    fs.writeFileSync(path.join(base.e2e, '.e2e-runtime', 'e2e.isolated.env'), renderIsolatedEnv(identity))
+    const detected = await detectProject(base.root, {
+      stateDir: state,
+      sharedInfraStatus: async () => ({ state: 'absent', ready: false, detail: '' }),
+    })
+    assert.equal(detected.channel, 'ts')
+    assert.equal(detected.isolation.supported, true)
+    assert.equal(detected.isolation.enabled, true)
+    assert.equal(detected.isolation.slot, 1)
+    assert.equal(detected.isolation.dbName, identity.dbName)
+    assert.equal(detected.isolation.redisPrefix, identity.redisPrefix)
+    assert.equal(detected.env.mode, 'external')
+    assert.equal(detected.env.sharedInfra, true)
+    // 隔离文件给出的数据层配置是完整的一组：不触发外部模式的缺项 / 防呆拦截
+    // （夹具没有后端与前端，布局类 blocking 是另一回事，这里不看）
+    assert.deepEqual(detected.blocking.filter(text => /E2E_(PG|REDIS)|thirdnet_e2e|外部模式/.test(text)), [])
+    assert.deepEqual(detected.env.ports.map(item => item.port), [5110, 3110, 5118, 5111])
+    assert.deepEqual(detected.sharedInfra, { state: 'absent', ready: false, detail: '' })
+    assert.ok(detected.notes.some(note => note.includes('共享测试基础设施') && note.includes(identity.dbName)), JSON.stringify(detected.notes))
+    // 隔离文件里只定应用端口与数据层连接；e2e.local.env 的同名键优先
+    fs.writeFileSync(path.join(base.e2e, '.e2e-runtime', 'e2e.local.env'), 'E2E_WEB_PORT=3200\n')
+    const overridden = await detectProject(base.root, { stateDir: state, sharedInfraStatus: async () => ({ state: 'running', ready: true, detail: '' }) })
+    assert.equal(overridden.env.ports.find(item => item.name === '管理后台').port, 3200)
+    assert.equal(overridden.env.sharedInfra, true)
+  } finally {
+    base.cleanup()
+    fs.rmSync(state, { recursive: true, force: true })
+  }
+})
+
+test('detectProject：老底座（没有能力标记）不启用隔离；手工外部模式不探测共享基础设施', async () => {
+  const old = makeTsBase({ stubDoctor: null })
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-detect-old-'))
+  try {
+    // 带小程序前端的老底座：端口仍是底座默认值（含小程序 H5），不进隔离
+    addMinigramFrontend(old.root)
+    const detected = await detectProject(old.root, { stateDir: state, sharedInfraStatus: async () => { throw new Error('老底座不该探测共享基础设施') } })
+    assert.equal(detected.isolation.supported, false)
+    assert.equal(detected.isolation.enabled, false)
+    assert.equal(detected.isolation.slot, null)
+    assert.equal(detected.env.sharedInfra, false)
+    assert.equal(detected.env.mode, 'docker')
+    assert.deepEqual(detected.env.ports.map(item => item.port), [5100, 3100, 5273, 55432, 56379])
+    assert.equal(detected.sharedInfra, null)
+    assert.ok(detected.notes.some(note => note.includes('多项目') && note.includes('thirdnet-template-upgrade')), JSON.stringify(detected.notes))
+  } finally {
+    old.cleanup()
+    fs.rmSync(state, { recursive: true, force: true })
+  }
+  const manual = makeIsolationCapableBase()
+  const manualState = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-detect-manual-'))
+  try {
+    fs.mkdirSync(path.join(manual.e2e, '.e2e-runtime'), { recursive: true })
+    fs.writeFileSync(path.join(manual.e2e, '.e2e-runtime', 'e2e.local.env'), 'E2E_PG_HOST=10.0.0.9\nE2E_REDIS_HOST=10.0.0.8\n')
+    const detected = await detectProject(manual.root, { stateDir: manualState, sharedInfraStatus: async () => ({ state: 'running', ready: true, detail: '' }) })
+    assert.equal(detected.isolation.supported, true)
+    assert.equal(detected.isolation.manualExternal, true)
+    assert.equal(detected.isolation.enabled, false)
+    assert.equal(detected.env.sharedInfra, false)
+    assert.equal(detected.sharedInfra.state, 'skipped')
+  } finally {
+    manual.cleanup()
+    fs.rmSync(manualState, { recursive: true, force: true })
+  }
 })
 
 // ---- overlayProcessEnv：进程环境里的 E2E_* 覆盖本地文件 ----

@@ -64,6 +64,19 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { runCoverage } from './e2e-coverage.mjs'
+import {
+  buildIdentity,
+  canonicalPath,
+  defaultWorkersForConcurrency,
+  isTestDatabaseName,
+  listSlotClaims,
+  mergeEffectiveEnv,
+  portEntries,
+  pruneRunLeases,
+  stateDir,
+  writeRunLease,
+} from './e2e-isolation.mjs'
+import { ensureSharedInfra, sharedInfraStatus, stopSharedInfra } from './e2e-shared-infra.mjs'
 
 export const VERSION = '0.6.0'
 
@@ -175,8 +188,13 @@ export function parseLocalEnv(text) {
 /**
  * 这一轮会占用的本机测试端口。设了 E2E_PG_HOST 或 E2E_REDIS_HOST 是外部模式——库连的是现成的测试服务器，
  * 底座不在本机起容器，PostgreSQL / Redis 两个端口不查；被测项目没有小程序前端时底座也不查 5273。
+ * 给了 slot（多项目并行时分到的槽位）时改为返回该槽位的全部应用端口：微信接口桩、Service、微信自动化
+ * 这几个端口也是本项目这一轮起的，残留检查不能漏。
  */
-export function resolvePorts(localEnv = {}, { withMinigram = true } = {}) {
+export function resolvePorts(localEnv = {}, { withMinigram = true, slot = null } = {}) {
+  if (slot !== null && slot !== undefined) {
+    return portEntries(slot, localEnv, { withMinigram }).map(entry => ({ name: entry.name, port: entry.port }))
+  }
   const pick = (key, fallback) => {
     const value = Number(localEnv[key])
     return Number.isInteger(value) && value > 0 && value < 65536 ? value : fallback
@@ -1140,8 +1158,8 @@ export function externalModeProblem(localEnv = {}) {
   if (!pgHost && !redisHost) return problems
   if (!pgHost) problems.push('只配置了 E2E_REDIS_HOST，没有 E2E_PG_HOST：底座只要见到一个 HOST 就整体进入外部模式，缺的这组会落回本机默认地址 127.0.0.1:55432 导致连不上。用 env external 把两组一起写进 e2e.local.env。')
   if (!redisHost) problems.push('只配置了 E2E_PG_HOST，没有 E2E_REDIS_HOST：底座只要见到一个 HOST 就整体进入外部模式，缺的这组会落回本机默认地址 127.0.0.1:56379 导致连不上。用 env external 把两组一起写进 e2e.local.env。')
-  if (localEnv.E2E_PG_DB && localEnv.E2E_PG_DB !== 'thirdnet_e2e') {
-    problems.push(`E2E_PG_DB 是「${localEnv.E2E_PG_DB}」：测试库固定为 thirdnet_e2e，配置成别的库会被底座的防呆红线拒绝启动。`)
+  if (localEnv.E2E_PG_DB && !isTestDatabaseName(localEnv.E2E_PG_DB)) {
+    problems.push(`E2E_PG_DB 是「${localEnv.E2E_PG_DB}」：测试库只能是 thirdnet_e2e 或受控的派生名 thirdnet_e2e_<后缀>（小写字母 / 数字 / 下划线，以字母或数字开头），配置成别的库会被底座的防呆红线拒绝启动。`)
   }
   if (localEnv.E2E_REDIS_DB !== undefined && localEnv.E2E_REDIS_DB !== '') {
     const redisDb = Number(localEnv.E2E_REDIS_DB)
@@ -1195,8 +1213,9 @@ export function renderLocalEnv(values, { now = new Date() } = {}) {
     '# e2e/.e2e-runtime/e2e.local.env —— 外部模式的测试组件配置（由 e2e-testing 的编排器 env external 写入）',
     `# 写入时间：${stamp}`,
     '# 设置了 E2E_PG_HOST 或 E2E_REDIS_HOST 即为外部模式（两组必须都给，缺的那组会落回本机默认地址）。',
-    '# 每次起环境都会清空测试库 thirdnet_e2e 与 E2E_REDIS_KEY_PREFIX 前缀范围内的 Redis 数据。',
-    '# 回到 docker 模式：删除本文件（或删掉 E2E_PG_HOST / E2E_REDIS_HOST 两行）后重跑 detect。',
+    '# 每次起环境都会清空配置的测试库（thirdnet_e2e 或受控的派生名 thirdnet_e2e_<后缀>）与 E2E_REDIS_KEY_PREFIX 前缀范围内的 Redis 数据。',
+    '# 回到 docker 模式：删除本文件（或删掉 E2E_PG_HOST / E2E_REDIS_HOST 两行）后重跑 detect；',
+    '#   若项目里有编排器生成的 .e2e-runtime/e2e.isolated.env，也要一并删除——它的优先级更低，但只要还在就仍是外部模式。',
     '# 凭据只放测试专用的——本文件被 .gitignore 忽略，不会入库，但会出现在执行命令的会话记录里。',
   ]
   for (const key of EXTERNAL_ENV_ORDER) {
@@ -1266,8 +1285,8 @@ export function buildExternalValues(options = {}) {
   put('E2E_REDIS_PASSWORD', options.redisPassword)
   values.E2E_PG_DB = options.pgDb ?? 'thirdnet_e2e'
   // 库名红线与 externalModeProblem 同一条：写入前就拦，别让用户被自己刚写的配置挡在 detect 上
-  if (values.E2E_PG_DB !== 'thirdnet_e2e') {
-    throw new Error(`--pg-db 要是 thirdnet_e2e（测试库固定为这个库名），收到的是「${values.E2E_PG_DB}」。配置成别的库会被底座的防呆红线拒绝启动。`)
+  if (!isTestDatabaseName(values.E2E_PG_DB)) {
+    throw new Error(`--pg-db 要是 thirdnet_e2e 或受控的派生名 thirdnet_e2e_<后缀>（小写字母 / 数字 / 下划线，以字母或数字开头），收到的是「${values.E2E_PG_DB}」。配置成别的库会被底座的防呆红线拒绝启动。`)
   }
   values.E2E_REDIS_DB = options.redisDb ?? '0'
   for (const [key, min, max] of [['E2E_PG_PORT', 1, 65535], ['E2E_REDIS_PORT', 1, 65535], ['E2E_REDIS_DB', 0, 15]]) {
@@ -1322,6 +1341,8 @@ export function e2ePaths(e2eDir) {
     runsDir: path.join(runtimeDir, 'orchestrator'),
     registry: path.join(runtimeDir, 'processes.json'),
     localEnv: path.join(runtimeDir, 'e2e.local.env'),
+    // 编排器为多项目并行生成的隔离配置（优先级低于 e2e.local.env，见 e2e-isolation.mjs）
+    isolatedEnv: path.join(runtimeDir, 'e2e.isolated.env'),
     results: path.join(e2eDir, 'test-results', 'results.json'),
     htmlReport: path.join(e2eDir, 'playwright-report', 'index.html'),
     meta: path.join(runtimeDir, 'meta', 'meta.json'),
@@ -1382,6 +1403,10 @@ function inspectProject(projectRoot) {
       }
     })()
     : { backend: null, web: null, minigram: null, webCandidates: [], minigramCandidates: [] }
+  const fileEnv = parseLocalEnv(readText(paths.localEnv))
+  const isolatedEnv = parseLocalEnv(readText(paths.isolatedEnv))
+  const localEnv = overlayProcessEnv(fileEnv)
+  const baseCapabilities = readJson(path.join(paths.e2eDir, 'env', 'base-capabilities.json'))
   return {
     root,
     paths,
@@ -1397,7 +1422,17 @@ function inspectProject(projectRoot) {
     // 微信运行时能力（契约）：mp:doctor 与 deploy 两个脚本都是字符串才算带——半升级（只有一个）按不带处理
     mpFeature: typeof scripts['mp:doctor'] === 'string' && typeof scripts['deploy'] === 'string',
     marker,
-    localEnv: overlayProcessEnv(parseLocalEnv(readText(paths.localEnv))),
+    // 三层配置（优先级从低到高）：编排器生成的隔离文件 < e2e.local.env < 进程环境变量。
+    // localEnv 保持「文件 + 进程环境」的旧语义；effectiveEnv 才是底座实际会生效的那份
+    fileEnv,
+    isolatedEnv,
+    localEnv,
+    effectiveEnv: mergeEffectiveEnv({ isolated: isolatedEnv, local: fileEnv, processEnv: process.env }),
+    // 底座能力标记（契约）：env/base-capabilities.json 声明它支持隔离配置与受控派生库名；老底座没有这个文件
+    baseCapabilities,
+    supportsIsolation: channel === 'ts' && baseCapabilities?.isolatedEnv === true && baseCapabilities?.scopedTestDatabase === true,
+    // 手工外部模式：e2e.local.env / 进程环境里自己给了数据层地址，编排器不再接管数据层
+    manualExternal: Boolean(localEnv.E2E_PG_HOST || localEnv.E2E_REDIS_HOST),
     layout,
     python: channel === 'python'
       ? {
@@ -1510,10 +1545,11 @@ function describeLeftovers(leftovers) {
 // detect
 // ----------------------------------------------------------------------------
 
-/** 只读探测。返回 JSON 结构；blocking 非空表示不能开跑 */
-export async function detectProject(projectRoot, { python: customInterpreter = '' } = {}) {
+/** 只读探测。返回 JSON 结构；blocking 非空表示不能开跑。
+ * deps 可注入（单测）：sharedInfraStatus 换掉对共享基础设施的真实探测，stateDir 换掉机器级状态目录 */
+export async function detectProject(projectRoot, { python: customInterpreter = '', sharedInfraStatus: probe = sharedInfraStatus, stateDir: stateDirPath } = {}) {
   const info = inspectProject(projectRoot)
-  const { root, paths, scripts, baseComplete, target, localEnv, layout, channel } = info
+  const { root, paths, scripts, baseComplete, target, layout, channel } = info
   const blocking = []
   const warnings = []
   const notes = []
@@ -1539,9 +1575,18 @@ export async function detectProject(projectRoot, { python: customInterpreter = '
     notes.push('没有现成的测试套件：可以用本技能的 Python 通道为这个代码库首次生成一套（落 testing/），生成后再用本编排器执行。')
   }
 
-  const external = Boolean(localEnv.E2E_PG_HOST || localEnv.E2E_REDIS_HOST)
-  const composeProject = localEnv.E2E_COMPOSE_PROJECT || DEFAULT_COMPOSE_PROJECT
-  const ports = resolvePorts(localEnv, { withMinigram: Boolean(layout.minigram) })
+  // 有效配置 = 隔离文件 < e2e.local.env < 进程环境变量（底座实际生效的那份）。
+  // 多项目并行（底座带能力标记、且不是手工外部模式）时数据层走编排器管理的共享基础设施：
+  // 本机仍要 Docker，残留检查只看本项目的槽位端口与进程登记，不看容器（共享容器不是谁的残留）
+  const effectiveEnv = info.effectiveEnv
+  const external = Boolean(effectiveEnv.E2E_PG_HOST || effectiveEnv.E2E_REDIS_HOST)
+  const sharedInfraMode = channel === 'ts' && info.supportsIsolation && !info.manualExternal
+  const stateRoot = stateDirPath ?? stateDir()
+  const projectKey = canonicalPath(paths.e2eDir)
+  const claim = listSlotClaims(stateRoot).find(item => item.projectKey === projectKey) ?? null
+  const slot = claim?.slot ?? null
+  const composeProject = effectiveEnv.E2E_COMPOSE_PROJECT || DEFAULT_COMPOSE_PROJECT
+  const ports = resolvePorts(effectiveEnv, { withMinigram: Boolean(layout.minigram), slot })
 
   const playwrightPkg = readJson(path.join(paths.e2eDir, 'node_modules', '@playwright', 'test', 'package.json'))
   const browsersDir = process.env.PLAYWRIGHT_BROWSERS_PATH
@@ -1553,7 +1598,8 @@ export async function detectProject(projectRoot, { python: customInterpreter = '
 
   const nodeMajor = Number(process.versions.node.split('.')[0])
   const dotnet = await capture('dotnet', ['--version'])
-  const docker = external && channel === 'ts' ? { ok: false, skipped: true } : await capture('docker', ['version', '--format', '{{.Server.Version}}'], 15000)
+  // 手工外部模式不需要 Docker（库连现成的测试服务器）；共享基础设施模式仍要本机 Docker
+  const docker = channel === 'ts' && external && !sharedInfraMode ? { ok: false, skipped: true } : await capture('docker', ['version', '--format', '{{.Server.Version}}'], 15000)
   const composePlugin = docker.ok ? await capture('docker', ['compose', 'version', '--short'], 15000) : { ok: false }
   const composeStandalone = docker.ok && !composePlugin.ok ? await capture('docker-compose', ['version', '--short'], 15000) : { ok: false }
   const vcs = fs.existsSync(path.join(root, '.git')) ? 'git' : fs.existsSync(path.join(root, '.svn')) ? 'svn' : '无'
@@ -1588,7 +1634,7 @@ export async function detectProject(projectRoot, { python: customInterpreter = '
       if (dockerProblem) blocking.push(dockerProblem.message)
       else if (!composePlugin.ok && !composeStandalone.ok) warnings.push('docker compose 与 docker-compose 两种形态都没探测到：底座内置了两种形态的自适应，若起环境失败，先确认 Compose 已安装。')
     } else {
-      blocking.push(...externalModeProblem(localEnv))
+      blocking.push(...externalModeProblem(effectiveEnv))
     }
     if (!playwrightPkg) warnings.push('e2e/ 里还没装依赖：开跑前先在 e2e/ 下执行 npm install。')
     if (!chromiumReady) warnings.push('还没安装 Playwright 的 Chromium：开跑前先在 e2e/ 下执行 npx playwright install chromium。')
@@ -1599,7 +1645,45 @@ export async function detectProject(projectRoot, { python: customInterpreter = '
     if (layout.minigram) notes.push(`找到小程序前端（${layout.minigram}）：四个项目都会跑。`)
     else notes.push('没找到小程序前端：只跑 admin 与 admin-config 两个项目，小程序用例不执行。')
     if (target?.exclude?.length) notes.push(`e2e/target.json 排除了 ${target.exclude.length} 组框架用例（${target.exclude.slice(0, 3).join('、')}${target.exclude.length > 3 ? '…' : ''}），全量结果不包含它们。`)
-    if (external) notes.push('外部模式：测试库与 Redis 用的是现成的测试服务器，本机不起容器；每次 env:up 仍会清空测试库 thirdnet_e2e 与键前缀范围内的 Redis 数据。')
+    if (external && !sharedInfraMode) notes.push(`外部模式：测试库与 Redis 用的是现成的测试服务器（e2e.local.env / 进程环境里配置），本机不起容器；每次 env:up 仍会清空配置的测试库 ${effectiveEnv.E2E_PG_DB ?? 'thirdnet_e2e'} 与键前缀范围内的 Redis 数据。`)
+  }
+
+  // 多项目并行：本项目的隔离身份与共享基础设施状态（只读——占用文件与隔离配置到 start / deploy 才落）
+  const identity = slot !== null ? buildIdentity({ slot, suiteDir: paths.e2eDir }) : null
+  const isolation = {
+    supported: info.supportsIsolation,
+    enabled: sharedInfraMode,
+    manualExternal: info.manualExternal,
+    projectKey,
+    slot,
+    dbName: identity?.dbName ?? null,
+    redisPrefix: identity?.redisPrefix ?? null,
+    ports: identity ? portEntries(slot, effectiveEnv, { withMinigram: Boolean(layout.minigram) }) : [],
+  }
+  let sharedInfra = null
+  if (channel === 'ts' && !info.supportsIsolation && baseComplete) {
+    notes.push('底座不支持多项目并行隔离（没有 env/base-capabilities.json）：同一台机器上仍只按一轮编排。用 thirdnet-template-upgrade 升级模板后，编排器会为这个项目分配独立的端口 / 测试库 / Redis 键前缀，可与其他项目同时跑。')
+  } else if (info.supportsIsolation) {
+    if (info.manualExternal) {
+      sharedInfra = { state: 'skipped', ready: false, detail: '手工外部模式：数据层用 e2e.local.env / 进程环境里配置的组件，不由编排器管理' }
+      notes.push('手工外部模式：编排器只为本项目分配应用端口，数据层沿用 e2e.local.env 里的配置；与其他项目并行时要自己保证库名（thirdnet_e2e_<后缀>）与 Redis 键前缀互不相同。')
+    } else {
+      if (!docker.ok) sharedInfra = { state: 'unknown', ready: false, detail: docker.stderr || docker.stdout || 'Docker 不可用' }
+      else sharedInfra = await probe()
+      const infraText = sharedInfra.state === 'running' && sharedInfra.ready
+        ? '共享测试基础设施（thirdnet-e2e-shared，127.0.0.1:55450 / 56395）在运行，start 直接复用；cleanup 不会停它，只有 infra down 才停。'
+        : sharedInfra.state === 'running'
+          ? '共享测试基础设施（thirdnet-e2e-shared，127.0.0.1:55450 / 56395）还在启动，start 时会等它就绪；不用手工处理。'
+          : sharedInfra.state === 'unknown'
+            ? `共享测试基础设施（thirdnet-e2e-shared，127.0.0.1:55450 / 56395）状态未知${sharedInfra.detail ? `（${sharedInfra.detail}）` : ''}：开跑前先确认 Docker 在运行、Docker Compose 可用。`
+            : `共享测试基础设施（thirdnet-e2e-shared，127.0.0.1:55450 / 56395）${sharedInfra.state === 'stopped' ? '已停止' : '还没创建'}，start / deploy 时自动拉起，不用手工处理。`
+      const portsText = isolation.ports.map(item => `${item.name} ${item.port}`).join(' / ')
+      if (identity) {
+        notes.push(`多项目并行：本项目槽位 ${slot}（${portsText}），测试库 ${identity.dbName}，Redis 键前缀 ${identity.redisPrefix}——每次起环境只清空这两样，不碰别的项目。数据层走编排器管理的${infraText}`)
+      } else {
+        notes.push(`多项目并行：本项目还没分到槽位，首次 start / deploy 时自动分配（端口 / 测试库 / Redis 键前缀）。数据层走编排器管理的${infraText}`)
+      }
+    }
   }
 
   const leftovers = fs.existsSync(paths.runtimeDir)
@@ -1669,7 +1753,12 @@ export async function detectProject(projectRoot, { python: customInterpreter = '
       mode: channel === 'python' ? (info.composeFile ? 'compose-available' : 'none') : external ? 'external' : 'docker',
       composeProject,
       ports,
+      // true = 数据层走编排器管理的共享 PostgreSQL / Redis（多项目并行）
+      sharedInfra: sharedInfraMode,
     },
+    // 多项目并行的隔离身份与共享基础设施状态（不支持隔离的底座 / Python 通道：supported=false、sharedInfra=null）
+    isolation,
+    sharedInfra,
     testing: { dir: testingDir, exists: fs.existsSync(testingDir), testFiles: pythonTests },
     prerequisites: {
       node: { version: process.version, ok: nodeMajor >= 22 },
