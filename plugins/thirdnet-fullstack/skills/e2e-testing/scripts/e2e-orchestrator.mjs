@@ -37,6 +37,15 @@
 //   node e2e-orchestrator.mjs env     <项目根> external --pg-host 主机 --redis-host 主机 [选项]
 //       把外部模式的测试组件配置（PostgreSQL + Redis）写进 e2e/.e2e-runtime/e2e.local.env：
 //       两组必须都给；文件已存在时拒绝，--force 先备份再只覆盖给定的键。输出里密码打码。
+//   node e2e-orchestrator.mjs infra   [status|up|down] [--purge]
+//       多项目并行的共享测试基础设施（PostgreSQL + Redis，compose 项目 thirdnet-e2e-shared）：只读查看（缺省 status）、
+//       拉起并等就绪（up）、停止（down；--purge 连数据卷一起删）。start / deploy 会自动拉起，单个项目的 cleanup 从不停它。
+//
+// 多项目并行（底座带 env/base-capabilities.json 时启用；未升级的老底座按原方式一轮一台机器）：
+//   每个项目分到一个槽位，由槽位派生互不冲突的应用端口、测试库名与 Redis 键前缀，写进
+//   e2e/.e2e-runtime/e2e.isolated.env（优先级低于 e2e.local.env）；数据层共用上面那套共享基础设施。
+//   机器级状态在 ~/.thirdnet-e2e（E2E_ORCHESTRATOR_STATE_DIR 可覆盖）：槽位占用 + 每一轮的并发租约，
+//   默认 worker 数按「其他项目在跑几轮」分摊（总预算 4）。实现见 e2e-isolation.mjs / e2e-shared-infra.mjs。
 //
 // 退出码：0 目标达成（探测正常 / 这一轮全绿 / 清理干净）；1 这一轮有失败或跳过、或仍有残留；
 //        2 用法或环境错误；3（status / wait）这一轮还在跑——wait 是等满了 --timeout 仍没结束，
@@ -51,8 +60,8 @@
 //   不悄悄退到 H5；其余状态交给底座完整预检按状态引导，不误报成未安装。
 //
 // 与底座的接口只有契约层的几样（e2e/README.md），不做代码级共享：
-//   e2e/package.json 的 test:isolated / env:down 脚本、e2e/env/e2e-env.mjs、
-//   e2e/.e2e-runtime/{e2e.local.env, meta/meta.json, processes.json}、e2e/test-results/results.json、
+//   e2e/package.json 的 test:isolated / env:down 脚本、e2e/env/e2e-env.mjs、e2e/env/base-capabilities.json、
+//   e2e/.e2e-runtime/{e2e.local.env, e2e.isolated.env, meta/meta.json, processes.json}、e2e/test-results/results.json、
 //   用例标题开头的编号（数字后可跟一个小写字母，基号后可跟字母后缀）。
 //   任何一样对不上都按「底座版本不匹配」报出来，不猜。
 // ============================================================================
@@ -65,20 +74,24 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { runCoverage } from './e2e-coverage.mjs'
 import {
+  ISOLATION,
   buildIdentity,
   canonicalPath,
+  defaultPortInUse,
   defaultWorkersForConcurrency,
+  ensureIdentity,
   isTestDatabaseName,
   listSlotClaims,
   mergeEffectiveEnv,
   portEntries,
   pruneRunLeases,
+  renderIsolatedEnv,
   stateDir,
   writeRunLease,
 } from './e2e-isolation.mjs'
 import { ensureSharedInfra, sharedInfraStatus, stopSharedInfra } from './e2e-shared-infra.mjs'
 
-export const VERSION = '0.6.0'
+export const VERSION = '0.7.0'
 
 /** 底座的固定测试端口（契约默认值；e2e.local.env 里的 E2E_*_PORT 会覆盖） */
 const DEFAULT_PORTS = { backend: 5100, web: 3100, minigram: 5273, pg: 55432, redis: 56379 }
@@ -108,7 +121,7 @@ const LAYOUT_SKIP_DIRS = new Set(['admin', 'tools', 'e2e', 'e2e-tests', 'node_mo
 const WEB_DEPENDENCY = 'element-plus'
 const MINIGRAM_DEPENDENCY = '@dcloudio/uni-app'
 
-const COMMANDS = ['detect', 'start', 'status', 'wait', 'report', 'coverage', 'cleanup', 'env', 'deploy']
+const COMMANDS = ['detect', 'start', 'status', 'wait', 'report', 'coverage', 'cleanup', 'env', 'deploy', 'infra']
 
 const USAGE = [
   '用法：',
@@ -128,7 +141,10 @@ const USAGE = [
   '                                    未覆盖 / 待对账的项写进 <轮次目录>/coverage-notes.json 后再跑一次，退出码 0 才算对账完成',
   '  node e2e-orchestrator.mjs cleanup <项目根>',
   '  node e2e-orchestrator.mjs env     <项目根> external --pg-host 主机 --redis-host 主机 [--pg-port N] [--pg-user 用户] [--pg-password 密码]',
-  '                                    [--redis-port N] [--redis-password 密码] [--redis-db N] [--pg-db thirdnet_e2e] [--force]   写入外部模式的 e2e.local.env',
+  '                                    [--redis-port N] [--redis-password 密码] [--redis-db N] [--pg-db thirdnet_e2e[_<后缀>]] [--force]   写入外部模式的 e2e.local.env',
+  '  node e2e-orchestrator.mjs infra   [status|up|down] [--purge]',
+  '                                    多项目并行的共享测试基础设施（PostgreSQL + Redis）：status 只读查看（默认）；up 拉起并等就绪；',
+  '                                    down 停掉（保留数据卷），down --purge 连数据卷一起删。单个项目的 cleanup 从不停它',
 ].join('\n')
 
 // ----------------------------------------------------------------------------
@@ -509,6 +525,15 @@ export function renderResultsMarkdown({ run, output, results, risk, meta, channe
   } else {
     lines.push('| 运行元数据 | 这一轮没有写出 meta.json（环境没走到 Playwright，或底座版本不带这一项） |')
   }
+  // 多项目并行的一轮：隔离身份在 start 时就定了（run.json 的 isolation），report 不重新探测项目
+  if (channel !== 'python' && run.isolation) {
+    const { isolation } = run
+    const portsText = (isolation.ports ?? []).map(entry => `${entry.name} ${entry.port}`).join(' / ')
+    const dataText = isolation.manualExternal
+      ? `数据层：手工外部模式${isolation.dbName ? `，测试库 ${isolation.dbName}` : ''}${isolation.redisPrefix ? `，Redis 前缀 ${isolation.redisPrefix}` : ''}`
+      : `测试库 ${isolation.dbName}；Redis 前缀 ${isolation.redisPrefix}`
+    lines.push(`| 测试环境隔离 | 槽位 ${isolation.slot}${isolation.moved ? '（本轮由别的槽位换过来）' : ''}；${portsText}；${dataText} |`)
+  }
   lines.push('')
   lines.push(`## 3 按${byDimension}`)
   lines.push('')
@@ -729,6 +754,41 @@ export function buildBaseArgs(options) {
   if (options.workers) args.push(`--workers=${options.workers}`)
   if (options.withService) args.push('--with-service')
   return [...args, ...options.passthrough]
+}
+
+/**
+ * infra 子命令的参数（导出，供单测）：动作缺省 status，只认 status / up / down；
+ * --purge 只属于 down（连数据卷一起删），别的动作带上就报错。
+ */
+export function parseInfraArgs(argv) {
+  const [command, ...rest] = argv
+  if (command !== 'infra') {
+    throw new Error(`parseInfraArgs 只处理 infra 子命令，收到的是「${command ?? ''}」。\n${USAGE}`)
+  }
+  let action = ''
+  let purge = false
+  for (const arg of rest) {
+    if (arg === '--purge') {
+      purge = true
+      continue
+    }
+    if (arg.startsWith('--')) {
+      throw new Error(`infra 不认参数「${arg}」：只接受动作 status | up | down，以及 down 的 --purge。\n${USAGE}`)
+    }
+    if (!action) {
+      action = arg
+      continue
+    }
+    throw new Error(`多出来一个位置参数「${arg}」：infra 只接一个动作（status | up | down）。\n${USAGE}`)
+  }
+  action ||= 'status'
+  if (!['status', 'up', 'down'].includes(action)) {
+    throw new Error(`infra 的动作只认 status / up / down，收到的是「${action}」。\n${USAGE}`)
+  }
+  if (purge && action !== 'down') {
+    throw new Error(`--purge 只属于 infra down（连数据卷一起删）：infra ${action} 不认它。\n${USAGE}`)
+  }
+  return { command: 'infra', action, purge }
 }
 
 // ----------------------------------------------------------------------------
@@ -1283,12 +1343,13 @@ export function buildExternalValues(options = {}) {
   put('E2E_REDIS_HOST', options.redisHost)
   put('E2E_REDIS_PORT', options.redisPort)
   put('E2E_REDIS_PASSWORD', options.redisPassword)
-  values.E2E_PG_DB = options.pgDb ?? 'thirdnet_e2e'
+  // parseArgs 把没给的选项初始化成空字符串：兜底要用 ||（?? 挡不住 ''，不带 --pg-db 会被当成非法库名拦下）
+  values.E2E_PG_DB = options.pgDb || 'thirdnet_e2e'
   // 库名红线与 externalModeProblem 同一条：写入前就拦，别让用户被自己刚写的配置挡在 detect 上
   if (!isTestDatabaseName(values.E2E_PG_DB)) {
     throw new Error(`--pg-db 要是 thirdnet_e2e 或受控的派生名 thirdnet_e2e_<后缀>（小写字母 / 数字 / 下划线，以字母或数字开头），收到的是「${values.E2E_PG_DB}」。配置成别的库会被底座的防呆红线拒绝启动。`)
   }
-  values.E2E_REDIS_DB = options.redisDb ?? '0'
+  values.E2E_REDIS_DB = options.redisDb || '0'
   for (const [key, min, max] of [['E2E_PG_PORT', 1, 65535], ['E2E_REDIS_PORT', 1, 65535], ['E2E_REDIS_DB', 0, 15]]) {
     if (values[key] === undefined || values[key] === '') continue
     const value = Number(values[key])
@@ -1823,6 +1884,12 @@ function envExternal(options) {
   }
   fs.mkdirSync(path.dirname(paths.localEnv), { recursive: true })
   fs.writeFileSync(paths.localEnv, content)
+  // 项目之前由编排器隔离过（有 e2e.isolated.env）：留着它，数据层就成了半套——HOST 来自这份手工配置，
+  // 端口 / 口令 / 库名却还是共享实例的。直接移走；下次 start / deploy 按手工外部模式重新生成（只含应用端口）
+  if (fs.existsSync(paths.isolatedEnv)) {
+    fs.rmSync(paths.isolatedEnv)
+    warnings.push('已移除编排器生成的 e2e.isolated.env：数据层改用这份手工配置。下次 start / deploy 会按手工外部模式重新生成它（只含应用端口）。')
+  }
   return {
     file: paths.localEnv,
     mode: 'external',
@@ -1831,7 +1898,7 @@ function envExternal(options) {
     updatedKeys: Object.keys(values),
     masked,
     warnings,
-    note: '每次起环境都会清空测试库 thirdnet_e2e 与 E2E_REDIS_KEY_PREFIX 前缀范围内的 Redis 数据；凭据只放测试专用的——命令行传入会留在会话记录里。',
+    note: `每次起环境都会清空测试库 ${values.E2E_PG_DB} 与 E2E_REDIS_KEY_PREFIX 前缀范围内的 Redis 数据；凭据只放测试专用的——命令行传入会留在会话记录里。`,
     next: `重跑 detect 确认 env.mode=external 且没有阻断项；要回到 docker 模式就删掉 ${paths.localEnv}。`,
   }
 }
@@ -1861,7 +1928,10 @@ async function checkBeforeStart(projectRoot, options) {
       hints.push('只给了 --grep：命中的用例只要落在 admin-config / minigram-config 里（标题多含「登录」），Playwright 会把它们依赖的 admin / minigram 整体拉进来，等于全量。只想跑子集请加 --project=admin 或 --project=minigram。')
     }
     if (options.project.length === 0 && options.grep.length === 0) {
-      hints.push('这一轮是全量：框架用例 500 条上下，机器空闲时 6 ~ 8 分钟。跑的期间同一台机器上不要再跑构建、单测或另一轮 E2E，否则界面用例会因等待超时而假失败。')
+      // 支持隔离的项目：别的项目可以并行（编排器隔离 + worker 分摊）；老底座仍是一台机器一轮
+      hints.push(detected.isolation?.enabled
+        ? '这一轮是全量：框架用例 500 条上下，机器空闲时 6 ~ 8 分钟。同一套件目录同一时间只跑一轮；其他项目的 E2E 可由编排器隔离后并行（worker 自动分摊）。跑的期间不要在本机跑构建、单测，否则界面用例会因等待超时而假失败。'
+        : '这一轮是全量：框架用例 500 条上下，机器空闲时 6 ~ 8 分钟。跑的期间同一台机器上不要再跑构建、单测或另一轮 E2E，否则界面用例会因等待超时而假失败。')
     }
   } else if (detected.channel === 'python') {
     if ((options.stage != null && options.stage > 1) || options.only) {
@@ -2022,17 +2092,105 @@ export function validateOptionsForChannel(channel, options, info) {
   }
 }
 
+/** 底座登记的服务进程（processes.json）里还有活着的：崩溃后残留的进程也算本项目自己的，不能当成「无关进程」 */
+function registryHasLiveProcess(registryFile) {
+  const registry = readJson(registryFile)
+  return (Array.isArray(registry) ? registry : []).some(record => record && isAlive(record.pid))
+}
+
+/** 并发租约的存活判据：与编排轮次同一套（进程还在 + 进程号没被复用）；日志那一项对租约不适用 */
+function leaseAlive(lease) {
+  return isRunAlive({ pid: lease.pid, startedAt: lease.startedAt, channel: 'ts', logFile: '' })
+}
+
+/**
+ * 为支持隔离的底座准备这一轮的隔离身份：定槽位（端口被占且允许时换槽）→ 写 e2e.isolated.env。
+ * 「本项目自己还在跑」的三种痕迹任一存在就不换槽——换了等于偷改正在跑的那一轮的配置：
+ * 存活的编排轮次、底座登记的服务进程、本项目自己的存活租约（run.json 缺失 / 损坏时仍认得出）。
+ * 返回 ensureIdentity 的结果，外加 ownActive。
+ */
+async function prepareIsolation(info, { isPortBusy = defaultPortInUse, stateDirPath } = {}) {
+  const { paths } = info
+  const stateRoot = stateDirPath ?? stateDir()
+  const projectKey = canonicalPath(paths.e2eDir)
+  const ownLeases = pruneRunLeases(stateRoot, { isAlive: leaseAlive })
+  const ownActive = listRuns(paths.runsDir).some(run => isRunAlive(run))
+    || registryHasLiveProcess(paths.registry)
+    || ownLeases.some(lease => lease.projectKey === projectKey)
+  // 显式覆盖只认 e2e.local.env 与进程环境变量——隔离文件里的端口本来就是公式值，这次重算
+  const overrides = mergeEffectiveEnv({ local: info.fileEnv, processEnv: process.env })
+  const ensured = await ensureIdentity({ suiteDir: paths.e2eDir, overrides, dir: stateRoot, isPortBusy, allowMove: !ownActive })
+  fs.mkdirSync(paths.runtimeDir, { recursive: true })
+  fs.writeFileSync(paths.isolatedEnv, renderIsolatedEnv(ensured.identity, { manualExternal: info.manualExternal }))
+  return { ...ensured, ownActive }
+}
+
+/**
+ * 这一轮的隔离留痕（run.json 的 isolation）与「本轮隔离身份」提示。
+ * 手工外部模式下数据层不是编排器定的：只标明模式与 e2e.local.env 里显式给了的库名 / 前缀，不写槽位公式值冒充。
+ */
+function isolationRecord(identity, info, moved) {
+  const ports = portEntries(identity.slot, info.effectiveEnv, { withMinigram: Boolean(info.layout.minigram) })
+    .map(entry => ({ name: entry.name, port: entry.port }))
+  const portsText = ports.map(entry => `${entry.name} ${entry.port}`).join(' / ')
+  if (info.manualExternal) {
+    const record = { slot: identity.slot, ports, moved, manualExternal: true }
+    if (info.effectiveEnv.E2E_PG_DB) record.dbName = info.effectiveEnv.E2E_PG_DB
+    if (info.effectiveEnv.E2E_REDIS_KEY_PREFIX) record.redisPrefix = info.effectiveEnv.E2E_REDIS_KEY_PREFIX
+    return { record, hint: `本轮隔离身份：槽位 ${identity.slot}；端口 ${portsText}；数据层走手工外部模式（e2e.local.env 的配置，不由编排器隔离）。` }
+  }
+  return {
+    record: { slot: identity.slot, ports, dbName: identity.dbName, redisPrefix: identity.redisPrefix, moved },
+    hint: `本轮隔离身份：槽位 ${identity.slot}；端口 ${portsText}；测试库 ${identity.dbName}；Redis 前缀 ${identity.redisPrefix}。`,
+  }
+}
+
 /** 后台起一轮：派生进程、输出重定向到文件、登记 run.json，立即返回。
- * deps 可注入（单测）：check 换掉 detect 预检，spawnImpl / runCompose 换掉真进程与 compose 命令。 */
+ * deps 可注入（单测）：check 换掉 detect 预检，spawnImpl / runCompose 换掉真进程与 compose 命令，
+ * ensureInfra / isPortBusy / stateDir 换掉共享基础设施与机器级状态目录。 */
 export async function startRun(projectRoot, options, deps = {}) {
   const { check = checkBeforeStart, spawnImpl = spawn } = deps
-  const info = inspectProject(projectRoot)
+  let info = inspectProject(projectRoot)
   validateOptionsForChannel(info.channel, options)
+  // 多项目并行：支持隔离的底座先定槽位、写隔离配置，再重读一遍——后面的预检与参数都按新配置走
+  let isolation = null
+  if (info.channel === 'ts' && info.supportsIsolation) {
+    isolation = await prepareIsolation(info, { isPortBusy: deps.isPortBusy, stateDirPath: deps.stateDir })
+    info = inspectProject(projectRoot)
+  }
   const { hints, detected } = await check(projectRoot, options)
   // --mp-runtime 的四条校验要探测结果（底座能力、开发者工具状态），detect 之后补做；
   // 不做完整探测（那会启动开发者工具）——登录与端口由底座 up 的预检负责
   validateOptionsForChannel(info.channel, options, detected)
   const { paths, channel, suiteDir } = info
+  if (isolation?.busy) {
+    const busyText = isolation.busyPorts.map(entry => `${entry.name} ${entry.port}`).join('、')
+    hints.push(`本项目还有轮次或服务在跑，槽位 ${isolation.identity.slot} 的端口被占（${busyText}）：本轮不换槽，沿用同一套端口与测试库。同一套件目录同一时间只跑一轮——确认那不是另一轮 E2E 再继续。`)
+  }
+  if (isolation?.moved) {
+    hints.push(`原槽位的端口被占，本轮换到槽位 ${isolation.identity.slot}：测试库与 Redis 键前缀随槽位变化，原槽位的数据不再使用。`)
+  }
+  // 数据层：共享的 PostgreSQL / Redis 归编排器管（已在运行且就绪就复用）；手工外部模式用的是现成组件，不碰
+  if (isolation && !info.manualExternal) {
+    const ensured = deps.ensureInfra ? await deps.ensureInfra() : await ensureSharedInfra({ runCompose: deps.runCompose })
+    hints.push(`共享测试基础设施已就绪（${ensured.reused ? '复用正在运行的实例' : '已创建'}）。`)
+  }
+  // 并发预算：所有 TS 轮次（含未升级的老底座）都在机器级状态目录留一份租约，
+  // 默认 worker 数按「其他项目在跑几轮」分摊；显式 --workers 优先
+  const stateRoot = deps.stateDir ?? stateDir()
+  const projectKey = channel === 'ts' ? canonicalPath(paths.e2eDir) : ''
+  let otherActive = 0
+  let defaultWorkers = DEFAULT_TS_WORKERS
+  let isolationTrace = null
+  if (channel === 'ts') {
+    const alive = pruneRunLeases(stateRoot, { isAlive: leaseAlive })
+    otherActive = alive.filter(lease => lease.projectKey !== projectKey).length
+    if (otherActive > 0) defaultWorkers = defaultWorkersForConcurrency(otherActive)
+    if (isolation) {
+      isolationTrace = isolationRecord(isolation.identity, info, isolation.moved)
+      hints.push(isolationTrace.hint)
+    }
+  }
   // 准备阶段（解释器、环境变量、compose 接管）先于落地——这一步失败时还没有轮次目录，
   // 更没有已在跑的套件进程，报错文案里的「去掉 --compose 重试」才是真的成立
   const prepared = channel === 'python'
@@ -2047,10 +2205,22 @@ export async function startRun(projectRoot, options, deps = {}) {
   let run
   try {
     if (channel === 'ts') {
-      // 默认 4 个 worker（见 DEFAULT_TS_WORKERS）：只在这一处补，parseArgs / buildBaseArgs 不带默认值——
+      // 默认 worker 数（DEFAULT_TS_WORKERS，有其他项目在跑时下调）：只在这一处补，parseArgs / buildBaseArgs 不带默认值——
       // Python 通道的选项校验见不得 workers；run.json 的 args 也因此如实记下这一轮实际用了几个
-      const args = buildBaseArgs({ ...options, workers: options.workers ?? DEFAULT_TS_WORKERS })
-      if (!options.workers) hints.push(`本轮按默认 ${DEFAULT_TS_WORKERS} 个 worker 跑；要改并发，下次 start 带 --workers N。`)
+      const workers = options.workers ?? defaultWorkers
+      const args = buildBaseArgs({ ...options, workers })
+      if (!options.workers) {
+        hints.push(otherActive > 0
+          ? `检测到其他项目有 ${otherActive} 轮在跑，本轮按默认 ${workers} 个 worker 跑（总预算 ${DEFAULT_TS_WORKERS}）。要改并发，下次 start 带 --workers N。`
+          : `本轮按默认 ${workers} 个 worker 跑；要改并发，下次 start 带 --workers N。`)
+      }
+      // 微信开发者工具是单实例的：别的项目有轮次在跑、本轮又要跑小程序时提醒一句（只提醒，不拦）
+      const runsMinigram = Boolean(info.layout.minigram) && (options.project.length === 0 || options.project.includes('minigram'))
+      const wechatRequested = options.mpRuntime === 'wechat'
+        || (options.mpRuntime == null && info.effectiveEnv.E2E_MP_RUNTIME !== 'h5')
+      if (otherActive > 0 && runsMinigram && wechatRequested) {
+        hints.push('微信开发者工具同一台机器同一时刻只能跑一个小程序项目：检测到其他项目有轮次在跑，本轮走微信运行时可能互相干扰；可错开运行，或本轮改用 --mp-runtime h5 / 只跑 --project=admin。')
+      }
       child = spawnImpl(process.execPath, [paths.entry, 'run-isolated', ...args], {
         cwd: paths.e2eDir,
         detached: true,
@@ -2066,6 +2236,8 @@ export async function startRun(projectRoot, options, deps = {}) {
         args,
         logFile,
         cwd: paths.e2eDir,
+        // 多项目并行的一轮记下隔离身份：report 的结果附录直接读它，不重新探测
+        ...(isolationTrace ? { isolation: isolationTrace.record } : {}),
       }
     } else {
       const { interpreter, childEnv, args, envKeys, compose } = prepared
@@ -2104,6 +2276,14 @@ export async function startRun(projectRoot, options, deps = {}) {
     throw error
   }
   fs.writeFileSync(path.join(runDir, 'run.json'), `${JSON.stringify(run, null, 2)}\n`)
+  // 并发租约（TS 轮次）：别的项目按它下调默认 worker。写不进去不拖累这一轮，只是少了预算分摊的依据
+  if (channel === 'ts' && Number.isInteger(run.pid) && run.pid > 0) {
+    try {
+      writeRunLease(stateRoot, { projectKey, pid: run.pid, runId, workers: options.workers ?? defaultWorkers, startedAt: run.startedAt })
+    } catch {
+      // 租约只影响别的项目的 worker 预算
+    }
+  }
   child.unref()
   fs.closeSync(output)
   return { run, hints }
@@ -2113,8 +2293,9 @@ export async function startRun(projectRoot, options, deps = {}) {
  * 一键部署（给人工测试）：转调底座的 deploy——同步长命令（发布后端、构建小程序、打开开发者工具），
  * stdio inherit 让底座的人读卡片原样到达终端。不产生 runId、不后台执行；环境保持运行、没有跑任何用例，
  * 测完由 cleanup 收。info 是 detectProject 的结果（channel / e2eDir / features / prerequisites）。
+ * deps 可注入（单测）：spawnImpl 换掉真进程，ensureInfra / isPortBusy / runCompose / stateDir 换掉共享基础设施与状态目录。
  */
-export async function deployProject(info, { mpRuntime = 'wechat', spawnImpl = spawn } = {}) {
+export async function deployProject(info, { mpRuntime = 'wechat', spawnImpl = spawn, ensureInfra, isPortBusy, runCompose, stateDir: stateDirPath } = {}) {
   if (info.channel !== 'ts') {
     throw new Error('deploy 只支持 TS 底座（e2e/）：Python 通道与没有测试底座的项目没有一键部署。')
   }
@@ -2124,11 +2305,26 @@ export async function deployProject(info, { mpRuntime = 'wechat', spawnImpl = sp
   if (mpRuntime === 'wechat' && info.prerequisites?.wechatDevtools?.state === 'not-installed') {
     throw new Error(`微信开发者工具还没安装，一键部署打不开模拟器。去官方下载页安装并用微信扫码登录：${WECHAT_DEVTOOLS_DOWNLOAD_URL}（非默认路径可在 e2e/.e2e-runtime/e2e.local.env 配置 E2E_MP_CLI_PATH），或改用 deploy --mp-runtime h5。`)
   }
+  // 能力校验通过之后才动现场（隔离配置、共享基础设施）：不支持部署的项目不留副作用
+  let e2eDir = info.e2eDir
+  if (info.projectRoot) {
+    const fresh = inspectProject(info.projectRoot)
+    e2eDir = fresh.paths.e2eDir
+    if (fresh.supportsIsolation) {
+      // 与 start 同一套判定：本项目有轮次 / 登记服务在跑时不换槽、不偷改 e2e.isolated.env
+      await prepareIsolation(fresh, { isPortBusy, stateDirPath })
+      // 数据层：共享的 PostgreSQL / Redis 归编排器管；手工外部模式用的是现成组件，不碰
+      if (!fresh.manualExternal) {
+        if (ensureInfra) await ensureInfra()
+        else await ensureSharedInfra({ runCompose })
+      }
+    }
+  }
   const code = await new Promise(resolve => {
     let child
     try {
       child = spawnImpl(process.execPath, ['env/e2e-env.mjs', 'deploy', `--mp-runtime=${mpRuntime}`], {
-        cwd: info.e2eDir,
+        cwd: e2eDir,
         stdio: 'inherit',
         windowsHide: true,
       })
@@ -2307,7 +2503,7 @@ export function nextStepOf(status) {
   return text
 }
 
-export async function cleanupProject(projectRoot, { runCompose } = {}) {
+export async function cleanupProject(projectRoot, { runCompose, stateDir: stateDirPath } = {}) {
   const info = inspectProject(projectRoot)
   const { paths } = info
   if (info.channel === 'python') {
@@ -2347,13 +2543,23 @@ export async function cleanupProject(projectRoot, { runCompose } = {}) {
     throw new Error(`「${paths.e2eDir}」下没有 env/e2e-env.mjs，不是完整的测试底座，无法调用 env:down。请人工确认没有残留的测试进程与容器。`)
   }
   const down = spawnSync(process.execPath, [paths.entry, 'down'], { cwd: paths.e2eDir, stdio: 'inherit', windowsHide: true })
-  const external = Boolean(info.localEnv.E2E_PG_HOST || info.localEnv.E2E_REDIS_HOST)
+  // 按底座实际生效的配置查残留（隔离文件 < e2e.local.env < 进程环境变量）；多项目并行的项目连同槽位派生的
+  // 微信接口桩 / Service / 微信自动化端口一起查
+  const effectiveEnv = info.effectiveEnv
+  const external = Boolean(effectiveEnv.E2E_PG_HOST || effectiveEnv.E2E_REDIS_HOST)
+  const sharedInfraMode = info.supportsIsolation && !info.manualExternal
+  const slot = info.supportsIsolation
+    ? (listSlotClaims(stateDirPath ?? stateDir()).find(claim => claim.projectKey === canonicalPath(paths.e2eDir))?.slot ?? null)
+    : null
   const leftovers = await findLeftovers(paths, {
-    ports: resolvePorts(info.localEnv, { withMinigram: Boolean(info.layout.minigram) }),
-    composeProject: info.localEnv.E2E_COMPOSE_PROJECT || DEFAULT_COMPOSE_PROJECT,
+    ports: resolvePorts(effectiveEnv, { withMinigram: Boolean(info.layout.minigram), slot }),
+    composeProject: effectiveEnv.E2E_COMPOSE_PROJECT || DEFAULT_COMPOSE_PROJECT,
     external,
   })
   const notes = []
+  if (sharedInfraMode) {
+    notes.push('共享测试基础设施（thirdnet-e2e-shared，127.0.0.1:55450 / 56395）由编排器统一管理，cleanup 不停止它——别的项目可能正在用。确认所有项目都跑完、要释放端口时执行 infra down。')
+  }
   if (leftovers.containersUnknown && !external) notes.push('docker 命令不可用，没法确认底座的一次性容器是否已经销毁。')
   if (leftovers.liveProcesses.length > 0) notes.push('env:down 已经执行，但底座登记的进程还活着：多半是别的套件目录起的，确认后手动结束。')
   if (leftovers.ports.length > 0) notes.push('端口仍被占用：用 netstat -ano | findstr :<端口> 找到占用进程，确认与本项目无关后结束它；刚被正常关闭的连接约 1 分钟后自行释放。')
@@ -2371,6 +2577,45 @@ function fail(error) {
   process.exitCode = 2
 }
 
+/**
+ * infra 子命令：共享测试基础设施的查看 / 拉起 / 停止。返回 { exitCode, output }，由 main 负责输出。
+ * down 时机器上还有存活的 E2E 轮次不拦——照样停，notes 里点名（调用方看过后自己决定要不要重来）。
+ * deps 可注入（单测）：runCompose / isPortBusy / sleep 换掉真实 compose 与端口探测，stateDir 换掉状态目录。
+ */
+export async function runInfraAction({ action, purge = false }, { runCompose, isPortBusy, sleep, stateDir: stateDirPath } = {}) {
+  const infra = ISOLATION.sharedInfra
+  const base = { command: 'infra', action, composeProject: infra.composeProject }
+  const endpoints = { postgres: `${infra.pgHost}:${infra.pgPort}`, redis: `${infra.redisHost}:${infra.redisPort}` }
+  if (action === 'status') {
+    const status = await sharedInfraStatus({ runCompose })
+    const next = status.state === 'running'
+      ? (status.ready ? '已在运行且就绪：直接 start / deploy，会复用它。' : '还在启动：start / deploy 会等它就绪，不用手工处理。')
+      : status.state === 'unknown'
+        ? '状态未知：确认 Docker 在运行、Docker Compose 可用后重跑 infra status。'
+        : 'start / deploy 时会自动拉起，不必手工 up。'
+    return { exitCode: status.state === 'unknown' ? 2 : 0, output: { ...base, ...status, endpoints, notes: [], next } }
+  }
+  if (action === 'up') {
+    const ensured = await ensureSharedInfra({ runCompose, isPortBusy, sleep })
+    return {
+      exitCode: 0,
+      output: { ...base, state: ensured.state, ready: true, reused: ensured.reused, started: ensured.started, endpoints, notes: [], next: '直接 start / deploy：它们会复用这套实例。' },
+    }
+  }
+  const alive = pruneRunLeases(stateDirPath ?? stateDir(), { isAlive: leaseAlive })
+  const stopped = await stopSharedInfra({ purge, runCompose })
+  const notes = []
+  if (alive.length > 0) {
+    const suites = [...new Set(alive.map(lease => path.basename(path.dirname(lease.projectKey)) || lease.projectKey))]
+    notes.push(`机器上还有 ${alive.length} 轮 E2E 在跑（套件目录：${suites.join('、')}）：共享的 PostgreSQL / Redis 停掉后它们会连不上数据层。确认这些轮次可以作废再执行；要等它们结束就先别 down。`)
+  }
+  if (purge) notes.push('--purge 连数据卷一起删：所有项目的测试库都没了，下次 start 会重新建库并重跑数据初始化。')
+  return {
+    exitCode: stopped.stopped ? 0 : 2,
+    output: { ...base, ...stopped, endpoints, notes, next: stopped.stopped ? '共享测试基础设施已停止；单个项目的 cleanup 从不停它。' : '' },
+  }
+}
+
 // ----------------------------------------------------------------------------
 // 入口
 // ----------------------------------------------------------------------------
@@ -2384,6 +2629,13 @@ export async function main(argv, { stdout = emit } = {}) {
     const code = await deployProject(detected, { mpRuntime: deploy.mpRuntime })
     process.exitCode = code
     return { projectRoot: detected.projectRoot, e2eDir: detected.e2eDir, mpRuntime: deploy.mpRuntime, exitCode: code }
+  }
+  // infra 同样在 parseArgs 之前分流：它没有 <项目根>，也不属于哪一个项目
+  if ((argv[0] ?? '') === 'infra') {
+    const { exitCode, output } = await runInfraAction(parseInfraArgs(argv))
+    stdout(output)
+    process.exitCode = exitCode
+    return output
   }
   const options = parseArgs(argv)
   if (options.command === 'detect') {

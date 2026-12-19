@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
+import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -34,6 +35,7 @@ import {
   overlayProcessEnv,
   parseArgs,
   parseDeployArgs,
+  parseInfraArgs,
   parseLocalEnv,
   parsePythonRunOutput,
   parseRunOutput,
@@ -42,6 +44,7 @@ import {
   renderResultsMarkdown,
   resolvePythonInterpreter,
   resolvePorts,
+  runInfraAction,
   startRun,
   stripAnsi,
   summarizePythonResults,
@@ -51,7 +54,14 @@ import {
   validateOptionsForChannel,
   writeReport,
 } from './e2e-orchestrator.mjs'
-import { ensureIdentity, renderIsolatedEnv } from './e2e-isolation.mjs'
+import {
+  canonicalPath,
+  ensureIdentity,
+  listSlotClaims,
+  pruneRunLeases,
+  renderIsolatedEnv,
+  writeRunLease,
+} from './e2e-isolation.mjs'
 
 const E2E = path.resolve('D:/proj/e2e')
 const artifact = name => path.join(E2E, 'test-results', 'a', name)
@@ -1632,12 +1642,14 @@ test('startRun（TS）：默认带 --workers=4，显式 --workers 优先；Pytho
   const spawnArgs = []
   const spawnImpl = () => ({ pid: 424242, unref() {} })
   const tsOptions = { command: 'start', projectRoot: root, grep: [], project: [], passthrough: [] }
+  // 所有 TS 轮次都会写并发租约：状态目录必须指到临时目录，不能落到真实的 ~/.thirdnet-e2e
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-ts-start-state-'))
   try {
-    const dflt = await startRun(root, tsOptions, { check: fakeTsCheck, spawnImpl: (command, args) => { spawnArgs.push(args); return spawnImpl() } })
+    const dflt = await startRun(root, tsOptions, { check: fakeTsCheck, spawnImpl: (command, args) => { spawnArgs.push(args); return spawnImpl() }, stateDir: state })
     assert.deepEqual(spawnArgs.at(-1).slice(1), ['run-isolated', '--workers=4'])
     assert.deepEqual(dflt.run.args, ['--workers=4'])
     assert.ok(dflt.hints.some(hint => hint.includes('默认 4 个 worker')), JSON.stringify(dflt.hints))
-    const explicit = await startRun(root, { ...tsOptions, workers: 8 }, { check: fakeTsCheck, spawnImpl })
+    const explicit = await startRun(root, { ...tsOptions, workers: 8 }, { check: fakeTsCheck, spawnImpl, stateDir: state })
     assert.deepEqual(explicit.run.args, ['--workers=8'])
     assert.ok(!explicit.hints.some(hint => hint.includes('默认 4 个 worker')))
     // Python 通道：这个选项根本不往下传（传了会被 validateOptionsForChannel 拒绝）
@@ -1646,7 +1658,7 @@ test('startRun（TS）：默认带 --workers=4，显式 --workers 优先；Pytho
       const py = await startRun(pyRoot, { command: 'start', projectRoot: pyRoot, python: process.execPath, env: [], passthrough: [] }, { check: fakeCheck(), spawnImpl })
       assert.deepEqual(py.run.args, [])
     } finally { fs.rmSync(pyRoot, { recursive: true, force: true }) }
-  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+  } finally { fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(state, { recursive: true, force: true }) }
 })
 
 test('composeTakeOver：只 up 没在跑的服务；up 失败时停掉这一把起的；全在跑时不 up 不 stop', async () => {
@@ -1728,6 +1740,366 @@ test('cleanupProject（Python 通道）：stop 成功算干净；停不掉与 co
     assert.equal(noCompose.empty, false)
     assert.ok(noCompose.notes.some(note => note.includes('compose 命令不可用')))
   } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+})
+
+// ---- 多项目并行：start / deploy / cleanup / infra 的执行接线 ----
+
+/** 绕过 detectProject 的 TS 预检桩（隔离接线由 startRun 自己完成，预检在这里只负责放行） */
+const passTsCheck = (extra = {}) => async () => ({
+  hints: [],
+  detected: { channel: 'ts', blocking: [], warnings: [], notes: [], leftovers: { empty: true }, ...extra },
+})
+
+test('parseInfraArgs：status 默认；up；down --purge；拒绝未知动作 / 多余参数 / 非 down 的 --purge', () => {
+  assert.deepEqual(parseInfraArgs(['infra']), { command: 'infra', action: 'status', purge: false })
+  assert.deepEqual(parseInfraArgs(['infra', 'up']), { command: 'infra', action: 'up', purge: false })
+  assert.deepEqual(parseInfraArgs(['infra', 'down']), { command: 'infra', action: 'down', purge: false })
+  assert.deepEqual(parseInfraArgs(['infra', 'down', '--purge']), { command: 'infra', action: 'down', purge: true })
+  assert.throws(() => parseInfraArgs(['infra', 'reset']), /status.*up.*down/)
+  assert.throws(() => parseInfraArgs(['infra', 'status', '--purge']), /--purge/)
+  assert.throws(() => parseInfraArgs(['infra', 'up', 'down']), /多出来一个位置参数/)
+  assert.throws(() => parseInfraArgs(['infra', '--force']), /--force/)
+  assert.throws(() => parseInfraArgs(['detect', 'X']), /infra/)
+})
+
+test('startRun（隔离底座）：写 e2e.isolated.env、拉起共享基础设施、按槽位端口启动并留痕', async () => {
+  const base = makeIsolationCapableBase()
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-iso-state-'))
+  try {
+    let infraCalls = 0
+    const spawnArgs = []
+    const run = await startRun(base.root, { command: 'start', projectRoot: base.root, grep: [], project: [], passthrough: [] }, {
+      check: passTsCheck(),
+      // 用当前进程号作假子进程号：租约存活判据按 pid + startedAt，假 pid 会被当成死租约清掉
+      spawnImpl: (command, args) => { spawnArgs.push(args); return { pid: process.pid, unref() {} } },
+      isPortBusy: async () => false,
+      ensureInfra: async () => { infraCalls += 1; return { reused: true, started: false, state: 'running' } },
+      stateDir: state,
+    })
+    const isolated = fs.readFileSync(path.join(base.e2e, '.e2e-runtime', 'e2e.isolated.env'), 'utf8')
+    assert.match(isolated, /E2E_BACKEND_PORT=5110/)
+    assert.match(isolated, /E2E_PG_PORT=55450/)
+    assert.match(isolated, /E2E_PG_DB=thirdnet_e2e_[a-z0-9_]+_01/)
+    assert.match(isolated, /E2E_REDIS_KEY_PREFIX=admin\.e2e\.[a-z0-9_]+\.01/)
+    assert.match(isolated, /E2E_REDIS_PORT=56395/)
+    assert.equal(infraCalls, 1)
+    assert.deepEqual(spawnArgs.at(-1).slice(1), ['run-isolated', '--workers=4'])
+    assert.equal(run.run.args.includes('--workers=4'), true)
+    assert.ok(run.hints.some(h => h.includes('共享测试基础设施已就绪') && h.includes('复用正在运行的实例')), JSON.stringify(run.hints))
+    assert.ok(run.hints.some(h => h.includes('本轮隔离身份') && h.includes('槽位 1') && h.includes('5110')), JSON.stringify(run.hints))
+    assert.equal(run.run.isolation.slot, 1)
+    assert.equal(run.run.isolation.moved, false)
+    // 夹具没有小程序前端：只留后端 / 管理后台 / 微信接口桩 / Service 四个端口
+    assert.deepEqual(run.run.isolation.ports.map(item => item.port), [5110, 3110, 5118, 5111])
+    assert.match(run.run.isolation.dbName, /^thirdnet_e2e_[a-z0-9][a-z0-9_]*_01$/)
+    assert.match(run.run.isolation.redisPrefix, /^admin\.e2e\.[a-z0-9][a-z0-9_]*\.01$/)
+    assert.equal(listSlotClaims(state).length, 1)
+    const leases = pruneRunLeases(state)
+    assert.equal(leases.length, 1)
+    assert.equal(leases[0].workers, 4)
+    // 结果附录的环境节带隔离身份（report 阶段不重新探测项目，直接读 run.json 的记录）
+    const appendix = renderResultsMarkdown({
+      run: { ...run.run, isolation: run.run.isolation },
+      output: { summary: { passed: 1, failed: 0, skipped: 0, flaky: 0, didNotRun: 0 }, envExitCode: 0 },
+      results: { projects: { admin: { passed: 1, failed: 0, skipped: 0, flaky: 0 } }, failures: [], skipped: [] },
+      risk: { level: '—', label: '', reason: '' },
+      meta: null,
+    })
+    assert.ok(appendix.includes('| 测试环境隔离 | 槽位 1；'), appendix)
+    assert.ok(appendix.includes(run.run.isolation.dbName))
+  } finally { base.cleanup(); fs.rmSync(state, { recursive: true, force: true }) }
+})
+
+test('startRun（隔离底座）：有其他活轮次时默认 worker 降到 2；显式 --workers 优先', async () => {
+  const base = makeIsolationCapableBase()
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-iso-worker-'))
+  try {
+    writeRunLease(state, { projectKey: 'D:/other/e2e', pid: process.pid, runId: 'other', workers: 4, startedAt: new Date().toISOString() })
+    const spawnArgs = []
+    const deps = {
+      check: passTsCheck(),
+      spawnImpl: (command, args) => { spawnArgs.push(args); return { pid: 424241, unref() {} } },
+      isPortBusy: async () => false,
+      ensureInfra: async () => ({ reused: true, started: false, state: 'running' }),
+      stateDir: state,
+    }
+    const dflt = await startRun(base.root, { command: 'start', projectRoot: base.root, grep: [], project: [], passthrough: [] }, deps)
+    assert.deepEqual(spawnArgs.at(-1).slice(1), ['run-isolated', '--workers=2'])
+    assert.ok(dflt.hints.some(h => h.includes('其他项目') && h.includes('2 个 worker')), JSON.stringify(dflt.hints))
+    const explicit = await startRun(base.root, { command: 'start', projectRoot: base.root, workers: 8, grep: [], project: [], passthrough: [] }, deps)
+    assert.deepEqual(spawnArgs.at(-1).slice(1), ['run-isolated', '--workers=8'])
+    assert.ok(!explicit.hints.some(h => h.includes('2 个 worker')))
+  } finally { base.cleanup(); fs.rmSync(state, { recursive: true, force: true }) }
+})
+
+/** 隔离文件里真正赋了值的行（去掉注释）：断言「写了哪些键 / 没写哪些键」时用，注释里提到的键名不算 */
+const assignedLines = content => content.split(/\r?\n/).filter(line => line && !line.startsWith('#')).join('\n')
+
+test('startRun（隔离底座 + 手工外部模式）：只写应用端口、不拉起共享基础设施', async () => {
+  const base = makeIsolationCapableBase()
+  const runtimeDir = path.join(base.e2e, '.e2e-runtime')
+  fs.mkdirSync(runtimeDir, { recursive: true })
+  fs.writeFileSync(path.join(runtimeDir, 'e2e.local.env'),
+    'E2E_PG_HOST=10.0.0.9\nE2E_PG_USER=e2e\nE2E_PG_PASSWORD=p\nE2E_REDIS_HOST=10.0.0.8\n')
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-iso-manual-'))
+  try {
+    let infraCalls = 0
+    const run = await startRun(base.root, { command: 'start', projectRoot: base.root, grep: [], project: [], passthrough: [] }, {
+      check: passTsCheck(),
+      spawnImpl: () => ({ pid: 424243, unref() {} }),
+      isPortBusy: async () => false,
+      ensureInfra: async () => { infraCalls += 1; return { reused: true, started: false, state: 'running' } },
+      stateDir: state,
+    })
+    const isolated = fs.readFileSync(path.join(runtimeDir, 'e2e.isolated.env'), 'utf8')
+    assert.match(isolated, /E2E_BACKEND_PORT=5110/)
+    assert.doesNotMatch(assignedLines(isolated), /E2E_PG_|E2E_REDIS_/)
+    assert.equal(infraCalls, 0)
+    // 数据层不是编排器定的：留痕里不写虚构的库名 / 前缀，标明是手工外部模式
+    assert.equal(run.run.isolation.manualExternal, true)
+    assert.equal(run.run.isolation.slot, 1)
+    assert.equal('dbName' in run.run.isolation, false)
+    assert.ok(run.hints.some(h => h.includes('本轮隔离身份') && h.includes('手工外部')), JSON.stringify(run.hints))
+  } finally { base.cleanup(); fs.rmSync(state, { recursive: true, force: true }) }
+})
+
+test('老底座（无能力标记）：start 不写 e2e.isolated.env、不调 ensureInfra、不占槽位，但仍写并发租约', async () => {
+  const base = makeTsBase({ stubDoctor: null })
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-old-state-'))
+  try {
+    let infraCalls = 0
+    const run = await startRun(base.root, { command: 'start', projectRoot: base.root, grep: [], project: [], passthrough: [] }, {
+      check: passTsCheck(),
+      spawnImpl: () => ({ pid: process.pid, unref() {} }),
+      ensureInfra: async () => { infraCalls += 1; return { reused: true, started: false, state: 'running' } },
+      stateDir: state,
+    })
+    assert.equal(fs.existsSync(path.join(base.root, 'e2e', '.e2e-runtime', 'e2e.isolated.env')), false)
+    assert.equal(infraCalls, 0)
+    assert.equal('isolation' in run.run, false)
+    assert.equal(pruneRunLeases(state).length, 1)
+    assert.equal(listSlotClaims(state).length, 0)
+    // 老底座的全量提示仍然是「同一台机器上不要再跑另一轮 E2E」那套口径
+    assert.ok(!run.hints.some(h => h.includes('本轮隔离身份')))
+  } finally { base.cleanup(); fs.rmSync(state, { recursive: true, force: true }) }
+})
+
+test('startRun（隔离底座）：本套件还有登记的存活服务时不换槽（不偷改 e2e.isolated.env）', async () => {
+  const base = makeIsolationCapableBase()
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-own-busy-'))
+  try {
+    const first = await ensureIdentity({ suiteDir: base.e2e, dir: state, isPortBusy: async () => false })
+    const runtimeDir = path.join(base.e2e, '.e2e-runtime')
+    fs.mkdirSync(runtimeDir, { recursive: true })
+    fs.writeFileSync(path.join(runtimeDir, 'processes.json'), JSON.stringify([{ name: 'backend', pid: process.pid }]))
+    const run = await startRun(base.root, { command: 'start', projectRoot: base.root, grep: [], project: [], passthrough: [] }, {
+      check: passTsCheck(),
+      spawnImpl: () => ({ pid: process.pid, unref() {} }),
+      // 槽位 1 的后端端口被占：没有存活痕迹时会换槽，有则原样沿用
+      isPortBusy: async port => port === first.identity.formulaPorts.backend,
+      ensureInfra: async () => ({ reused: true, started: false, state: 'running' }),
+      stateDir: state,
+    })
+    assert.deepEqual(listSlotClaims(state).map(claim => claim.slot), [1])
+    const isolated = fs.readFileSync(path.join(runtimeDir, 'e2e.isolated.env'), 'utf8')
+    assert.match(isolated, /E2E_BACKEND_PORT=5110/)
+    assert.equal(run.run.isolation.moved, false)
+    assert.ok(run.hints.some(h => h.includes('不换槽')), JSON.stringify(run.hints))
+  } finally { base.cleanup(); fs.rmSync(state, { recursive: true, force: true }) }
+})
+
+test('startRun（隔离底座）：没有存活痕迹、原槽位端口被占时换到下一个槽位并提示', async () => {
+  const base = makeIsolationCapableBase()
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-move-'))
+  try {
+    const first = await ensureIdentity({ suiteDir: base.e2e, dir: state, isPortBusy: async () => false })
+    assert.equal(first.identity.slot, 1)
+    const run = await startRun(base.root, { command: 'start', projectRoot: base.root, grep: [], project: [], passthrough: [] }, {
+      check: passTsCheck(),
+      spawnImpl: () => ({ pid: process.pid, unref() {} }),
+      isPortBusy: async port => port === first.identity.formulaPorts.backend,
+      ensureInfra: async () => ({ reused: true, started: false, state: 'running' }),
+      stateDir: state,
+    })
+    assert.deepEqual(listSlotClaims(state).map(claim => claim.slot), [2])
+    assert.equal(run.run.isolation.slot, 2)
+    assert.equal(run.run.isolation.moved, true)
+    assert.equal(run.run.isolation.dbName, first.identity.dbName.replace(/_01$/, '_02'))
+    const isolated = fs.readFileSync(path.join(base.e2e, '.e2e-runtime', 'e2e.isolated.env'), 'utf8')
+    assert.match(isolated, /E2E_BACKEND_PORT=5120/)
+  } finally { base.cleanup(); fs.rmSync(state, { recursive: true, force: true }) }
+})
+
+test('startRun（隔离底座）：其他项目在跑且本轮走微信运行时给出单实例提示', async () => {
+  const base = makeIsolationCapableBase()
+  addMinigramFrontend(base.root) // 没有小程序前端的项目不跑微信，不该给这条提示
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-iso-wechat-'))
+  try {
+    writeRunLease(state, { projectKey: 'D:/other/e2e', pid: process.pid, runId: 'other', workers: 4, startedAt: new Date().toISOString() })
+    const run = await startRun(base.root, { command: 'start', projectRoot: base.root, mpRuntime: 'wechat', grep: [], project: [], passthrough: [] }, {
+      check: passTsCheck({ features: { mpRuntime: true }, prerequisites: { wechatDevtools: { state: 'installed' } } }),
+      spawnImpl: () => ({ pid: process.pid, unref() {} }),
+      isPortBusy: async () => false,
+      ensureInfra: async () => ({ reused: true, started: false, state: 'running' }),
+      stateDir: state,
+    })
+    assert.ok(run.hints.some(h => h.includes('微信开发者工具') && h.includes('同一台机器')), JSON.stringify(run.hints))
+    // 有小程序前端的隔离身份多出小程序 H5 与微信自动化两个端口
+    assert.deepEqual(run.run.isolation.ports.map(item => item.port), [5110, 3110, 5283, 5118, 5111, 9430])
+    // 显式选 H5 时不走微信运行时，不给这条提示（预检桩同样要带微信运行时能力，--mp-runtime 才过得了校验）
+    const h5 = await startRun(base.root, { command: 'start', projectRoot: base.root, mpRuntime: 'h5', grep: [], project: [], passthrough: [] }, {
+      check: passTsCheck({ features: { mpRuntime: true }, prerequisites: { wechatDevtools: { state: 'installed' } } }),
+      spawnImpl: () => ({ pid: 424245, unref() {} }), isPortBusy: async () => false,
+      ensureInfra: async () => ({ reused: true, started: false, state: 'running' }), stateDir: state,
+    })
+    assert.ok(!h5.hints.some(h => h.includes('同一台机器')))
+    // 只跑后台子集（--project=admin）不跑小程序，也不给
+    const adminOnly = await startRun(base.root, { command: 'start', projectRoot: base.root, project: ['admin'], grep: [], passthrough: [] }, {
+      check: passTsCheck({ features: { mpRuntime: true }, prerequisites: { wechatDevtools: { state: 'installed' } } }),
+      spawnImpl: () => ({ pid: 424246, unref() {} }), isPortBusy: async () => false,
+      ensureInfra: async () => ({ reused: true, started: false, state: 'running' }), stateDir: state,
+    })
+    assert.ok(!adminOnly.hints.some(h => h.includes('同一台机器')))
+  } finally { base.cleanup(); fs.rmSync(state, { recursive: true, force: true }) }
+})
+
+test('deployProject（隔离底座）：本项目有活轮次时端口被占也不换槽、不改 e2e.isolated.env', async () => {
+  const base = makeIsolationCapableBase()
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-deploy-own-'))
+  try {
+    const first = await ensureIdentity({ suiteDir: base.e2e, dir: state, isPortBusy: async () => false })
+    writeRunLease(state, { projectKey: canonicalPath(base.e2e), pid: process.pid, runId: 'active', workers: 4, startedAt: new Date().toISOString() })
+    const info = { channel: 'ts', projectRoot: base.root, e2eDir: base.e2e, features: { mpRuntime: true }, prerequisites: { wechatDevtools: { state: 'installed' } } }
+    let infraCalls = 0
+    const code = await deployProject(info, {
+      mpRuntime: 'h5',
+      spawnImpl: () => ({ on: (event, cb) => { if (event === 'close') queueMicrotask(() => cb(0)) } }),
+      isPortBusy: async port => port === first.identity.formulaPorts.backend,
+      ensureInfra: async () => { infraCalls += 1; return { reused: true, started: false, state: 'running' } },
+      stateDir: state,
+    })
+    assert.equal(code, 0)
+    assert.equal(infraCalls, 1)
+    const isolated = fs.readFileSync(path.join(base.e2e, '.e2e-runtime', 'e2e.isolated.env'), 'utf8')
+    assert.match(isolated, /E2E_BACKEND_PORT=5110/)
+    assert.deepEqual(listSlotClaims(state).map(claim => claim.slot), [1])
+  } finally { base.cleanup(); fs.rmSync(state, { recursive: true, force: true }) }
+})
+
+test('deployProject（隔离底座 + 手工外部模式）：不拉起共享基础设施；隔离配置只含应用端口', async () => {
+  const base = makeIsolationCapableBase()
+  const runtimeDir = path.join(base.e2e, '.e2e-runtime')
+  fs.mkdirSync(runtimeDir, { recursive: true })
+  fs.writeFileSync(path.join(runtimeDir, 'e2e.local.env'), 'E2E_PG_HOST=10.0.0.9\nE2E_REDIS_HOST=10.0.0.8\n')
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-deploy-manual-'))
+  try {
+    let infraCalls = 0
+    const info = { channel: 'ts', projectRoot: base.root, e2eDir: base.e2e, features: { mpRuntime: true }, prerequisites: { wechatDevtools: { state: 'installed' } } }
+    const code = await deployProject(info, {
+      mpRuntime: 'h5',
+      spawnImpl: () => ({ on: (event, cb) => { if (event === 'close') queueMicrotask(() => cb(0)) } }),
+      isPortBusy: async () => false,
+      ensureInfra: async () => { infraCalls += 1; return { reused: true, started: false, state: 'running' } },
+      stateDir: state,
+    })
+    assert.equal(code, 0)
+    assert.equal(infraCalls, 0)
+    const isolated = fs.readFileSync(path.join(runtimeDir, 'e2e.isolated.env'), 'utf8')
+    assert.match(isolated, /E2E_BACKEND_PORT=5110/)
+    assert.doesNotMatch(assignedLines(isolated), /E2E_PG_|E2E_REDIS_/)
+  } finally { base.cleanup(); fs.rmSync(state, { recursive: true, force: true }) }
+})
+
+test('cleanupProject（TS 共享模式）：残留检查覆盖槽位全部端口，说明共享基础设施不会被停', async () => {
+  const base = makeIsolationCapableBase()
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-cleanup-iso-'))
+  // 真占住槽位 1 的后端端口：证明 cleanup 查的是槽位端口而不是底座默认的 5100
+  const server = net.createServer()
+  await new Promise(resolve => { server.on('error', () => resolve()); server.listen(5110, '127.0.0.1', resolve) })
+  try {
+    const identity = (await ensureIdentity({ suiteDir: base.e2e, dir: state, isPortBusy: async () => false })).identity
+    const runtimeDir = path.join(base.e2e, '.e2e-runtime')
+    fs.mkdirSync(runtimeDir, { recursive: true })
+    fs.writeFileSync(path.join(runtimeDir, 'e2e.isolated.env'), renderIsolatedEnv(identity))
+    const cleaned = await cleanupProject(base.root, { stateDir: state })
+    // 夹具的 env/e2e-env.mjs 直接以 1 退出：这里只验证编排器自己的那一半
+    assert.equal(cleaned.downExitCode, 1)
+    assert.ok(cleaned.leftovers.ports.includes('后端 5110'), JSON.stringify(cleaned.leftovers))
+    assert.ok(cleaned.notes.some(note => note.includes('共享测试基础设施') && note.includes('infra down')), JSON.stringify(cleaned.notes))
+  } finally {
+    server.close()
+    base.cleanup()
+    fs.rmSync(state, { recursive: true, force: true })
+  }
+})
+
+test('cleanupProject（老底座）：不给共享基础设施的说明', async () => {
+  const base = makeTsBase({ stubDoctor: null })
+  try {
+    const cleaned = await cleanupProject(base.root)
+    assert.ok(!cleaned.notes.some(note => note.includes('共享测试基础设施')), JSON.stringify(cleaned.notes))
+  } finally { base.cleanup() }
+})
+
+test('runInfraAction：status 只读；up 拉起；down 在有活轮次时提示但照样停，失败退出码 2', async () => {
+  const HEALTHY = JSON.stringify([
+    { Service: 'postgres', State: 'running', Health: 'healthy' },
+    { Service: 'redis', State: 'running', Health: 'healthy' },
+  ])
+  const calls = []
+  let psCalls = 0
+  const runCompose = async args => {
+    calls.push(args)
+    // 第 1 次 ps（status）与第 2 次 ps（up 之前的检查）都还没有容器；up 之后的 ps 健康
+    if (args[0] === 'ps') { psCalls += 1; return { ok: true, stdout: psCalls <= 2 ? '' : HEALTHY, stderr: '' } }
+    return { ok: true, stdout: '', stderr: '' }
+  }
+  const status = await runInfraAction(parseInfraArgs(['infra']), { runCompose })
+  assert.equal(status.exitCode, 0)
+  assert.equal(status.output.state, 'absent')
+  assert.deepEqual(calls.map(args => args[0]), ['ps'])
+
+  const up = await runInfraAction(parseInfraArgs(['infra', 'up']), { runCompose, isPortBusy: async () => false, sleep: async () => {} })
+  assert.equal(up.exitCode, 0)
+  assert.equal(up.output.state, 'running')
+  assert.equal(up.output.started, true)
+  assert.equal(up.output.reused, false)
+  assert.ok(calls.some(args => args[0] === 'up'))
+
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-infra-down-'))
+  try {
+    writeRunLease(state, { projectKey: 'D:/other/e2e', pid: process.pid, runId: 'x', workers: 4, startedAt: new Date().toISOString() })
+    const down = await runInfraAction(parseInfraArgs(['infra', 'down']), { runCompose, stateDir: state })
+    assert.equal(down.exitCode, 0)
+    assert.equal(down.output.stopped, true)
+    assert.equal(down.output.purge, false)
+    assert.deepEqual(calls.at(-1), ['down'])
+    assert.ok(down.output.notes.some(note => note.includes('1 轮')), JSON.stringify(down.output.notes))
+    await runInfraAction(parseInfraArgs(['infra', 'down', '--purge']), { runCompose, stateDir: state })
+    assert.deepEqual(calls.at(-1), ['down', '-v'])
+  } finally { fs.rmSync(state, { recursive: true, force: true }) }
+
+  const failed = await runInfraAction(parseInfraArgs(['infra', 'down']), { runCompose: async () => ({ ok: false, stdout: '', stderr: 'daemon 下线了' }) })
+  assert.equal(failed.exitCode, 2)
+  assert.equal(failed.output.stopped, false)
+  assert.match(failed.output.error, /daemon 下线了/)
+})
+
+test('env external：项目已被编排器隔离时移走 e2e.isolated.env（数据层改由手工配置决定）', async t => {
+  const base = makeIsolationCapableBase()
+  try {
+    // 凭据文件只在 .e2e-runtime/ 被 git 忽略时才落盘：夹具里补一个最小的 git 仓库
+    if (spawnSync('git', ['-C', base.e2e, 'init', '-q'], { windowsHide: true }).status !== 0) { t.skip('本机没有可用的 git，跳过'); return }
+    fs.writeFileSync(path.join(base.e2e, '.gitignore'), '.e2e-runtime/\n')
+    const runtimeDir = path.join(base.e2e, '.e2e-runtime')
+    fs.mkdirSync(runtimeDir, { recursive: true })
+    fs.writeFileSync(path.join(runtimeDir, 'e2e.isolated.env'), 'E2E_PG_HOST=127.0.0.1\nE2E_BACKEND_PORT=5110\n')
+    const done = await main(['env', base.root, 'external', '--pg-host', '10.0.0.9', '--redis-host', '10.0.0.8'], { stdout: () => {} })
+    assert.equal(fs.existsSync(path.join(runtimeDir, 'e2e.local.env')), true)
+    // 留着它的话，HOST 来自手工配置、端口 / 口令 / 库名却还是共享实例的——半套配置；下次 start 会按手工外部模式重新生成
+    assert.equal(fs.existsSync(path.join(runtimeDir, 'e2e.isolated.env')), false)
+    assert.ok(done.warnings.some(warning => warning.includes('e2e.isolated.env')), JSON.stringify(done.warnings))
+  } finally { base.cleanup() }
 })
 
 // ---- Python 骨架单测（skeleton-python.test.py）的包装：python 不可用时跳过 ----
