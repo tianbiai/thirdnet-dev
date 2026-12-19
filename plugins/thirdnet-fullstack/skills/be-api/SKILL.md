@@ -345,6 +345,8 @@ throw new WebApiException(HttpStatusCode.BadRequest, "参数无效");
 throw new WebApiException(HttpStatusCode.Forbidden, "无权操作");
 ```
 
+模型状态校验不用手写：框架自动注册的 `ValidateModelAttribute` 在 `ModelState` 无效时抛 `WebApiException(400)`——**Controller 无需手查 `ModelState.IsValid`**（过滤器清单见 `framework-guide`「过滤器」）。
+
 ## Service 层规范
 
 ### Service 模板

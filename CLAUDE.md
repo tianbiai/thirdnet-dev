@@ -64,6 +64,8 @@ thirdnet-fullstack 另引用 6 个外部技能（不在本仓库内，使用前�
 
 每次同步在 `plugins/thirdnet-fullstack/.claude-plugin/CHANGELOG.md` 记录条目。发版前运行 `node scripts/check-layout.mjs`：断言各本地插件的钩子位于插件根 `hooks/hooks.json`——Claude Code 不读取 `.claude-plugin/hooks/`（thirdnet-fullstack ≤2.55.1 曾因此整组钩子静默失效）；并断言 thirdnet-fullstack 版本号在 plugin.json / marketplace 条目 / 入口技能 frontmatter / README / 仓库根 CLAUDE.md 五处一致；插件 README 的版本行按格式断言（插件版本与 marketplace 顶层 `metadata.version` 各占一位，仓库根 README 的两处引用同步），CHANGELOG 首个版本标题须等于 plugin.json 的版本、同一版本不得有两个标题。另断言合规门的外部技能名单（`skill-gate.mjs` 的 `EXTERNAL_SKILLS`）在 marketplace.json 里都有外部条目，且 `skills/` 下无残留副本；清单里所有对象形 `source` 的条目须为 `git-subdir`（含 url/path/ref）或 `url`（含 url/ref）形态，条目级 `strict` 若出现须为布尔。另有四组断言（3.5.0 起）：marketplace.json、plugin.json、hooks.json 无重复键；每个技能 frontmatter 的 `name` 等于目录名；技能正文与 `references/` 里指向 `.md` 的相对链接目标存在（文档模板里给生成文档用的占位链接不算）；仓库根 README 的「### 技能名 (vX.Y.Z)」与该技能版本一致。另有一组「过期说法」断言（3.5.1 起）：技能目录下的 `.md`（各级 `CHANGELOG.md` 与 `evals/` 除外）、`agents/*.md`、仓库根三份文档、插件 `README.md`、`hooks.json` 的 description 与各 prompt 型钩子的提示词、`plugin.json` 与 marketplace 的 description 里，不得再出现已纠正的旧口径——菜单对账方式、日期时间格式、类型检查命令、代理占位符位置、Service 目录组织、`e2e/` 所在目录、小程序 web-view 取址、Mock 开关常量、e2e 请求写法等，逐条的命中式、豁免词与现行口径见规则表 `STALE_CLAIM_RULES`；框架 / 模板侧再改口径时，先改文档、再往规则表加一条（纯规则在 `scripts/check-layout-rules.mjs`，测试 `scripts/check-layout.test.mjs` 在仓库副本上做变异验证）。
 
+4.0.0 起另有五组技能体系结构断言：`routing.json` 自身合法（分层前缀、环节 order / next、任务与合规门规则引用的技能都存在）；大脑三张表（环节表、任务路由表、模块表）与清单逐格一致；技能写作约定（描述 ≤ 300 字符、阶段技能以「环节 N·」开头、阶段七个与模块三个固定标题）；规则的单一出处（五条内容只许出现在归属文件，命中式与允许清单见 `SINGLE_SOURCE_RULES`）；插件 README 五个层标题下的技能集合等于 `layers`。23 个旧技能名也进了过期说法规则（迁移对照表与带日期的历史行除外）。改技能结构时按「先改 `routing.json` → 再改大脑与插件 README → 最后改技能」的顺序，每一步都跑上面三份校验。
+
 ## 技能体系（26 个自有技能，统一 thirdnet-fullstack: 命名空间；另有 6 个外部技能经插件市场引用）
 
 自有技能按项目开发流程分四层，另有一组工具技能：**入口**讲流程总图与路由，**阶段**一个环节一个技能，**模块**按端与领域讲编码规则，**手册**讲框架与模板「提供了什么、在哪」，**工具**互不依赖、按需加载。「做什么事 → 加载哪些技能」的唯一出处是插件根 `routing.json`；每条规则只有一个出处（是什么归手册，必须怎么用留模块；阶段技能只写流程，靠「用到的技能」指向模块与手册）。旧名对照见插件 `README.md`。
@@ -103,7 +105,7 @@ thirdnet-fullstack 另引用 6 个外部技能（不在本仓库内，使用前�
 
 ## 技能编写约定
 
-- **骨架**：阶段技能固定七节，按序为「何时进入 / 前置条件 / 步骤 / 产出文档 / 完成判据 / 用到的技能 / 下一步」；模块技能固定三节「适用范围 / 代码审查清单 / 相关规则」。环节专属的内容挂在这几节之下，不另起平级大节（如 `flow-test` 的「测试阶段委派（带测试底座时）」在「何时进入」下、`flow-deliver` 的「交付说明」在「产出文档」下）；入口、手册与工具技能不强制。
+- **骨架**：阶段技能固定七节，按序为「何时进入 / 前置条件 / 步骤 / 产出文档 / 完成判据 / 用到的技能 / 下一步」；模块技能固定三节「适用范围 / 代码审查清单 / 相关规则」。环节专属的内容挂在这几节之下，不另起平级大节（如 `flow-test` 的「测试阶段委派」小节在「何时进入」下、`flow-deliver` 的「交付说明」在「产出文档」下）；入口、手册与工具技能不强制。
 - **描述**：frontmatter `description` 写三句——做什么、何时用（带触发词）、边界（不做什么、该用谁），每句以「。」结尾，折叠空白后不超过 300 字符；阶段技能以「环节 N·X。」开头（这个句号算一句），模块技能不以「环节」开头。
 - **规则单一出处**：一条规则只写一处——「是什么」（框架 / 模板提供了什么、结构在哪）归 `framework-guide`，「必须怎么用」留在模块技能；阶段技能只写流程，用「用到的技能」表指向模块与手册；同一内容不要在两个技能里各抄一份。
 - **路由**：任务 → 技能的映射、合规门的「路径 → 必需技能」规则只在 `routing.json` 里改，技能正文与其他文档只指向它，不复述整表。
@@ -116,12 +118,12 @@ thirdnet-fullstack 另引用 6 个外部技能（不在本仓库内，使用前�
 
 ```bash
 node --test plugins/thirdnet-fullstack/hooks/skill-gate.test.mjs   # 钩子路由 / 五件套配套检查 / 入口守卫 / 增量缓存 / 会话内合并 / 失败调用 / Read 拦截用例
-node --test scripts/check-layout.test.mjs                          # 发版断言：source 结构 / 技能计数 / 重复键 / 入口 name / 文档链接 / README 版本行 / 过期说法的纯规则 + 仓库副本变异后运行脚本
+node --test scripts/check-layout.test.mjs                          # 发版断言：source 结构 / 技能计数 / 重复键 / 入口 name / 文档链接 / README 版本行 / 过期说法 / 技能体系结构（路由清单、大脑三张表、写作约定、单一出处、插件 README 分层）的纯规则 + 仓库副本变异后运行脚本
 node --test plugins/thirdnet-fullstack/skills/flow-test/scripts/e2e-orchestrator.test.mjs   # 测试编排器纯函数：输出解析 / 报告归集 / 风险分级 / 参数解析 / 端口与本地配置解析 / 多项目并行的探测与执行接线（含调用 Python 骨架单测）
 node --test plugins/thirdnet-fullstack/skills/flow-test/scripts/e2e-coverage.test.mjs     # 覆盖对账纯函数：Controller 端点清单 / 路由匹配 / 用例归属（字面量、helper 调用链、页面对象）/ 界面入口 / notes 校验与算数 / 报告渲染 / 两条通道端到端
 node --test plugins/thirdnet-fullstack/skills/flow-test/scripts/e2e-isolation.test.mjs     # 多项目并行的隔离身份：槽位端口派生 / 库名与键前缀 / 配置合并 / 槽位占用与回收 / 并发租约（全用临时目录，不碰真实状态目录）
 node --test plugins/thirdnet-fullstack/skills/flow-test/scripts/e2e-shared-infra.test.mjs  # 共享 PostgreSQL / Redis 的起停：compose 输出解析 / 四种状态 / 拉起与复用 / 等待就绪 / down 与 --purge（compose 命令全部注入假实现）
-node scripts/check-layout.mjs                                      # 发版前：钩子位置 + 版本号五处同步 + 自有技能计数 + 外部技能名单一致性 + 外部条目结构 + JSON 重复键 + 技能入口与引用 + 根 README 技能版本行 + 过期说法
+node scripts/check-layout.mjs                                      # 发版前：钩子位置 + 版本号五处同步 + 自有技能计数 + 技能体系结构 + 外部技能名单一致性 + 外部条目结构 + JSON 重复键 + 技能入口与引用 + 过期说法 + 单一出处 + 根 README 技能版本行
 ```
 
 本仓库无构建系统。可执行脚本有四处：数字孪生技能下的 Python 工具（位于 `plugins/thirdnet-fullstack/skills/tool-digital-twin/scripts/`）、Token 统计脚本（`plugins/thirdnet-fullstack/skills/tool-token-usage/scripts/analyze_token_usage.py`，仅标准库）、测试技能下的 Node 编排器（`plugins/thirdnet-fullstack/skills/flow-test/scripts/e2e-orchestrator.mjs`，零依赖：两条通道的探测 / 环境 / 后台执行 / 报告 / 覆盖对账 / 清理；覆盖对账的实现与单测在同目录 `e2e-coverage.mjs` / `e2e-coverage.test.mjs`，多项目并行的实现在 `e2e-isolation.mjs`（槽位 / 端口 / 库名 / 键前缀）与 `e2e-shared-infra.mjs`（共享 PostgreSQL / Redis），compose 资产在 `skills/flow-test/assets/shared-infra/`）与 Python 骨架单测（`plugins/thirdnet-fullstack/skills/flow-test/scripts/skeleton-python.test.py`，仅标准库）。数字孪生工具：

@@ -235,6 +235,19 @@ export { changelogVersionErrors }
 const NOT_ISO = /不是|非(?=\s*ISO)|没有|不带|不含|不用|不要|不使用|禁止|而非/
 // 「独立脚手架」豁免：tool-digital-twin 的独立工程是单一 tsconfig，那里的 vue-tsc --noEmit 是有效的
 const NOT_WEB_TYPECHECK = /不是|空跑|不适用|只适用|无效|失效|不要|禁止|而非|没有|不会|不对|小程序|minigram|uni-?app|mp-weixin|独立脚手架/
+// 4.0.0 改名的 23 个旧技能名 → 新名（入口 thirdnet-fullstack 没改名，不在其中）。旧名不再保留别名，
+// 按旧名调用会失败；技能、子代理、钩子提示词与文档里再写旧名，就是把人往不存在的技能上引
+const OLD_SKILL_NAMES = {
+  'backend-workflow': 'flow-backend', 'frontend-workflow': 'flow-frontend', 'net-microservice-generator': 'flow-scaffold',
+  'admin-template-setup': 'fe-admin', 'uniapp-template-setup': 'fe-miniapp', 'net-api-developer': 'be-api',
+  'net-efcore-developer': 'be-data', 'net-auth': 'be-auth', 'net-cache-use': 'be-cache', 'net-background-job': 'be-job',
+  'net-enum-dict': 'be-dict', 'api-typescript-spec': 'fe-api', 'vue-enum-dict': 'fe-dict', 'design-apple': 'fe-style',
+  'fullstack-review': 'flow-review', 'e2e-testing': 'flow-test', 'thirdnet-doc-generator': 'flow-deliver',
+  'thirdnet-template-upgrade': 'tool-upgrade', 'proto-workflow': 'tool-prototype', 'thirdnet-mcp-setup': 'tool-mcp',
+  'token-usage-analysis': 'tool-token-usage', 'md-to-word': 'tool-md-to-word', 'thirdnet-digital-twin': 'tool-digital-twin',
+}
+// 《全栈开发手册》「更新日志」这类表格里以日期开头的行是历史记录：按日期豁免
+const DATED_ROW = /^\s*\|\s*\d{4}-\d{2}-\d{2}\s*\|/
 const STALE_CLAIM_RULES = [
   { hit: /INSERT\s+INTO\s+admin\.t_sys_menu/i, exempt: null,
     why: '菜单是代码定义（Data/MenuSync.cs 的 BuildDefinitions，启动自动对账入库），不手写 INSERT INTO admin.t_sys_menu' },
@@ -283,6 +296,15 @@ const STALE_CLAIM_RULES = [
   { hit: /request\.(?:delete|put)\(/, exempt: /不要|禁止|不再|原口径|历史口径|旧口径|CHANGELOG/,
     why: 'ThirdNet 端点只有 GET / POST（删除、状态变更也是 POST），e2e 骨架没有 `request.delete` / `request.put`——用 `adminApi.postRaw(url, body)`' },
 ]
+for (const [oldName, newName] of Object.entries(OLD_SKILL_NAMES)) {
+  STALE_CLAIM_RULES.push({
+    // 前后边界保证 tool-md-to-word 里的 md-to-word 不被误报（前一个字符是 -）
+    hit: new RegExp(`(?<![A-Za-z0-9_-])${oldName}(?![A-Za-z0-9_-])`),
+    // 同一行带着它自己的新名 = 迁移对照表的行（`旧名` → `新名`），不算过期说法
+    exempt: new RegExp(`${DATED_ROW.source}|(?<![A-Za-z0-9_-])${newName}(?![A-Za-z0-9_-])`),
+    why: `技能 ${oldName} 已在 4.0.0 改名为 ${newName}，不要再写旧名（迁移对照表与更新日志的历史行除外）`,
+  })
+}
 
 function staleClaimErrors(sources) {
   const errors = []
@@ -301,3 +323,354 @@ function staleClaimErrors(sources) {
 }
 
 export { staleClaimErrors }
+
+// ---- 规则的单一出处（4.0.0）----
+// 同一段内容只在它的归属技能里写全，别处一行指向。机制同过期说法：每条给命中式、允许出现的路径片段与原因，
+// 命中式出现在允许清单之外的文件即报。「changelog 三件套位置」不收——审查规则、规格模板、模板结构说明与
+// 钩子提示词里都有合法复述，收了必误伤。
+// singleSourceErrors(sources)：sources 是 { 路径: 文本 }（与过期说法共用），返回「路径:行号 原因」。
+const SINGLE_SOURCE_RULES = [
+  // 原共享规则里的段落标题；不收光「测试阶段委派」几个字——阶段技能的「下一步」里一句话指向是允许的
+  { hit: /测试阶段委派（带测试底座时）/, allow: ['skills/flow-test/'],
+    why: '「测试阶段委派」的完整做法只在 flow-test（「何时进入」下）；别的技能与文档只写一行指向' },
+  { hit: /交付前最后一步（全栈审查）/, allow: ['skills/flow-review/'],
+    why: '「交付前最后一步（全栈审查）」只在 flow-review 写；别的技能与文档只写一行指向' },
+  { hit: /\/plugin install vue-best-practices@thirdnet-plugins/, allow: ['skills/flow-frontend/', 'plugins/thirdnet-fullstack/README.md', 'README.md', '全栈开发手册.md'],
+    why: '外部技能的安装命令块只在 flow-frontend「外部技能依赖」与三份安装说明里（插件 README、仓库根 README、全栈开发手册）；别处写「安装命令见 flow-frontend」' },
+  // 不收裸写 0.0.72：模板自带 .gitignore、升级接线、底座探测范围都会合法提到这个版本号
+  { hit: /自动识别嵌套布局/, allow: ['skills/flow-scaffold/', 'skills/tool-upgrade/', 'CLAUDE.md', '全栈开发手册.md'],
+    why: '「Admin 模板 0.0.72 起自动识别嵌套布局」的完整说明只在 flow-scaffold（步骤 → 测试底座接线）与 tool-upgrade 的升级接线里；别处一行指向并带模板版本限定' },
+  { hit: /清 http-cache/, allow: ['skills/flow-scaffold/'],
+    why: '模板安装步骤（含「清 http-cache」）只在 flow-scaffold；别的技能与文档只写一行指向' },
+]
+
+function singleSourceErrors(sources) {
+  const errors = []
+  for (const [where, text] of Object.entries(sources || {})) {
+    if (typeof text !== 'string') continue
+    String(text).split(/\r?\n/).forEach((line, i) => {
+      for (const rule of SINGLE_SOURCE_RULES) {
+        if (!rule.hit.test(line)) continue
+        if (rule.allow.some(fragment => where.includes(fragment))) continue
+        errors.push(`${where}:${i + 1} ${rule.why}`)
+      }
+    })
+  }
+  return errors
+}
+
+export { singleSourceErrors }
+
+// ---- 路由清单 routing.json（4.0.0）----
+// routing.json 是路由的单一出处：分层、环节、任务 → 技能、模块加载时机、合规门的「路径 → 必需技能」都在这里，
+// 技能正文只指向它。结构错了（层前缀不符、环节与目录对不上、order 断号、引用了不存在的技能）时，
+// 读它的技能、钩子与下面的大脑一致断言都会跟着错，所以先在这里拦住。
+// routingErrors(routing, skillNames)：skillNames 是 skills/ 下带 SKILL.md 的目录名；无问题返回 []。
+const LAYER_PREFIXES = {
+  brain: ['thirdnet-fullstack'],
+  flow: ['flow-'],
+  module: ['be-', 'fe-'],
+  guide: ['framework-guide'],
+  tool: ['tool-'],
+}
+const isStrArray = v => Array.isArray(v) && v.every(x => typeof x === 'string' && x.trim() !== '')
+const sameSet = (a, b) => a.length === b.length && a.every(x => b.includes(x))
+const diffNames = (a, b) => [...new Set([...a.filter(x => !b.includes(x)), ...b.filter(x => !a.includes(x))])]
+
+function routingErrors(routing, skillNames) {
+  const errors = []
+  const r = routing && typeof routing === 'object' ? routing : {}
+  const layers = r.layers && typeof r.layers === 'object' ? r.layers : {}
+  const layerKeys = Object.keys(layers)
+  for (const key of Object.keys(LAYER_PREFIXES)) if (!layerKeys.includes(key)) errors.push(`layers 缺「${key}」层`)
+  for (const key of layerKeys) if (!(key in LAYER_PREFIXES)) errors.push(`layers 多出未知层「${key}」`)
+  const own = new Set()
+  for (const [layer, prefixes] of Object.entries(LAYER_PREFIXES)) {
+    const list = layers[layer]
+    if (!isStrArray(list) || list.length === 0) { errors.push(`layers.${layer} 须为非空字符串数组`); continue }
+    for (const name of list) {
+      if (own.has(name)) errors.push(`技能「${name}」在 layers 里出现了不止一次`)
+      own.add(name)
+      // 以 - 结尾的是前缀（flow- / be- / fe- / tool-），其余须完全相等
+      if (!prefixes.some(p => (p.endsWith('-') ? name.startsWith(p) : name === p))) {
+        errors.push(`技能「${name}」放在 ${layer} 层，命名前缀不符（应为 ${prefixes.join(' / ')} 起）`)
+      }
+    }
+  }
+  const dirs = Array.isArray(skillNames) ? skillNames : []
+  for (const name of dirs) if (!own.has(name)) errors.push(`技能目录「${name}」不在 routing.json 的 layers 里`)
+  for (const name of own) if (!dirs.includes(name)) errors.push(`layers 里的「${name}」在 skills/ 下没有对应目录`)
+  // 外部技能名单由合规门从 external 读取；条数与 marketplace 外部条目、各处文档里的「6 个外部技能」一致
+  if (!isStrArray(r.external) || r.external.length === 0) errors.push('external 须为非空字符串数组')
+  else if (r.external.length !== 6 || new Set(r.external).size !== r.external.length) errors.push(`external 须为 6 个不重复的外部技能名，实际为 ${r.external.length} 个${new Set(r.external).size !== r.external.length ? '（有重复）' : ''}`)
+
+  const known = new Set([...own, ...(isStrArray(r.external) ? r.external : [])])
+  const flow = isStrArray(layers.flow) ? layers.flow : []
+  const stages = Array.isArray(r.stages) ? r.stages : []
+  if (stages.length === 0) errors.push('stages 为空')
+  const staged = new Set()
+  const orders = new Set()
+  stages.forEach((s, i) => {
+    if (!s || typeof s !== 'object') { errors.push(`stages[${i}] 不是对象`); return }
+    if (!isText(s.skill)) { errors.push(`stages[${i}] 缺 skill`); return }
+    if (!flow.includes(s.skill)) errors.push(`环节技能「${s.skill}」不在 layers.flow 里`)
+    if (staged.has(s.skill)) errors.push(`环节技能「${s.skill}」在 stages 里出现了不止一次`)
+    staged.add(s.skill)
+    if (typeof s.order !== 'number') errors.push(`环节「${s.skill}」的 order 须为数字`)
+    if (!isText(s.name)) errors.push(`环节「${s.skill}」缺 name`)
+    if (!Array.isArray(s.produces)) errors.push(`环节「${s.skill}」的 produces 须为数组`)
+    if (!Array.isArray(s.next)) errors.push(`环节「${s.skill}」的 next 须为数组`)
+    orders.add(s.order)
+  })
+  for (const name of flow) if (!staged.has(name)) errors.push(`layers.flow 里的「${name}」在 stages 里没有对应环节`)
+  if (stages.length > 0) {
+    const counts = new Map()
+    for (const s of stages) counts.set(s && s.order, (counts.get(s && s.order) || 0) + 1)
+    const dup = [...counts].filter(([, n]) => n > 1).map(([o]) => o)
+    if (dup.length > 0) errors.push(`stages 的 order 有重号：${dup.join('、')}`)
+    const missing = []
+    for (let k = 1; k <= stages.length; k++) if (!orders.has(k)) missing.push(k)
+    if (missing.length > 0) errors.push(`stages 的 order 须为 1..${stages.length} 连续，缺 ${missing.join('、')}`)
+  }
+  for (const s of stages) {
+    for (const n of (s && Array.isArray(s.next) ? s.next : [])) {
+      if (!orders.has(n)) errors.push(`环节「${s.skill}」的 next 指向不存在的 order ${n}`)
+    }
+  }
+
+  const tasks = Array.isArray(r.tasks) ? r.tasks : []
+  if (tasks.length === 0) errors.push('tasks 为空')
+  const ids = new Set()
+  tasks.forEach((t, i) => {
+    if (!t || typeof t !== 'object') { errors.push(`tasks[${i}] 不是对象`); return }
+    if (!isText(t.id)) { errors.push(`tasks[${i}] 缺 id`); return }
+    if (ids.has(t.id)) errors.push(`任务 id「${t.id}」重复`)
+    ids.add(t.id)
+    if (!isText(t.task)) errors.push(`任务「${t.id}」缺 task`)
+    if (!isStrArray(t.skills) || t.skills.length === 0) { errors.push(`任务「${t.id}」的 skills 须为非空字符串数组`); return }
+    for (const s of t.skills) if (!known.has(s)) errors.push(`任务「${t.id}」引用了不存在的技能「${s}」`)
+  })
+
+  const modules = Array.isArray(r.modules) ? r.modules : []
+  const moduleLayer = isStrArray(layers.module) ? layers.module : []
+  const listed = new Set()
+  modules.forEach((m, i) => {
+    if (!m || typeof m !== 'object') { errors.push(`modules[${i}] 不是对象`); return }
+    if (!isText(m.skill)) { errors.push(`modules[${i}] 缺 skill`); return }
+    if (!moduleLayer.includes(m.skill)) errors.push(`modules 里的「${m.skill}」不在 layers.module 里`)
+    if (listed.has(m.skill)) errors.push(`modules 里的「${m.skill}」出现了不止一次`)
+    listed.add(m.skill)
+    if (!isText(m.loads)) errors.push(`modules 里的「${m.skill}」缺 loads`)
+  })
+  for (const name of moduleLayer) if (!listed.has(name)) errors.push(`layers.module 里的「${name}」在 modules 里没有对应条目`)
+
+  const gate = r.gate && typeof r.gate === 'object' ? r.gate : {}
+  for (const side of ['backend', 'frontend']) {
+    const rules = Array.isArray(gate[side]) ? gate[side] : []
+    if (rules.length === 0) errors.push(`gate.${side} 为空`)
+    rules.forEach((g, i) => {
+      const label = `gate.${side}[${i}]`
+      if (!g || typeof g !== 'object') { errors.push(`${label} 不是对象`); return }
+      const refs = []
+      if (g.skill !== undefined) {
+        if (!isText(g.skill)) errors.push(`${label} 的 skill 须为非空字符串`)
+        else refs.push(g.skill)
+      }
+      if (g.anyOf !== undefined) {
+        if (!isStrArray(g.anyOf) || g.anyOf.length === 0) errors.push(`${label} 的 anyOf 须为非空字符串数组`)
+        else refs.push(...g.anyOf)
+      }
+      if (g.skill === undefined && g.anyOf === undefined) errors.push(`${label} 须有 skill 或 anyOf`)
+      for (const s of refs) if (!known.has(s)) errors.push(`${label} 引用了不存在的技能「${s}」`)
+      for (const key of ['any', 'regex', 'ext']) {
+        if (g[key] !== undefined && !isStrArray(g[key])) errors.push(`${label} 的 ${key} 须为字符串数组`)
+      }
+      if (g.if !== undefined) {
+        if (!g.if || typeof g.if !== 'object') errors.push(`${label} 的 if 须为对象`)
+        else {
+          if (g.if.write !== undefined && typeof g.if.write !== 'boolean') errors.push(`${label} 的 if.write 须为布尔`)
+          if (g.if.project !== undefined && !['minigram', 'web'].includes(g.if.project)) errors.push(`${label} 的 if.project 须为 minigram 或 web`)
+        }
+      }
+    })
+  }
+  return errors
+}
+
+export { routingErrors }
+
+// ---- 大脑三张表 ↔ routing.json（4.0.0）----
+// 大脑（入口技能 SKILL.md）里环节表、任务路由表、模块表的列固定，内容照 routing.json 抄；
+// 两边各写一份就会各自走样，这里逐格比。技能名与产出文档在单元格里用反引号包裹，多个用「、」分隔。
+// brainTableErrors(markdown, routing)：三张表都一致返回 []；每条错误以表名开头。
+const BRAIN_STAGE_HEADER = ['序号', '环节', '执行技能', '产出文档', '何时进入', '做什么']
+const BRAIN_TASK_HEADER = ['id', '任务', '技能', '说明']
+const BRAIN_MODULE_HEADER = ['技能', '什么时候加载']
+
+// Markdown 表格：表头行 + 分隔行 + 数据行（到空行或非 | 行为止）；单元格按 | 切开并去掉首尾空白
+function markdownTables(markdown) {
+  const lines = String(markdown).split(/\r?\n/)
+  const isRow = line => /^\s*\|/.test(line)
+  const cells = line => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim())
+  const tables = []
+  for (let i = 0; i < lines.length; i++) {
+    if (!isRow(lines[i]) || !isRow(lines[i + 1] ?? '')) continue
+    if (!cells(lines[i + 1]).every(c => /^:?-{3,}:?$/.test(c))) continue
+    const rows = []
+    let j = i + 2
+    while (j < lines.length && isRow(lines[j])) { rows.push(cells(lines[j])); j++ }
+    tables.push({ header: cells(lines[i]), rows })
+    i = j - 1
+  }
+  return tables
+}
+const backtickTokens = cell => [...cell.matchAll(/`([^`]+)`/g)].map(m => m[1])
+const headerText = header => `| ${header.join(' | ')} |`
+
+function brainTableErrors(markdown, routing) {
+  const errors = []
+  const r = routing && typeof routing === 'object' ? routing : {}
+  const tables = markdownTables(markdown)
+  const find = header => tables.filter(t => t.header.length === header.length && t.header.every((h, i) => h === header[i]))
+  const stages = Array.isArray(r.stages) ? r.stages : []
+  const tasks = Array.isArray(r.tasks) ? r.tasks : []
+  const modules = Array.isArray(r.modules) ? r.modules : []
+
+  const stageTables = find(BRAIN_STAGE_HEADER)
+  if (stageTables.length === 0) errors.push(`环节表 找不到表头「${headerText(BRAIN_STAGE_HEADER)}」`)
+  for (const table of stageTables) {
+    if (stageTables.length > 1) errors.push(`环节表 出现了 ${stageTables.length} 张`)
+    if (table.rows.length !== stages.length) errors.push(`环节表 有 ${table.rows.length} 行，routing.json 的 stages 有 ${stages.length} 个环节`)
+    const rowOrders = new Set()
+    table.rows.forEach((cells, i) => {
+      const order = Number(cells[0])
+      const stage = stages.find(s => s && s.order === order)
+      if (!stage) { errors.push(`环节表 第 ${i + 1} 行的序号「${cells[0]}」不在 routing.json 的 stages 里`); return }
+      if (rowOrders.has(order)) errors.push(`环节表 序号 ${order} 出现了不止一次`)
+      rowOrders.add(order)
+      const skill = backtickTokens(cells[2] ?? '')
+      if (skill.length !== 1 || skill[0] !== stage.skill) {
+        errors.push(`环节表 序号 ${order} 的执行技能为「${(cells[2] ?? '').trim() || '空'}」，routing.json 为「${stage.skill}」`)
+      }
+      const produces = backtickTokens(cells[3] ?? '')
+      const expected = Array.isArray(stage.produces) ? stage.produces : []
+      if (!sameSet(produces, expected)) errors.push(`环节表 序号 ${order} 的产出文档与 routing.json 不一致（差：${diffNames(produces, expected).join('、') || '重复项'}）`)
+    })
+    for (const s of stages) if (s && !rowOrders.has(s.order)) errors.push(`环节表 缺序号 ${s.order} 的行`)
+  }
+
+  const taskTables = find(BRAIN_TASK_HEADER)
+  if (taskTables.length === 0) errors.push(`任务路由表 找不到表头「${headerText(BRAIN_TASK_HEADER)}」`)
+  for (const table of taskTables) {
+    if (taskTables.length > 1) errors.push(`任务路由表 出现了 ${taskTables.length} 张`)
+    if (table.rows.length !== tasks.length) errors.push(`任务路由表 有 ${table.rows.length} 行，routing.json 的 tasks 有 ${tasks.length} 条`)
+    const rowIds = new Set()
+    table.rows.forEach((cells, i) => {
+      const id = (cells[0] ?? '').trim()
+      const task = tasks.find(t => t && t.id === id)
+      if (!task) { errors.push(`任务路由表 第 ${i + 1} 行的 id「${id}」不在 routing.json 的 tasks 里`); return }
+      if (rowIds.has(id)) errors.push(`任务路由表 id「${id}」出现了不止一次`)
+      rowIds.add(id)
+      const skills = backtickTokens(cells[2] ?? '')
+      const expected = Array.isArray(task.skills) ? task.skills : []
+      if (!sameSet(skills, expected)) errors.push(`任务路由表 ${id} 的技能与 routing.json 不一致（差：${diffNames(skills, expected).join('、') || '重复项'}）`)
+    })
+    for (const t of tasks) if (t && !rowIds.has(t.id)) errors.push(`任务路由表 缺 id「${t.id}」的行`)
+  }
+
+  const moduleTables = find(BRAIN_MODULE_HEADER)
+  if (moduleTables.length === 0) errors.push(`模块表 找不到表头「${headerText(BRAIN_MODULE_HEADER)}」`)
+  for (const table of moduleTables) {
+    if (moduleTables.length > 1) errors.push(`模块表 出现了 ${moduleTables.length} 张`)
+    const firstCol = table.rows.map(c => (c[0] ?? '').trim())
+    const bare = firstCol.filter(c => !/^`[^`]+`$/.test(c))
+    if (bare.length > 0) errors.push(`模块表 第一列须写成反引号包裹的技能名：${bare.join('、')}`)
+    const names = [...new Set(firstCol.flatMap(backtickTokens))]
+    const expected = [...new Set(modules.map(m => m && m.skill).filter(Boolean))]
+    if (!sameSet(names, expected)) errors.push(`模块表 的技能集合与 routing.json 的 modules 不一致（差：${diffNames(names, expected).join('、') || '重复项'}）`)
+  }
+  return errors
+}
+
+export { brainTableErrors }
+
+// ---- 技能写作约定（4.0.0）----
+// 阶段技能固定七个二级标题、模块技能固定三个（顺序不限，可另加标题）；description 折叠空白后不超过 300 字符，
+// 阶段技能以「环节 N·」开头（N = routing.json 的 order）。入口、手册与工具技能只查描述长度。
+// writingConventionErrors(skillTexts, routing)：skillTexts 是 { 技能目录名: SKILL.md 全文 }；无问题返回 []。
+const STAGE_HEADINGS = ['何时进入', '前置条件', '步骤', '产出文档', '完成判据', '用到的技能', '下一步']
+const MODULE_HEADINGS = ['适用范围', '代码审查清单', '相关规则']
+const DESCRIPTION_MAX = 300
+
+// frontmatter 的 description：折叠块（description: > 之后各个缩进行）与单行（description: …）两种写法都认；找不到返回 null
+function frontmatterDescription(skillText) {
+  const fm = typeof skillText === 'string' && skillText.match(/^---\r?\n([\s\S]*?)\r?\n---/)
+  if (!fm) return null
+  const lines = fm[1].split(/\r?\n/)
+  const i = lines.findIndex(l => /^description:/.test(l))
+  if (i < 0) return null
+  const first = lines[i].replace(/^description:/, '').trim()
+  if (!/^[>|][-+]?$/.test(first)) return first
+  const folded = []
+  for (let j = i + 1; j < lines.length && /^[ \t]+/.test(lines[j]); j++) folded.push(lines[j].trim())
+  return folded.join(' ')
+}
+
+function writingConventionErrors(skillTexts, routing) {
+  const errors = []
+  const r = routing && typeof routing === 'object' ? routing : {}
+  const texts = skillTexts && typeof skillTexts === 'object' ? skillTexts : {}
+  const flow = isStrArray(r.layers?.flow) ? r.layers.flow : []
+  const module = isStrArray(r.layers?.module) ? r.layers.module : []
+  const stages = Array.isArray(r.stages) ? r.stages : []
+  for (const name of new Set([...Object.keys(texts), ...flow, ...module])) {
+    const text = texts[name]
+    if (typeof text !== 'string') { errors.push(`${name}: 读不到 SKILL.md`); continue }
+    const raw = frontmatterDescription(text)
+    if (raw == null) errors.push(`${name}: frontmatter 里找不到 description`)
+    // 缺描述时标题照查：一次把问题报全，不让改的人改一处再跑一遍
+    const description = (raw ?? '').replace(/\s+/g, ' ').trim()
+    if (description.length > DESCRIPTION_MAX) errors.push(`${name}: description 折叠空白后 ${description.length} 字符，超过 ${DESCRIPTION_MAX} 字符上限`)
+    if (!flow.includes(name) && !module.includes(name)) continue
+    const headings = new Set(text.split(/\r?\n/).filter(l => /^## /.test(l)).map(l => l.replace(/^## /, '').trim()))
+    if (flow.includes(name)) {
+      const stage = stages.find(s => s && s.skill === name)
+      if (!stage) errors.push(`${name}: routing.json 的 stages 里没有这个环节`)
+      else if (raw != null && !description.startsWith(`环节 ${stage.order}·`)) errors.push(`${name}: description 须以「环节 ${stage.order}·」开头（与 routing.json 的 order 一致）`)
+      for (const h of STAGE_HEADINGS) if (!headings.has(h)) errors.push(`${name}: 缺固定标题「## ${h}」`)
+    }
+    if (module.includes(name)) {
+      for (const h of MODULE_HEADINGS) if (!headings.has(h)) errors.push(`${name}: 缺固定标题「## ${h}」`)
+    }
+  }
+  return errors
+}
+
+export { writingConventionErrors }
+
+// ---- 插件 README 的技能清单 ↔ routing.json 的 layers（4.0.0）----
+// README 按层分五节（### 入口 / ### 阶段 / ### 模块 / ### 手册 / ### 工具），每节一张表、第一列是反引号包裹的技能名；
+// 与 layers 对不上就是新增或改名技能时漏改了 README。pluginReadmeLayerErrors(readmeText, layers)：无问题返回 []。
+const README_LAYERS = [['入口', 'brain'], ['阶段', 'flow'], ['模块', 'module'], ['手册', 'guide'], ['工具', 'tool']]
+
+function pluginReadmeLayerErrors(readmeText, layers) {
+  const errors = []
+  const lines = String(readmeText ?? '').split(/\r?\n/)
+  for (const [label, key] of README_LAYERS) {
+    // 层标题允许带括号计数后缀（### 阶段（7 个））
+    const heading = new RegExp(`^### ${label}(?:[（(][^（）()\\n]*[）)])?[ \\t]*$`)
+    const start = lines.findIndex(l => heading.test(l))
+    if (start < 0) { errors.push(`插件 README.md: 找不到「### ${label}」层标题`); continue }
+    let end = lines.length
+    for (let i = start + 1; i < lines.length; i++) {
+      if (/^#{1,3} /.test(lines[i])) { end = i; break }
+    }
+    const firstCol = lines.slice(start + 1, end).filter(l => /^\s*\|/.test(l)).map(l => l.trim().replace(/^\|/, '').split('|')[0].trim())
+    const names = [...new Set(firstCol.filter(c => /^`[^`]+`$/.test(c)).map(c => c.slice(1, -1)))]
+    const expected = Array.isArray(layers?.[key]) ? layers[key] : []
+    if (!sameSet(names, expected)) errors.push(`插件 README.md: 「### ${label}」下的技能与 layers.${key} 不一致（差：${diffNames(names, expected).join('、') || '重复项'}）`)
+  }
+  return errors
+}
+
+export { pluginReadmeLayerErrors }

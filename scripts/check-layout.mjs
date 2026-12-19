@@ -14,12 +14,15 @@
 // 另断言过期说法：技能 / 子代理 / 仓库级文档、清单与钩子的 description、prompt 型钩子的提示词里不得再出现
 // 已纠正的旧口径（框架改了、插件没跟上的那几类，规则见 check-layout-rules.mjs 的 STALE_CLAIM_RULES）。
 // 另断言路由清单：带合规门钩子的本地插件须有可读取的合法 routing.json（合规门的规则与外部技能名单由它派生）。
+// 另断言技能体系结构（4.0.0）：routing.json 自身合法（分层、环节、任务、模块、合规门规则引用），大脑三张表与清单一致，
+// 技能写作约定（描述 ≤ 300 字符、阶段技能以「环节 N·」开头、阶段七个与模块三个固定标题），插件 README 分层与 layers 一致；
+// 同一扫描范围里另查规则的单一出处（五条内容只许出现在归属文件）与 23 个旧技能名（迁移对照表与更新日志的历史行除外）。
 // 用法：在仓库根运行 node scripts/check-layout.mjs；失败时退出码 1。
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { EXTERNAL_SKILLS } from '../plugins/thirdnet-fullstack/hooks/skill-gate.mjs';
-import { externalSourceError, skillCountErrors, duplicateJsonKeys, frontmatterNameError, frontmatterVersion, markdownDocLinks, readmeSkillVersionErrors, versionRefErrors, changelogVersionErrors, staleClaimErrors } from './check-layout-rules.mjs';
+import { externalSourceError, skillCountErrors, duplicateJsonKeys, frontmatterNameError, frontmatterVersion, markdownDocLinks, readmeSkillVersionErrors, versionRefErrors, changelogVersionErrors, staleClaimErrors, singleSourceErrors, routingErrors, brainTableErrors, writingConventionErrors, pluginReadmeLayerErrors } from './check-layout-rules.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const marketplace = JSON.parse(fs.readFileSync(path.join(repoRoot, '.claude-plugin/marketplace.json'), 'utf8'));
@@ -67,8 +70,25 @@ for (const p of localPlugins) {
   let text;
   try { text = fs.readFileSync(file, 'utf8'); }
   catch (e) { console.error(`FAIL routing: ${relPosix(file)} 读取失败 —— ${e.message}`); fail++; continue; }
-  try { JSON.parse(text); console.log(`OK   routing: ${relPosix(file)} 可读取且是合法 JSON`); }
-  catch (e) { console.error(`FAIL routing: ${relPosix(file)} 不是合法 JSON —— ${e.message}`); fail++; }
+  let routing;
+  try { routing = JSON.parse(text); console.log(`OK   routing: ${relPosix(file)} 可读取且是合法 JSON`); }
+  catch (e) { console.error(`FAIL routing: ${relPosix(file)} 不是合法 JSON —— ${e.message}`); fail++; continue; }
+  // 清单可读之后比四组结构（4.0.0）：清单自身、大脑三张表、技能写作约定、插件 README 分层；规则与测试在 scripts/
+  const readOrEmpty = f => fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
+  const skillsDir = path.join(dir, 'skills');
+  const skillNames = fs.existsSync(skillsDir)
+    ? fs.readdirSync(skillsDir, { withFileTypes: true }).filter(e => e.isDirectory() && fs.existsSync(path.join(skillsDir, e.name, 'SKILL.md'))).map(e => e.name)
+    : [];
+  const brain = Array.isArray(routing?.layers?.brain) ? routing.layers.brain[0] : 'thirdnet-fullstack';
+  const groups = [
+    ['routing', routingErrors(routing, skillNames)],
+    ['大脑一致', brainTableErrors(readOrEmpty(path.join(skillsDir, brain, 'SKILL.md')), routing)],
+    ['写作约定', writingConventionErrors(Object.fromEntries(skillNames.map(n => [n, readOrEmpty(path.join(skillsDir, n, 'SKILL.md'))])), routing)],
+    ['插件 README 分层', pluginReadmeLayerErrors(readOrEmpty(path.join(dir, 'README.md')), routing?.layers)],
+  ].filter(([, list]) => list.length > 0);
+  for (const [label, list] of groups) for (const e of list) console.error(`FAIL ${label}: ${e}`);
+  if (groups.length === 0) console.log(`OK   技能体系结构: routing.json 结构、大脑三张表、技能写作约定、插件 README 分层互相对得上（${skillNames.length} 个技能）`);
+  else fail++;
 }
 
 // ---- 版本号同步断言（thirdnet-fullstack：plugin.json / marketplace 条目 / 协调技能 frontmatter / README / 仓库根 CLAUDE.md）----
@@ -213,8 +233,13 @@ if (tf) {
     }
     if (typeof tf.description === 'string') sources['.claude-plugin/marketplace.json（thirdnet-fullstack 条目 description，按句）'] = bySentence(tf.description);
     if (typeof (marketplace.metadata || {}).description === 'string') sources['.claude-plugin/marketplace.json（metadata.description，按句）'] = bySentence(marketplace.metadata.description);
-    for (const e of staleClaimErrors(sources)) { console.error(`FAIL 过期说法: ${e}`); staleFail++; }
-    if (staleFail === 0) console.log(`OK   过期说法: ${Object.keys(sources).length} 份文档里没有已纠正的旧口径`);
+    const stale = staleClaimErrors(sources);
+    const single = singleSourceErrors(sources);
+    for (const e of stale) console.error(`FAIL 过期说法: ${e}`);
+    for (const e of single) console.error(`FAIL 单一出处: ${e}`);
+    if (stale.length === 0) console.log(`OK   过期说法: ${Object.keys(sources).length} 份文档里没有已纠正的旧口径`);
+    if (single.length === 0) console.log(`OK   单一出处: ${Object.keys(sources).length} 份文档里，五条规则只出现在归属的文件`);
+    staleFail += stale.length + single.length;
   } catch (e) {
     console.error(`FAIL 过期说法: 读取失败 ${e.message}`);
     staleFail++;

@@ -29,7 +29,7 @@ metadata:
 | 7 | 文档与交付 | `flow-deliver` | `交付套件文档`、`交付说明` | ⑥ 通过，或用户直接要交付文档 | 生成交付文档，写交付说明 |
 
 - 环节顺序与产出文档以 `routing.json` 的 `stages` 为准，本表与它逐行一致；以后调整顺序只改清单与本表，技能名不带序号。
-- 模板版本导致的行为差异（如 Admin 模板 0.0.72 起自动识别嵌套布局）只在 ① 写全，别处一行指向。
+- 模板版本导致的行为差异（如测试底座能识别哪些前端工程随 Admin 模板版本而变）只在 ① 写全，别处一行指向。
 - 任务没走完整流程时（轻量路径、单侧任务），收尾仍按 ⑦ 的交付说明要求给出结论。
 
 ## 任务路由
@@ -50,6 +50,22 @@ metadata:
 | deliver-docs | 生成 / 导出交付文档 | `flow-deliver`、`tool-md-to-word` | 要 Word 时用 md 转 Word 工具 |
 | framework-lookup | 查框架与模板提供了什么、模板结构 | `framework-guide` | 只讲「提供了什么、在哪」；编码规则在 `be-*` / `fe-*` |
 | tools | 模板升级 / 原型分支同步 / MCP 装配 / Token 分析 / 数字孪生 / md 转 Word | `tool-upgrade`、`tool-prototype`、`tool-mcp`、`tool-token-usage`、`tool-digital-twin`、`tool-md-to-word` | 六个工具技能互不依赖，按需加载 |
+
+模块技能什么时候加载（「改到什么 → 加载哪个模块」，与 `routing.json` 的 `modules` 一致；加载后按它的规则写）：
+
+| 技能 | 什么时候加载 |
+|------|-------------|
+| `be-api` | 写或改后端 Controller / Service / DTO / 端点与 DI 注册 |
+| `be-data` | 写或改实体、DbContext、迁移、查询、批量与启动期数据对账 |
+| `be-auth` | 写或改认证、登录、Token、权限标注、角色菜单与加密 |
+| `be-cache` | 写或改缓存域、缓存键与分布式锁 |
+| `be-job` | 写或改后台任务与非关键写入批量落库 |
+| `be-dict` | 新增或修改枚举字典 / 自定义字典 |
+| `fe-api` | 写或改前端契约层（类型 / IXxxApi / Real / Mock / 工厂） |
+| `fe-admin` | 写或改管理后台（frontend/web）页面、组件与模板规则 |
+| `fe-miniapp` | 写或改小程序（frontend/minigram）页面、组件与样式 |
+| `fe-dict` | 涉及下拉选项、*_label、字典业务判断 |
+| `fe-style` | 编写 Web 端样式或用 Apple 风格视觉规范 |
 
 本技能与 `flow-frontend`、`flow-backend` 互为入口：单侧任务直接用对应阶段技能，跨端协调用本技能协调。
 
