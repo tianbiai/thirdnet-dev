@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "external": [
+    "vue-best-practices", "vue-pinia-best-practices", "vue-router-best-practices",
+    "vue-jsx-best-practices", "create-adaptable-composable", "frontend-design"
+  ],
+  "gate": {
+    "backend": [
+      { "skill": "net-microservice-generator", "regex": ["program\\.cs$"], "hint": "创建微服务项目必须" },
+      { "skill": "net-api-developer", "any": ["controller", "services/", "dtos/", "filters/", "hosting/"], "regex": ["startup\\.cs$"], "hint": "API/Controller/Service/DTO/DI 注册开发必须" },
+      { "skill": "net-efcore-developer", "any": ["models/", "configurations/", "dbcontext", "migrations", "sqlgroup", "groupquery", "wherequerytype", "bulkcopy", "migratehelper", "seeddata", "deptnameuniquenessguard", "configsync"], "hint": "数据库实体/迁移/批量操作必须" },
+      { "skill": "net-auth", "any": ["auth/", "crypto", "signer", "passwordhasher", "jwt", "permissionauthorize", "rolemenu", "appauthgate", "appuseractive", "usertypeguard", "menusync"], "hint": "认证授权必须" },
+      { "skill": "net-cache-use", "any": ["cache/"], "regex": ["cache\\.cs$"], "hint": "缓存功能必须" },
+      { "skill": "net-background-job", "regex": ["(jobs?|tasks?|workers?)/", "(job|task|worker)\\.cs$"], "hint": "后台任务必须" },
+      { "skill": "net-enum-dict", "any": ["enums/", "systemdict", "systemenumdict", "enummeta"], "hint": "枚举字典必须" }
+    ],
+    "frontend": [
+      { "skill": "vue-best-practices", "regex": ["\\.(vue|ts|tsx)$"], "hint": "所有 Vue/TS 开发必须" },
+      { "skill": "api-typescript-spec", "any": ["api/", "mock/"], "hint": "API/Mock 模块必须" },
+      { "skill": "vue-pinia-best-practices", "any": ["stores/"], "hint": "Store 开发必须" },
+      { "skill": "vue-router-best-practices", "any": ["router/"], "hint": "路由开发必须" },
+      { "if": { "write": true, "project": "minigram" }, "regex": ["(^|/)(views|pages|components)/"], "ext": ["vue"], "anyOf": ["uniapp-template-setup", "admin-template-setup", "frontend-design", "design-apple"], "hint": "新建小程序页面必须先加载：uniapp-template-setup（小程序页面开发指南，首选）/ frontend-design（设计方向参考）/ admin-template-setup、design-apple（Admin 模板规则，对小程序仅作参考）" },
+      { "if": { "write": true, "project": "web" }, "regex": ["(^|/)(views|pages|components)/"], "ext": ["vue"], "anyOf": ["admin-template-setup", "frontend-design", "design-apple"], "hint": "新建页面/组件必须先加载其一：admin-template-setup（Admin CRUD 页，首选）/ frontend-design（设计方向参考）/ design-apple（Apple 风格视觉规范）" },
+      { "if": { "project": "minigram" }, "skill": "uniapp-template-setup", "any": ["styles/"], "regex": ["\\.(scss|css)$"], "hint": "小程序模板的页面、样式与契约模块开发必须（--tn-* token、pages.json 注册、埋点）" },
+      { "if": { "project": "web" }, "skill": "design-apple", "any": ["styles/"], "regex": ["\\.(scss|css)$"], "hint": "编写样式（.scss/.css/styles/）时必须（Apple 风格视觉规范）" }
+    ]
+  }
+}

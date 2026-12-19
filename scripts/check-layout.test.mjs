@@ -137,6 +137,21 @@ test('hooks.json 不是合法 JSON → 打印 FAIL 行，不抛未捕获异常',
   assert.equal((r.err + r.out).includes('    at '), false)
 })
 
+test('routing.json 缺失或不是合法 JSON → FAIL routing 且退出码 1', (t) => {
+  // 清单读不到时合规门的外部技能名单会是空集合，「外部技能名单」断言会静默通过，所以这里单独拦
+  const dir = copyRepo(t)
+  fs.rmSync(path.join(dir, 'plugins/thirdnet-fullstack/routing.json'))
+  let r = run(dir)
+  assert.equal(r.status, 1)
+  assert.ok((r.out + r.err).includes('FAIL routing'), r.out + r.err)
+
+  const dir2 = copyRepo(t)
+  fs.writeFileSync(path.join(dir2, 'plugins/thirdnet-fullstack/routing.json'), '{ 不是 JSON')
+  r = run(dir2)
+  assert.equal(r.status, 1)
+  assert.ok((r.out + r.err).includes('FAIL routing'), r.out + r.err)
+})
+
 test('自有技能计数有一处漏改 → FAIL 且退出码 1；删掉一个技能目录而文档不改同样 FAIL', (t) => {
   const dir = copyRepo(t)
   const readme = path.join(dir, 'plugins/thirdnet-fullstack/README.md')

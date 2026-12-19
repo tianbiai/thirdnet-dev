@@ -6,6 +6,7 @@
 //   skill-gate.mjs --read  PreToolUse(Read)：工作区外的本插件自有技能 / 外部技能的 skills/<名>/SKILL.md 禁止 Read，block
 // stdin：hook 输入 JSON {tool_name, tool_input:{file_path,...}, cwd, transcript_path}
 // 约定：任何异常静默放行（fail-open），与 prompt 版误判放行等价；裸名与 thirdnet-fullstack: 前缀名视为同一技能。外部技能（`EXTERNAL_SKILLS`）的指引口径是「裸名或其所属插件的 `插件名:技能名` 前缀名」；实现上为兼容不同市场名，任意 `插件名:` 前缀都算已加载（别名兼容），唯独不认已失效的 `thirdnet-fullstack:` 旧名。
+// 「路径 → 必需技能」的规则与外部技能名单都来自插件根 routing.json（gate / external 段，与技能路由表、发版断言共用一份）；清单缺失或不是合法 JSON 时视为没有必需技能（fail-open）。
 // 阻断原因走双通道 + exit 2（见 block()）：stdout JSON 供 Claude Code 取 reason，stderr 供 ZCode 等 exit-2 路径。
 import fs from 'fs';
 import path from 'path';
@@ -175,13 +176,24 @@ function collectSkillCalls(transcriptPath) {
   return called;
 }
 
+// 路由清单（单一出处）：插件根 routing.json 的 gate 段是「路径 → 必需技能」的全部规则，external 段是外部技能名单。
+// 钩子不再是单文件自包含：按本文件位置（<插件根>/hooks/）读上一级的 routing.json。
+// 清单缺失 / 不是合法 JSON / 某端规则缺失 → 没有必需技能（fail-open）；清单本身由发版断言与单测把关。
+const ROUTING_FILE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'routing.json');
+function loadRouting(file = ROUTING_FILE) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
+}
+const ROUTING = loadRouting();
+// 清单里某一端的规则数组（缺失或类型不对时为空数组）
+const gateRules = side => {
+  const gate = ROUTING && ROUTING.gate;
+  return gate && Array.isArray(gate[side]) ? gate[side] : [];
+};
+
 // 外部技能：不在本插件内，由外部插件市场提供（条目见仓库根 .claude-plugin/marketplace.json）。
 // 调用名形如 `插件名:技能名`——单独安装为 `vue-best-practices:vue-best-practices`，
-// 装上游合集则为 `vue-skills-bundle:vue-best-practices`。
-const EXTERNAL_SKILLS = new Set([
-  'vue-best-practices', 'vue-pinia-best-practices', 'vue-router-best-practices',
-  'vue-jsx-best-practices', 'create-adaptable-composable', 'frontend-design',
-]);
+// 装上游合集则为 `vue-skills-bundle:vue-best-practices`。名单来自清单的 external 段。
+const EXTERNAL_SKILLS = new Set(Array.isArray(ROUTING && ROUTING.external) ? ROUTING.external : []);
 
 function has(called, name) {
   if (called.has(name)) return true;
@@ -245,22 +257,42 @@ function ownSkillNames() {
   } catch { return null; }
 }
 
-// ---- 路径 → 必需技能（与 backend-workflow / frontend-workflow 技能路由表对齐）----
-// 后端：Controller/Service/DTO/DI 注册（Startup.cs 第 9 步）→ net-api-developer；cache/job 匹配收紧为目录段或文件名后缀，避免子串误命中（如 *.Cache.csproj）
-// 补齐模板真实文件的落点（原先不命中任何关键字、可零技能写入）：Filters/ 与 Hosting/（过滤器、启动期校验等宿主层）→ net-api-developer；
-// App 认证过滤器（AppAuthGate / AppUserActive / ManagerUserTypeGuard）、菜单对账 MenuSync（RBAC 菜单）→ net-auth；
-// MigrateHelper / SeedData / ConfigSync / DeptNameUniquenessGuard（迁移与启动期数据对账）→ net-efcore-developer
-function requiredBackendSkills(p) {
+// ---- 路径 → 必需技能（规则来自 routing.json 的 gate 段；与技能路由表、发版断言共用一份）----
+// 每条规则：skill（必需的单个技能）或 anyOf（组内任一已加载即满足），hint 是缺失时的提示。
+// 关键字的选择依据：cache / job 匹配收紧为目录段或文件名后缀，避免子串误命中（如 *.Cache.csproj）；
+// Filters/ 与 Hosting/（过滤器、启动期校验等宿主层）归 API 技能；App 认证过滤器与菜单对账 MenuSync 归认证技能；
+// MigrateHelper / SeedData / ConfigSync / DeptNameUniquenessGuard（迁移与启动期数据对账）归数据技能。
+function ruleApplies(rule, s, isWrite) {
+  const cond = rule.if || {};
+  // 只看写了的条件：没写 write 的规则对 Write 与 Edit 都生效；没写 project 的规则不分工程
+  if ('write' in cond && cond.write !== isWrite) return false;
+  if ('project' in cond && cond.project !== (isMinigramProject(s) ? 'minigram' : 'web')) return false;
+  return true;
+}
+function ruleHits(rule, s) {
+  // any 任一子串命中 或 regex 任一条命中（两者都有时是 OR）；写了 ext 还须路径以该后缀结尾（AND）
+  const anyHit = Array.isArray(rule.any) && rule.any.some(k => s.includes(k));
+  const regexHit = Array.isArray(rule.regex) && rule.regex.some(r => new RegExp(r).test(s));
+  const extOk = !Array.isArray(rule.ext) || rule.ext.length === 0 || rule.ext.some(e => s.endsWith('.' + e));
+  return (anyHit || regexHit) && extOk;
+}
+// 返回元素为字符串（必需技能）或 { anyOf: [...], hint }（组内任一已加载即满足）；按清单顺序，同一项去重
+function skillsFor(side, p, isWrite) {
   const s = norm(p).toLowerCase();
-  const out = new Set();
-  if (/program\.cs$/.test(s)) out.add('net-microservice-generator');
-  if (s.includes('controller') || ['services/', 'dtos/', 'filters/', 'hosting/'].some(k => s.includes(k)) || /startup\.cs$/.test(s)) out.add('net-api-developer');
-  if (['models/', 'configurations/', 'dbcontext', 'migrations', 'sqlgroup', 'groupquery', 'wherequerytype', 'bulkcopy', 'migratehelper', 'seeddata', 'deptnameuniquenessguard', 'configsync'].some(k => s.includes(k))) out.add('net-efcore-developer');
-  if (['auth/', 'crypto', 'signer', 'passwordhasher', 'jwt', 'permissionauthorize', 'rolemenu', 'appauthgate', 'appuseractive', 'usertypeguard', 'menusync'].some(k => s.includes(k))) out.add('net-auth');
-  if (s.includes('cache/') || /cache\.cs$/.test(s)) out.add('net-cache-use');
-  if (/(jobs?|tasks?|workers?)\//.test(s) || /(job|task|worker)\.cs$/.test(s)) out.add('net-background-job');
-  if (['enums/', 'systemdict', 'systemenumdict', 'enummeta'].some(k => s.includes(k))) out.add('net-enum-dict');
-  return [...out];
+  const out = [];
+  for (const rule of gateRules(side)) {
+    if (!rule || typeof rule !== 'object') continue;
+    if (!ruleApplies(rule, s, isWrite) || !ruleHits(rule, s)) continue;
+    const item = typeof rule.skill === 'string' && rule.skill ? rule.skill
+      : Array.isArray(rule.anyOf) && rule.anyOf.length ? { anyOf: rule.anyOf, hint: typeof rule.hint === 'string' ? rule.hint : '' }
+      : null;
+    if (item === null) continue;
+    if (!out.some(x => JSON.stringify(x) === JSON.stringify(item))) out.push(item);
+  }
+  return out;
+}
+function requiredBackendSkills(p) {
+  return skillsFor('backend', p, false);
 }
 
 // 小程序工程判定：路径含 minigram/ 段，或页面落在 src/pages/（web 用 src/views/）
@@ -268,48 +300,21 @@ function isMinigramProject(s) {
   return /(^|\/)minigram\//.test(s) || /(^|\/)src\/pages\//.test(s);
 }
 
-// 返回元素为字符串（必需技能）或 { anyOf: [...], hint }（组内任一已加载即满足）
-// 小程序工程（frontend/minigram/）：新建页面与样式都路由到 uniapp-template-setup（模板的 --tn-* token、pages.json 注册等约束）
+// 小程序工程（frontend/minigram/）：新建页面与样式都路由到小程序模板技能（模板的 --tn-* token、pages.json 注册等约束）
 function requiredFrontendSkills(p, isWrite) {
-  const s = norm(p).toLowerCase();
-  const minigram = isMinigramProject(s);
-  const out = [];
-  if (/\.(vue|ts|tsx)$/.test(s)) out.push('vue-best-practices');
-  if (s.includes('api/') || s.includes('mock/')) out.push('api-typescript-spec');
-  if (s.includes('stores/')) out.push('vue-pinia-best-practices');
-  if (s.includes('router/')) out.push('vue-router-best-practices');
-  if (isWrite && /(^|\/)(views|pages|components)\//.test(s) && s.endsWith('.vue')) {
-    out.push(minigram
-      ? {
-        anyOf: ['uniapp-template-setup', 'admin-template-setup', 'frontend-design', 'design-apple'],
-        hint: '新建小程序页面必须先加载：uniapp-template-setup（小程序页面开发指南，首选）/ frontend-design（设计方向参考）/ admin-template-setup、design-apple（Admin 模板规则，对小程序仅作参考）',
-      }
-      : {
-        anyOf: ['admin-template-setup', 'frontend-design', 'design-apple'],
-        hint: '新建页面/组件必须先加载其一：admin-template-setup（Admin CRUD 页，首选）/ frontend-design（设计方向参考）/ design-apple（Apple 风格视觉规范）',
-      });
-  }
-  if (s.includes('styles/') || /\.(scss|css)$/.test(s)) out.push(minigram ? 'uniapp-template-setup' : 'design-apple');
-  return out;
+  return skillsFor('frontend', p, isWrite);
 }
 
-const BACKEND_HINT = {
-  'net-microservice-generator': '创建微服务项目必须',
-  'net-api-developer': 'API/Controller/Service/DTO/DI 注册开发必须',
-  'net-efcore-developer': '数据库实体/迁移/批量操作必须',
-  'net-auth': '认证授权必须',
-  'net-cache-use': '缓存功能必须',
-  'net-background-job': '后台任务必须',
-  'net-enum-dict': '枚举字典必须',
-};
-const FRONTEND_HINT = {
-  'vue-best-practices': '所有 Vue/TS 开发必须',
-  'api-typescript-spec': 'API/Mock 模块必须',
-  'vue-pinia-best-practices': 'Store 开发必须',
-  'vue-router-best-practices': '路由开发必须',
-  'design-apple': '编写样式（.scss/.css/styles/）时必须（Apple 风格视觉规范）',
-  'uniapp-template-setup': '小程序模板的页面、样式与契约模块开发必须（--tn-* token、pages.json 注册、埋点）',
-};
+// 字符串技能的提示文案：清单里第一条带非空 hint 的规则（同一技能出现在多条规则时取先出现的）
+const SKILL_HINT = (() => {
+  const idx = {};
+  for (const side of ['backend', 'frontend']) {
+    for (const rule of gateRules(side)) {
+      if (rule && typeof rule.skill === 'string' && !(rule.skill in idx) && typeof rule.hint === 'string' && rule.hint) idx[rule.skill] = rule.hint;
+    }
+  }
+  return idx;
+})();
 
 // ---- 五件套配套检查：被编辑的契约层文件对应的「必须存在」的工程相对路径（按模板真实布局）----
 // web（frontend/web/）：契约 api/interfaces/{m}.ts、Real+工厂 api/modules/manager/{m}.ts、Mock 实现 mock/api/manager/{m}.ts、Mock 数据 mock/data/manager/{m}.ts
@@ -413,7 +418,7 @@ function main() {
     if (!called) return; // transcript 缺失/不可读：无法核验，fail-open 放行
     const missing = req.filter(s => (typeof s === 'string' ? !has(called, s) : !s.anyOf.some(a => has(called, a))));
     if (!missing.length) return;
-    const hints = missing.map(s => (typeof s === 'string' ? (isCs ? BACKEND_HINT : FRONTEND_HINT)[s] || '' : s.hint)).filter(Boolean);
+    const hints = missing.map(s => (typeof s === 'string' ? SKILL_HINT[s] || '' : s.hint)).filter(Boolean);
     const names = missing.map(s => (typeof s === 'string' ? s : s.anyOf.join(' 或 ')));
     // 缺失项（字符串项在名单内，或 anyOf 组含名单内成员）里有外部技能时，追加插件市场安装命令提示
     const externalMissing = missing.some(s => (typeof s === 'string' ? EXTERNAL_SKILLS.has(s) : s.anyOf.some(a => EXTERNAL_SKILLS.has(a))));
@@ -521,4 +526,5 @@ export {
   skillEntryName,
   readBlockReason,
   ownSkillNames,
+  loadRouting,
 };

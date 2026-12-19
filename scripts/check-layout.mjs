@@ -13,6 +13,7 @@
 // 技能正文与 references/ 里指向 .md 的相对链接目标存在、仓库根 README 的技能版本行与技能版本一致。
 // 另断言过期说法：技能 / 子代理 / 仓库级文档、清单与钩子的 description、prompt 型钩子的提示词里不得再出现
 // 已纠正的旧口径（框架改了、插件没跟上的那几类，规则见 check-layout-rules.mjs 的 STALE_CLAIM_RULES）。
+// 另断言路由清单：带合规门钩子的本地插件须有可读取的合法 routing.json（合规门的规则与外部技能名单由它派生）。
 // 用法：在仓库根运行 node scripts/check-layout.mjs；失败时退出码 1。
 import fs from 'fs';
 import path from 'path';
@@ -55,6 +56,19 @@ for (const p of localPlugins) {
   } else {
     console.log(`OK   ${name}: 无钩子（hooks/hooks.json 不存在，跳过钩子断言）`);
   }
+}
+// ---- 路由清单断言：带合规门钩子（hooks/skill-gate.mjs）的本地插件须有可读取的合法 routing.json ----
+// 合规门的「路径 → 必需技能」规则与外部技能名单由它派生；读不到时 EXTERNAL_SKILLS 是空集合，
+// 下面的「外部技能名单」断言会静默通过，所以这里单独拦住
+for (const p of localPlugins) {
+  const dir = path.resolve(repoRoot, p.source);
+  if (!fs.existsSync(path.join(dir, 'hooks/skill-gate.mjs'))) continue;
+  const file = path.join(dir, 'routing.json');
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); }
+  catch (e) { console.error(`FAIL routing: ${relPosix(file)} 读取失败 —— ${e.message}`); fail++; continue; }
+  try { JSON.parse(text); console.log(`OK   routing: ${relPosix(file)} 可读取且是合法 JSON`); }
+  catch (e) { console.error(`FAIL routing: ${relPosix(file)} 不是合法 JSON —— ${e.message}`); fail++; }
 }
 
 // ---- 版本号同步断言（thirdnet-fullstack：plugin.json / marketplace 条目 / 协调技能 frontmatter / README / 仓库根 CLAUDE.md）----

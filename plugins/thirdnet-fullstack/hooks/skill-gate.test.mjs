@@ -23,6 +23,7 @@ import {
   readBlockReason,
   ownSkillNames,
   EXTERNAL_SKILLS,
+  loadRouting,
 } from './skill-gate.mjs'
 
 const HOOK = fileURLToPath(new URL('./skill-gate.mjs', import.meta.url))
@@ -320,10 +321,11 @@ test('--pre 端到端：小程序新建页面未加载技能时阻断并点名 u
 
 test('入口守卫：经目录链接（junction / symlink）调用时同样执行——合规门不得静默失效', (t) => {
   const dir = slash(tempDir(t, 'gate-link-'))
-  // 钩子自包含（只依赖 node 内置模块），可整体拷到临时目录经链接目录调用
+  // 钩子只依赖 node 内置模块与插件根的 routing.json：两者一并拷到临时插件目录，再经链接目录调用
   const realHooks = path.join(dir, 'real', 'hooks')
   fs.mkdirSync(realHooks, { recursive: true })
   fs.copyFileSync(HOOK, path.join(realHooks, path.basename(HOOK)))
+  fs.copyFileSync(path.join(path.dirname(HOOK), '..', 'routing.json'), path.join(dir, 'real', 'routing.json'))
   // 经链接目录调用时：process.argv[1] 是链接路径，import.meta.url 是真实路径——不能靠字面比较判定是否直接执行
   fs.symlinkSync(path.join(dir, 'real'), path.join(dir, 'link'), process.platform === 'win32' ? 'junction' : 'dir')
   const transcript = path.join(dir, 'transcript.jsonl')
@@ -343,6 +345,69 @@ test('入口守卫：经目录链接（junction / symlink）调用时同样执�
 // ---- 五件套配套检查（按模板真实布局：web 在 manager/ 子目录，小程序用 {entity}Api.ts）----
 
 const slash = p => p.split(path.sep).join('/')
+
+// ---- 路由清单 routing.json：合规门的路径规则与外部技能名单由它派生（单一出处）----
+
+test('routing.json：可读取、外部技能名单由清单派生', () => {
+  const r = loadRouting()
+  assert.ok(r && r.version === 1)
+  assert.equal(r.gate.backend.length, 7)
+  assert.equal(r.gate.frontend.length, 8)
+  assert.deepEqual([...EXTERNAL_SKILLS].sort(), [
+    'create-adaptable-composable', 'frontend-design', 'vue-best-practices',
+    'vue-jsx-best-practices', 'vue-pinia-best-practices', 'vue-router-best-practices',
+  ])
+})
+
+test('routing.json：清单缺失时合规门 fail-open（无必需技能）', (t) => {
+  const dir = slash(tempDir(t, 'gate-no-routing-'))
+  // 只拷脚本、不带 ../routing.json：钩子不再是单文件自包含，读不到清单时必须按「无必需技能」放行
+  const realHooks = path.join(dir, 'real', 'hooks')
+  fs.mkdirSync(realHooks, { recursive: true })
+  fs.copyFileSync(HOOK, path.join(realHooks, 'skill-gate.mjs'))
+  const transcript = path.join(dir, 'transcript.jsonl')
+  t.after(() => fs.rmSync(cacheFile(transcript), { force: true }))
+  fs.writeFileSync(transcript, JSON.stringify({ type: 'user', message: { role: 'user', content: '写个页面' } }) + '\n')
+  const r = spawnSync(process.execPath, [path.join(realHooks, 'skill-gate.mjs'), '--pre'], {
+    input: JSON.stringify({ tool_name: 'Edit', cwd: dir, tool_input: { file_path: 'x/frontend/web/src/stores/a.ts' }, transcript_path: transcript }),
+    encoding: 'utf8',
+  })
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+})
+
+test('routing 规则：路径、write 与工程条件与现行一致', () => {
+  const hasSkill = (list, name) => list.some(r => typeof r === 'string' ? r === name : r.anyOf.includes(name))
+  assert.ok(requiredBackendSkills('Admin/X.APIService/Program.cs').includes('net-microservice-generator'))
+  assert.ok(requiredBackendSkills('Admin/X.APIService/Controllers/Manager/NoticeManagerController.cs').includes('net-api-developer'))
+  assert.ok(requiredBackendSkills('Admin/X.Database/Models/NoticeModel.cs').includes('net-efcore-developer'))
+  assert.ok(requiredBackendSkills('Tools/X.Cache/Domain/NoticeCache.cs').includes('net-cache-use'))
+  assert.ok(requiredFrontendSkills('frontend/web/src/views/notice/index.vue', true).some(r => typeof r === 'object' && r.anyOf.includes('admin-template-setup')))
+  assert.equal(requiredFrontendSkills('frontend/web/src/views/notice/index.vue', false).some(r => typeof r === 'object'), false)
+  assert.ok(requiredFrontendSkills('frontend/minigram/src/pages/order/index.vue', true).some(r => typeof r === 'object' && r.anyOf.includes('uniapp-template-setup')))
+  assert.ok(requiredFrontendSkills('frontend/web/src/styles/a.scss', false).includes('design-apple'))
+  assert.ok(requiredFrontendSkills('frontend/minigram/src/styles/a.scss', false).includes('uniapp-template-setup'))
+  assert.ok(hasSkill(requiredFrontendSkills('frontend/web/src/api/modules/manager/notice.ts', false), 'api-typescript-spec'))
+  // 只带 project 条件的规则对 Write 同样生效（不能因为没有 write 条件就按 isWrite 过滤掉）
+  assert.ok(requiredFrontendSkills('frontend/minigram/src/styles/a.scss', true).includes('uniapp-template-setup'))
+  assert.deepEqual(requiredFrontendSkills('frontend/web/src/styles/a.scss', true), ['design-apple'])
+})
+
+test('routing 规则：字符串技能的提示文案来自清单的 hint，阻断原因里照常带出（行为不变）', (t) => {
+  const dir = slash(tempDir(t, 'gate-hint-routing-'))
+  const transcript = path.join(dir, 'transcript.jsonl')
+  t.after(() => fs.rmSync(cacheFile(transcript), { force: true }))
+  const cases = [
+    ['backend/src/Admin/X.Admin.APIService/Data/MenuSync.cs', '认证授权必须'],
+    ['x/frontend/web/src/stores/a.ts', 'Store 开发必须'],
+    ['x/frontend/web/src/views/a/index.vue', '新建页面/组件必须先加载其一'],
+  ]
+  for (const [file, hint] of cases) {
+    fs.writeFileSync(transcript, userLine('改文件'))
+    const blocked = runPre(dir, file, transcript, 'Write')
+    assert.equal(blocked.status, 2, file + ' 应阻断')
+    assert.ok(blocked.reason.includes(hint), file + ' 的阻断原因应带提示「' + hint + '」：' + blocked.reason)
+  }
+})
 
 test('配套检查：web 的 manager/ 布局', () => {
   const r = companionPaths('D:/p/frontend/web/src/api/modules/manager/notice.ts')
