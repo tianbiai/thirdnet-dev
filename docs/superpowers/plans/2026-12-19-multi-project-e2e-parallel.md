@@ -20,18 +20,23 @@
 - 编排器零依赖、Node 22+、跨 Windows/macOS/Linux；Docker Compose 插件与独立版 `docker-compose` 都要兼容。
 - 共享基础设施只由编排器起停，项目 `cleanup` 不停它；只有 `infra down [--purge]` 停止。
 - 状态目录默认 `~/.thirdnet-e2e/`，可用 `E2E_ORCHESTRATOR_STATE_DIR` 覆盖；槽位文件 `slots/slot-<n>.json`，租约文件 `runs/*.json`。
-- 并发 worker：其他存活轮次数 `k` 时，默认 `max(1, floor(4 / (k + 1)))`；显式 `--workers` 优先。
+- 并发 worker：其他存活轮次数 `k` 时，默认 `max(1, floor(4 / (k + 1)))`；显式 `--workers` 优先；所有 TS 轮次（含老底座）写租约，租约存活判据为 pid 存活 + 启动时间匹配 + 年龄 < 12 小时。
+- 槽位回收与硬化：`suiteDir` 已不存在且无存活租约的槽位占用自动回收；`<slug>` 首字符必须 `[a-z0-9]`（中文/符号/下划线开头目录名回退/清洗后仍满足库名规则）；本项目有活轮次或 `processes.json` 存活服务时不换槽（`start` 与 `deploy` 同一判定）。
+- 共享基础设施 `unknown` 状态立即报中文错误（不尝试 `up`）；并发首次 `up` 撞名时复查状态为 `running` 即视为复用成功；`infra down` 有存活租约时在输出里警告。
+- 残留检查在槽位模式下覆盖全部槽位应用端口（微信接口桩、Service、微信自动化等）；微信运行时检测到其他项目在跑时给单实例提示。
 - 不改被测项目源码/配置/依赖（只写 `e2e/.e2e-runtime/` 下的忽略文件）；不碰开发库/开发 compose；Python 通道不变；同一套件目录仍只跑一轮；微信开发者工具同机同一时刻只支持一个项目。
 - 插件仓版本：`thirdnet-fullstack` 3.7.8 → 3.8.0，`e2e-testing` 技能 1.4.0 → 1.5.0，marketplace 顶层 `metadata.version` 0.108.0 → 0.109.0；模板仓 `ThirdNetAdminTemplateVersion` 0.0.77 → 0.0.78。
 - 两仓各自提交，提交信息用中文；完成后跑插件 `check-layout.mjs`、插件单测、底座单测。
 
 ## Review Focus
 
-1. **Redis 前缀互删**：`admin.e2e.<slug>.01` 的 `SCAN MATCH <prefix>*` 不能匹配到 `.10` 的键——Task 4 的 Redis 测试钉住。
+1. **Redis 前缀互删**：`admin.e2e.<slug>.01` 的 `SCAN MATCH <prefix>*` 不能匹配到 `.10` 的键（键形态固定为 `<prefix>:...`；不存在 `.01x` 这类合法槽位）——Task 4 的 Redis 测试钉住。
 2. **用户覆盖端口冲突**：`e2e.local.env`/进程环境显式指定的 `E2E_*_PORT` 被占时必须报错，不能换槽死循环或报告与实际绑定不一致的端口——Task 7 的 `ensureIdentity` 测试钉住。
-3. **已有活轮次时不能换槽**：本项目正在跑（端口被自己的服务占用）且 `allowMove=false` 时必须返回原身份交给残留检查拒绝，不能偷改 `e2e.isolated.env`——Task 7 测试钉住。
-4. **并发首次分配竞态**：两个项目同时首次启动、端口探测都空闲时，独占 `wx` 占用文件必须让其中一个落到下一个槽位——Task 7 的 `Promise.all` 测试钉住。
-5. **老底座/手工外部模式/基础设施未运行**：老底座不能写隔离文件或启用共享模式；手工外部模式不写数据层键也不拉起共享基础设施；共享基础设施 stopped 时应被 `ensureSharedInfra` 拉起而不是误判 running——Task 8、Task 9、Task 10 的测试钉住。
+3. **已有活轮次/存活服务时不能换槽**：本项目正在跑（残留租约或 `processes.json` 里还有存活进程）时 `prepareIsolation` 算 `ownActive=true`，即使端口被占也不换槽、不改 `e2e.isolated.env`——Task 7、Task 10（`startRun` 与 `deployProject` 各一条）测试钉住。
+4. **并发首次分配竞态**：两个项目同时首次启动、端口探测都空闲时，独占 `wx` 占用文件必须让其中一个落到下一个槽位；两个项目同时首次 `ensureSharedInfra` 时 `up` 撞名需复查状态视为已拉起——Task 7、Task 8 测试钉住。
+5. **老底座/手工外部模式/基础设施未运行**：老底座不能写隔离文件或启用共享模式，但仍写并发租约；手工外部模式不写数据层键也不拉起共享基础设施；共享基础设施 `unknown` 立即报中文错误、stopped 应被拉起、running 未就绪只等待——Task 8、Task 9、Task 10 测试钉住。
+6. **库名合法与槽位回收**：中文/空/下划线开头目录名生成的库名仍满足底座规则；已删除项目的槽位占用被回收——Task 6、Task 7 测试钉住。
+7. **租约存活与并发预算**：假 pid/超龄租约不得长期压住其他项目的默认 worker；升级项目与老底座轮次互相可见——Task 7、Task 10 测试钉住。
 
 ---
 
@@ -255,14 +260,16 @@ test('external 模式前缀边界：.01 前缀不会删到 .10 项目的键', { 
       intervalMs: cfg.timeouts.pollMs,
       label: '清 Redis 用例：Redis 容器可连',
     })
+    // 只放合法形态的键：两位槽位号后紧跟 `:`。.01 的前缀模式是 `admin.e2e.foo.01*`，
+    // 它不匹配 .10 / .02 —— 这正是槽位号零填充 + 固定宽度的意义（不存在 .01x 这类合法槽位键）
     await redis.mset({
       'admin.e2e.foo.01:user:1': '1',
+      'admin.e2e.foo.02:user:1': '1',
       'admin.e2e.foo.10:user:1': '1',
-      'admin.e2e.foo.01x:user:1': '1',
     })
     const deleted = await flushRedis({ ...cfg, mode: 'external', redis: { ...cfg.redis, keyPrefix: 'admin.e2e.foo.01' } })
     assert.equal(deleted, 1)
-    assert.deepEqual(await allKeys(redis), ['admin.e2e.foo.01x:user:1', 'admin.e2e.foo.10:user:1'])
+    assert.deepEqual(await allKeys(redis), ['admin.e2e.foo.02:user:1', 'admin.e2e.foo.10:user:1'])
   } finally {
     redis.disconnect()
     await composeDown(cfg)
@@ -314,7 +321,8 @@ git commit -m "test(e2e): 固定 Redis 外部模式前缀清理的边界行为"
 - 「凭据配置」节：说明 `e2e.isolated.env` 由编排器生成（应用端口 + 共享基础设施连接，优先级 `isolated < local.env < 进程环境`），以及 `e2e.local.env` 里已有 HOST 时的手工外部模式优先；
 - 测试库名相关段落（含「库名不是 thirdnet_e2e 直接拒绝」）改为「`thirdnet_e2e` 或受控后缀 `thirdnet_e2e_<后缀>`」；
 - 新增「多项目并行（由 e2e-testing 编排器管理）」小节：共享 PG/Redis 容器 `thirdnet-e2e-shared` 端口 55450/56395、每项目槽位环境端口、独立测试库与 Redis 前缀、手工 `npm run env:up` 前需共享基础设施已运行，以及旧底座默认端口 5100/3100/5273 + 55432/56379 与槽位 0 保留的兼容性；
-- 更新 `E2E_SERVICE_PORT` / `E2E_WECHAT_STUB_PORT` / `E2E_MP_AUTOPORT` 等已有键说明如有遗漏。
+- 更新 `E2E_SERVICE_PORT` / `E2E_WECHAT_STUB_PORT` / `E2E_MP_AUTOPORT` 等已有键说明如有遗漏；
+- 「回到 docker 模式」相关说明（README 与 `e2e.local.env` 注释）补一句：若项目里有编排器生成的 `e2e.isolated.env`，必须一并删除才会回到 docker 模式（优先级上它仍在生效）。
 
 - [ ] **Step 3: 校验 JSON 与测试**
 
@@ -384,7 +392,8 @@ test('projectSlug / buildIdentity：同名目录不撞、库名合法、Redis �
   const a = buildIdentity({ slot: 1, suiteDir: 'D:/tmp/a/Smoke.Admin/e2e' })
   const b = buildIdentity({ slot: 1, suiteDir: 'D:/tmp/b/Smoke.Admin/e2e' })
   assert.notEqual(a.dbName, b.dbName)
-  assert.match(a.dbName, /^thirdnet_e2e_[a-z0-9_]+_01$/)
+  assert.match(a.dbName, /^thirdnet_e2e_[a-z0-9][a-z0-9_]*_01$/)
+  assert.match(a.dbName, /^thirdnet_e2e_[a-z0-9][a-z0-9_]{0,40}$/)
   assert.ok(a.dbName.length <= 63)
   assert.equal(a.redisPrefix, `admin.e2e.${projectSlug('D:/tmp/a/Smoke.Admin/e2e')}.01`)
   const ten = buildIdentity({ slot: 10, suiteDir: 'D:/tmp/a/Smoke.Admin/e2e' })
@@ -393,6 +402,17 @@ test('projectSlug / buildIdentity：同名目录不撞、库名合法、Redis �
   assert.equal('admin.e2e.slug.01:key'.startsWith(ten.redisPrefix), false)
   assert.equal(isTestDatabaseName(a.dbName), true)
   assert.equal(isTestDatabaseName('thirdnet_e2e_x;DROP'), false)
+})
+
+test('projectSlug：中文/符号/下划线开头的目录名也生成底座认可的库名', () => {
+  for (const dir of ['D:/tmp/项目A/e2e', 'D:/tmp/---/e2e', 'D:/tmp/_tmp/e2e', 'D:/tmp/___/e2e']) {
+    const slug = projectSlug(dir)
+    assert.match(slug, /^[a-z0-9][a-z0-9_]*$/, `${dir} → ${slug}`)
+    const id = buildIdentity({ slot: 1, suiteDir: dir })
+    assert.equal(isTestDatabaseName(id.dbName), true, `${dir} → ${id.dbName}`)
+    assert.ok(id.dbName.length <= 63)
+  }
+  assert.notEqual(projectSlug('D:/tmp/项目A/e2e'), projectSlug('D:/tmp/项目B/e2e'))
 })
 
 test('isolatedEnvValues / renderIsolatedEnv：完整键集；manualExternal 只写应用端口', () => {
@@ -438,7 +458,7 @@ Expected: FAIL（模块不存在）。
 
 - [ ] **Step 3: 实现模块**
 
-按 Interfaces 实现。要点：`effectiveAppPorts` 用 `ISOLATION.appPorts` + 校验 `1..65535` 的整数覆盖；`projectSlug` 取 `path.basename(path.dirname(canonicalPath(suiteDir)))` 清洗并截断 24 字符 + `_` + `sha1(canonicalPath)` 前 6 位；`dbName = thirdnet_e2e_${slug}_${String(slot).padStart(2, '0')}`；`redisPrefix = admin.e2e.${slug}.${NN}`；`isolatedEnvValues` 的键与顺序按设计文档；`stateDir` 返回 `env.E2E_ORCHESTRATOR_STATE_DIR || path.join(os.homedir(), '.thirdnet-e2e')`；`mergeEffectiveEnv` 展开 `isolated` → `local` → `processEnv` 中 `E2E_` 开头且真值。
+按 Interfaces 实现。要点：`effectiveAppPorts` 用 `ISOLATION.appPorts` + 校验 `1..65535` 的整数覆盖；`canonicalPath` 优先 `fs.realpathSync.native(dir)`（Windows 下统一真实大小写），目录不存在时回退 `path.resolve(dir)`；`projectSlug` 取 `path.basename(path.dirname(canonicalPath(suiteDir)))` 转小写、非 `[a-z0-9]` 换 `_`、合并连续 `_`、去掉首尾 `_`，为空时用 `proj`，截断 24 字符后再去一次尾部 `_`，最后拼 `_${sha1(canonicalPath).slice(0, 6)}`——保证首字符 `[a-z0-9]` 且总长 ≤ 24+7；`dbName = thirdnet_e2e_${slug}_${String(slot).padStart(2, '0')}`；`redisPrefix = admin.e2e.${slug}.${NN}`；`isolatedEnvValues` 的键与顺序按设计文档；`stateDir` 返回 `env.E2E_ORCHESTRATOR_STATE_DIR || path.join(os.homedir(), '.thirdnet-e2e')`；`mergeEffectiveEnv` 展开 `isolated` → `local` → `processEnv` 中 `E2E_` 开头且真值。
 
 - [ ] **Step 4: 运行确认通过**
 
@@ -465,79 +485,111 @@ git commit -m "feat(e2e): 新增多项目 E2E 隔离的纯函数模块（槽位/
   - `listSlotClaims(dir = stateDir()): Array<claim>`（`claim` 含 `slot, projectKey, suiteDir, dbName, redisPrefix, formulaPorts, createdAt`）
   - `claimSlot(dir, identity): { ok: true, claim } | { ok: false, existing }`
   - `releaseSlotClaim(dir, slot, projectKey): boolean`
+  - `reclaimStaleSlotClaims(dir, { exists? } = {}): number[]`——回收 `suiteDir` 已不存在且无存活租约引用的占用，返回回收的槽位号
   - `defaultPortInUse(port: number): Promise<boolean>`
-  - `ensureIdentity({ suiteDir, overrides?, dir?, isPortBusy?, allowMove? }): Promise<{ identity, reused: boolean, moved: boolean, busy: boolean, claimFile }>`
+  - `ensureIdentity({ suiteDir, overrides?, dir?, isPortBusy?, allowMove?, exists? }): Promise<{ identity, reused: boolean, moved: boolean, busy: boolean, claimFile }>`
   - `leasesDir(dir = stateDir()): string`——`dir` 是状态根目录，返回 `<dir>/runs`
   - `writeRunLease(dir, lease): string`（`dir` 是状态根目录；`lease = { projectKey, pid, runId, workers, startedAt }`）
-  - `pruneRunLeases(dir, { isAlive? } = {}): Array<lease>`（`dir` 是状态根目录，内部读 `<dir>/runs`；删除死租约文件，返回存活租约）
+  - `pruneRunLeases(dir, { isAlive? } = {}): Array<lease>`（`dir` 是状态根目录，内部读 `<dir>/runs`；删除死租约文件，返回存活租约；默认存活判据 = 进程存在且租约年龄 < 12 小时）
   - `defaultWorkersForConcurrency(otherActive: number, base = 4): number`
 
 - [ ] **Step 1: 写失败测试**
 
-在 `e2e-isolation.test.mjs` 追加：
+在 `e2e-isolation.test.mjs` 追加（用真实临时目录作 suiteDir，避免被 `reclaimStaleSlotClaims` 当成已删除项目）：
 
 ```js
+/** 建一套临时项目目录：root/a/e2e、root/b/e2e 等 */
+function makeSuiteDirs(names) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'iso-suites-'))
+  const dirs = {}
+  for (const name of names) {
+    dirs[name] = path.join(root, name, 'e2e')
+    fs.mkdirSync(dirs[name], { recursive: true })
+  }
+  return { root, dirs }
+}
+
 test('ensureIdentity：首个项目拿槽位 1；不同项目拿不同槽位；同项目复用', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'iso-slots-'))
+  const { root, dirs } = makeSuiteDirs(['a', 'b'])
   try {
     const busy = async () => false
-    const a = await ensureIdentity({ suiteDir: 'D:/tmp/a/Smoke.Admin/e2e', dir, isPortBusy: busy })
-    const b = await ensureIdentity({ suiteDir: 'D:/tmp/b/Smoke.Admin/e2e', dir, isPortBusy: busy })
+    const a = await ensureIdentity({ suiteDir: dirs.a, dir, isPortBusy: busy })
+    const b = await ensureIdentity({ suiteDir: dirs.b, dir, isPortBusy: busy })
     assert.equal(a.identity.slot, 1); assert.equal(a.reused, false)
     assert.equal(b.identity.slot, 2)
-    const again = await ensureIdentity({ suiteDir: 'D:/tmp/a/Smoke.Admin/e2e', dir, isPortBusy: busy })
+    const again = await ensureIdentity({ suiteDir: dirs.a, dir, isPortBusy: busy })
     assert.equal(again.identity.slot, 1); assert.equal(again.reused, true); assert.equal(again.moved, false)
     assert.deepEqual(listSlotClaims(dir).map(c => c.slot).sort(), [1, 2])
-  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(root, { recursive: true, force: true }) }
 })
 
 test('ensureIdentity：原槽位端口被无关进程占用且 allowMove → 换槽并释放旧槽', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'iso-move-'))
+  const { root, dirs } = makeSuiteDirs(['a'])
   try {
-    const a = await ensureIdentity({ suiteDir: 'D:/tmp/a/e2e', dir, isPortBusy: async () => false })
+    const a = await ensureIdentity({ suiteDir: dirs.a, dir, isPortBusy: async () => false })
     const moved = await ensureIdentity({
-      suiteDir: 'D:/tmp/a/e2e', dir, allowMove: true,
+      suiteDir: dirs.a, dir, allowMove: true,
       isPortBusy: async port => port === a.identity.formulaPorts.backend,
     })
     assert.equal(moved.moved, true); assert.equal(moved.identity.slot, 2)
     assert.deepEqual(listSlotClaims(dir).map(c => c.projectKey), [moved.identity.projectKey])
-  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(root, { recursive: true, force: true }) }
 })
 
 test('ensureIdentity：覆盖端口被占直接报错（不换槽）；allowMove=false 时不改槽', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'iso-override-'))
+  const { root, dirs } = makeSuiteDirs(['a'])
   try {
     await assert.rejects(
-      ensureIdentity({ suiteDir: 'D:/tmp/a/e2e', dir, overrides: { E2E_BACKEND_PORT: '6999' }, isPortBusy: async p => p === 6999 }),
+      ensureIdentity({ suiteDir: dirs.a, dir, overrides: { E2E_BACKEND_PORT: '6999' }, isPortBusy: async p => p === 6999 }),
       err => err.message.includes('E2E_BACKEND_PORT') && err.message.includes('6999'),
     )
     assert.deepEqual(listSlotClaims(dir), [])
-    const a = await ensureIdentity({ suiteDir: 'D:/tmp/a/e2e', dir, isPortBusy: async () => false })
+    const a = await ensureIdentity({ suiteDir: dirs.a, dir, isPortBusy: async () => false })
     const held = await ensureIdentity({
-      suiteDir: 'D:/tmp/a/e2e', dir, allowMove: false,
+      suiteDir: dirs.a, dir, allowMove: false,
       isPortBusy: async port => port === a.identity.formulaPorts.backend,
     })
     assert.equal(held.identity.slot, 1); assert.equal(held.moved, false); assert.equal(held.busy, true)
-  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(root, { recursive: true, force: true }) }
 })
 
 test('ensureIdentity：并发首次分配不会撞到同一槽位', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'iso-race-'))
+  const { root, dirs } = makeSuiteDirs(['a', 'b'])
   try {
     const [a, b] = await Promise.all([
-      ensureIdentity({ suiteDir: 'D:/tmp/a/e2e', dir, isPortBusy: async () => false }),
-      ensureIdentity({ suiteDir: 'D:/tmp/b/e2e', dir, isPortBusy: async () => false }),
+      ensureIdentity({ suiteDir: dirs.a, dir, isPortBusy: async () => false }),
+      ensureIdentity({ suiteDir: dirs.b, dir, isPortBusy: async () => false }),
     ])
     assert.notEqual(a.identity.slot, b.identity.slot)
     assert.deepEqual(listSlotClaims(dir).map(c => c.slot).sort(), [a.identity.slot, b.identity.slot].sort())
-  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(root, { recursive: true, force: true }) }
 })
 
-test('租约与 worker 预算：死租约被清理，默认 4 / 2 / 1', () => {
+test('ensureIdentity：已删除项目的槽位占用会被回收，新项目复用该槽位', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'iso-reclaim-'))
+  const { root, dirs } = makeSuiteDirs(['gone', 'fresh'])
+  try {
+    const a = await ensureIdentity({ suiteDir: dirs.gone, dir, isPortBusy: async () => false })
+    assert.equal(a.identity.slot, 1)
+    fs.rmSync(path.join(root, 'gone'), { recursive: true, force: true })
+    assert.deepEqual(reclaimStaleSlotClaims(dir), [1])
+    const b = await ensureIdentity({ suiteDir: dirs.fresh, dir, isPortBusy: async () => false })
+    assert.equal(b.identity.slot, 1)
+    assert.deepEqual(listSlotClaims(dir).map(c => c.slot), [1])
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('租约与 worker 预算：死租约与超龄租约被清理，默认 4 / 2 / 1', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'iso-lease-'))
   try {
-    writeRunLease(dir, { projectKey: 'a', pid: process.pid, runId: 'r1', workers: 4, startedAt: new Date().toISOString() })
-    writeRunLease(dir, { projectKey: 'b', pid: 999_999_999, runId: 'r2', workers: 2, startedAt: new Date().toISOString() })
+    const now = new Date().toISOString()
+    writeRunLease(dir, { projectKey: 'a', pid: process.pid, runId: 'r1', workers: 4, startedAt: now })
+    writeRunLease(dir, { projectKey: 'b', pid: 999_999_999, runId: 'r2', workers: 2, startedAt: now })
+    writeRunLease(dir, { projectKey: 'c', pid: process.pid, runId: 'r3', workers: 2, startedAt: new Date(Date.now() - 13 * 3600_000).toISOString() })
     const alive = pruneRunLeases(dir)
     assert.equal(alive.length, 1); assert.equal(alive[0].projectKey, 'a')
     assert.equal(defaultWorkersForConcurrency(0), 4)
@@ -558,10 +610,11 @@ Expected: FAIL（新导出不存在）。
 - [ ] **Step 3: 实现**
 
 - 槽位判定基于 `effectiveAppPorts(slot, overrides)` 并通过 `portEntries` 知道哪些是显式覆盖（`overridden`）：被占的覆盖端口直接抛出错误（含 key 与端口号）；非覆盖端口被占则尝试下一个未被其他项目占用的槽位；`claimSlot` 用 `fs.openSync(file, 'wx')` 原子创建写 JSON，遇 `EEXIST` 返回 `{ ok:false, existing }`；
+- 分配前先调 `reclaimStaleSlotClaims(dir, { exists })`：对每个 claim，若 `!exists(claim.suiteDir)` 且 `dir/runs` 下没有存活租约引用该 `projectKey`，删除占用文件；`ensureIdentity` 的 `exists` 默认 `fs.existsSync`；
 - 存在旧槽位且需要换槽时，新槽位 `claimSlot` 成功后再 `releaseSlotClaim(dir, oldSlot, projectKey)`；`allowMove=false` 且旧槽位端口被占时返回 `busy:true` 的原身份，不换槽；
 - 无可用槽位时抛错（说明 `slots` 状态目录与端口占用，提示清理）；
 - `defaultPortInUse(port)` 用 `net.connect({ host:'127.0.0.1', port })` + 600ms 超时，与编排器既有 `portInUse` 同语义；
-- 租约文件命名 `sha1(projectKey).slice(0,8)-${pid}.json`；`pruneRunLeases` 默认 `isAlive(pid)` 用 `process.kill(pid, 0)` 判断。
+- 租约文件命名 `sha1(projectKey).slice(0,8)-${pid}.json`；`pruneRunLeases` 默认存活判据：`process.kill(pid, 0)` 不抛错（ESRCH 视为死）且 `Date.now() - Date.parse(lease.startedAt) < 12h`；调用方可注入 `isAlive(lease)` 用更精确的 pid 复用判断（编排器会传 `isRunAlive` 包装）。
 
 - [ ] **Step 4: 运行确认通过**
 
@@ -686,6 +739,36 @@ test('ensureSharedInfra：running 复用；absent 拉起并等 healthy；端口�
   )
 })
 
+test('ensureSharedInfra：未知状态立即报中文错误（不尝试 up）；并发首次 up 撞名时复查到 running 视为成功', async () => {
+  const unknownCalls = []
+  await assert.rejects(
+    ensureSharedInfra({
+      runCompose: async args => { unknownCalls.push(args[0]); return { ok: false, stdout: '', stderr: 'spawn docker ENOENT' } },
+      isPortBusy: async () => false,
+    }),
+    err => err.message.includes('共享测试基础设施状态未知') && err.message.includes('Docker'),
+  )
+  assert.deepEqual(unknownCalls, ['ps'])
+
+  let upCalls = 0
+  let psCalls = 0
+  const raceRun = async args => {
+    if (args[0] === 'up') {
+      upCalls += 1
+      return { ok: false, stdout: '', stderr: 'Conflict. The container name "/thirdnet-e2e-shared-postgres-1" is already in use' }
+    }
+    psCalls += 1
+    if (psCalls === 1) return { ok: true, stdout: '', stderr: '' }
+    return { ok: true, stdout: JSON.stringify([
+      { Service: 'postgres', State: 'running', Health: 'healthy' },
+      { Service: 'redis', State: 'running', Health: 'healthy' },
+    ]), stderr: '' }
+  }
+  const raced = await ensureSharedInfra({ runCompose: raceRun, isPortBusy: async () => false, sleep: async () => {} })
+  assert.deepEqual(raced, { reused: true, started: false, state: 'running' })
+  assert.equal(upCalls, 1)
+})
+
 test('stopSharedInfra：默认 down，purge 时 down -v', async () => {
   const calls = []
   const run = async args => { calls.push(args); return { ok: true, stdout: '', stderr: '' } }
@@ -703,7 +786,14 @@ Expected: FAIL（模块/资产不存在）。
 
 - [ ] **Step 4: 实现模块**
 
-`e2e-shared-infra.mjs` 按 Interfaces 实现；`sharedInfraStatus` 的 `ps` 结果里仅当 `postgres`/`redis` 中存在条目时判断：无条目 `absent`；两服务都 `running` 时 `state='running'`，`ready = 两者 health 为空或 'healthy'`；只要有条目但未都 running 则 `stopped`；`runCompose` 失败 `unknown`（detail 带 stderr）。`ensureSharedInfra`：`running && ready` 直接复用；`running && !ready` 只轮询等待就绪（不查端口、不 `up`、不抛端口冲突）；`absent` 或 `stopped` 时先检查固定端口 `55450`/`56395` 是否被占（被占抛错含端口号与排障提示），再 `up -d`（失败抛含 stderr），然后轮询 `sharedInfraStatus` 到 `ready`（默认 90s、1s 间隔；超时抛错）；返回 `{ reused: 之前是 running, started: 之前不是 running, state:'running' }`。`stopSharedInfra` 调 `down`，`purge` 加 `-v`。
+`e2e-shared-infra.mjs` 按 Interfaces 实现；`sharedInfraStatus` 的 `ps` 结果里仅当 `postgres`/`redis` 中存在条目时判断：无条目 `absent`；两服务都 `running` 时 `state='running'`，`ready = 两者 health 为空或 'healthy'`；只要有条目但未都 running 则 `stopped`；`runCompose` 失败 `unknown`（detail 带 stderr）。`ensureSharedInfra`：
+- `status.state === 'unknown'` → 立即抛出中文错误（含 `共享测试基础设施状态未知`、detail 与「确认 Docker 已安装并启动、Compose 可用」指引），不查端口、不 `up`；
+- `running && ready` → `{ reused: true, started: false, state: 'running' }`；
+- `running && !ready` → 只轮询等待就绪（不查端口、不 `up`、不抛端口冲突）；
+- `absent` 或 `stopped` → 先检查固定端口 `55450`/`56395` 是否被占（被占抛错含端口号与排障提示），再执行 `up -d`；`up` 失败时复查 `sharedInfraStatus`：已是 `running`（并发启动的另一个进程拉起了它）则进入等待就绪并返回 `{ reused: true, started: false }`，否则再重试一次 `up`，仍失败才抛出含 stderr 的错误；
+- 等待就绪：轮询 `sharedInfraStatus` 直到 `ready`（默认 90s、1s 间隔；超时抛错）；
+- 最终返回 `{ reused, started, state: 'running' }`（`reused` 表示本次开始时/复查时它已由别人拉起；`started` 表示本次 `up` 成功拉起）。
+`stopSharedInfra` 调 `down`，`purge` 加 `-v`。
 
 - [ ] **Step 5: 运行确认通过**
 
@@ -728,8 +818,10 @@ git commit -m "feat(e2e): 编排器托管共享 PostgreSQL/Redis 基础设施（
 - Consumes: Task 6 的 `mergeEffectiveEnv`、`isTestDatabaseName`、`canonicalPath`、`portEntries`、`listSlotClaims`、`stateDir`；Task 8 的 `sharedInfraStatus`
 - Produces:
   - `e2ePaths(e2eDir).isolatedEnv`（`<runtimeDir>/e2e.isolated.env`）
-  - `detectProject(projectRoot, { python?, sharedInfraStatus?, stateDir? })` 可选注入（`stateDir` 覆盖槽位状态根目录）；返回值新增 `isolation` 与 `sharedInfra` 字段；`env.sharedInfra: boolean`；`env.ports` 按有效配置计算
+  - `resolvePorts(localEnv, { withMinigram?, slot? })`：不传 `slot` 时保持现有行为与顺序（后端、管理后台、小程序 H5、[docker 模式] PostgreSQL、Redis）；传 `slot` 时返回该槽位全部应用端口（顺序：后端、管理后台、小程序 H5、微信接口桩、Service、微信自动化；无小程序时去掉小程序 H5 与微信自动化；外部模式不含 PG/Redis）——残留检查与 `cleanup` 用它覆盖 5108/5101/9420 等端口
+  - `detectProject(projectRoot, { python?, sharedInfraStatus?, stateDir? })` 可选注入（`stateDir` 覆盖槽位状态根目录）；返回值新增 `isolation` 与 `sharedInfra` 字段；`env.sharedInfra: boolean`；`env.ports` 按有效配置与槽位计算
   - `externalModeProblem` / `buildExternalValues` 接受受控后缀库名
+  - `renderLocalEnv` 注释头改为受控库名说法，并注明回到 docker 模式需同时删除 `e2e.isolated.env`
 
 - [ ] **Step 1: 写失败测试**
 
@@ -746,6 +838,17 @@ test('buildExternalValues：--pg-db 接受受控后缀，拒绝非法库名', ()
   const ok = buildExternalValues({ pgHost: 'h', redisHost: 'h', pgDb: 'thirdnet_e2e_tokenhub_ab12cd_01' })
   assert.equal(ok.values.E2E_PG_DB, 'thirdnet_e2e_tokenhub_ab12cd_01')
   assert.throws(() => buildExternalValues({ pgHost: 'h', redisHost: 'h', pgDb: 'web_test' }), /thirdnet_e2e/)
+})
+
+test('resolvePorts：隔离槽位含全部槽位端口（桩/Service/自动化），无槽位行为不变', () => {
+  const names = ports => ports.map(item => `${item.name}:${item.port}`)
+  assert.deepEqual(names(resolvePorts({}, { slot: 1 })), [
+    '后端:5110', '管理后台:3110', '小程序 H5:5283', '微信接口桩:5118', 'Service:5111', '微信自动化:9430',
+  ])
+  assert.deepEqual(names(resolvePorts({}, { slot: 1, withMinigram: false })), [
+    '后端:5110', '管理后台:3110', '微信接口桩:5118', 'Service:5111',
+  ])
+  assert.deepEqual(names(resolvePorts({})), ['后端:5100', '管理后台:3100', '小程序 H5:5273', 'PostgreSQL:55432', 'Redis:56379'])
 })
 ```
 
@@ -793,11 +896,12 @@ Expected: FAIL（新断言/字段不存在）。
 - `externalModeProblem` 库名判断改用 `isTestDatabaseName`，错误文案说明允许 `thirdnet_e2e` 与 `thirdnet_e2e_<后缀>`；`buildExternalValues` 的 `--pg-db` 校验同样改用 `isTestDatabaseName`；
 - `detectProject`：
   - 有效配置 `effectiveEnv`；`external = Boolean(effectiveEnv.E2E_PG_HOST || effectiveEnv.E2E_REDIS_HOST)`；`sharedInfraMode = channel === 'ts' && info.supportsIsolation && !info.manualExternal`；
-  - Docker 探测：仅在 `channel === 'ts' && external && !sharedInfraMode` 时跳过；shared 模式仍探测 Docker（缺 Docker 照旧阻断）；`composeProject = effectiveEnv.E2E_COMPOSE_PROJECT || DEFAULT_COMPOSE_PROJECT`、`ports = resolvePorts(effectiveEnv, { withMinigram: Boolean(layout.minigram) })`；
+  - Docker 探测：仅在 `channel === 'ts' && external && !sharedInfraMode` 时跳过；shared 模式仍探测 Docker（缺 Docker 照旧阻断）；`composeProject = effectiveEnv.E2E_COMPOSE_PROJECT || DEFAULT_COMPOSE_PROJECT`；先从槽位占用（`stateDirPath ?? stateDir()`）按 `canonicalPath(paths.e2eDir)` 取 `slot`，`ports = resolvePorts(effectiveEnv, { withMinigram: Boolean(layout.minigram), slot })`；
   - 外部模式校验 `externalModeProblem(effectiveEnv)`；
   - 增加 `isolation` 报告（`supported/enabled/manualExternal/projectKey/slot/dbName/redisPrefix/ports`，槽位/库名/前缀从 `listSlotClaims(stateDirPath ?? stateDir())` 按 `canonicalPath(paths.e2eDir)` 查，`ports` 用 `portEntries(slot, effectiveEnv)`）；
   - 增加 `sharedInfra` 报告：仅在 `channel === 'ts' && info.supportsIsolation` 时探测——`manualExternal` 为 `{state:'skipped', detail:'手工外部模式...'}`；Docker 不可用为 `unknown`；否则调用可注入的 `sharedInfraStatus`（`detectProject(root, { python, sharedInfraStatus: probe = sharedInfraStatus })`）；不在 running/ready 时只添加 note，不阻断、不创建；
   - notes：老底座 TS 加升级模板提示；共享模式加本项目库/前缀清空说明（替换原「清空测试库 thirdnet_e2e」文案）；`env.sharedInfra = sharedInfraMode`；
+- `renderLocalEnv` 注释头：把「每次起环境都会清空测试库 thirdnet_e2e」改为「每次起环境都会清空配置的测试库（`thirdnet_e2e` 或 `thirdnet_e2e_<后缀>`）」，并在「回到 docker 模式」一句补「若存在编排器生成的 `e2e.isolated.env` 也需删除」；
 - 保持 Python 通道与老底座字段语义不变。
 
 - [ ] **Step 4: 运行确认通过**
@@ -823,8 +927,8 @@ git commit -m "feat(e2e): 编排器探测接入有效配置合并、底座能力
 - Consumes: Task 7 的 `ensureIdentity`、`renderIsolatedEnv`、`writeRunLease`、`pruneRunLeases`、`defaultWorkersForConcurrency`、`leasesDir`；Task 8 的 `ensureSharedInfra`、`sharedInfraStatus`、`stopSharedInfra`；Task 9 的 `inspectProject` 新字段
 - Produces:
   - `startRun` / `deployProject` 在 `supportsIsolation` 时先 `ensureIdentity` 并写 `e2e.isolated.env`；`startRun` 在非手工外部模式时 `ensureSharedInfra`；
-  - `startRun` 在支持隔离时按存活其他项目租约下调默认 worker 并写本轮租约；显式 `--workers` 优先；
-  - `cleanupProject` 使用 `effectiveEnv`，不停止共享基础设施并说明它仍在运行；
+  - `startRun` 对所有 TS 轮次（含老底座）按存活其他项目租约下调默认 worker 并写本轮租约；显式 `--workers` 优先；
+  - `cleanupProject` 使用 `effectiveEnv` 与槽位全部端口，不停止共享基础设施并说明它仍在运行；
   - 子命令 `infra [status|up|down] [--purge]`；`parseInfraArgs(argv)` 导出；`VERSION` 0.6.0 → 0.7.0；`COMMANDS` 与 `USAGE` 更新。
 
 - [ ] **Step 1: 写失败测试**
@@ -849,7 +953,8 @@ test('startRun（隔离底座）：写 e2e.isolated.env、拉起共享基础设�
     const fakeTsCheck = async () => ({ hints: [], detected: { channel: 'ts', blocking: [], warnings: [], notes: [], leftovers: { empty: true } } })
     const run = await startRun(root, { command: 'start', projectRoot: root, grep: [], project: [], passthrough: [] }, {
       check: fakeTsCheck,
-      spawnImpl: (command, args) => { spawnArgs.push(args); return { pid: 424242, unref() {} } },
+      // 用当前进程 pid 作假子进程号：租约存活判据按 pid + startedAt，假 pid 会被当死租约清掉
+      spawnImpl: (command, args) => { spawnArgs.push(args); return { pid: process.pid, unref() {} } },
       isPortBusy: async () => false,
       ensureInfra: async () => ({ reused: true, started: false, state: 'running' }),
       stateDir: state,
@@ -915,9 +1020,10 @@ test('startRun（隔离底座 + 手工外部模式）：只写应用端口、不
   } finally { fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(state, { recursive: true, force: true }) }
 })
 
-test('老底座（无能力标记）：start 不写 e2e.isolated.env、不调 ensureInfra', async () => {
+test('老底座（无能力标记）：start 不写 e2e.isolated.env、不调 ensureInfra，但仍写并发租约', async () => {
   // 沿用现有 TS 底座夹具（e2e/env/e2e-env.mjs 无 base-capabilities.json）
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-old-base-'))
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-old-state-'))
   fs.mkdirSync(path.join(root, 'e2e', 'env'), { recursive: true })
   fs.writeFileSync(path.join(root, 'e2e', 'env', 'e2e-env.mjs'), '')
   try {
@@ -925,17 +1031,90 @@ test('老底座（无能力标记）：start 不写 e2e.isolated.env、不调 en
     const fakeTsCheck = async () => ({ hints: [], detected: { channel: 'ts', blocking: [], warnings: [], notes: [], leftovers: { empty: true } } })
     await startRun(root, { command: 'start', projectRoot: root, grep: [], project: [], passthrough: [] }, {
       check: fakeTsCheck,
-      spawnImpl: () => ({ pid: 424244, unref() {} }),
+      spawnImpl: () => ({ pid: process.pid, unref() {} }),
       ensureInfra: async () => { infraCalls += 1; return { reused: true, started: false, state: 'running' } },
-      stateDir: fs.mkdtempSync(path.join(os.tmpdir(), 'orch-old-state-')),
+      stateDir: state,
     })
     assert.equal(fs.existsSync(path.join(root, 'e2e', '.e2e-runtime', 'e2e.isolated.env')), false)
     assert.equal(infraCalls, 0)
-  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+    assert.equal(pruneRunLeases(state).length, 1)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+    fs.rmSync(state, { recursive: true, force: true })
+  }
+})
+
+test('startRun（隔离底座）：本套件还有登记的存活服务时不换槽（不偷改 e2e.isolated.env）', async () => {
+  const root = makeIsolatedTsProject()
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-own-busy-'))
+  try {
+    const first = await ensureIdentity({ suiteDir: path.join(root, 'e2e'), dir: state, isPortBusy: async () => false })
+    const runtimeDir = path.join(root, 'e2e', '.e2e-runtime')
+    fs.mkdirSync(runtimeDir, { recursive: true })
+    fs.writeFileSync(path.join(runtimeDir, 'processes.json'),
+      JSON.stringify([{ name: 'backend', pid: process.pid }]))
+    const fakeTsCheck = async () => ({ hints: [], detected: { channel: 'ts', blocking: [], warnings: [], notes: [], leftovers: { empty: true } } })
+    await startRun(root, { command: 'start', projectRoot: root, grep: [], project: [], passthrough: [] }, {
+      check: fakeTsCheck,
+      spawnImpl: () => ({ pid: process.pid, unref() {} }),
+      isPortBusy: async port => port === first.identity.formulaPorts.backend,
+      ensureInfra: async () => ({ reused: true, started: false, state: 'running' }),
+      stateDir: state,
+    })
+    assert.deepEqual(listSlotClaims(state).map(c => c.slot), [1])
+    const isolated = fs.readFileSync(path.join(runtimeDir, 'e2e.isolated.env'), 'utf8')
+    assert.match(isolated, /E2E_BACKEND_PORT=5110/)
+  } finally { fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(state, { recursive: true, force: true }) }
+})
+
+test('startRun（隔离底座）：其他项目在跑且本轮走微信运行时给出单实例提示', async () => {
+  const root = makeIsolatedTsProject()
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-iso-wechat-'))
+  try {
+    writeRunLease(state, { projectKey: 'D:/other/e2e', pid: process.pid, runId: 'other', workers: 4, startedAt: new Date().toISOString() })
+    const fakeTsCheck = async () => ({
+      hints: [],
+      detected: {
+        channel: 'ts', blocking: [], warnings: [], notes: [], leftovers: { empty: true },
+        features: { mpRuntime: true }, prerequisites: { wechatDevtools: { state: 'installed' } },
+      },
+    })
+    const run = await startRun(root, { command: 'start', projectRoot: root, mpRuntime: 'wechat', grep: [], project: [], passthrough: [] }, {
+      check: fakeTsCheck,
+      spawnImpl: () => ({ pid: process.pid, unref() {} }),
+      isPortBusy: async () => false,
+      ensureInfra: async () => ({ reused: true, started: false, state: 'running' }),
+      stateDir: state,
+    })
+    assert.ok(run.hints.some(h => h.includes('微信开发者工具') && h.includes('同一台机器')), JSON.stringify(run.hints))
+  } finally { fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(state, { recursive: true, force: true }) }
+})
+
+test('deployProject（隔离底座）：本项目有活轮次时端口被占也不换槽、不改 e2e.isolated.env', async () => {
+  const root = makeIsolatedTsProject()
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-deploy-own-'))
+  try {
+    const suiteDir = path.join(root, 'e2e')
+    const first = await ensureIdentity({ suiteDir, dir: state, isPortBusy: async () => false })
+    writeRunLease(state, { projectKey: canonicalPath(suiteDir), pid: process.pid, runId: 'active', workers: 4, startedAt: new Date().toISOString() })
+    const info = { channel: 'ts', projectRoot: root, e2eDir: suiteDir, features: { mpRuntime: true }, prerequisites: { wechatDevtools: { state: 'installed' } } }
+    const spawnImpl = () => ({ on: (event, cb) => { if (event === 'close') queueMicrotask(() => cb(0)) } })
+    const code = await deployProject(info, {
+      mpRuntime: 'h5',
+      spawnImpl,
+      isPortBusy: async port => port === first.identity.formulaPorts.backend,
+      ensureInfra: async () => ({ reused: true, started: false, state: 'running' }),
+      stateDir: state,
+    })
+    assert.equal(code, 0)
+    const isolated = fs.readFileSync(path.join(suiteDir, '.e2e-runtime', 'e2e.isolated.env'), 'utf8')
+    assert.match(isolated, /E2E_BACKEND_PORT=5110/)
+    assert.deepEqual(listSlotClaims(state).map(c => c.slot), [1])
+  } finally { fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(state, { recursive: true, force: true }) }
 })
 ```
 
-其中测试辅助 `makeIsolatedTsProject()`：建临时根，写 `e2e/env/e2e-env.mjs`、`e2e/env/base-capabilities.json`（内容同 Task 5）与 `e2e/package.json`（`scripts` 含 `"test:isolated": "node env/e2e-env.mjs run-isolated"`、`"env:down": "node env/e2e-env.mjs down"`）。注意清理临时状态目录。
+其中测试辅助 `makeIsolatedTsProject()`：建临时根，写 `e2e/env/e2e-env.mjs`、`e2e/env/base-capabilities.json`（内容同 Task 5）与 `e2e/package.json`（`scripts` 含 `"test:isolated": "node env/e2e-env.mjs run-isolated"`、`"env:down": "node env/e2e-env.mjs down"`、`"mp:doctor": "node env/e2e-env.mjs mp-doctor"`、`"deploy": "node env/e2e-env.mjs deploy"`——后两个让 `inspectProject` 的 `mpFeature` 为真）。测试 import 里除新导出外补 `canonicalPath`（deploy 用例算 `projectKey` 用）。注意清理临时状态目录。
 
 - [ ] **Step 2: 运行确认失败**
 
@@ -944,18 +1123,23 @@ Expected: FAIL（`parseInfraArgs` 等不存在/行为不符）。
 
 - [ ] **Step 3: 实现**
 
-- 新增内部辅助 `prepareIsolation(info, { allowMove, isPortBusy, stateDirPath })`：调用 `ensureIdentity({ suiteDir: info.paths.e2eDir, overrides: mergeEffectiveEnv({ local: info.fileEnv, processEnv: process.env }), dir: stateDirPath ?? stateDir(), isPortBusy, allowMove })`，`mkdirSync(runtimeDir)` 后 `writeFileSync(paths.isolatedEnv, renderIsolatedEnv(identity, { manualExternal: info.manualExternal }))`；
+- 新增内部辅助 `prepareIsolation(info, { isPortBusy, stateDirPath })`：
+  - `ownActive = listRuns(info.paths.runsDir).some(isRunAlive) || registryHasLiveProcess(info.paths.registry)`（`registryHasLiveProcess` 读 `processes.json` 数组，任一条 `isAlive(record.pid)` 为真即真——崩溃后残留的服务进程也算本项目的，不能被当成“无关进程”而换槽）；
+  - 调用 `ensureIdentity({ suiteDir: info.paths.e2eDir, overrides: mergeEffectiveEnv({ local: info.fileEnv, processEnv: process.env }), dir: stateDirPath ?? stateDir(), isPortBusy, allowMove: !ownActive })`；
+  - `mkdirSync(runtimeDir)` 后 `writeFileSync(paths.isolatedEnv, renderIsolatedEnv(identity, { manualExternal: info.manualExternal }))`；
+  - 返回 `{ identity, moved, busy, ownActive }`；
 - `startRun`：
   1. `let info = inspectProject(projectRoot)`；`validateOptionsForChannel(info.channel, options)`；
-  2. TS 且 `info.supportsIsolation`：计算 `ownActive = listRuns(info.paths.runsDir).some(isRunAlive)`，执行 `prepareIsolation(info, { allowMove: !ownActive, isPortBusy: deps.isPortBusy, stateDirPath: deps.stateDir })`，再 `info = inspectProject(projectRoot)` 让后续读取新有效配置；
+  2. TS 且 `info.supportsIsolation`：执行 `prepareIsolation(info, { isPortBusy: deps.isPortBusy, stateDirPath: deps.stateDir })`，再 `info = inspectProject(projectRoot)` 让后续读取新有效配置；
   3. `check` 预检照旧；再 `validateOptionsForChannel(info.channel, options, detected)`；
   4. TS 且 `info.supportsIsolation && !info.manualExternal`：`const ensured = deps.ensureInfra ? await deps.ensureInfra() : await ensureSharedInfra({ runCompose: deps.runCompose })`；hints 加 `共享测试基础设施已就绪（${ensured.reused ? '复用正在运行的实例' : '已创建'}）。`；
-  5. worker 预算仅在 TS 且 `info.supportsIsolation` 时启用：`const stateRoot = deps.stateDir ?? stateDir()`；`const projectKey = canonicalPath(info.paths.e2eDir)`；`const alive = pruneRunLeases(stateRoot, { isAlive })`；`otherActive = alive.filter(l => l.projectKey !== projectKey).length`；`defaultWorkers = otherActive > 0 ? defaultWorkersForConcurrency(otherActive) : DEFAULT_TS_WORKERS`；`args = buildBaseArgs({ ...options, workers: options.workers ?? defaultWorkers })`；未显式传 `--workers` 时：`otherActive>0` 加提示 `检测到其他项目有 ${otherActive} 轮在跑，本轮按默认 ${defaultWorkers} 个 worker 跑（总预算 ${DEFAULT_TS_WORKERS}）。要改并发，下次 start 带 --workers N。`，否则保留原「本轮按默认 4 个 worker 跑…」提示；
-  6. spawn 后写 `run.json` 同时（仅 TS 且 supportsIsolation）`writeRunLease(stateRoot, { projectKey, pid: child.pid, runId, workers: options.workers ?? defaultWorkers, startedAt: run.startedAt })`；
-- `deployProject`：`deps` 增加 `ensureInfra/isPortBusy/runCompose/stateDir`；若 `info.projectRoot` 存在，重新 `inspectProject(info.projectRoot)`；`supportsIsolation` 时执行 `prepareIsolation(..., { allowMove: true, ... })` 并重新 inspect，非 `manualExternal` 时先 `ensureSharedInfra`（可注入）；之后按现有逻辑检查 mp 能力/派生 deploy；
-- `cleanupProject`：`effectiveEnv = info.effectiveEnv ?? info.localEnv`；`external`/`resolvePorts`/`composeProject` 改用 effectiveEnv；若共享模式（`info.supportsIsolation && !info.manualExternal`）notes 加一条「共享测试基础设施由编排器统一管理，cleanup 不停止它；需要停止时执行 infra down。」；
+  5. worker 预算对**所有 TS 轮次**启用（老底座也写租约，使升级项目能看到并分摊老底座轮次）：`const stateRoot = deps.stateDir ?? stateDir()`；`const projectKey = canonicalPath(info.paths.e2eDir)`；`const alive = pruneRunLeases(stateRoot, { isAlive: lease => isRunAlive({ pid: lease.pid, startedAt: lease.startedAt, channel: 'ts', logFile: '' }) })`；`otherActive = alive.filter(l => l.projectKey !== projectKey).length`；`defaultWorkers = otherActive > 0 ? defaultWorkersForConcurrency(otherActive) : DEFAULT_TS_WORKERS`；`args = buildBaseArgs({ ...options, workers: options.workers ?? defaultWorkers })`；未显式传 `--workers` 时：`otherActive>0` 加提示 `检测到其他项目有 ${otherActive} 轮在跑，本轮按默认 ${defaultWorkers} 个 worker 跑（总预算 ${DEFAULT_TS_WORKERS}）。要改并发，下次 start 带 --workers N。`，否则保留原「本轮按默认 4 个 worker 跑…」提示；
+  6. 微信并发提示：`otherActive > 0 && runsMinigram && wechatRequested`（`runsMinigram = options.project.length === 0 || options.project.includes('minigram')`；`wechatRequested = options.mpRuntime === 'wechat' || (options.mpRuntime == null && info.localEnv.E2E_MP_RUNTIME !== 'h5')`）时 hints 加 `微信开发者工具同一台机器同一时刻只能跑一个小程序项目：检测到其他项目有轮次在跑，本轮走微信运行时可能互相干扰；可错开运行，或本轮改用 --mp-runtime h5 / 只跑 --project=admin。`；
+  7. spawn 后写 `run.json` 同时（所有 TS 轮次）`writeRunLease(stateRoot, { projectKey, pid: child.pid, runId, workers: options.workers ?? defaultWorkers, startedAt: run.startedAt })`；
+- `deployProject`：`deps` 增加 `ensureInfra/isPortBusy/runCompose/stateDir`；若 `info.projectRoot` 存在，重新 `inspectProject(info.projectRoot)`；`supportsIsolation` 时执行 `prepareIsolation(info, { isPortBusy: deps.isPortBusy, stateDirPath: deps.stateDir })` 并重新 inspect（与 `startRun` 同一套 `ownActive` 判定，**不无条件 `allowMove: true`**——本项目正在跑或还有登记服务时不换槽、不偷改 `e2e.isolated.env`），非 `manualExternal` 时先 `ensureSharedInfra`（可注入）；之后按现有逻辑检查 mp 能力/派生 deploy；
+- `cleanupProject`：`effectiveEnv = info.effectiveEnv ?? info.localEnv`；`slot = info.supportsIsolation ? (listSlotClaims(stateDir()).find(c => c.projectKey === canonicalPath(info.paths.e2eDir))?.slot ?? null) : null`；`external`/`resolvePorts(effectiveEnv, { withMinigram, slot })`/`composeProject` 改用 effectiveEnv；若共享模式（`info.supportsIsolation && !info.manualExternal`）notes 加一条「共享测试基础设施由编排器统一管理，cleanup 不停止它；需要停止时执行 infra down。」；
 - `parseInfraArgs(argv)`：`argv[0]==='infra'`，位置动作默认 `status`（只认 `status|up|down`），仅 `down` 允许 `--purge`，其它参数/多余位置报错；
-- `main` 在 `deploy` 分支后加 `infra` 早分流：`parseInfraArgs` → `status/up/down` 调用共享基础设施模块，输出 JSON，正常退出码 0（异常走 `fail` → 2）；`COMMANDS` 加 `'infra'`、`USAGE` 与文件头用法补 `infra [status|up|down] [--purge]`；`VERSION` 改 `0.7.0`。
+- `main` 在 `deploy` 分支后加 `infra` 早分流：`parseInfraArgs` → `status/up/down` 调用共享基础设施模块，输出 JSON，正常退出码 0（异常走 `fail` → 2）；`infra down` 时若 `pruneRunLeases(stateDir())` 有存活轮次，输出 JSON 加 `notes` 提示（仍执行停止，由调用方决定）；`COMMANDS` 加 `'infra'`、`USAGE` 与文件头用法补 `infra [status|up|down] [--purge]`；`VERSION` 改 `0.7.0`。
 
 - [ ] **Step 4: 运行确认通过**
 
@@ -990,12 +1174,12 @@ git commit -m "feat(e2e): 编排器 start/deploy 启用项目槽位隔离与共�
 
 `SKILL.md`：
 - frontmatter `metadata.version` 1.4.0 → 1.5.0；
-- 铁律 3 改写：同一套件目录同一时间只跑一轮；不同项目可由编排器隔离后同时跑（共享 PG/Redis + 独立槽位端口/库名/Redis 前缀 + 并发 worker 默认预算）；删除「不要主动这么编排 / 同时不跑另一套 E2E」的旧说法，改为提醒同一台机器重负载时酌情缩范围；`cleanup` 不停共享基础设施，只有 `infra down` 停；
+- 铁律 3 改写：同一套件目录同一时间只跑一轮；不同项目可由编排器隔离后同时跑（共享 PG/Redis + 独立槽位端口/库名/Redis 前缀 + 并发 worker 默认预算）；删除「不要主动这么编排 / 同时不跑另一套 E2E」的旧说法，改为提醒同一台机器重负载时酌情缩范围；`cleanup` 不停共享基础设施，只有 `infra down` 停；**说明编排器接管的项目首次从槽位 1 起跑（端口默认 +10，如后端 5110），与升级前手跑 `npm run env:up` 的 5100 端口不同**；
 - 铁律 4 的「TS 测试库只能是 thirdnet_e2e」改为「`thirdnet_e2e` 或受控后缀 `thirdnet_e2e_<后缀>` 的项目测试库」；
 - 阶段 0 探测表：补充 `isolation` / `sharedInfra` 字段说明、老底座升级模板提示、共享基础设施缺失/停止时 `start` 自动创建；
 - 阶段 1 环境：说明共享基础设施自动起/复用、手工外部模式优先、`infra` 子命令、直接 `npm run env:up` 需先 `infra up`；
-- 阶段 3 执行：默认 worker 并发分摊（`max(1, floor(4/(k+1)))`，显式 `--workers` 优先）；
-- 编排器速查表加 `infra [status|up|down] [--purge]` 行，`start` 行注明隔离与并发预算；输出形态清理说明同步。
+- 阶段 3 执行：默认 worker 并发分摊（`max(1, floor(4/(k+1)))`，显式 `--workers` 优先；老底座轮次也参与租约计数）；微信运行时单实例提示（其他项目在跑时提示错开或改用 H5）；
+- 编排器速查表加 `infra [status|up|down] [--purge]` 行，`start` 行注明隔离与并发预算；输出形态清理说明同步；补一句回到 docker 模式需删除 `e2e.isolated.env`。
 
 `references/environment.md`：ThirdNet 通道补「多项目并行与共享基础设施」小节（端口 55450/56395、`thirdnet-e2e-shared`、槽位 1..19、库名/前缀规则、清理边界只清自己的库/前缀、`cleanup` 不停止基础设施、老底座兼容端口、手工外部模式优先、微信单实例限制）。
 
