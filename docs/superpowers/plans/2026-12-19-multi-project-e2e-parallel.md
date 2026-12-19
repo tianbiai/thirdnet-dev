@@ -968,8 +968,21 @@ test('startRun（隔离底座）：写 e2e.isolated.env、拉起共享基础设�
     assert.deepEqual(spawnArgs.at(-1).slice(1), ['run-isolated', '--workers=4'])
     assert.equal(run.run.args.includes('--workers=4'), true)
     assert.ok(run.hints.some(h => h.includes('共享测试基础设施')))
+    assert.ok(run.hints.some(h => h.includes('本轮隔离身份') && h.includes('槽位 1') && h.includes('5110')), JSON.stringify(run.hints))
+    assert.equal(run.run.isolation.slot, 1)
+    assert.match(run.run.isolation.dbName, /^thirdnet_e2e_[a-z0-9][a-z0-9_]*_01$/)
+    assert.match(run.run.isolation.redisPrefix, /^admin\.e2e\.[a-z0-9][a-z0-9_]*\.01$/)
     assert.equal(listSlotClaims(state).length, 1)
     assert.equal(pruneRunLeases(state).length, 1)
+    // 结果附录的环境节带隔离身份（report 阶段不重新探测项目，直接读 run.json 的记录）
+    const appendix = renderResultsMarkdown({
+      run: { ...run.run, isolation: run.run.isolation },
+      output: { summary: { passed: 1, failed: 0, skipped: 0, flaky: 0, didNotRun: 0 }, envExitCode: 0 },
+      results: { projects: { admin: { passed: 1, failed: 0, skipped: 0, flaky: 0 } }, failures: [], skipped: [] },
+      risk: { level: '—', label: '', reason: '' },
+      meta: null,
+    })
+    assert.ok(appendix.includes('| 测试环境隔离 | 槽位 1；'))
   } finally { fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(state, { recursive: true, force: true }) }
 })
 
@@ -1069,6 +1082,7 @@ test('startRun（隔离底座）：本套件还有登记的存活服务时不换
 
 test('startRun（隔离底座）：其他项目在跑且本轮走微信运行时给出单实例提示', async () => {
   const root = makeIsolatedTsProject()
+  addMinigramFrontend(root) // 没有小程序前端的项目不跑微信，不该给这条提示
   const state = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-iso-wechat-'))
   try {
     writeRunLease(state, { projectKey: 'D:/other/e2e', pid: process.pid, runId: 'other', workers: 4, startedAt: new Date().toISOString() })
@@ -1124,7 +1138,7 @@ Expected: FAIL（`parseInfraArgs` 等不存在/行为不符）。
 - [ ] **Step 3: 实现**
 
 - 新增内部辅助 `prepareIsolation(info, { isPortBusy, stateDirPath })`：
-  - `ownActive = listRuns(info.paths.runsDir).some(isRunAlive) || registryHasLiveProcess(info.paths.registry)`（`registryHasLiveProcess` 读 `processes.json` 数组，任一条 `isAlive(record.pid)` 为真即真——崩溃后残留的服务进程也算本项目的，不能被当成“无关进程”而换槽）；
+  - `ownActive = listRuns(info.paths.runsDir).some(isRunAlive) || registryHasLiveProcess(info.paths.registry) || ownLeaseAlive`（`registryHasLiveProcess` 读 `processes.json` 数组，任一条 `isAlive(record.pid)` 为真即真——崩溃后残留的服务进程也算本项目的，不能被当成“无关进程”而换槽；`ownLeaseAlive` = `pruneRunLeases(stateRoot, { isAlive })` 里有 `projectKey` 等于本项目的存活租约——`run.json` 缺失/损坏时仍能认出自己在跑）；
   - 调用 `ensureIdentity({ suiteDir: info.paths.e2eDir, overrides: mergeEffectiveEnv({ local: info.fileEnv, processEnv: process.env }), dir: stateDirPath ?? stateDir(), isPortBusy, allowMove: !ownActive })`；
   - `mkdirSync(runtimeDir)` 后 `writeFileSync(paths.isolatedEnv, renderIsolatedEnv(identity, { manualExternal: info.manualExternal }))`；
   - 返回 `{ identity, moved, busy, ownActive }`；
@@ -1134,8 +1148,10 @@ Expected: FAIL（`parseInfraArgs` 等不存在/行为不符）。
   3. `check` 预检照旧；再 `validateOptionsForChannel(info.channel, options, detected)`；
   4. TS 且 `info.supportsIsolation && !info.manualExternal`：`const ensured = deps.ensureInfra ? await deps.ensureInfra() : await ensureSharedInfra({ runCompose: deps.runCompose })`；hints 加 `共享测试基础设施已就绪（${ensured.reused ? '复用正在运行的实例' : '已创建'}）。`；
   5. worker 预算对**所有 TS 轮次**启用（老底座也写租约，使升级项目能看到并分摊老底座轮次）：`const stateRoot = deps.stateDir ?? stateDir()`；`const projectKey = canonicalPath(info.paths.e2eDir)`；`const alive = pruneRunLeases(stateRoot, { isAlive: lease => isRunAlive({ pid: lease.pid, startedAt: lease.startedAt, channel: 'ts', logFile: '' }) })`；`otherActive = alive.filter(l => l.projectKey !== projectKey).length`；`defaultWorkers = otherActive > 0 ? defaultWorkersForConcurrency(otherActive) : DEFAULT_TS_WORKERS`；`args = buildBaseArgs({ ...options, workers: options.workers ?? defaultWorkers })`；未显式传 `--workers` 时：`otherActive>0` 加提示 `检测到其他项目有 ${otherActive} 轮在跑，本轮按默认 ${defaultWorkers} 个 worker 跑（总预算 ${DEFAULT_TS_WORKERS}）。要改并发，下次 start 带 --workers N。`，否则保留原「本轮按默认 4 个 worker 跑…」提示；
-  6. 微信并发提示：`otherActive > 0 && runsMinigram && wechatRequested`（`runsMinigram = options.project.length === 0 || options.project.includes('minigram')`；`wechatRequested = options.mpRuntime === 'wechat' || (options.mpRuntime == null && info.localEnv.E2E_MP_RUNTIME !== 'h5')`）时 hints 加 `微信开发者工具同一台机器同一时刻只能跑一个小程序项目：检测到其他项目有轮次在跑，本轮走微信运行时可能互相干扰；可错开运行，或本轮改用 --mp-runtime h5 / 只跑 --project=admin。`；
-  7. spawn 后写 `run.json` 同时（所有 TS 轮次）`writeRunLease(stateRoot, { projectKey, pid: child.pid, runId, workers: options.workers ?? defaultWorkers, startedAt: run.startedAt })`；
+  6. 微信并发提示：`otherActive > 0 && runsMinigram && wechatRequested`（`runsMinigram = Boolean(info.layout.minigram) && (options.project.length === 0 || options.project.includes('minigram'))`；`wechatRequested = options.mpRuntime === 'wechat' || (options.mpRuntime == null && info.localEnv.E2E_MP_RUNTIME !== 'h5')`）时 hints 加 `微信开发者工具同一台机器同一时刻只能跑一个小程序项目：检测到其他项目有轮次在跑，本轮走微信运行时可能互相干扰；可错开运行，或本轮改用 --mp-runtime h5 / 只跑 --project=admin。`；
+  7. 隔离身份留痕：TS 且 `supportsIsolation` 时 `run.json` 多记一项 `isolation: { slot, ports: portEntries(slot, effectiveEnv), dbName, redisPrefix, moved }`（手工外部模式没有数据层身份时 `dbName/redisPrefix` 仍取槽位身份里的值并加 `manualExternal: true`），并在 hints 加一行 `本轮隔离身份：槽位 ${slot}；端口 ${ports.map(p => `${p.name} ${p.port}`).join(' / ')}；测试库 ${dbName}；Redis 前缀 ${redisPrefix}`；`renderResultsMarkdown` 的「环境」表在有 `run.isolation` 时多一行 `| 测试环境隔离 | 槽位 ${slot}；${端口串}；测试库 ${dbName}；Redis 前缀 ${redisPrefix} |`；
+  8. spawn 后写 `run.json` 同时（所有 TS 轮次）`writeRunLease(stateRoot, { projectKey, pid: child.pid, runId, workers: options.workers ?? defaultWorkers, startedAt: run.startedAt })`；
+  9. `checkBeforeStart` 的全量提示按新策略改写：支持隔离的项目写「同一套件目录同一时间只跑一轮；其他项目可由编排器隔离后并行（worker 自动分摊）」，老底座保留原「同一台机器上不要再跑另一轮 E2E」；
 - `deployProject`：`deps` 增加 `ensureInfra/isPortBusy/runCompose/stateDir`；若 `info.projectRoot` 存在，重新 `inspectProject(info.projectRoot)`；`supportsIsolation` 时执行 `prepareIsolation(info, { isPortBusy: deps.isPortBusy, stateDirPath: deps.stateDir })` 并重新 inspect（与 `startRun` 同一套 `ownActive` 判定，**不无条件 `allowMove: true`**——本项目正在跑或还有登记服务时不换槽、不偷改 `e2e.isolated.env`），非 `manualExternal` 时先 `ensureSharedInfra`（可注入）；之后按现有逻辑检查 mp 能力/派生 deploy；
 - `cleanupProject`：`effectiveEnv = info.effectiveEnv ?? info.localEnv`；`slot = info.supportsIsolation ? (listSlotClaims(stateDir()).find(c => c.projectKey === canonicalPath(info.paths.e2eDir))?.slot ?? null) : null`；`external`/`resolvePorts(effectiveEnv, { withMinigram, slot })`/`composeProject` 改用 effectiveEnv；若共享模式（`info.supportsIsolation && !info.manualExternal`）notes 加一条「共享测试基础设施由编排器统一管理，cleanup 不停止它；需要停止时执行 infra down。」；
 - `parseInfraArgs(argv)`：`argv[0]==='infra'`，位置动作默认 `status`（只认 `status|up|down`），仅 `down` 允许 `--purge`，其它参数/多余位置报错；
