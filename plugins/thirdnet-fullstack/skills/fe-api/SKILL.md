@@ -1,21 +1,27 @@
 ---
 name: fe-api
 description: >
-  ThirdNet 前端 API 接口 TypeScript 规范（Interface Contract/Strategy Factory）：RealXxxApi/Mock、createXxxApi，Real/Mock 互换；在 ThirdNet 项目里涉及 api/、mock/ 或 API 层架构时必须使用。
-  触发词：API、接口、Mock、请求、adapter、类型定义、DTO、策略模式、工厂模式、接口契约、IXxxApi、管理端、用户端、驾驶舱、第三方对接、管理后台、小程序、frontend/web、frontend/minigram、frontend/cockpit、按工程分端、URL 前缀、public-login、App 端接口。
-  只管前端 `src/api/`、`src/mock/` 的 TypeScript 契约层（IXxxApi / 类型 / Real / Mock / 工厂）；"接口 / API / DTO"落在后端 C#（Controller / Service / DTO）时归 `be-api`。
-  仅适用于 ThirdNet 模板生成的项目（工程根目录有 .template-version.json）或使用 ThirdNet.Vibe 框架的项目。
+  ThirdNet 前端契约层规则：接口契约 + 策略工厂（I{Entity}Api、Real / Mock 可互换、createXxxApi 工厂）、
+  五件套落点、URL 与 DTO 命名、Mock 生产剥离、认证模块，附代码审查清单。
+  在 ThirdNet 模板工程里新增或修改 src/api/、src/mock/ 的模块，或提到 API、接口、Mock、请求适配器、IXxxApi、DTO 时用。
+  只管前端契约层：后端接口归 be-api，字典字段归 fe-dict，页面调用归 fe-admin / fe-miniapp，工程目录与 env 在 framework-guide。
 license: MIT
 metadata:
   version: "2.8.0"
   author: thirdnet
 ---
 
+# 前端 API 接口 TypeScript 规范（策略工厂模式）
+
+## 适用范围
+
 > **兼容性**：Vue 3 + TypeScript + Vite 项目，支持 Web（Element Plus）和小程序（ThirdNet 小程序模板 uni-app，发布为微信小程序 mp-weixin 与 H5）。**前端按工程分端**（`frontend/web/` 管理后台、`frontend/minigram/` 小程序是独立工程），每个工程的契约层照自己的既有布局落点（web 在 `manager/` 子目录，小程序用 `{entity}Api.ts` 命名）——详见「前端按工程分端」。
 
 > **适用范围**：本规范仅适用于 ThirdNet 模板生成的项目（工程根目录有 `.template-version.json`）或使用 ThirdNet.Vibe 框架的项目。非 ThirdNet 项目不套用「仅 GET/POST」「必须策略工厂 + 五件套」等强制约定，按项目自身既定约定执行。
 
-# 前端 API 接口 TypeScript 规范（策略工厂模式）
+- 只管前端 `src/api/`、`src/mock/` 的 TypeScript 契约层（IXxxApi / 类型 / Real / Mock / 工厂）；"接口 / API / DTO"落在后端 C#（Controller / Service / DTO）时归 `be-api`。
+- 覆盖：契约层的核心约定、按工程分端的落点（管理后台 `frontend/web/` 与小程序 `frontend/minigram/` 两套既有布局）、五个文件的职责与创建步骤、URL 与 DTO 命名、Mock 开关与生产构建剥离、认证模块。
+- 不在这里：两个工程的完整目录树、env 文件与构建模式——在 `framework-guide` 手册；字典字段的选项来源与业务判断——在 `fe-dict`；页面怎么调用模块（CRUD 页统一 `useCrudTable`）——在 `fe-admin` / `fe-miniapp`；本地覆盖文件的写法——在 `flow-scaffold`。
 
 API 层采用**接口契约的策略工厂模式**——组合策略（`IXxxApi` + Real/Mock 可互换）、简单工厂（`createXxxApi` 按 `MOCK_ENABLED` 选实例）、适配器（Real/Mock 适配 HTTP 与本地数据）三种设计模式：通过 TypeScript 接口定义 API 契约，工厂函数根据 `.env` 配置自动选择 Real 或 Mock 实例。每个模块的职责拆分到独立文件：类型定义、接口契约、真实实现、Mock 数据、Mock 实现各占一个文件；完整约定与示例见下方「文件职责分离」与「创建步骤」。
 
@@ -83,58 +89,7 @@ URL 前缀里的端段（官方命名端 `manager`/`app`/`cockpit`/`third`，`co
 
 ## 目录结构
 
-**web（管理后台工程，模块收在 `manager/` 子目录）**：
-
-```
-src/
-├── config/index.ts                    # MOCK_ENABLED、API_BASE_URL、AUTH_CLIENT_ID、LOGIN_SCOPE
-├── api/
-│   ├── types/
-│   │   ├── common.ts                  # 基础类型（PaginationParams、PaginatedResponse<T>、RequestConfig 等）
-│   │   ├── enums.ts                   # 通用枚举
-│   │   └── {module}.ts                # 模块专属：枚举 + 出入参类型
-│   ├── interfaces/
-│   │   └── {module}.ts                # I{Module}Api 接口契约
-│   ├── adapter.ts                     # RequestAdapter 接口
-│   ├── adapter.web.ts                 # Axios 实现
-│   ├── request.ts                     # 统一 request<T>() 导出
-│   └── modules/
-│       └── manager/
-│           └── {module}.ts            # Real{Module}Api + 工厂函数 + 模块单例
-└── mock/
-    ├── api/
-    │   ├── helpers.ts                 # Mock 公共辅助（非模块文件）
-    │   └── manager/
-    │       └── {module}.ts            # Mock{Module}Api 实现（引用 mock/data/ 数据）
-    └── data/
-        └── manager/
-            └── {module}.ts            # 纯 Mock 数据导出
-```
-
-**小程序（`frontend/minigram/`，扁平目录 + `Api` 后缀）**：
-
-```
-src/
-├── env.ts                             # API_TARGET、APP_KEY、APP_SECRET、MOCK_ENABLED
-├── api/
-│   ├── types/
-│   │   ├── common.ts                  # ApiError（含 code）与基础类型
-│   │   └── {entity}.ts                # 模块专属类型
-│   ├── interfaces/
-│   │   └── {entity}Api.ts             # I{Entity}Api 接口契约
-│   ├── adapter.ts                     # RequestAdapter 接口
-│   ├── adapter.uni.ts                 # uni.request 实现（含 AppBasic 签名注入、401 单飞刷新）
-│   ├── request.ts                     # 统一 request<T>() 导出
-│   └── modules/
-│       └── {entity}Api.ts             # Real{Entity}Api + 工厂函数 + 模块单例
-└── mock/
-    ├── api/
-    │   └── {entity}Api.ts             # Mock{Entity}Api 实现
-    └── data/
-        └── {entity}.ts                # 纯 Mock 数据导出
-```
-
-URL 前缀由工程所属端决定（web 用 `/api/manager/...`、小程序用 `/api/app/...`），在 Real 实现里写死；两个工程的目录差异只是历史落点，不表达端。
+两个工程的完整目录树（`config/`、`adapter*.ts`、`request.ts` 等基础文件的位置）在 `framework-guide` 手册的 [web-template.md](../framework-guide/references/web-template.md)「src/ 目录结构」与 [minigram-template.md](../framework-guide/references/minigram-template.md)「目录树」；契约层五个文件的落点见上文「前端按工程分端 → 工程内目录」，本技能不再重复画树。
 
 ## 创建步骤
 
@@ -420,29 +375,7 @@ export const APP_SECRET: string = import.meta.env.VITE_APP_SECRET ?? '' // App B
 export const MOCK_ENABLED: boolean = import.meta.env.VITE_MOCK_ENABLED === 'true'
 ```
 
-#### 环境文件
-
-| 文件 | 值 | 用途 |
-|------|-----|------|
-| web：`.env` | `VITE_MOCK_ENABLED`、`VITE_API_BASE_URL`、`VITE_AUTH_CLIENT_ID`、`VITE_API_TARGET`、`VITE_LOGIN_SCOPE` | 共享默认值（模板只下发这一个；手动改 `VITE_MOCK_ENABLED` 切换） |
-| web：`.env.local` / `.env.production` | 模板不下发，按需自建 | `.env.local` 本地覆盖不入库；`.env.production` 生产覆盖 |
-| 小程序：`.env` | 共享默认值：Mock 关、三项凭据留空 | 所有模式的底座 |
-| 小程序：`.env.development` | `VITE_MOCK_ENABLED=true` + 演示凭据 | 日常开发（走 Mock，无需后端） |
-| 小程序：`.env.prototype` | `VITE_MOCK_ENABLED=true` + 演示凭据 | 原型演示构建（走 Mock） |
-| 小程序：`.env.production` | `VITE_MOCK_ENABLED=false`，凭据留空由构建环境注入 | 生产构建（连真实 API） |
-
-> 两个模板都不使用「`.env.development` 连真实 API」的通用矩阵。小程序的 `.env.development` 有意开启 Mock（App 端日常开发以前端独立联调为主），演示凭据只落 `.env.development` / `.env.prototype`，`.env` 与 `.env.production` 的凭据留空；连真实后端时写 `VITE_MOCK_ENABLED=false` 与真实地址 / 凭据：管理后台写 `.env.local`，小程序写 `.env.development.local`（均不入库；小程序的 `.env.local` 会被 `.env.development` 盖掉，不生效）。安装步骤与写法见 `fe-admin` / `fe-miniapp`。
-
-#### 构建模式
-
-| 工程 | 命令 | mode | Mock 行为 | 构建优化 |
-|------|------|------|-----------|---------|
-| web | `dev` | development | 取决于 `.env` / `.env.local` 的 `VITE_MOCK_ENABLED` | 无 |
-| web | `build:proto` | prototype | 正常加载，使用 MockApi | 有（只有参考工程 `web/` 带这个脚本；`create-thirdnet-admin` 生成的项目 `package.json` 暂未带，没有就不要调用。生成项目的 Mock 剥离去留只看 `VITE_MOCK_ENABLED`，要出 Mock 演示包就在构建时把它置为 `true`，如写进不入库的 `.env.production.local`） |
-| web | `build` | production | 排除 mock 代码，使用 RealApi | 有 |
-| 小程序 | `dev:h5` / `dev:mp-weixin` | development | 走 Mock（`.env.development` 置 `VITE_MOCK_ENABLED=true`） | 无 |
-| 小程序 | `build:h5:proto` / `build:mp-weixin:proto` | prototype | 正常加载，使用 MockApi | 有 |
-| 小程序 | `build:h5` / `build:mp-weixin` | production | 排除 mock 代码，使用 RealApi | 有 |
+> env 文件、各 mode 的 Mock 行为与凭据分层是模板事实，只在 `framework-guide` 手册写全：[web-template.md](../framework-guide/references/web-template.md)「项目根目录」「构建模式」、[minigram-template.md](../framework-guide/references/minigram-template.md)「构建模式与 env 矩阵」。安装与本地覆盖文件（`.env.local` / `.env.development.local`）的写法见 `flow-scaffold` 的 [web-creation.md](../flow-scaffold/references/web-creation.md) 与 [minigram-creation.md](../flow-scaffold/references/minigram-creation.md)。
 
 #### 生产构建排除机制
 
@@ -490,3 +423,27 @@ async function loadOrders() {
 - `orderApi` 从 `@/api/modules/manager/`（小程序为 `@/api/modules/`）导入（模块单例）
 - 类型和枚举从 `@/api/types/` 导入
 - 接口类型（`IOrderApi`）一般不在页面中使用，仅在实现层引用
+
+## 代码审查清单
+
+- [ ] 五个文件齐（类型、接口契约、Real 实现 + 工厂 + 单例、Mock 实现、Mock 数据），落点照同工程邻近模块：web 收在 `manager/` 子目录、文件名 `{module}.ts`；小程序扁平、文件名带 `Api` 后缀；没有新造第三种命名
+- [ ] `I{Entity}Api` + `Real{Entity}Api` + `Mock{Entity}Api` + `create{Entity}Api` 工厂 + 模块单例都在；工厂返回接口类型，页面只看到 `IXxxApi`
+- [ ] 各文件职责干净：接口文件只有定义，模块文件只有 Real 类、工厂与单例，Mock 数据只有纯数据导出，Mock 实现不硬编码数据
+- [ ] 只用 GET / POST：`request.ts` 没有导出 PUT / DELETE / PATCH 便捷方法，`HttpMethod` 限定 `'GET' | 'POST'`
+- [ ] 字段名全部 snake_case（入参、出参、Mock 数据），没有 camelCase；响应无包装，错误走 HTTP 状态码
+- [ ] URL 写完整前缀并在 Real 实现里写死（web `/api/manager/...`、小程序 `/api/app/...`）；管理后台按 `/list`、`/{id}`、`/create`、`/update`、`/delete/{id}`，小程序业务端点一律 POST + JSON body
+- [ ] `API_BASE_URL` 默认空串，没有设成 `/api` 造成 `/api/api/...` 双前缀
+- [ ] DTO 命名 `{Entity}QueryParams` / `{Entity}CreateParams` / `{Entity}UpdateParams` / `{Entity}Item` / `{Entity}Detail`，与后端 `Map` 逐字段对得上
+- [ ] 枚举：命名 `{Entity}{Property}Enum`，每个成员加 JSDoc；只有「纯前端常量」和「业务判断用的后端枚举镜像」两种用途用 TS enum，判断写枚举成员、没有裸数字；纯展示 / 提交 / 筛选的字典字段维持 `number` / `string`
+- [ ] Mock 开关取自本工程（web `@/config`、小程序 `@/env` 的 `MOCK_ENABLED`）；生产构建 Mock 剥离没被破坏
+- [ ] 认证：`login` / `refreshToken` 设 `skipAuthRefresh: true`；小程序的 AppBasic 签名由 `adapter.uni.ts` 完成，模块内没有手写，新增登录前端点已同步 `isBasicEndpoint(url)`
+- [ ] 全面 TypeScript：`.ts` 与 `<script setup lang="ts">`，没有 `.js`
+
+## 相关规则
+
+- `flow-frontend`：前端开发环节的流程与端通用约定——契约五件套先行并冻结、接口调用与加载、按钮防重复点击、外部技能依赖、代码注释规范。
+- `framework-guide`：两个模板的工程目录树、env 文件与构建模式只在手册写全（[web-template.md](../framework-guide/references/web-template.md)、[minigram-template.md](../framework-guide/references/minigram-template.md)）；手册的契约层落点对齐本技能「前端按工程分端」。
+- `flow-scaffold`：安装与本地覆盖文件（`.env.local` / `.env.development.local`）的写法在它的 [web-creation.md](../flow-scaffold/references/web-creation.md)、[minigram-creation.md](../flow-scaffold/references/minigram-creation.md)。
+- `fe-admin` / `fe-miniapp`：页面怎么调用模块单例（Admin CRUD 页统一 `useCrudTable`）、小程序页面的请求层约定。
+- `fe-dict`：字典字段的选项来源、`*_label` 与业务判断用的镜像 TS enum（核心约定第 7 条的展开）。
+- `be-api`（对端）：后端 Controller / Service / DTO 的写法——契约先行的对接方，URL 与 DTO 命名两侧要对齐（跨端比对在 `flow-review`）。

@@ -37,6 +37,14 @@ frontend/web/
 └── src/
 ```
 
+**构建模式**：
+
+| 命令 | mode | Mock 行为 | 构建优化 |
+|------|------|-----------|---------|
+| `dev` | development | 取决于 `.env` / `.env.local` 的 `VITE_MOCK_ENABLED` | 无 |
+| `build:proto` | prototype | 正常加载，使用 MockApi | 有（只有参考工程 `web/` 带这个脚本；`create-thirdnet-admin` 生成的项目 `package.json` 暂未带，没有就不要调用。生成项目的 Mock 剥离去留只看 `VITE_MOCK_ENABLED`，要出 Mock 演示包就在构建时把它置为 `true`，如写进不入库的 `.env.production.local`） |
+| `build` | production | 排除 mock 代码，使用 RealApi | 有 |
+
 ## src/ 目录结构
 
 ```

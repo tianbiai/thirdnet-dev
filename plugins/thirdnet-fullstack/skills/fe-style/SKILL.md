@@ -1,11 +1,11 @@
 ---
 name: fe-style
 description: >
-  Apple 风格设计系统与 CSS/SCSS 规范——ThirdNet 模板生成的 Web 前端项目（Admin / 用户 Web）默认落地的视觉参考：色板（Apple Blue + 纯黑/浅灰）、
-  Apple 风格排版（Admin 模板未加载 SF Pro，沿用 Element Plus 默认字体栈）、组件（药丸 CTA/卡片/玻璃导航）、布局与响应式、Element Plus 主题覆盖。
-  当用户在 ThirdNet 模板工程里"编写 CSS/SCSS"、"落地 Apple 风格视觉规范"、"配色/排版/布局/圆角/阴影"，或在 Admin 模板写样式时，必须使用此技能。
-  与 frontend-design 分工按页面类型定：模板 Admin / Web 页面以本技能 + 模板既有 token 为准；非模板的 C 端创意页面（营销页、官网、海报）由 frontend-design 主导设计方向，本技能只作色彩 / 间距 / 排版原则的参考。
-  仅适用于 ThirdNet 模板生成的项目（工程根目录有 .template-version.json）、使用 ThirdNet.Vibe 框架的项目，以及用户明确要求 Apple 风格的页面。
+  Apple 风格设计系统与 CSS / SCSS 规范：色板（Apple Blue 与纯黑 / 浅灰）、排版、组件样式、布局与响应式、阴影哲学，
+  附 Do's & Don'ts 与代码审查清单。
+  在 ThirdNet 模板生成的 Web 工程里写样式、落地 Apple 风格的配色 / 排版 / 布局 / 圆角 / 阴影，或用户明确要 Apple 风格时用。
+  模板 Admin / Web 页面以本技能 + 模板既有 token 为准，非模板的 C 端创意页面由 frontend-design 主导；
+  小程序以模板 --tn-* token 为准，不套用本技能。
 license: MIT
 metadata:
   version: "1.2.0"
@@ -14,9 +14,14 @@ metadata:
 
 # Apple 设计规范
 
+## 适用范围
+
 Web 前端项目（Admin / 用户 Web）的默认视觉参考，基于 Apple 官网设计系统提炼。小程序工程（`frontend/minigram/`，ThirdNet 小程序模板）的落地视觉以模板 `--tn-*` 双主题 token 为准（详见 `fe-miniapp`），本技能仅作色彩 / 间距 / 排版**原则**的参考；references/components.md 的 Element Plus 主题覆盖不适用于小程序。
 
 **何时使用**：模板生成的 Web 工程（Admin / 用户 Web）的样式实现，或用户明确要求 Apple 风格设计时。**与 `frontend-design` 的分工按页面类型定**：模板 Admin / Web 页面以本技能 + 模板既有 token 为准，`frontend-design` 只作创意参考；非模板的 C 端创意页面（营销页、官网、海报）由 `frontend-design` 主导设计方向，本技能仅作色彩 / 间距 / 排版原则的参考。偏离记录在页面 spec 并经用户确认。
+
+- 仅适用于 ThirdNet 模板生成的项目（工程根目录有 .template-version.json）、使用 ThirdNet.Vibe 框架的项目，以及用户明确要求 Apple 风格的页面。
+- 只管 Web 页面从零搭建时的视觉实现——色板、排版、组件样式、布局与响应式、阴影；详细色值、刻度与组件 CSS 在本技能的 `references/`，模板自己的 token 与既有类在 `framework-guide` 手册与 `fe-admin`。
 
 **Admin 模板例外**：模板既有类的样式以模板为准——`.page-container` 的边框与阴影、`el-table` 的 `border stripe`、`.page-title` 的 18px（见 `fe-admin` 的 CRUD 指南）。§7 的 Don'ts（不加边框、不用重阴影等）只约束从零搭建的页面，不用来改模板既有类。
 
@@ -124,3 +129,25 @@ Apple **极少使用阴影**。唯一主阴影（`rgba(0,0,0,0.22) 3px 5px 30px 
 ### 交替区块
 
 > 交替区块布局：第一区块黑底白字，居中产品图；第二区块 #f5f5f7 底 #1d1d1f 文字。每区块接近全视口高度，56px 标题下方两个药丸 CTA。
+
+## 代码审查清单
+
+- [ ] 强调色只有 Apple Blue（`#0071e3`），且只用在交互元素上；没有引入第二个强调色
+- [ ] 阴影最多一个柔和漫射阴影（`rgba(0,0,0,0.22) 3px 5px 30px 0px`），层次靠背景色对比；没有重阴影 / 多层阴影，卡片与容器没有可见边框
+- [ ] 背景只有纯色（纯黑 `#000000` 与浅灰 `#f5f5f7` 交替）；没有纹理、图案、渐变
+- [ ] 字体：SF Pro Display（20px+）/ SF Pro Text（≤19px），所有字号带负字间距；没有给 SF Pro 加宽字间距
+- [ ] 字重只用 400 / 600（300 仅装饰大字、700 仅粗体卡片标题）；没有 800 / 900
+- [ ] 圆角：按钮 / 卡片 8px、筛选 11px、特性面板 12px，矩形元素不超过 12px；980px 只用于药丸 CTA
+- [ ] 正文左对齐（只有标题居中）；粘性导航用半透明玻璃效果（`backdrop-filter: saturate(180%) blur(20px)`），没有不透明的导航栏
+- [ ] Admin 模板：用 `styles/variables.css` 的真实 token（`--color-primary` 等），没有假设 `--color-accent` 这类设计意图变量存在；没有强制 `font-family: 'SF Pro Display'`
+- [ ] 以上的 Don'ts 没有用来改模板既有类（`.page-container`、`el-table` 的 `border stripe`、`.page-title`）
+- [ ] 与 `frontend-design` 的分工按页面类型执行：非模板的 C 端创意页面由它主导设计方向；与本技能的偏离已记进页面 spec 并经用户确认
+- [ ] 小程序工程没有套用本技能的 Element Plus 主题覆盖（以模板 `--tn-*` token 为准）
+
+## 相关规则
+
+- `flow-frontend`：前端开发环节的流程与端通用约定（SFC 行数上限、代码注释规范、按钮防重复点击）。
+- `fe-admin`：Admin 模板既有类与 CRUD 页面布局——本技能的 Don'ts 不改模板既有类，边界见它的「CRUD 页面开发」。
+- `fe-miniapp`：小程序工程的视觉以模板 `--tn-*` 双主题 token 为准，本技能只作色彩 / 间距 / 排版原则的参考。
+- `framework-guide`：Web 模板的全局样式与 Element Plus 主题覆盖在哪（[web-template.md](../framework-guide/references/web-template.md)）、小程序的 `--tn-*` token 在哪（[minigram-template.md](../framework-guide/references/minigram-template.md)）。
+- `frontend-design`（外部技能）：非模板的 C 端创意页面由它主导设计方向。

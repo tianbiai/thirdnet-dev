@@ -1,11 +1,10 @@
 ---
 name: fe-dict
 description: >
-  ThirdNet 前端枚举字典与自定义字典使用规范：枚举字典（dict_source=0，int，useDict）与自定义字典（dict_source=1，string，getDictDataByType），覆盖表单下拉、表单提交（禁止提交 label）、表格列（直接用后端 *_label）、筛选下拉、业务分支判断（镜像 TS enum，禁裸数字）场景。
-  当用户涉及"下拉选项"、"枚举字典"、"自定义字典"、"useDict"、"getDictDataByType"、"el-select"、"*_label"、"dict_type"、"魔法数字"、"枚举判断"时，必须使用此技能。
-  只管前端 TS / Vue 侧；后端 C# 枚举定义、`[EnumMeta]`、`EnumHelper` / `DictCache`、字典表落库归 `be-dict`。"加个下拉"、"int 还是 string"先看要改哪端：
-  只动前端选项来源走本技能，要新增 C# 枚举或自定义字典类型走 `be-dict`（两端都要动时先定后端、再接前端）。
-  仅适用于 ThirdNet 模板生成的项目（工程根目录有 .template-version.json）或使用 ThirdNet.Vibe 框架的项目。
+  ThirdNet 前端字典使用规则：枚举字典（int，useDict）与自定义字典（string，getDictDataByType）两条路径，
+  覆盖表单下拉、表单提交、表格列显示、筛选下拉、业务分支判断（镜像 TS enum），附速查对照表与代码审查清单。
+  在 ThirdNet 模板工程里做下拉选项、字典翻译、*_label、字典字段提交，或遇到枚举判断、魔法数字时用。
+  只管前端 TS / Vue 侧：后端枚举定义与字典表归 be-dict，页面模板归 fe-admin / fe-miniapp，流程与通用约定在 flow-frontend。
 license: MIT
 metadata:
   version: "1.2.0"
@@ -13,6 +12,14 @@ metadata:
 ---
 
 # ThirdNet 枚举字典与自定义字典（前端）
+
+## 适用范围
+
+- 仅适用于 ThirdNet 模板生成的项目（工程根目录有 .template-version.json）或使用 ThirdNet.Vibe 框架的项目。
+- 只管前端 TS / Vue 侧；后端 C# 枚举定义、`[EnumMeta]`、`EnumHelper` / `DictCache`、字典表落库归 `be-dict`。"加个下拉"、"int 还是 string"先看要改哪端：
+  只动前端选项来源走本技能，要新增 C# 枚举或自定义字典类型走 `be-dict`（两端都要动时先定后端、再接前端）。
+- 覆盖五个场景（表单下拉 A / A'、表单提交 B、表格列显示 C、筛选下拉 D、业务分支判断 E）、两类选项类型的定义与前后端速查对照。
+- 不在这里：后端怎么定义枚举、同步字典表、在响应 DTO 里带 `*_label`——在 `be-dict`；字典列所在的 CRUD 页面模板——在 `fe-admin` / `fe-miniapp`；TS enum 的两种合法用途的出处——在 `fe-api` 核心约定第 7 条。
 
 > 后端配套规范见 **`be-dict`** 技能。
 >
@@ -288,9 +295,19 @@ interface DictOption {
 6. **表格列别用 `useDict.formatLabel` 翻译**——直接用后端 `*_label` 字段；`formatLabel` 仅用于后端未给 label 的零星非表格场景。
 7. **TS `enum` 的取舍**——后端字典驱动字段**默认不定义** TS enum（纯展示 / 提交 / 筛选用 `number`/`string` + `useDict`/`getDictDataByType`）；但**参与业务判断**的枚举字典（int）字段**必须**定义镜像后端的 TS enum 并用成员比较（场景 E），禁止 `=== 0` 裸数字。纯前端常量照旧用 TS enum（与 `fe-api` 核心约定 #7 一致）。
 
-## 相关技能
+## 代码审查清单
 
-- **be-dict**：后端枚举字典与自定义字典规范——前后端配套技能
-- **fe-api**：TS 枚举规范（纯前端常量与业务判断镜像 enum 用 TS enum；纯展示字典字段用 number/string）
-- **vue-best-practices**：Vue 3 通用最佳实践
-- **fe-admin**：CRUD 页面模板（含字典列的表格）
+- [ ] 下拉选项没有硬编码：枚举字典用 `useDict(dictType)`、自定义字典用 `dictApi.getDictDataByType(type)`；没有用 `useDict` 取自定义字典，也没有 `XXX_OPTIONS` 写死的数组
+- [ ] 两类字典没有混用接口：枚举字典走 `/options`（int）、自定义字典走 `/data/type`（string）；选项字段名对（`EnumItem` 用 `value` / `label`，`DictOption` 用 `dict_value` / `dict_label`）
+- [ ] 表单字段类型匹配：枚举字典 `number`、自定义字典 `string`；提交的是数值 / 编码，没有提交 label 字符串或枚举名
+- [ ] 表格列直接用后端 `*_label`，没有前端翻译，没有用 `useDict.formatLabel`
+- [ ] 参与业务判断的枚举字典字段定义了镜像后端的 TS enum（成员数值与后端 `[EnumMeta]` 显式赋值一致、每个成员有 JSDoc），判断写枚举成员，没有 `=== 0` 这类裸数字或硬编码字符串
+- [ ] 纯展示 / 提交 / 筛选的字典字段没有定义 TS enum（维持 `number` / `string`）；自定义字典的值没有参与业务分支判断
+- [ ] 小程序工程没有照搬本文的 Element Plus 用法（App 端目前没有字典端点，字典驱动字段由业务接口带 `*_label`）
+
+## 相关规则
+
+- `be-dict`：后端枚举字典与自定义字典规范——前后端配套，字段类型与接口先由它定。
+- `flow-frontend`：前端开发环节的流程与端通用约定（接口调用与加载、代码注释规范）。
+- `fe-api`：TS 枚举规范（纯前端常量与业务判断镜像 enum 用 TS enum；纯展示字典字段用 `number` / `string`）——本技能场景 E 与常见坑第 7 条的出处。
+- `fe-admin` / `fe-miniapp`：含字典列的表格、表单所在的页面模板。
