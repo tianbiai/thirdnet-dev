@@ -3,6 +3,7 @@
 // 涉及状态目录的用例各建自己的临时目录（E2E_ORCHESTRATOR_STATE_DIR 的等价物：直接把 dir 传进去）。
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -10,15 +11,25 @@ import {
   ISOLATION,
   buildIdentity,
   canonicalPath,
+  claimSlot,
+  defaultPortInUse,
+  defaultWorkersForConcurrency,
   effectiveAppPorts,
+  ensureIdentity,
   isTestDatabaseName,
+  leasesDir,
+  listSlotClaims,
   mergeEffectiveEnv,
   portEntries,
   projectSlug,
+  pruneRunLeases,
+  reclaimStaleSlotClaims,
+  releaseSlotClaim,
   renderIsolatedEnv,
   isolatedEnvValues,
   slotAppPorts,
   stateDir,
+  writeRunLease,
 } from './e2e-isolation.mjs'
 
 test('slotAppPorts：槽位 1/2 按 +10 偏移；有效端口可被 E2E_*_PORT 覆盖', () => {
@@ -138,4 +149,156 @@ test('mergeEffectiveEnv：isolated < local < processEnv（只认 E2E_* 且非空
 test('stateDir：默认 ~/.thirdnet-e2e，可用 E2E_ORCHESTRATOR_STATE_DIR 覆盖', () => {
   assert.equal(stateDir({}), path.join(os.homedir(), '.thirdnet-e2e'))
   assert.equal(stateDir({ E2E_ORCHESTRATOR_STATE_DIR: 'D:/state' }), 'D:/state')
+})
+
+// ---- 槽位占用与 ensureIdentity（用真实临时目录作 suiteDir，免得被失效回收当成已删除项目） ----
+
+/** 建一套临时项目目录：root/<name>/e2e */
+function makeSuiteDirs(names) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'iso-suites-'))
+  const dirs = {}
+  for (const name of names) {
+    dirs[name] = path.join(root, name, 'e2e')
+    fs.mkdirSync(dirs[name], { recursive: true })
+  }
+  return { root, dirs }
+}
+
+test('ensureIdentity：首个项目拿槽位 1；不同项目拿不同槽位；同项目复用', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'iso-slots-'))
+  const { root, dirs } = makeSuiteDirs(['a', 'b'])
+  try {
+    const busy = async () => false
+    const a = await ensureIdentity({ suiteDir: dirs.a, dir, isPortBusy: busy })
+    const b = await ensureIdentity({ suiteDir: dirs.b, dir, isPortBusy: busy })
+    assert.equal(a.identity.slot, 1); assert.equal(a.reused, false)
+    assert.equal(b.identity.slot, 2)
+    const again = await ensureIdentity({ suiteDir: dirs.a, dir, isPortBusy: busy })
+    assert.equal(again.identity.slot, 1); assert.equal(again.reused, true); assert.equal(again.moved, false)
+    assert.deepEqual(listSlotClaims(dir).map(c => c.slot).sort(), [1, 2])
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('ensureIdentity：原槽位端口被无关进程占用且 allowMove → 换槽并释放旧槽', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'iso-move-'))
+  const { root, dirs } = makeSuiteDirs(['a'])
+  try {
+    const a = await ensureIdentity({ suiteDir: dirs.a, dir, isPortBusy: async () => false })
+    const moved = await ensureIdentity({
+      suiteDir: dirs.a, dir, allowMove: true,
+      isPortBusy: async port => port === a.identity.formulaPorts.backend,
+    })
+    assert.equal(moved.moved, true); assert.equal(moved.identity.slot, 2)
+    assert.deepEqual(listSlotClaims(dir).map(c => c.projectKey), [moved.identity.projectKey])
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('ensureIdentity：覆盖端口被占直接报错（不换槽）；allowMove=false 时不改槽', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'iso-override-'))
+  const { root, dirs } = makeSuiteDirs(['a'])
+  try {
+    await assert.rejects(
+      ensureIdentity({ suiteDir: dirs.a, dir, overrides: { E2E_BACKEND_PORT: '6999' }, isPortBusy: async p => p === 6999 }),
+      err => err.message.includes('E2E_BACKEND_PORT') && err.message.includes('6999'),
+    )
+    assert.deepEqual(listSlotClaims(dir), [])
+    const a = await ensureIdentity({ suiteDir: dirs.a, dir, isPortBusy: async () => false })
+    const held = await ensureIdentity({
+      suiteDir: dirs.a, dir, allowMove: false,
+      isPortBusy: async port => port === a.identity.formulaPorts.backend,
+    })
+    assert.equal(held.identity.slot, 1); assert.equal(held.moved, false); assert.equal(held.busy, true)
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('ensureIdentity：并发首次分配不会撞到同一槽位', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'iso-race-'))
+  const { root, dirs } = makeSuiteDirs(['a', 'b', 'c'])
+  try {
+    const results = await Promise.all(['a', 'b', 'c'].map(name =>
+      ensureIdentity({ suiteDir: dirs[name], dir, isPortBusy: async () => false })))
+    const slots = results.map(r => r.identity.slot)
+    assert.equal(new Set(slots).size, 3)
+    assert.deepEqual(listSlotClaims(dir).map(c => c.slot).sort(), [...slots].sort())
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('ensureIdentity：已删除项目的槽位占用会被回收，新项目复用该槽位', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'iso-reclaim-'))
+  const { root, dirs } = makeSuiteDirs(['gone', 'fresh'])
+  try {
+    const a = await ensureIdentity({ suiteDir: dirs.gone, dir, isPortBusy: async () => false })
+    assert.equal(a.identity.slot, 1)
+    fs.rmSync(path.join(root, 'gone'), { recursive: true, force: true })
+    assert.deepEqual(reclaimStaleSlotClaims(dir), [1])
+    const b = await ensureIdentity({ suiteDir: dirs.fresh, dir, isPortBusy: async () => false })
+    assert.equal(b.identity.slot, 1)
+    assert.deepEqual(listSlotClaims(dir).map(c => c.slot), [1])
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('槽位全被占用时报中文错误并点名状态目录；占用不是本项目的不能释放', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'iso-full-'))
+  const names = Array.from({ length: ISOLATION.slotMax }, (_, i) => `p${i}`)
+  const { root, dirs } = makeSuiteDirs(names)
+  const extraRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'iso-extra-'))
+  try {
+    for (const name of names) await ensureIdentity({ suiteDir: dirs[name], dir, isPortBusy: async () => false })
+    const extra = path.join(extraRoot, 'e2e')
+    fs.mkdirSync(extra)
+    await assert.rejects(
+      ensureIdentity({ suiteDir: extra, dir, isPortBusy: async () => false }),
+      err => /槽位/.test(err.message) && /19/.test(err.message) && err.message.includes(dir),
+    )
+    assert.equal(releaseSlotClaim(dir, 1, 'not-this-project'), false)
+    // listSlotClaims 本身按槽位号升序返回（不能再 .sort()：那会把 10 排到 2 前面）
+    assert.deepEqual(listSlotClaims(dir).map(c => c.slot), names.map((_, i) => i + 1))
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+    fs.rmSync(root, { recursive: true, force: true })
+    fs.rmSync(extraRoot, { recursive: true, force: true })
+  }
+})
+
+test('defaultPortInUse：没有监听者的端口是空闲的', async () => {
+  // 向系统要一个空闲端口：先监听再关掉，拿到号后立刻探测
+  const free = await new Promise((resolve, reject) => {
+    const server = net.createServer()
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address()
+      server.close(() => resolve(port))
+    })
+  })
+  assert.equal(await defaultPortInUse(free), false)
+})
+
+// ---- 租约与 worker 预算 ----
+
+test('租约与 worker 预算：死租约与超龄租约被清理，默认 4 / 2 / 1', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'iso-lease-'))
+  try {
+    const now = new Date().toISOString()
+    writeRunLease(dir, { projectKey: 'a', pid: process.pid, runId: 'r1', workers: 4, startedAt: now })
+    writeRunLease(dir, { projectKey: 'b', pid: 999_999_999, runId: 'r2', workers: 2, startedAt: now })
+    writeRunLease(dir, { projectKey: 'c', pid: process.pid, runId: 'r3', workers: 2, startedAt: new Date(Date.now() - 13 * 3600_000).toISOString() })
+    const alive = pruneRunLeases(dir)
+    assert.equal(alive.length, 1); assert.equal(alive[0].projectKey, 'a')
+    assert.equal(defaultWorkersForConcurrency(0), 4)
+    assert.equal(defaultWorkersForConcurrency(1), 2)
+    assert.equal(defaultWorkersForConcurrency(2), 1)
+    assert.equal(defaultWorkersForConcurrency(5), 1)
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('租约：同一项目同一进程重复写按 runId 各留一份；isAlive 可注入', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'iso-lease2-'))
+  try {
+    const now = new Date().toISOString()
+    writeRunLease(dir, { projectKey: 'a', pid: process.pid, runId: 'r1', workers: 4, startedAt: now })
+    writeRunLease(dir, { projectKey: 'a', pid: process.pid, runId: 'r2', workers: 2, startedAt: now })
+    assert.equal(pruneRunLeases(dir).length, 2)
+    assert.equal(pruneRunLeases(dir, { isAlive: () => false }).length, 0)
+    assert.deepEqual(fs.readdirSync(leasesDir(dir)), [])
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 })

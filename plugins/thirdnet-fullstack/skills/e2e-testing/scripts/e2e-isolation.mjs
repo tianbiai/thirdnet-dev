@@ -242,3 +242,291 @@ export function mergeEffectiveEnv({ isolated = {}, local = {}, processEnv = {} }
 export function stateDir(env = process.env) {
   return env.E2E_ORCHESTRATOR_STATE_DIR || path.join(os.homedir(), '.thirdnet-e2e')
 }
+
+// ----------------------------------------------------------------------------
+// 机器级状态目录：槽位占用
+// ----------------------------------------------------------------------------
+
+function slotsDir(dir) {
+  return path.join(dir, 'slots')
+}
+
+/** 存活租约所在目录（dir 是状态根目录） */
+export function leasesDir(dir) {
+  return path.join(dir, 'runs')
+}
+
+function slotFile(dir, slot) {
+  return path.join(slotsDir(dir), `slot-${slot}.json`)
+}
+
+function readJson(file) {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'))
+  } catch {
+    return null
+  }
+}
+
+function removeQuietly(file) {
+  try {
+    fs.unlinkSync(file)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** 进程是否还在：探测信号不发出去；无权探测（EPERM）按还在算 */
+function processAlive(pid) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return error?.code === 'EPERM'
+  }
+}
+
+/** 全部槽位占用（按槽位号升序）；读不出来 / 写了一半的文件不计入 */
+export function listSlotClaims(dir = stateDir()) {
+  let entries = []
+  try {
+    entries = fs.readdirSync(slotsDir(dir))
+  } catch {
+    return []
+  }
+  const claims = []
+  for (const name of entries) {
+    if (!/^slot-\d+\.json$/.test(name)) continue
+    const claim = readJson(path.join(slotsDir(dir), name))
+    if (claim && Number.isInteger(claim.slot)) claims.push(claim)
+  }
+  return claims.sort((a, b) => a.slot - b.slot)
+}
+
+/**
+ * 独占占用一个槽位：以 wx（已存在即失败）创建占用文件，并发的两个进程只有一个能成。
+ * @param {string} dir 状态根目录
+ * @param {ReturnType<typeof buildIdentity>} identity
+ * @returns {{ ok: true, claim: object } | { ok: false, existing: object | null }}
+ */
+export function claimSlot(dir, identity) {
+  fs.mkdirSync(slotsDir(dir), { recursive: true })
+  const file = slotFile(dir, identity.slot)
+  const existing = readJson(file)
+  if (existing) return { ok: false, existing }
+  const claim = { ...identity, createdAt: new Date().toISOString() }
+  try {
+    const fd = fs.openSync(file, 'wx')
+    try {
+      fs.writeFileSync(fd, `${JSON.stringify(claim, null, 2)}\n`)
+    } finally {
+      fs.closeSync(fd)
+    }
+    return { ok: true, claim }
+  } catch (error) {
+    if (error?.code === 'EEXIST') return { ok: false, existing: readJson(file) }
+    throw error
+  }
+}
+
+/** 释放本项目的槽位占用；占用不是该项目的（或文件不存在）返回 false，不动别人的 */
+export function releaseSlotClaim(dir, slot, projectKey) {
+  const file = slotFile(dir, slot)
+  const claim = readJson(file)
+  if (!claim || claim.projectKey !== projectKey) return false
+  return removeQuietly(file)
+}
+
+/**
+ * 回收失效的槽位占用：套件目录已不存在、且没有存活租约还在引用它的项目；写了一半的占用文件一并清掉。
+ * @param {string} dir 状态根目录
+ * @param {{ exists?: (dir: string) => boolean, liveProjectKeys?: Set<string> }} [deps] 仅供单测替换
+ * @returns {number[]} 被回收的槽位号（升序）
+ */
+export function reclaimStaleSlotClaims(dir, { exists = fs.existsSync, liveProjectKeys } = {}) {
+  const live = liveProjectKeys ?? new Set(pruneRunLeases(dir).map(lease => lease.projectKey))
+  let entries = []
+  try {
+    entries = fs.readdirSync(slotsDir(dir))
+  } catch {
+    return []
+  }
+  const reclaimed = []
+  for (const name of entries) {
+    if (!/^slot-\d+\.json$/.test(name)) continue
+    const file = path.join(slotsDir(dir), name)
+    const claim = readJson(file)
+    // 读不出来的占用文件（写到一半）没有主人，清掉；否则它会一直挡住独占创建
+    if (!claim || !Number.isInteger(claim.slot)) {
+      removeQuietly(file)
+      continue
+    }
+    if (live.has(claim.projectKey)) continue
+    if (exists(claim.suiteDir)) continue
+    if (removeQuietly(file)) reclaimed.push(claim.slot)
+  }
+  return reclaimed.sort((a, b) => a - b)
+}
+
+/** 端口当前有没有监听者：能连上就是被占（与编排器的 portInUse 同语义） */
+export function defaultPortInUse(port) {
+  return new Promise(resolve => {
+    const socket = net.connect({ port, host: '127.0.0.1' })
+    socket.setTimeout(600)
+    socket.on('connect', () => {
+      socket.destroy()
+      resolve(true)
+    })
+    socket.on('timeout', () => {
+      socket.destroy()
+      resolve(false)
+    })
+    socket.on('error', () => resolve(false))
+  })
+}
+
+/** 某槽位上「由公式派生」的端口里，当前被占的那些（用户显式覆盖的端口不在此列） */
+async function busyFormulaPorts(slot, overrides, isPortBusy) {
+  const busy = []
+  for (const entry of portEntries(slot, overrides)) {
+    if (entry.overridden) continue
+    if (await isPortBusy(entry.port)) busy.push(entry)
+  }
+  return busy
+}
+
+/** 第一个没被别的项目占用、且公式端口全空闲的槽位；没有返回 null */
+async function findFreeSlot(dir, projectKey, overrides, isPortBusy) {
+  const taken = new Set(listSlotClaims(dir).filter(claim => claim.projectKey !== projectKey).map(claim => claim.slot))
+  for (let slot = ISOLATION.slotMin; slot <= ISOLATION.slotMax; slot += 1) {
+    if (taken.has(slot)) continue
+    if ((await busyFormulaPorts(slot, overrides, isPortBusy)).length === 0) return slot
+  }
+  return null
+}
+
+/**
+ * 确保项目有一份隔离身份（纯函数之外唯一带副作用的部分：写机器级状态目录）。
+ *  - 本项目已有占用且公式端口空闲 → 原样复用；
+ *  - 本项目已有占用、公式端口被占：allowMove 时换到下一个空闲槽位并释放旧占用，否则原样返回并标 busy；
+ *  - 没有占用 → 从 slotMin 起找第一个空闲槽位，独占创建占用文件（并发输了的重新扫）。
+ * 用户显式覆盖的端口（overrides 里的 E2E_*_PORT）视为固定值：被占直接报错，换槽也躲不开。
+ * @param {{ suiteDir: string, overrides?: Record<string, string>, dir?: string, isPortBusy?: (port: number) => Promise<boolean>, allowMove?: boolean, exists?: (dir: string) => boolean }} args
+ * @returns {Promise<{ identity: object, reused: boolean, moved: boolean, busy: boolean, busyPorts: object[], claimFile: string }>}
+ */
+export async function ensureIdentity({
+  suiteDir,
+  overrides = {},
+  dir = stateDir(),
+  isPortBusy = defaultPortInUse,
+  allowMove = false,
+  exists = fs.existsSync,
+} = {}) {
+  fs.mkdirSync(dir, { recursive: true })
+  const projectKey = canonicalPath(suiteDir)
+  reclaimStaleSlotClaims(dir, { exists })
+
+  for (const entry of portEntries(ISOLATION.slotMin, overrides)) {
+    if (!entry.overridden) continue
+    if (await isPortBusy(entry.port)) {
+      throw new Error(
+        `显式配置的端口被占用：${entry.name} ${entry.port}（${entry.key}，来自 e2e.local.env 或进程环境变量）。` +
+          '显式配置的端口不参与槽位分配，换槽位也躲不开——请换一个端口，或结束占用它的进程后重试。',
+      )
+    }
+  }
+
+  const mine = listSlotClaims(dir).find(claim => claim.projectKey === projectKey)
+  if (mine) {
+    const identity = buildIdentity({ slot: mine.slot, suiteDir })
+    const busyPorts = await busyFormulaPorts(mine.slot, overrides, isPortBusy)
+    if (busyPorts.length === 0) {
+      return { identity, reused: true, moved: false, busy: false, busyPorts, claimFile: slotFile(dir, mine.slot) }
+    }
+    if (!allowMove) {
+      return { identity, reused: true, moved: false, busy: true, busyPorts, claimFile: slotFile(dir, mine.slot) }
+    }
+    const next = await allocateSlot(dir, projectKey, suiteDir, overrides, isPortBusy)
+    releaseSlotClaim(dir, mine.slot, projectKey)
+    return { identity: buildIdentity({ slot: next, suiteDir }), reused: false, moved: true, busy: false, busyPorts, claimFile: slotFile(dir, next) }
+  }
+
+  const slot = await allocateSlot(dir, projectKey, suiteDir, overrides, isPortBusy)
+  return { identity: buildIdentity({ slot, suiteDir }), reused: false, moved: false, busy: false, busyPorts: [], claimFile: slotFile(dir, slot) }
+}
+
+/** 找空闲槽位并独占占用；并发输掉（占用文件已被别的进程建好）就重扫，最多扫满一圈 */
+async function allocateSlot(dir, projectKey, suiteDir, overrides, isPortBusy) {
+  for (let attempt = 0; attempt < ISOLATION.slotMax; attempt += 1) {
+    const slot = await findFreeSlot(dir, projectKey, overrides, isPortBusy)
+    if (slot === null) break
+    if (claimSlot(dir, buildIdentity({ slot, suiteDir })).ok) return slot
+  }
+  throw new Error(
+    `没有可用的 E2E 隔离槽位：${ISOLATION.slotMin}..${ISOLATION.slotMax} 都被占用，或候选槽位的端口被占。` +
+      `槽位占用登记在 ${slotsDir(dir)}（套件目录已删除的项目会在下次分配时自动回收）；` +
+      '确认后可删除对应 slot-<n>.json，或结束占用端口的进程后重试。',
+  )
+}
+
+// ----------------------------------------------------------------------------
+// 机器级状态目录：并发租约（worker 预算按它分摊）
+// ----------------------------------------------------------------------------
+
+/** 租约的最大年龄：超过即按失效清理——进程号被别的进程复用时，不让一个旧租约永远占着预算 */
+export const LEASE_MAX_AGE_MS = 12 * 3600_000
+
+/** 默认的租约存活判据：租约不满 12 小时、且进程还在 */
+function defaultLeaseAlive(lease) {
+  const startedAt = Date.parse(lease.startedAt)
+  if (!Number.isFinite(startedAt) || Date.now() - startedAt > LEASE_MAX_AGE_MS) return false
+  return processAlive(Number(lease.pid))
+}
+
+/**
+ * 写一份并发租约（dir 是状态根目录）。同一轮重复写是幂等的；同一项目的不同轮次各留一份。
+ * @param {string} dir 状态根目录
+ * @param {{ projectKey: string, pid: number, runId: string, workers: number, startedAt: string }} lease
+ * @returns {string} 租约文件路径
+ */
+export function writeRunLease(dir, lease) {
+  fs.mkdirSync(leasesDir(dir), { recursive: true })
+  const hash = crypto.createHash('sha1').update(String(lease.projectKey)).digest('hex').slice(0, 8)
+  const runTag = String(lease.runId ?? '').replace(/[^0-9A-Za-z_-]/g, '').slice(0, 40)
+  const file = path.join(leasesDir(dir), `${hash}-${lease.pid}${runTag ? `-${runTag}` : ''}.json`)
+  fs.writeFileSync(file, `${JSON.stringify(lease, null, 2)}\n`)
+  return file
+}
+
+/**
+ * 清掉失效的租约并返回仍存活的（按开始时间升序）。
+ * @param {string} dir 状态根目录
+ * @param {{ isAlive?: (lease: object) => boolean }} [deps] 存活判据可注入（编排器用带进程启动时间比对的版本）
+ * @returns {object[]}
+ */
+export function pruneRunLeases(dir, { isAlive = defaultLeaseAlive } = {}) {
+  let entries = []
+  try {
+    entries = fs.readdirSync(leasesDir(dir))
+  } catch {
+    return []
+  }
+  const alive = []
+  for (const name of entries) {
+    if (!name.endsWith('.json')) continue
+    const file = path.join(leasesDir(dir), name)
+    const lease = readJson(file)
+    if (lease && isAlive(lease)) alive.push(lease)
+    else removeQuietly(file)
+  }
+  return alive.sort((a, b) => String(a.startedAt).localeCompare(String(b.startedAt)))
+}
+
+/**
+ * 默认 worker 预算：机器总预算 base 由「其他项目在跑的轮次数 + 本轮」均分，至少 1 个。
+ * 单独跑 4 个；已有 1 轮在跑 2 个；2 轮及以上 1 个。
+ */
+export function defaultWorkersForConcurrency(otherActive, base = 4) {
+  return Math.max(1, Math.floor(base / (Math.max(0, otherActive) + 1)))
+}
