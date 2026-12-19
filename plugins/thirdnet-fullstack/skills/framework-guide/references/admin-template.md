@@ -6,7 +6,7 @@
 
 ## 模板生成层（非框架，随项目生成）
 
-这些类**不在框架 NuGet 里**，而是 `dotnet new thirdnet-admin` 生成项目时带出，位于生成项目的 `Tools/{ProjectName}.Common`、`Tools/{ProjectName}.Cache`、`Admin/{ProjectName}.Admin.APIService`。命名空间以 `{ProjectName}` 前缀。
+这些类**不在框架 NuGet 里**，而是 `dotnet new thirdnet-admin` 生成项目时带出，位于生成项目的 `Tools/{ProjectName}.Common`、`Tools/{ProjectName}.Cache`、`Admin/{ProjectName}.Admin.APIService`。命名空间以 `{ProjectName}` 前缀，**并非统一带 `.Admin.`**：主机 / 数据库层是 `{ProjectName}.Admin.APIService` / `{ProjectName}.Admin.Database`，公共工具层 `Tools/{ProjectName}.Common`、`Tools/{ProjectName}.Cache` 的命名空间是 `{ProjectName}.Common.*` / `{ProjectName}.Cache.*`（无 `.Admin.` 中缀），注意区分。
 
 ### 控制器基类与操作者上下文
 
@@ -16,12 +16,15 @@
 | `IOperatorContext` | `{ProjectName}.Common.Interfaces` | `.../Interfaces/IOperatorContext.cs` | `Initialize(long operatorId)`。 |
 | `OperatorContext` | `{ProjectName}.Cache.Context` | `Tools/{ProjectName}.Cache/Context/OperatorContext.cs` | Scoped，基于 `AsyncMemo`。`GetPermissions()`/`HasWildcardPermission()`/`GetUserInfo()`/`GetUserRoleIds()`/`GetVisibleDeptIds()`。 |
 | `ClaimsPrincipalExtensions` | `{ProjectName}.Common.Extensions` | `.../Extensions/ClaimsPrincipalExtensions.cs` | `GetUserId()`/`GetUserName()`/`GetDeptId()`（从 JWT claim 取）。 |
+| `DeptFilterHelper` | `{ProjectName}.Common.Extensions` | 以模板实际文件为准 | 部门数据范围过滤，`GetVisibleDeptIds()`（把可见 `dept_id` 注入 `Where`）。 |
 
 ### 分页 / 常量
 
 | 类 | 命名空间 | 用途 |
 |----|---------|------|
 | `PageQueryDto` | `{ProjectName}.Common.DTOs` | 基础分页入参：`page_index`(默认1)/`page_size`(默认20，上限1000)。 |
+| `IdResult` | `{ProjectName}.Common.DTOs` | 新增/更新操作的返回类型，含 `id`。 |
+| `UploadResult` | `{ProjectName}.Common.DTOs` | 文件上传响应，含 `file_name`（GUID 文件名 + 扩展名）、`storage_path`（相对存储路径如 `2026/06/xxx.jpg`，与存储引擎/域名解耦——**业务字段应持久化此值**，写入前经 `IFileUrlResolver.Normalize` 归一化）和 `url`（后端按当前存储配置拼接的**完整绝对地址**：Local 存储补请求 origin，FTP/CDN 用 BaseUrl——仅供即时展示，不要持久化，读时由 `IFileUrlResolver.Resolve` 从 `storage_path` 还原）。 |
 | `SystemConfigKeys` | `{ProjectName}.Common.Constants` | 系统配置键常量（对应 `t_sys_config.config_key`，见下表）。 |
 
 **`SystemConfigKeys` 全部键**：
@@ -131,7 +134,7 @@
 | `AppBasicAuthHandler` | 同上 | `.../Services/AppAuth/AppBasicAuthHandler.cs` | App 应用认证：`Basic base64(appkey:Base64(HMAC-SM3(path+query)))` + 秒级 `timestamp` 容差窗口；密钥取框架应用表。 |
 | `AppAuthOptions` | 同上 | `.../Services/AppAuth/AppAuthOptions.cs` | appsettings `AppAuth` 节：`Enabled`（模块总开关）、`access_ttl_minutes`（默认 120）、`refresh_ttl_days`（默认 7）。 |
 | `IAppAuthMethodHandler` | 同上 | `.../Services/AppAuth/IAppAuthMethodHandler.cs` | 登录方法扩展点：一个 `Method` 一个实现（`WeChatOpenidHandler`、`PasswordHandler`）。 |
-| `AppAuthGateAttribute` | `{ProjectName}.Admin.APIService.Filters` | `.../Filters/AppAuthGateAttribute.cs` | 模块关闭时所有 `/api/app/*` 返回 503 `app_auth_disabled`。 |
+| `AppAuthGateAttribute` | `{ProjectName}.Admin.APIService.Filters` | `.../Filters/AppAuthGateAttribute.cs` | 模块关闭时所有 `/api/app/*` 返回 503 `app_auth_disabled`。与 `AppUserActiveAttribute` 都是自包含 Attribute 过滤器，无需 `ServiceFilter` 注册。 |
 | `AppUserActiveAttribute` | 同上 | `.../Filters/AppUserActiveAttribute.cs` | App 业务端点进 Action 前记录用户活跃（`t_app_user.last_active_time`）。 |
 | `UploadThrottle` | `{ProjectName}.Admin.APIService.Services` | `.../Services/UploadThrottle.cs` | 文件上传限流：按用户限制每分钟上传次数与每日上传流量（Scoped，Redis 计数）。 |
 

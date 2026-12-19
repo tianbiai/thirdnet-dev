@@ -1,12 +1,10 @@
 ---
 name: be-data
 description: >
-  ThirdNet 数据库开发规范（实体 + 查询 + 批量）：EF Core/Fluent API 实体约定、迁移、timestamptz
-  时间字段、PostgresqlAsyncBulk 批量（CopyToServer 等）。当用户提到"实体/数据库/DbContext/
-  migration/xmin/schema/创建实体/建张表/加个字段/数据库迁移/EF Core/CTE/批量/导入/同步/大数据量/
-  Excel 导入/数据迁移/Upsert/Merge/CopyToServer/BulkCopy/时间字段/时间类型/时区/timestamptz/
-  timestamp with time zone/DateTime.UtcNow/UtcNow/统计/聚合/原生 SQL/SqlQueryRaw/分组统计"等时，必须使用此技能。
-  仅适用于 ThirdNet 模板生成的项目（Admin 解决方案根有 .template-version.json）或使用 ThirdNet.Vibe 框架的后端。
+  ThirdNet 数据库规则：EF Core 实体与 Fluent API 约定、DbContext 与 IDbContextFactory、迁移、timestamptz 时间字段、
+  唯一冲突兜底、原生 SQL 统计与 CTE、批量写入（COPY），附代码审查清单。
+  在 ThirdNet 模板项目里建实体、加字段、做迁移、写统计 / 聚合 / 原生 SQL / 批量导入，或遇到时区、UtcNow、Upsert、BulkCopy 时用。
+  只管后端的数据访问：接口层在 be-api，缓存域在 be-cache，批量落库的后台任务在 be-job，框架类清单在 framework-guide。
 license: MIT
 metadata:
   version: "1.4.0"
@@ -16,6 +14,12 @@ metadata:
 # ThirdNet 数据库实体开发
 
 > **统计类查询与已在库的复杂操作优先用原生 SQL 在数据库内一次算完**（见「统计与复杂查询」）：禁止把明细拉进内存再聚合、也禁止先拉全表再在内存过滤。维度 / 筛选条件要在运行时动态组合的多维分组，用框架的「分组查询构建器」（见文末）生成片段与参数，同样落到原生 SQL 执行。任何写法都不得用字符串拼接值来拼 SQL。完整的可复用类清单见 framework-guide 手册的 [backend-framework.md](../framework-guide/references/backend-framework.md)。
+
+## 适用范围
+
+- 仅适用于 ThirdNet 模板生成的项目（Admin 解决方案根有 .template-version.json）或使用 ThirdNet.Vibe 框架的后端。
+- 只管数据访问这一层：`Model` 实体与 `EntityConfiguration`（Fluent API）、`AdminDbContext` / `ServiceDbContext` 的注册与用法、迁移、保存与唯一冲突兜底、查询与统计下推（原生 SQL / CTE / 分组查询构建器）、批量读写（COPY 协议）、Model 与 View 的分工。
+- 不在这里：调用这些实体与查询的 Service / Controller 写法在 `be-api`；缓存域的 View 与 Query 在 `be-cache`；归档 / 同步 / 清理这类后台跑的批量在 `be-job`；枚举字典字段的定义在 `be-dict`；微服务工程的结构与配置、框架批量与查询类的清单在 `framework-guide` 手册。
 
 ## 核心规则
 
@@ -156,7 +160,7 @@ await using var db = await _dbFactory.CreateDbContextAsync();
 
 ### ServiceDbContext
 
-自定义微服务使用 `ServiceDbContext`，与 AdminDbContext 模式相同但使用自定义 schema。详见 `flow-scaffold` 技能。
+自定义微服务使用 `ServiceDbContext`，与 AdminDbContext 模式相同但使用自定义 schema。详见 `framework-guide` 手册的 [service-template.md](../framework-guide/references/service-template.md)。
 
 ## 保存变更 / 唯一冲突兜底
 
@@ -491,10 +495,27 @@ await _bulkCopy.CopyToServer(_connectionString, "admin.t_sys_user", users);
 - **关键约束**：`dept_id` 等被过滤的列**必须建索引**（见 `entity-examples.md` 的 `HasIndex(x => x.dept_id)`），否则每次权限过滤触发 Seq Scan，应用层权限反而拖垮查询。
 - 高频过滤列、JOIN 关联列同理须建索引——这正是 Postgres「外键列须建索引」在无 FK 架构下的对应体现。
 
-## 相关技能
+## 代码审查清单
 
-- **flow-backend**：后端开发入口与文档驱动流程（→ 见该技能）
-- **flow-scaffold**: 微服务项目结构
-- **be-api**: API 接口开发
-- **be-cache**: 缓存集成（View 模型与缓存配合；批量操作后手动删缓存）
-- **be-dict**: 枚举字典管理（实体中的状态/类型枚举字段）
+- [ ] 实体是纯净 POCO，映射全部走 Fluent API；没有数据注解（唯一例外 `[DbBulk]`）
+- [ ] 命名：实体类 `Model` 后缀、属性 snake_case、表名 `t_` 前缀 + snake_case、主键 `long id`
+- [ ] 字符串属性没有 `HasMaxLength`；时间字段没有显式 `HasColumnType`（Npgsql 10 默认即 `timestamptz`）
+- [ ] 给时间字段赋值用 `DateTime.UtcNow`，没有 `DateTime.Now`；更新时 `updated_time` 已由 Service 手动赋值
+- [ ] 新索引显式 `HasDatabaseName("idx_{短表名}_{列}")`；jsonb / 数组列配 GIN 索引；被数据权限过滤的列（`dept_id`）与 JOIN 关联列建了索引
+- [ ] 声明了唯一 / 复合唯一索引、或前置 `AnyAsync` 查重的写入，用 `SaveChangesWithUniqueGuardAsync` 保存；微服务里已移植 `DbConcurrencyExtensions.cs`，没有手写 `catch (DbUpdateException)`
+- [ ] 不建外键；多对多用独立关联实体，不用 EF 导航属性；每个微服务用自己的 schema
+- [ ] DbContext 经 `IDbContextFactory` 取（`await using var db = await _dbFactory.CreateDbContextAsync()`），没有直接注入 DbContext
+- [ ] 新增实体已生成迁移文件；破坏性迁移（删列 / 改类型）按 expand/contract 并经用户确认
+- [ ] 统计 / 聚合在数据库内一次算完（原生 SQL / CTE / 分组查询构建器），没有拉明细到内存聚合、没有先拉全表再过滤
+- [ ] SQL 参数化（`$""` 内插或 `NpgsqlParameter`），表名带 schema 前缀；CTE 多步操作不拆成多次 `SaveChanges()`
+- [ ] 内存里的大批量数据走 `IDbAsyncBulk`（COPY 协议），没有在请求路径里循环 `SaveChanges`
+- [ ] 每个 .cs 文件只定义一个顶级类型（Model、Configuration、View 各自独立成文件）
+
+## 相关规则
+
+- `flow-backend`：后端开发环节的流程与端通用约定（代码注释规范里的「Fluent API 配置有字段约束说明注释」在这里核）。
+- `framework-guide`：框架库的批量与查询类清单（[backend-framework.md](../framework-guide/references/backend-framework.md)「数据库批量与工具」「分组查询构建器」）；`ServiceDbContext`、微服务的 schema 与连接串配置在 [service-template.md](../framework-guide/references/service-template.md)。
+- `be-api`：调用这些实体与查询的 Service / Controller 写法；`SaveChangesWithUniqueGuardAsync` 在端点里的使用。
+- `be-cache`：缓存域的 View 模型与 Query（`CacheDbContext` + `SqlQueryRaw`）；批量导入后要删对应缓存。
+- `be-dict`：实体里的状态 / 类型枚举字段、自定义字典字段用 string 列。
+- `be-job`：数据已在库的归档 / 同步 / 清理交给后台任务（配合本技能的 CTE 批量模式）。

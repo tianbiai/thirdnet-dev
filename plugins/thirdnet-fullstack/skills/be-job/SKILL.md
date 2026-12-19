@@ -1,13 +1,10 @@
 ---
 name: be-job
 description: >
-  ThirdNet 后台任务开发规范。基于 BackgroundRunner 创建循环执行的后台任务
-  （SleepTime 毫秒间隔，非 Cron 表达式）：核心属性、Scoped 服务模式、常见场景示例；
-  以及什么工作必须移出请求路径、日志 / 埋点等非关键写入的异步批量落库。
-  当用户提到"定时"、"后台任务"、"Job"、"Worker"、"每隔"、"自动执行"、
-  "BackgroundRunner"、"循环任务"、"心跳检测"、"批量写入"、"批量落库"、
-  "非关键写入"、"请求路径"时，必须使用此技能。
-  仅适用于 ThirdNet 模板生成的项目（Admin 解决方案根有 .template-version.json）或使用 ThirdNet.Vibe 框架的后端。
+  ThirdNet 后台任务规则：基于 BackgroundRunner 写循环任务（SleepTime 毫秒间隔，不是 Cron）、Scoped 服务模式、
+  注册方式与常见场景，以及什么工作必须移出请求路径、非关键写入的异步批量落库，附代码审查清单。
+  在 ThirdNet 模板项目里做定时 / 循环任务、Worker、心跳检测、批量写入、批量落库时用。
+  只管后台任务这一类写法：批量接口在 be-data，缓存刷新在 be-cache，请求路径内该做什么在 be-api，框架类清单在 framework-guide。
 license: MIT
 metadata:
   version: "1.2.0"
@@ -15,6 +12,12 @@ metadata:
 ---
 
 # ThirdNet 后台任务开发
+
+## 适用范围
+
+- 仅适用于 ThirdNet 模板生成的项目（Admin 解决方案根有 .template-version.json）或使用 ThirdNet.Vibe 框架的后端。
+- 只管两类事：一是循环执行的后台任务本身——`BackgroundRunner` / `SessionRunner` 的选用、核心属性、创建与注册、Scoped 服务模式、`SleepTime` 取值；二是「什么工作必须移出请求路径」的判定，以及日志 / 埋点 / 心跳等非关键写入的异步批量落库（生产者-消费者范式）。
+- 不在这里：任务里用到的批量接口（`IDbAsyncBulk`）与统计聚合下推在 `be-data`；任务刷新的缓存域在 `be-cache`；请求路径内该做什么在 `be-api`；后台任务相关类在框架库的文件位置在 `framework-guide` 手册。
 
 ## 核心类
 
@@ -355,9 +358,22 @@ public class LogCleanupTask : BackgroundRunner
 - **取消令牌**：在 `WorkAsync` 中检查 `cancellationToken` 以响应停止请求
 - **资源释放**：长时间运行的任务注意释放资源，避免内存泄漏
 
-## 相关技能
+## 代码审查清单
 
-- **flow-backend**：后端开发入口与文档驱动流程（→ 见该技能）
-- **be-data**: 数据库实体（后台任务常操作数据库；统计聚合用原生 SQL 下推）
-- **be-cache**: 缓存功能（后台任务常刷新缓存；缓存决策与聚合结果缓存）
-- **be-api**: API 接口开发（请求路径内不做的事交到这里）
+- [ ] 请求路径里没有「循环 + 写库 / 外部调用」，也没有扫全表现算的统计 SQL——日志 / 埋点 / 心跳 / 统计 / 大批量写入 / 批量外部调用 / 清理归档交给了后台任务
+- [ ] 非关键写入（日志、操作记录、埋点、心跳、审计）不在请求路径里逐条 `INSERT`：请求内只入队，`BackgroundRunner` 整批经 `IDbAsyncBulk` 落库；业务主数据与要参与事务的数据仍同步写
+- [ ] 批量写入器：进程内缓冲设上限（溢出丢弃并计数）、重写 `StopAsync` 在停机时写完缓冲、注册三行且共享同一个实例；没有用 fire-and-forget 的 `Task.Run` 写库
+- [ ] 写入用的 POCO 不含自增 `id` 和带数据库默认值的列，枚举列用 `int`，构造函数里调用了 `InitDefaultMappings<T>()`
+- [ ] 任务类继承 `BackgroundRunner`（或 `SessionRunner`），没有自造调度；`SleepTime` 是毫秒间隔（不是 Cron），`WorkAsync` 里检查了 `cancellationToken`
+- [ ] 要用 DbContext / Scoped 服务时，每次 `WorkAsync` 经 `IServiceScopeFactory` 新建 scope，DbContext 经 `IDbContextFactory` 取
+- [ ] 注册方式正确：`AddSingleton` + `AddHostedService` 指向同一个实例，需要暴露接口时加接口转发那一行
+- [ ] 类名与文件名以 `Task` / `Job` / `Worker` 结尾
+- [ ] 模板没有现成基建的需求（如异步导出）先在 `spec.md` 写明方案并经用户确认
+
+## 相关规则
+
+- `flow-backend`：后端开发环节的流程与端通用约定（代码注释规范）；DI 管道里各步注册什么在其「步骤」。
+- `framework-guide`：后台任务相关类的清单与文件位置（[backend-framework.md](../framework-guide/references/backend-framework.md)「后台任务与异步缓存」）；内置任务在 DI 管道的第几步见 [startup-pipeline.md](../framework-guide/references/startup-pipeline.md)。
+- `be-data`：后台任务里的统计聚合用原生 SQL 下推；大批量写入用 `IDbAsyncBulk`。
+- `be-cache`：后台任务常刷新缓存（缓存决策与聚合结果缓存）。
+- `be-api`：请求路径内不做的事交到这里。

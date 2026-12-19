@@ -1,12 +1,10 @@
 ---
 name: be-api
 description: >
-  ThirdNet API 接口开发规范：Controller/Service/DTO 按端分层（Manager/App/Cockpit/Third/Shared）、
-  AdminControllerBase（自动 OperatorContext）、OperLog 操作日志。当用户提到"controller"、
-  "AdminControllerBase"、"service"、"DTO"、"OperLog"、"接口开发"、"写接口"、"CRUD"、"HttpGet"、
-  "HttpPost"、"App 端"、"AppUserPolicy"时，必须使用此技能。
-  只管后端 C# 的 Controller / Service / DTO；前端 `api/`、`mock/` 的 TypeScript 契约层（IXxxApi / Real / Mock / 工厂）归 `fe-api`。
-  仅适用于 ThirdNet 模板生成的项目（Admin 解决方案根有 .template-version.json）或使用 ThirdNet.Vibe 框架的后端。
+  ThirdNet 后端接口规则：Controller / Service / DTO 按端分层（Manager / App / Shared 等）、AdminControllerBase、
+  端点模板、Map DTO、错误处理与 DI 注册，附代码审查清单。
+  在 ThirdNet 模板项目里写接口、Controller、Service、DTO，或提到 HttpGet / HttpPost / OperLog / AppUserPolicy 时用。
+  只管后端接口层：前端契约层归 fe-api，实体归 be-data，权限认证归 be-auth，类清单在 framework-guide。
 license: MIT
 metadata:
   version: "1.7.0"
@@ -14,6 +12,13 @@ metadata:
 ---
 
 # ThirdNet API 接口开发
+
+## 适用范围
+
+- 仅适用于 ThirdNet 模板生成的项目（Admin 解决方案根有 .template-version.json）或使用 ThirdNet.Vibe 框架的后端。
+- 只管接口层：`Controllers/{端}/` 下的 Controller、`Services/{域}/` 下的 Service、`DTOs/{端}/` 下以 `Map` 结尾的 DTO、`Startup.cs` 里各端 Service 的 DI 注册，以及与接口直接绑定的返回类型、错误处理、部门数据过滤和写后缓存失效。
+- 只管后端 C# 的 Controller / Service / DTO；前端 `api/`、`mock/` 的 TypeScript 契约层（IXxxApi / Real / Mock / 工厂）归 `fe-api`。
+- 不在这里：实体 / EF 配置 / 迁移 / 查询下推在 `be-data`；权限字符串、认证体系、需改密令牌在 `be-auth`；缓存域写法在 `be-cache`；枚举字典字段的 `<字段>_label` 在 `be-dict`；基类、扩展方法、DTO、过滤器在哪个命名空间与文件——在 `framework-guide` 手册，本技能不附类型速查表。
 
 ## Controller 规范
 
@@ -440,41 +445,16 @@ queryable = queryable.Where(x => visibleDeptIds.Contains(x.dept_id));
 ### 文件组织
 - [ ] 每个 .cs 文件只定义一个顶级类型（class / enum / interface / record；EF 生成的 Designer / ModelSnapshot 除外）
 
-## 框架类型速查
-
-下列类型在本技能涉及的 Controller/Service 开发中频繁使用。**更完整的可复用类清单（命名空间 + 文件 + 用途）见 framework-guide 手册的 [backend-framework.md](../framework-guide/references/backend-framework.md) 与 [admin-template.md](../framework-guide/references/admin-template.md)**。
-
-| 类型 | 命名空间 | 说明 |
-|------|----------|------|
-| `AdminControllerBase` | `{ProjectName}.Common.Controllers` | Admin 控制器基类，提供 `CurrentUserId`/`CurrentUserName`/`CurrentDeptId`，自动初始化 `IOperatorContext` |
-| `WebApiException` | `ThirdNet.Vibe.WebAPI` | 业务异常类，构造参数 `(HttpStatusCode, string message)` |
-| `SaveChangesWithUniqueGuardAsync` / `IsUniqueViolation` | `{ProjectName}.Admin.APIService.Services`（**模板层**扩展，`Services/DbConcurrencyExtensions.cs`；不在框架库 `ThirdNet.Vibe.WebAPI`） | **保存兜底扩展**：`db.SaveChangesWithUniqueGuardAsync(HttpStatusCode, string)` —— 保存变更并在唯一约束冲突时转译为 `WebApiException`，兜底 `AnyAsync` 查重与落库之间的 TOCTOU 竞态；Admin 模板自带，微服务模板生成的项目未带此扩展（需要时照 Admin 的 `DbConcurrencyExtensions.cs` 移植一份） |
-| `PageQueryDto` | `{ProjectName}.Common.DTOs` | 分页查询基类，含 `page_index`、`page_size` |
-| `PageListInfo<T>` | `ThirdNet.Vibe.WebAPI` | 分页返回类型，含 `List`、`Total`、`Index`、`Pages` |
-| `ToPageListAsync` | `ThirdNet.Vibe.WebAPI.ThirdNetWebApiExtensions` | **分页扩展**：`IQueryable<T>.ToPageListAsync(page_index, page_size) → Task<PageListInfo<List<T>>>`，勿自写分页 |
-| `IdResult` | `{ProjectName}.Common.DTOs` | 新增/更新操作的返回类型，含 `id` |
-| `UploadResult` | `{ProjectName}.Common.DTOs` | 文件上传响应，含 `file_name`（GUID 文件名 + 扩展名）、`storage_path`（相对存储路径如 `2026/06/xxx.jpg`，与存储引擎/域名解耦——**业务字段应持久化此值**，写入前经 `IFileUrlResolver.Normalize` 归一化）和 `url`（后端按当前存储配置拼接的**完整绝对地址**：Local 存储补请求 origin，FTP/CDN 用 BaseUrl——仅供即时展示，不要持久化，读时由 `IFileUrlResolver.Resolve` 从 `storage_path` 还原） |
-| `IPasswordHasher` | `ThirdNet.Vibe.Common.Algorithm.Abstractions` | 密码哈希接口，`Hash(plainPassword)` / `Verify(...)`；经 `AddCrypto` 注册 |
-| `PermissionAuthorizeAttribute` | `ThirdNet.Vibe.WebAPI` | 权限授权特性，参数为权限字符串（如 `"sys:user:list"`）；App 端控制器不用 |
-| `AppAuthSchemes` | `{ProjectName}.Admin.APIService.Services.AppAuth` | App 认证常量：`AppBasic`（应用认证 scheme）、`AppUserPolicy`（App 用户授权策略名）；控制器与 Startup 一律引用常量，不写字面量 |
-| `AppAuthGateAttribute` / `AppUserActiveAttribute` | `{ProjectName}.Admin.APIService.Filters` | App 认证配套过滤器（自包含 Attribute 过滤器，无需 ServiceFilter 注册）：模块总开关（关闭 503）/ 用户活跃标记 |
-| `ManagerUserTypeGuardAttribute` / `PasswordChangeRequiredAttribute` / `AllowDuringPasswordChangeAttribute` / `AllowMiniAppUserAttribute` / `ThirdNetGuardOptions` | `ThirdNet.Vibe.WebAPI`（`Filters/`） | 框架全局守卫，由 `AddThirdNetDefaultMvc` 随 `AddMvc` **默认注册**，Admin / Service 等全部宿主自动获得——**不要在 Startup 重复注册**：Manager 端拒收 miniapp 令牌（403 `invalid_user_type`，豁免标 `[AllowMiniAppUser]`）/ 需改密令牌只放行白名单端点（403 `password_change_required`，白名单标 `[AllowDuringPasswordChange]`，匿名端点自动豁免）；开关与错误码经配置节 `ThirdNetGuard` 调整。白名单清单见 be-auth「需改密令牌服务端强制」 |
-| `OperLogAttribute` | `{ProjectName}.Common.OperLog` | 操作日志特性，参数 `Title`、`BusinessType`、`RecordResponse`（默认 `true`；签发令牌 / 密钥或返回敏感信息的端点设 `false`）、`RecordFailure`（默认 `false`；需失败审计的登录类端点设 `true`） |
-| `IOperatorContext` / `OperatorContext` | `{ProjectName}.Common.Interfaces` / `{ProjectName}.Cache.Context` | 操作者上下文（Scoped）。`Initialize(operatorId)`（幂等）、`HasWildcardPermission()`、`GetUserInfo()`、`GetUserRoleIds()`、`GetVisibleDeptIds()`——同一请求内懒加载缓存，避免重复读 Redis |
-| `DeptFilterHelper` | `{ProjectName}.Common.Extensions` | 部门数据范围过滤，`GetVisibleDeptIds()` |
-| `TreeBuilder` | `ThirdNet.Vibe.Common` | 扁平列表 → 树，`BuildForest()`（**仅此方法**） |
-| `TreeHelper` | `ThirdNet.Vibe.Common` | 树操作：`FlattenTree()` / `BuildNameMap()` / `ValidateNoCircularReference()`（与 `TreeBuilder` 是两个类，勿混淆） |
-| `UserCacheInvalidation` | `{ProjectName}.Admin.APIService.Services` | `InvalidateUserAuthAsync(userCache, tokenCache, userId)`，权限/角色变更后统一失效 |
-
-> `{ProjectName}` = 创建项目时指定的名称前缀（模板默认 `ThirdNetVibe`）；`ThirdNet.Vibe.*` 来自框架 NuGet 库。模板生成层命名空间**并非统一带 `.Admin.`**：主机/数据库层 `{ProjectName}.Admin.APIService`/`.Admin.Database`，但公共工具层 `Tools/{ProjectName}.Common`、`Tools/{ProjectName}.Cache` 的命名空间是 `{ProjectName}.Common.*`/`{ProjectName}.Cache.*`（**无 `.Admin.` 中缀**），注意区分。
-
 ## 完整示例
 
 参考 [controller-service-examples.md](references/controller-service-examples.md) 查看 UserManagerController + SysUserService 的完整代码（Controller 在 `Controllers/Manager/`；系统模块的 Service 扁平归档在 `Services/`，DTO 在 `DTOs/System/`）。
 
-## 相关技能
+## 相关规则
 
-- **flow-backend**：后端开发入口与文档驱动流程（→ 见该技能）
-- **be-data**: 数据库实体开发
-- **be-cache**: 缓存集成
-- **be-auth**: 认证与授权（`[PermissionAuthorize]` 使用位置、权限字符串）
+- `flow-backend`：后端开发环节的流程与端通用约定（架构三层、技术栈版本锚点、代码注释规范）；本技能只管接口层的写法。
+- `framework-guide`：类清单——基类、扩展方法、DTO、过滤器、全局守卫在哪个命名空间、哪个文件（[backend-framework.md](../framework-guide/references/backend-framework.md) 框架库、[admin-template.md](../framework-guide/references/admin-template.md) 模板生成层）。写接口时用到的类型（`AdminControllerBase`、`WebApiException`、`SaveChangesWithUniqueGuardAsync`、`ToPageListAsync`、`UploadResult` 等）都查这里。
+- `be-auth`：权限字符串格式、`[PermissionAuthorize]` 的语义与通配匹配、App 用户认证体系、需改密令牌与全局守卫。
+- `be-data`：实体 / DbContext 约定、`SaveChangesWithUniqueGuardAsync` 的适用边界、统计与复杂查询下推。
+- `be-cache`：Service 层注入的缓存域写法、缓存失效策略与 `UserCacheInvalidation`。
+- `be-dict`：响应 DTO 里枚举字段的 `<字段>_label` 与自定义字典的字段类型。
+- `be-job`：请求路径内不做的工作（非关键写入、统计、大批量写入）交给后台任务。

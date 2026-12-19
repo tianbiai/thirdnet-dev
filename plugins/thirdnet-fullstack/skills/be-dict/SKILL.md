@@ -1,14 +1,10 @@
 ---
 name: be-dict
 description: >
-  ThirdNet 枚举字典与自定义字典后端开发规范。区分两类字典：枚举字典
-  （C# enum + 特性，dict_source=0，value=int，启动时反射幂等同步）与自定义字典（运营手建，
-  dict_source=1，value=string，后端无需写 C#）。覆盖响应 DTO 带 *_label、EnumHelper/DictCache
-  用法、int vs string 决策、业务判断用枚举成员（禁魔法数字）。当用户提到"枚举字典"、"自定义字典"、"dict_source"、"SystemDict"、
-  "EnumHelper"、"DictCache"、"字典类型"、"新增枚举"、"*_label"、"魔法数字"、"枚举判断"时，必须使用此技能。
-  只管后端 C#；前端 TS enum、`useDict` / 下拉选项、表格列取 `*_label` 归 `fe-dict`。"加个下拉"、"int 还是 string"先看要改哪端：
-  只动前端选项来源走 `fe-dict`，要新增 C# 枚举或自定义字典类型才走本技能（两端都要动时先定后端、再接前端）。
-  仅适用于 ThirdNet 模板生成的项目（Admin 解决方案根有 .template-version.json）或使用 ThirdNet.Vibe 框架的后端。
+  ThirdNet 字典后端规则：枚举字典（C# 枚举 + 特性，int，启动自动同步）与自定义字典（运营手建，string）两条路径、
+  响应 DTO 带 <字段>_label、DTO 字段类型、业务判断用枚举成员，附端到端新增枚举清单与代码审查清单。
+  在 ThirdNet 模板项目里新增枚举、建自定义字典、决定字段用 int 还是 string、写 *_label 时用。
+  只管后端 C#：前端 TS enum 与下拉 / 提交 / 表格取 *_label 归 fe-dict，类清单在 framework-guide。
 license: MIT
 metadata:
   version: "1.3.0"
@@ -18,6 +14,13 @@ metadata:
 # ThirdNet 枚举字典与自定义字典（后端）
 
 > 命名空间：`[SystemDict]`、`[EnumMeta]`、`SystemEnumRegistry`、`EnumHelper` 在 `{ProjectName}.Common.Enums`；同步器 `SystemEnumDictSync` 在 `{ProjectName}.Admin.APIService.Data`；`DictCache` 在 `{ProjectName}.Cache.Domain`。完整类清单见 framework-guide 手册的 [admin-template.md](../framework-guide/references/admin-template.md)「枚举字典」。
+
+## 适用范围
+
+- 仅适用于 ThirdNet 模板生成的项目（Admin 解决方案根有 .template-version.json）或使用 ThirdNet.Vibe 框架的后端。
+- 只管后端 C# 的两类字典：枚举字典（`[SystemDict]` 枚举定义、启动自动同步、响应 DTO 的 `<字段>` + `<字段>_label`、DTO 字段类型）与自定义字典（`dict_source=1`：string 存储、`DictCache` 取值、label 回填），以及「业务判断用枚举成员」和「int 还是 string」的决策。
+- 只管后端 C#；前端 TS enum、`useDict` / 下拉选项、表格列取 `*_label` 归 `fe-dict`。"加个下拉"、"int 还是 string"先看要改哪端：
+  只动前端选项来源走 `fe-dict`，要新增 C# 枚举或自定义字典类型才走本技能（两端都要动时先定后端、再接前端）。
 
 ## 概览：两条路径不混用
 
@@ -306,10 +309,21 @@ foreach (var m in list)
 
 > 前端禁止事项（硬编码选项数组、用 `getDictDataByType` 给枚举字典做下拉、表格列用 `formatLabel`、业务判断用裸数字等）见 **`fe-dict`** 技能。
 
-## 相关技能
+## 代码审查清单
 
-- **fe-dict**：前端枚举字典与自定义字典使用规范（下拉/提交/表格/筛选四场景）——前后端配套技能
-- **flow-backend**：后端开发入口与文档驱动流程（→ 见该技能）
-- **be-data**：数据库实体开发（实体中的状态/类型字段引用枚举；自定义字典字段用 string 列）
-- **be-api**：API 接口开发（接口返回 `*_label`）
-- **be-cache**：缓存功能（自定义字典 `DictCache` 取值与刷新）
+- [ ] 先按「不发版会不会被运营改动」判定了字典类型：选项稳定且代码里有分支判断的用枚举字典（`dict_source=0`，int）；运营维护的用自定义字典（`dict_source=1`，string）——没有把两类混用或"统一类型"
+- [ ] 新枚举定义在 Admin 的 `{ProjectName}.Common` 程序集里（唯一文件），标 `[SystemDict]`，每个成员标 `[EnumMeta]` 并从 0 开始显式赋值；没有为此改 Startup、手动注册或手写迁移
+- [ ] 响应 DTO 里枚举字段同时带 `<字段>`（int）和 `<字段>_label`（string），label 用 `EnumHelper.GetLabel` 填充；没有把枚举字段声明为 `string` 或枚举名类型
+- [ ] 业务分支判断写枚举成员或 `(int)枚举成员`，没有裸数字 / 裸字符串；原生 SQL 用内插织入枚举常量，确实无法内插的加了行内注释
+- [ ] 前端取选项走枚举字典接口 `GET /api/manager/dict/options/{dict_type}`，没有与自定义字典接口混用
+- [ ] 自定义字典：业务表字段与 DTO 用 `string`，没有用 int 存储或另建枚举；label 在 `ToListAsync()` 之后回填（EF 表达式树内不查字典），取值用 `DictCache.GetDictData`，没有用 `EnumHelper`
+- [ ] 没有手改 `t_sys_dict_data` 里枚举字典的 label（下次启动会被覆盖）
+
+## 相关规则
+
+- `fe-dict`：前端枚举字典与自定义字典使用规范（下拉 / 提交 / 表格 / 筛选四场景）——前后端配套，本技能定了后端类型后由它接前端。
+- `flow-backend`：后端开发环节的流程与端通用约定（代码注释规范）。
+- `framework-guide`：`[SystemDict]` / `[EnumMeta]` / `SystemEnumRegistry` / `SystemEnumDictSync` 的类清单与启动同步链路（[admin-template.md](../framework-guide/references/admin-template.md)「枚举字典」）。
+- `be-data`：实体中的状态 / 类型字段引用枚举；自定义字典字段用 string 列。
+- `be-api`：响应 DTO 带 `*_label` 落在它的 DTO 规范里。
+- `be-cache`：自定义字典经 `DictCache` 取值与刷新。

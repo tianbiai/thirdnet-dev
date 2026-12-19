@@ -1,13 +1,10 @@
 ---
 name: be-cache
 description: >
-  ThirdNet Redis 缓存域开发规范：缓存决策（什么数据必须缓存）、缓存键命名、View 投影、
-  CacheDbContext 回退查询、缓存域三区域结构（Reader/Remove/Query）、RedisCacheManager
-  （熔断/防击穿/TTL 抖动）、缓存穿透、聚合结果缓存、RedisLock 分布式锁、缓存失效策略。
-  当用户提到"cache"、"缓存域"、"redis"、"RedisCacheManager"、"RedisLock"、
-  "分布式锁"、"加缓存"、"CacheDbContext"、"减少查库"、"热点数据"、"缓存穿透"、
-  "缓存决策"时，必须使用此技能。
-  仅适用于 ThirdNet 模板生成的项目（Admin 解决方案根有 .template-version.json）或使用 ThirdNet.Vibe 框架的后端。
+  ThirdNet 缓存域规则：缓存决策（什么数据必须缓存）、缓存键命名、View 投影、CacheDbContext 回退查询、
+  三区域结构（Reader / Remove / Query）、TTL、失效策略、缓存穿透、聚合结果缓存、RedisLock 分布式锁，附代码审查清单。
+  在 ThirdNet 模板项目里加缓存、建缓存域、处理热点数据、缓存穿透或分布式锁时用。
+  只管后端的缓存域写法：实体与查询在 be-data，接口调用在 be-api，定时刷新在 be-job，RedisCacheManager 等框架类清单在 framework-guide。
 license: MIT
 metadata:
   version: "1.3.0"
@@ -15,6 +12,12 @@ metadata:
 ---
 
 # ThirdNet Redis 缓存域开发
+
+## 适用范围
+
+- 仅适用于 ThirdNet 模板生成的项目（Admin 解决方案根有 .template-version.json）或使用 ThirdNet.Vibe 框架的后端。
+- 只管 `Tools/{ProjectName}.Cache` 里的缓存域：缓存决策（什么数据必须缓存）、缓存键命名、`View/` 投影模型、`CacheDbContext` 回退查询、缓存域类的三区域结构（Reader / Remove / Query）与 TTL、失效策略、缓存穿透、聚合结果缓存、`RedisLock` 分布式锁、DI 注册。
+- 不在这里：View 与 Query 所基于的实体和原生 SQL 在 `be-data`；缓存经 Service 层怎么调用、汇聚接口怎么写在 `be-api`；统计预聚合与定时刷新在 `be-job`；`RedisCacheManager`、`RedisLock` 等框架类的清单在 `framework-guide` 手册；Admin 内置 11 个缓存域的方法清单在本技能的 `references/admin-cache-domains.md`。
 
 ## 架构概览
 
@@ -372,9 +375,10 @@ Admin 项目已提供 11 个缓存域（UserCache、RoleCache、MenuCache、Dept
 
 参考 [cache-examples.md](references/cache-examples.md) 查看 UserCache 和 MenuCache 的完整代码。
 
-## 相关技能
+## 相关规则
 
-- **flow-backend**：后端开发入口与文档驱动流程（→ 见该技能）
-- **be-data**: 数据库实体开发（缓存基于实体创建 View 和 Query）/ 批量数据操作（批量导入后需删除对应缓存）
-- **be-api**: API 接口开发（缓存通过 Service 层注入调用；汇聚接口见其「核心模式」第 6 条）
-- **be-job**: 后台任务（统计预聚合、热点数据定时刷新、日志类非关键写入的批量落库）
+- `flow-backend`：后端开发环节的流程与端通用约定（代码注释规范）。
+- `framework-guide`：`RedisCacheManager`、`RedisLock` 等框架类在框架库的位置（[backend-framework.md](../framework-guide/references/backend-framework.md)「Redis 缓存与分布式锁」）；Admin 内置缓存域的清单在 [admin-template.md](../framework-guide/references/admin-template.md)「缓存域」。
+- `be-data`：缓存域的 View 与 Query 基于实体和原生 SQL；批量导入后要删对应缓存。
+- `be-api`：缓存经 Service 层注入调用；汇聚接口的写法在其「核心模式」。
+- `be-job`：统计预聚合、热点数据定时刷新、日志类非关键写入的批量落库。

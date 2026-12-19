@@ -1,16 +1,10 @@
 ---
 name: be-auth
 description: >
-  ThirdNet 认证与授权（AuthN/AuthZ）规范，一个安全域一份技能。认证：三层（Basic 国密 / Bearer-JWT /
-  API Key）、AddCrypto 加密套件（SM2/SM3/SM4、PasswordHasher 密码哈希、IAccountValidator/
-  ICheckClient 客户端验证）、Token 登录/刷新/失效；App 用户认证体系（小程序 /api/app/*：AppBasic 应用签名 +
-  AppUserPolicy 用户令牌）。授权：RBAC（角色权限/菜单权限/权限）、
-  PermissionAuthorize/PermissionCatalog/OperatorContext/Policy；需改密令牌服务端强制（pwd_change_required /
-  password_change_required）与框架全局守卫。当用户提到"认证"、"登录"、"Token"、"JWT"、"ApiKey"、"X-API-Key"、
-  "permission"、"public-login"、"小程序认证"、"App 登录"、"AppUserPolicy"、"微信登录"、"code2session"、
-  "手机号授权"、"IWeChatClient"、"需改密"、"强制改密"、"pwd_change_required"、"password_change_required"等时，必须使用此技能。
-  只管后端 C# 侧（校验器 / 过滤器 / 策略 / 权限表）；前端按钮级 `v-permission`、路由与登录页写法按 `fe-admin` / `fe-miniapp` 的模板约定。
-  仅适用于 ThirdNet 模板生成的项目（Admin 解决方案根有 .template-version.json）或使用 ThirdNet.Vibe 框架的后端。
+  ThirdNet 认证与授权规则：三层认证（Basic 国密 / Bearer JWT / API Key）、AddCrypto 加密套件、Token 登录 / 刷新 / 失效、
+  App 用户认证（/api/app/*）、RBAC 权限串、OperatorContext、需改密令牌与全局守卫。
+  在 ThirdNet 模板项目里做登录、Token、JWT、ApiKey、权限标注、小程序 / App 登录、需改密强制时用。
+  只管后端 C# 侧：按钮级权限与登录页按 fe-admin / fe-miniapp，类清单在 framework-guide。
 license: MIT
 metadata:
   version: "1.3.0"
@@ -18,6 +12,13 @@ metadata:
 ---
 
 # ThirdNet 认证与授权
+
+## 适用范围
+
+- 仅适用于 ThirdNet 模板生成的项目（Admin 解决方案根有 .template-version.json）或使用 ThirdNet.Vibe 框架的后端。
+- 只管后端 C# 侧的安全域：认证（三层认证、`AddCrypto` 加密、Token 端点与失效、App 用户认证体系、需改密令牌与全局守卫）与授权（RBAC 数据模型、权限字符串、三层授权、`PermissionCatalog`、`OperatorContext`、新增权限保护模块的步骤）。
+- 只管后端 C# 侧（校验器 / 过滤器 / 策略 / 权限表）；前端按钮级 `v-permission`、路由与登录页写法按 `fe-admin` / `fe-miniapp` 的模板约定。
+- 不在这里：带权限标注的端点怎么写在 `be-api`；权限与用户信息缓存域的实现在 `be-cache`；用户 / 角色 / 菜单表的实体在 `be-data`；类在框架库还是模板生成层——在 `framework-guide` 手册。
 
 认证（你是谁）与授权（你能做什么）本就是一个安全域，合并为一份技能。
 
@@ -484,9 +485,24 @@ var visibleDeptIds = await _operatorContext.GetVisibleDeptIds();
 
 从登录到授权完成的完整请求生命周期图见 [rbac-flow.md](references/rbac-flow.md)。
 
-## 相关技能
+## 代码审查清单
 
-- **flow-backend**：后端开发入口与文档驱动流程（→ 见该技能）
-- **be-api**：Controller 和 Service 开发规范，`[PermissionAuthorize]` 的使用位置
-- **be-cache**：缓存域开发，`CachePermissionProvider` 基于缓存层的权限加载；`UserCacheInvalidation` 的权威定义
-- **be-data**：数据库实体建模，RBAC 相关表（用户、角色、菜单）的实体定义
+- [ ] 需要权限的端点标了 `[PermissionAuthorize]`，权限串是全小写的 `module:entity:action`（模块前缀按项目实际，特例 action 以控制器实际标注为准）
+- [ ] App 端（`/api/app/*`）控制器继承 `ControllerBase`，类级 `[Authorize(Policy = AppAuthSchemes.AppUserPolicy)]` + `[AppAuthGate]` + `[AppUserActive]`，业务端点不用权限串；scheme / 策略名引用 `AppAuthSchemes` 常量，不写字面量
+- [ ] 没有在 Startup 重复注册全局守卫（`ManagerUserTypeGuardAttribute` / `PasswordChangeRequiredAttribute` 由框架默认注册）；要在强制改密期间可用的端点标 `[AllowDuringPasswordChange]`，没有用 `[AllowAnonymous]` 规避守卫
+- [ ] Admin 注册了 `IAccountValidator`；接受 `X-API-Key` 的微服务自行注册了 `IApiKeyValidator`（不开放的无需注册）
+- [ ] 加密走 `AddCrypto(...)` 注册的算法接口，没有手写加密算法；密码哈希用 `IPasswordHasher`
+- [ ] 登录类端点标 `[OperLog(RecordResponse = false, RecordFailure = true)]`；签发令牌 / 密钥或返回敏感信息的端点 `RecordResponse = false`
+- [ ] 用户 / 角色权限变更后调用统一助手 `UserCacheInvalidation.InvalidateUserAuthAsync(...)`，没有直接调 `_tokenCache.SetTokenInvalidationTime`
+- [ ] 新模块的菜单与按钮写进 `MenuSync.BuildDefinitions()`（微服务写 `ServiceMenuSync.BuildDefinitions()`，用服务专属权限前缀），没有手工往 `t_sys_menu` 插行；页面权限前缀的首段与所在目录一致
+- [ ] Service 里做数据范围校验时用 `OperatorContext`（`Initialize` 幂等，`AdminControllerBase` 已自动初始化）；被过滤的列建了索引
+
+## 相关规则
+
+- `flow-backend`：后端开发环节的流程与端通用约定（代码注释规范）。
+- `framework-guide`：认证 / 授权 / 过滤器各在框架库的哪个文件（[backend-framework.md](../framework-guide/references/backend-framework.md)），模板生成层的校验器、缓存权限提供者、App 认证类（[admin-template.md](../framework-guide/references/admin-template.md)）；微服务宿主要自己注册什么见 [service-template.md](../framework-guide/references/service-template.md)。
+- `be-api`：`[PermissionAuthorize]` / `[OperLog]` 在端点上的组合、App 端端点模板、`[ProducesResponseType]`。
+- `be-cache`：`UserCache` / `RoleCache` / `TokenCache` 的实现与 `UserCacheInvalidation` 的失效时机。
+- `be-data`：RBAC 相关表（用户、角色、菜单、部门）的实体定义；数据权限过滤列的索引。
+- `fe-admin` / `fe-miniapp`（对端）：按钮级 `v-permission`、路由与登录页的模板约定。
+- `thirdnet-fullstack`：前后端权限串、类型映射的同步检查清单在它的 `references/cross-side-contracts.md`。
