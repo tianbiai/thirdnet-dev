@@ -3,11 +3,11 @@ name: flow-plan
 description: >
   环节 2·规划。把需求变成可执行的文档：最多 3 轮澄清，写后端 spec.md、前端 spec.md 与页面规格，
   把需求分解成任务清单写进 plan.md。
-  新模块、新功能、跨端改造、需求变更时用；轻量小改不进本环节，先看大脑的任务路由；
+  新模块、新功能、跨端改造、需求变更时用；轻量小改不进本环节，先看入口技能的任务路由；
   本环节只产出文档不动代码，编码在 flow-frontend / flow-backend。
 license: MIT
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
   author: thirdnet
 ---
 
@@ -18,7 +18,7 @@ metadata:
 ## 何时进入
 
 - **新模块、新功能、跨端改造、需求变更**：从本环节进入。
-- **轻量路径不进本环节**：需求一句话能说清、不新增模块或页面的修改（加字段、改校验、加枚举、加按钮或端点）直接交 ③ / ④——契约和页面一起改、后端跟着改，仍要先更新对应 spec 与 changelog。拿不准算不算轻量，看大脑「任务分解」末尾的轻量路径定义。
+- **轻量路径不进本环节**：定义见入口技能 `thirdnet-fullstack`「任务分解」末尾的轻量路径；直接交 ③ / ④——契约和页面一起改、后端跟着改，仍要先更新对应 spec 与 changelog。
 - **建项（①）不走本环节**：各端模板功能固定，建项只确认参数。但建完项要新增业务模块时，回到这里。
 - 单侧任务里的新模块仍要先过本环节；纯单侧的小改按轻量路径走。
 
@@ -43,15 +43,15 @@ metadata:
 - **框架选型不在澄清范围内**：第 1 轮澄清平台后，直接向用户**声明**将采用的固定框架，不要把「原生小程序 / Taro / 其他框架」作为选项提供；仅当用户明确反对该总则时才升级讨论。
 - 新模块先与用户对齐模块名 / 实体名 / 权限前缀、字段与枚举——这些同时是后续契约的输入。
 
-**2. 写 spec**。用模板写，写到后面两个环节不用再来问需求的程度：
+**2. 写 spec**。用模板写，写到后面两个环节不用再来问需求的程度（单侧任务只写本次涉及那一侧的文档；`plan.md` 位置仍按 shared-rules，不新增约定）：
 
-| 文档 | 模板 | 谁在读 |
-|---|---|---|
-| 后端项目级 `spec.md`（所有服务的功能、数据模型、接口设计、安全与认证、性能优化、后台任务） | [backend-spec-template](references/backend-spec-template.md) | `flow-backend` |
-| 前端子项目级 `spec.md`（功能架构、技术栈、设计系统） | [frontend-spec-template](references/frontend-spec-template.md) | `flow-frontend` |
-| 页面规格 `specs/{页面名}.md`，与 `.vue` 文件一一对应（业务目标、功能清单、API 接口、加载与性能、组件架构） | [page-spec-template](references/page-spec-template.md) | `flow-frontend` |
+| 文档 | 模板 | 谁在读 | 适用 |
+|---|---|---|---|
+| 后端项目级 `spec.md`（所有服务的功能、数据模型、接口设计、安全与认证、性能优化、后台任务） | [backend-spec-template](references/backend-spec-template.md) | `flow-backend` | 涉及后端 |
+| 前端子项目级 `spec.md`（功能架构、技术栈、设计系统） | [frontend-spec-template](references/frontend-spec-template.md) | `flow-frontend` | 涉及前端 |
+| 页面规格 `specs/{页面名}.md`，与 `.vue` 文件一一对应（业务目标、功能清单、API 接口、加载与性能、组件架构） | [page-spec-template](references/page-spec-template.md) | `flow-frontend` | 涉及前端页面 |
 
-模板创建的项目首次进入功能开发时，这些文档还不存在（建项不产出它们），在这里补建；模板自带的前端 `spec.md` / `specs/` 在其基础上增补。**所有页面 spec 写完，才能进入开发**。
+模板创建的项目首次进入功能开发时，这些文档还不存在（建项不产出它们），在这里补建；模板自带的前端 `spec.md` / `specs/` 在其基础上增补。**涉及页面时，所有页面 spec 写完，才能进入开发**。
 
 **3. 任务分解**。按 `thirdnet-fullstack`「任务分解」的五步：按模块切 → 每个模块拆前端 / 后端 / 测试三类任务 → 标依赖（契约先行并冻结）→ 排顺序（多个模块逐个走，同一时间只有一个后端写者）→ 写进 `plan.md`。做之前先查 `framework-guide` 手册的 [admin-template.md](../framework-guide/references/admin-template.md)「内置模块对照」与 [backend-framework.md](../framework-guide/references/backend-framework.md)：模板和框架已有的功能、类不重复做。
 
@@ -64,17 +64,17 @@ metadata:
 | 产出 | 位置 |
 |---|---|
 | `plan.md` | `backend/{ProjectName}.Admin/plan.md`（独立 Service 微服务没有同级 Admin 解决方案时，放该 Service 解决方案根目录） |
-| 后端 `spec.md` | `backend/{ProjectName}.Admin/spec.md` |
-| 前端 `spec.md` | `frontend/{子系统}/spec.md` |
-| 页面规格 | `frontend/{子系统}/specs/{页面}.md` |
-| `changelog.md` | 不存在时建初始版本；位置见 shared-rules |
+| 后端 `spec.md` | `backend/{ProjectName}.Admin/spec.md`（涉及后端时） |
+| 前端 `spec.md` | `frontend/{子系统}/spec.md`（涉及前端时） |
+| 页面规格 | `frontend/{子系统}/specs/{页面}.md`（涉及前端页面时） |
+| `changelog.md` | 涉及后端时不存在则建初始版本；位置见 shared-rules |
 
 ## 完成判据
 
 - [ ] 澄清问题已关闭：不超过 3 轮；超出的用默认值并经用户确认；至少调用过一次 `AskUserQuestion`
-- [ ] spec 已写入：后端 `spec.md`、前端 `spec.md`、涉及的每个页面都有 `specs/{页面名}.md`
+- [ ] spec 已写入：涉及后端时后端 `spec.md` 已写；涉及前端时前端 `spec.md` 与涉及的每个页面 `specs/{页面名}.md` 已写
 - [ ] `plan.md` 任务清单每条有端别、依赖、产出文件、验收标准
-- [ ] `changelog.md` 存在（后端；前端三件套模板自带）
+- [ ] `changelog.md` 就绪：涉及后端时后端 `changelog.md` 存在；涉及前端时三件套模板自带
 - [ ] 本次只动了文档，没有写业务代码
 
 ## 用到的技能

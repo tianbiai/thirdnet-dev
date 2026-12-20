@@ -103,7 +103,7 @@ postgresql://<Username>:<Password>@<Host>:<Port>/<Database>
 
 ## 6. 双库抉择与占位值识别
 
-**Admin 双库模型**（见 `flow-backend`「双数据库架构」）：
+**Admin 双库模型**（见 `be-data`「双数据库上下文区别」）：
 
 | appsettings 键 | DbContext | schema | 典型内容 | 何时暴露给 Claude |
 |----------------|-----------|--------|---------|------------------|

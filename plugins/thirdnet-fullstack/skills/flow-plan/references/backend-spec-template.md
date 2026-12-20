@@ -185,7 +185,7 @@ HTTP 请求内只做当次请求必须立刻返回的事。下列工作不在请
 
 - **配置源**：`appsettings.json`（模板）+ `appsettings.Development.json`（本地开发）
 - **模板格式**：`appsettings.json` 使用说明性字符串标识字段用途，CI/CD 直接替换属性值
-- **详细规范**：参阅 `framework-guide` 手册的 `references/service-template.md`「配置文件管理」
+- **详细规范**：参阅 `flow-backend` 技能「配置文件约定」
 
 | 文件 | 提交 Git | 用途 |
 |------|---------|------|

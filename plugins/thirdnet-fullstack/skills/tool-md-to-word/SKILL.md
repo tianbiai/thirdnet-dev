@@ -1,7 +1,6 @@
 ---
 name: tool-md-to-word
 description: 将 Markdown 文件转换为 Word (.docx) 文件。当用户需要 md 转 word、markdown 转 docx、生成 word 文档、导出 docx，或由 flow-deliver 在交付文档时调用，使用此技能。转换只用 scripts/md_to_docx.py，不手写 docx 生成逻辑。
-description: 将 Markdown 文件转换为 Word (.docx) 文件。当用户需要 md 转 word、markdown 转 docx、生成 word 文档、导出 docx 时使用此技能。
 license: MIT
 metadata:
   version: "0.1.3"

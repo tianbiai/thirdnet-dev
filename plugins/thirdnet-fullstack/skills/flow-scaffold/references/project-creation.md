@@ -74,6 +74,8 @@ dotnet run --project Admin/{ProjectName}.Admin.APIService
 
 Admin 模板 0.0.72 起，解决方案根自带一份 `.gitignore`（随包骨架，项目可改）：`bin/`、`obj/`、`.vs/`、`*.user`、`*.lscache`、`uploads/`、`node_modules/`、`test-results/`、`playwright-report/`、`appsettings.Development.json`、`appsettings.Production.json`、`.mcp.json`——模式不带前导斜杠，对各层子目录（含同根生成的微服务）都生效。注意它管不到**版本库根**：全栈布局下 `.mcp.json` 在 `{项目根}/`（解决方案根外面两级，含真实账密、绝不能入库），版本库根要有自己的忽略规则把它盖住。0.0.71 及更早的模板不带任何 `.gitignore`：工程里没有就建一份，至少忽略 `appsettings.Development.json`、`.mcp.json`、`bin/`、`obj/`，放**版本库根**（`{项目根}/`，与 `.mcp.json` 同层）；只做后端、版本库根就是解决方案根时才放解决方案根。
 
+以上是 git 工程的规则。**SVN 工程不读 `.gitignore`**：在版本库根用 `svn propedit svn:global-ignores .` 把 `appsettings.Development.json`、`appsettings.Production.json`、`.mcp.json` 写成换行分隔的忽略列表（SVN 1.8 起子目录继承；更旧的 SVN 用 `svn:ignore` 在对应目录逐个设置），提交前用 `svn status` 确认开发配置与 `.mcp.json` 不在待提交列表里。
+
 ### 生成结果
 
 `dotnet new thirdnet-admin` 的模板产物是解决方案根下的 `.slnx`、版本标记、`docker-compose.yml`、`README.md`、`.vscode/`、`e2e/` 与 `Admin/`、`Tools/` 两个目录；`plan.md` / `changelog.md` / `spec.md` **不是模板产物**，由后续 ② 规划（`flow-plan`）生成，建项不产出：
@@ -102,7 +104,7 @@ backend/
         └── {ProjectName}.Cache/               # Redis 缓存域
 ```
 
-> 全栈布局下还有两样不在这棵树里：`.mcp.json` 在**项目最外层**（`{项目根}/`，与 `README.md` 同层——含真实账密，须被忽略；解决方案根的 `.gitignore` 管不到这一层，版本库根要有忽略规则），两个前端工程在 `{项目根}/frontend/web/`、`{项目根}/frontend/minigram/`（测试底座 0.0.72 起自动识别这一落点）。
+> 全栈布局下还有两样不在这棵树里：`.mcp.json` 在**项目最外层**（`{项目根}/`，与 `README.md` 同层——含真实账密，须被忽略；解决方案根的 `.gitignore` 管不到这一层，版本库根要有忽略规则：git 写 `.gitignore`，SVN 设 `svn:global-ignores` / `svn:ignore`，见上文「忽略规则」），两个前端工程在 `{项目根}/frontend/web/`、`{项目根}/frontend/minigram/`（测试底座 0.0.72 起自动识别这一落点）。
 
 ## 创建 Service 微服务项目
 

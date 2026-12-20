@@ -28,7 +28,7 @@ ThirdNet 全栈 Admin 开发插件—— Claude Code 插件，为后端 .NET 10 
 | `flow-scaffold` | 建项：用模板把项目骨架建起来——后端 `dotnet new thirdnet-admin`、管理后台前端、小程序（可选）、微服务（可选），默认装配 Postgres MCP，写项目根 README，并做建后验证 |
 | `flow-plan` | 规划：需求澄清（最多 3 轮）、写后端 `spec.md` / 前端 `spec.md` 与页面规格、把需求分解成任务清单写进 `plan.md`；各类文档模板在这里 |
 | `flow-frontend` | 前端开发：契约五件套并冻结 → 页面 → Mock 下验证 → 记 changelog，带回可测清单；另有前端工程的通用约定（接口调用与加载、按钮防重复点击、SFC 行数上限、外部技能依赖） |
-| `flow-backend` | 后端开发：按契约实现——实体 → 数据 → 接口 → 权限 → DI → 菜单 → 编译与 Swagger 自查，带回可测清单；另有后端工程的通用约定（架构三层、技术栈版本锚点、代码注释） |
+| `flow-backend` | 后端开发：按契约实现——实体 → 数据 → 接口 → 权限 → DI → 菜单 → 编译与 Swagger 自查，带回可测清单；另有后端工程的通用约定（架构三层、技术栈版本锚点、配置文件约定、代码注释） |
 | `flow-test` | 测试：跑一轮 E2E 并出报告。ThirdNet 项目的 Admin 解决方案根带测试底座 `e2e/` 时只编排——补用例 → 起隔离环境（Docker 优先）→ 后台执行（先子集后全量）→ 报告与风险分级 → 覆盖对账（功能覆盖率与未覆盖清单）→ 修复闭环；非 ThirdNet 项目生成纯 UI 驱动的 Playwright（Python）套件 `testing/`。**执行前先问执行模式**：自动修复（默认）或只测不修 |
 | `flow-review` | 审查验证：功能开发完成后的全栈代码审查（七个维度：前后端规范、跨端契约、业务正确性、性能、安全、文档与流程），产出 `review-report.md` |
 | `flow-deliver` | 文档与交付：基于代码库生成交付套件（需求规格 / 系统设计 / 用户手册 / 测试用例，可选数据库表结构文档），输出 Markdown 可转 Word，最后给出交付说明 |
@@ -51,7 +51,7 @@ ThirdNet 全栈 Admin 开发插件—— Claude Code 插件，为后端 .NET 10 
 ### 手册（1 个）
 | 技能 | 用途 |
 |------|------|
-| `framework-guide` | 框架与模板说明书：框架类库与各模板「提供了什么、结构在哪」——Admin 模板、Service 模板、框架类库、管理后台前端脚手架、小程序脚手架与升级工具的包名、目录结构、内置模块、配置节与启动流程；编码规则在模块技能里，这里不讲 |
+| `framework-guide` | 框架与模板说明书：框架类库与各模板「提供了什么、结构在哪」——Admin 模板、Service 模板、框架类库、管理后台前端脚手架、小程序脚手架与升级工具的包名、目录结构、内置模块、配置节与启动流程；编码规则在模块技能与阶段技能的通用约定里，这里不讲 |
 
 ### 工具（6 个）
 | 技能 | 用途 |
@@ -92,7 +92,7 @@ ThirdNet 全栈 Admin 开发插件—— Claude Code 插件，为后端 .NET 10 
 
 ## 旧名对照
 
-4.0.0 把 24 个技能按项目开发流程重排为四层 26 个，入口 `thirdnet-fullstack` 没有改名，其余 23 个改名如下（另有 `flow-plan`、`framework-guide` 两个新技能没有旧名）。旧名不再保留别名，按旧名调用会失败。
+4.0.0 把 24 个技能按项目开发流程重排为四层加一组工具、共 26 个，入口 `thirdnet-fullstack` 没有改名，其余 23 个改名如下（另有 `flow-plan`、`framework-guide` 两个新技能没有旧名）。旧名不再保留别名，按旧名调用会失败。
 
 | 旧名 → 新名 | 说明 |
 |------|------|
@@ -131,7 +131,7 @@ ThirdNet 全栈 Admin 开发插件—— Claude Code 插件，为后端 .NET 10 
 
 ## 钩子（插件根 `hooks/hooks.json`，2 个 prompt 钩子 + 3 个 command 钩子）
 
-- **PreToolUse**：①`Write|Edit` 技能合规门（command 型 `hooks/skill-gate.mjs --pre`，零模型 token：按会话 transcript（主记录 ∪ 同会话 `subagents/` 子代理记录）核验必需技能的 Skill 调用记录，带错误结果的失败调用不计，自有技能认裸名与 `thirdnet-fullstack:` 前缀名；外部技能的调用名是裸名或其所属插件的 `插件名:技能名` 前缀名（实现兼容其他 `插件名:` 别名），不认已失效的 `thirdnet-fullstack:` 旧名，缺失则阻断（阻断原因同时写 stdout JSON 与 stderr：Claude Code 取前者，ZCode 在 exit 2 路径上只取后者）；「路径 → 必需技能」的规则取自插件根 `routing.json`，清单缺失或不是合法 JSON 时放行；小程序工程的新建页面要求 `fe-miniapp` / `fe-admin` / `frontend-design` / `fe-style` 任一，样式要求 `fe-miniapp`）；②`Skill` 重复调用守卫（prompt 型：技能正文仍完整可见时阻断重复注入，防上下文等量重复占用；已被压缩/摘要化则放行重调）；③`Read` 拦截（command 型 `hooks/skill-gate.mjs --read`，零模型 token：工作区外的本插件自有技能与 6 个外部技能的 `skills/<名>/SKILL.md` 禁止 Read，改走 Skill 工具；其他插件的技能与用户级技能不受限；工作区内放行以支持插件源码维护；阻断原因同样走 stdout JSON + stderr 双通道）。
+- **PreToolUse**：①`Write|Edit` 技能合规门（command 型 `hooks/skill-gate.mjs --pre`，零模型 token：按会话 transcript（主记录 ∪ 同会话 `subagents/` 子代理记录）核验必需技能的 Skill 调用记录，带错误结果的失败调用不计，自有技能认裸名与 `thirdnet-fullstack:` 前缀名；外部技能的调用名是裸名或其所属插件的 `插件名:技能名` 前缀名（实现兼容其他 `插件名:` 别名），不认已失效的 `thirdnet-fullstack:` 旧名，缺失则阻断（阻断原因同时写 stdout JSON 与 stderr：Claude Code 取前者，ZCode 在 exit 2 路径上只取后者）；「路径 → 必需技能」的规则取自插件根 `routing.json`，清单缺失或不是合法 JSON 时放行；小程序工程的新建页面要求 `fe-miniapp` / `frontend-design` 任一，样式要求 `fe-miniapp`；transcript 缺失、为空或无可识别行时放行（fail-open）——ZCode 传给钩子的是空的临时 transcript，合规门在 ZCode 上不拦截，技能调用靠执行者自觉）；②`Skill` 重复调用守卫（prompt 型：技能正文仍完整可见时阻断重复注入，防上下文等量重复占用；已被压缩/摘要化则放行重调）；③`Read` 拦截（command 型 `hooks/skill-gate.mjs --read`，零模型 token：工作区外的本插件自有技能与 6 个外部技能的 `skills/<名>/SKILL.md` 禁止 Read，改走 Skill 工具；其他插件的技能与用户级技能不受限；工作区内放行以支持插件源码维护；阻断原因同样走 stdout JSON + stderr 双通道）。
 - **PostToolUse**（command 型 `--post`，零模型 token）：编辑功能性代码后输出软规范告警（仅 GET/POST、类型化 DTO、Fluent API、单文件单类型、契约层五件套配套检查、文档同步提醒），不阻断。
 - **Stop**（1 个 prompt 型，四门合一）：文档门（功能性变更须同步前后端 spec/changelog，脚手架产物与纯 Bug 修复/重构豁免）+ 注释门（中文注释完整性）+ 审查门（功能性变更须通过 `flow-review` 且无 Critical/Major；用户明确要求跳过则豁免）+ 测试门（Admin 解决方案根有 `e2e/` 或项目里有 `testing/` 才查：以工作副本变更集为准，功能性变更须有对应用例与晚于它的测试报告，且没有未归因的失败、没有已隔离的 Critical / Major 产品缺陷；用户明确要求跳过或延后则放行，经确认门选「只测不修」且失败都已归因时按延后修复放行；由 `flow-test` 产出）。
 
@@ -157,11 +157,11 @@ claude --plugin-dir /path/to/thirdnet-dev/plugins/thirdnet-fullstack
 
 - **全栈场景**：由 `thirdnet-fullstack` 进入，按它的任务路由逐环节加载阶段技能（默认在主会话顺序推进；用户要求并行时才派发 `backend-developer` / `frontend-developer`）。
 - **建项**：`flow-scaffold`；**纯后端 / 纯前端单侧任务**：直接用 `flow-backend` / `flow-frontend`；**查框架与模板结构**：`framework-guide`。
-- **技能可被 PreToolUse 钩子按编辑的文件类型自动触发**，或用 Skill 工具手动调用。
+- **写代码前须用 Skill 工具加载对应技能**；PreToolUse 钩子按编辑的文件类型核验，未加载对应技能时拦截写入并提示调用（钩子不自动加载技能）。
 
 ## 开发约定
 
 - 所有文档与 commit message 使用中文。
-- 修改插件内容后，**同步更新版本号于五处**并保持一致：`plugin.json`、入口技能 `SKILL.md` 的 `metadata.version`、`marketplace.json` 中 `thirdnet-fullstack` 条目 `version`、本 `README.md` 版本行、仓库根 `CLAUDE.md` 的版本引用；每次改动在 `CHANGELOG.md` 记录条目，marketplace 顶层 `metadata.version` 与之锁步。发版前在仓库根运行 `node scripts/check-layout.mjs`，断言钩子位置、版本号五处一致（插件 README 版本行按格式断言，含目录清单版本；CHANGELOG 首个版本标题须等于 plugin.json 的版本）、自有技能计数、外部技能条目与「过期说法」——框架 / 模板侧已改掉、技能里却照旧口径写回去的说法（菜单对账方式、日期时间格式、类型检查命令、代理占位符位置、Service 目录组织、`e2e/` 所在目录、小程序 web-view 取址、Mock 开关常量、e2e 请求写法等）会直接 FAIL；扫描范围是技能目录下的 `.md`、子代理、仓库级文档、插件 README、清单与钩子的 description、prompt 型钩子的提示词，命中式、豁免词与现行口径逐条列在 `scripts/check-layout-rules.mjs` 的 `STALE_CLAIM_RULES`。4.0.0 起还断言技能体系结构：`routing.json` 合法、大脑三张表与清单一致、技能写作约定、插件 README 五层技能清单与 `layers` 一致，以及规则的单一出处（五条内容只许出现在归属文件，见 `SINGLE_SOURCE_RULES`）；23 个旧技能名按过期说法处理（迁移对照表与带日期的历史行除外）。
+- 修改插件内容后，**同步更新版本号于五处**并保持一致：`plugin.json`、入口技能 `SKILL.md` 的 `metadata.version`、`marketplace.json` 中 `thirdnet-fullstack` 条目 `version`、本 `README.md` 版本行、仓库根 `CLAUDE.md` 的版本引用；每次改动在 `CHANGELOG.md` 记录条目，marketplace 顶层 `metadata.version` 与之锁步。发版前在仓库根运行 `node scripts/check-layout.mjs`，断言钩子位置、版本号五处一致（插件 README 版本行按格式断言，含目录清单版本；CHANGELOG 首个版本标题须等于 plugin.json 的版本）、自有技能计数、外部技能条目与「过期说法」——框架 / 模板侧已改掉、技能里却照旧口径写回去的说法（菜单对账方式、日期时间格式、类型检查命令、代理占位符位置、Service 目录组织、`e2e/` 所在目录、小程序 web-view 取址、Mock 开关常量、e2e 请求写法等）会直接 FAIL；扫描范围是技能目录下的 `.md`、子代理、仓库级文档、插件 README、清单与钩子的 description、prompt 型钩子的提示词，命中式、豁免词与现行口径逐条列在 `scripts/check-layout-rules.mjs` 的 `STALE_CLAIM_RULES`。4.0.0 起还断言技能体系结构：`routing.json` 合法、入口技能三张表与清单一致、技能写作约定（描述三句、≤ 300 字符）、执行规则一致（flow-backend / flow-frontend 逐字相同）、插件 README 五层技能清单与 `layers` 一致，以及规则的单一出处（七条内容只许出现在归属文件，见 `SINGLE_SOURCE_RULES`）与参考文件孤儿（每个技能 `references/` 下的文件须被本技能引用）；23 个旧技能名按过期说法处理（迁移对照表与带日期的历史行除外）。
 - 新增或改名技能时要动哪些地方、技能骨架与描述怎么写，见仓库根 `CLAUDE.md` 的「技能编写约定」。
 - 变更历史见 [`.claude-plugin/CHANGELOG.md`](.claude-plugin/CHANGELOG.md)。

@@ -7,7 +7,7 @@ description: >
   只管建项，规划在 flow-plan，各工程的结构说明在 framework-guide，已有工程跟模板新版走 tool-upgrade。
 license: MIT
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   author: thirdnet
 ---
 
@@ -61,7 +61,7 @@ metadata:
 - **仅 Admin 模板 0.0.71 及更早**：在 `backend/{ProjectName}.Admin/e2e/` 下用 Write 工具新建 `target.json`（模板不带这个文件，归项目所有、升级不覆盖）登记前端工程位置——`{ "webDir": "../../frontend/web" }`；建了小程序且 `frontend/minigram/` 真实存在时再加 `"minigramDir": "../../frontend/minigram"`（指向不存在的目录，detect 不拦、起环境时才报错）。不写的话旧底座找不到前端工程、起不了测试环境。
 - 「带测试底座」指 Admin 解决方案根（`backend/{ProjectName}.Admin/`，`.slnx` 所在目录）下有 `e2e/`（Admin 模板 0.0.71 起随包下发），不在项目根。插件里只有这里写全，别处一律一行指向。
 
-**7. Postgres MCP**（建了后端时默认装配，可跳过）: 后端跑起来后用 Skill 工具加载 `tool-mcp`——它读取随包开发配置里的连接串，让你确认暴露框架库（`DefaultConnectionString`）还是业务库（`ConnectionString`）。`.mcp.json` 写到**项目根**（用户打开 IDE 的那一层，不是解决方案根），并加入版本库根的 `.gitignore`。用户说不需要就跳过，之后随时用 `tool-mcp` 补装。
+**7. Postgres MCP**（建了后端时默认装配，可跳过）: 后端跑起来后用 Skill 工具加载 `tool-mcp`——它读取随包开发配置里的连接串，让你确认暴露框架库（`DefaultConnectionString`）还是业务库（`ConnectionString`）。`.mcp.json` 写到**项目根**（用户打开 IDE 的那一层，不是解决方案根），并按版本库类型加入版本库根的忽略规则（git：`.gitignore`；SVN：`svn:global-ignores` / `svn:ignore`，做法见 project-creation「忽略规则」）。用户说不需要就跳过，之后随时用 `tool-mcp` 补装。
 
 **8. 项目根 README**: 在项目根创建 `README.md`，记录三端协调说明与目录布局（指向 `backend/` 与 `frontend/{web,minigram}/`）。
 
@@ -100,7 +100,7 @@ metadata:
 |---|---|
 | 项目骨架 | 目标目录布局（见上） |
 | `README.md` | 项目根：三端协调说明与目录布局 |
-| `.mcp.json`（可选） | 项目根；被版本库根的 `.gitignore` 忽略 |
+| `.mcp.json`（可选） | 项目根；被版本库根的忽略规则（git：`.gitignore`；SVN：`svn:global-ignores` / `svn:ignore`）忽略 |
 | changelog 三件套（前端） | 模板自带（Web 在 `public/`、小程序在 `src/static/`）；仅在缺失或损坏时按 [markdown-viewer](references/markdown-viewer.md) 与 [marked-js-setup](references/marked-js-setup.md) 重新生成 |
 
 `plan.md`、两侧 `spec.md` 与页面 `specs/` 不在本环节产出，归 ② 规划（模板自带的前端 `spec.md` / `specs/` 在其基础上增补）。
@@ -112,7 +112,7 @@ metadata:
 - [ ] 建了小程序：[minigram-creation](references/minigram-creation.md) 的安装后验证清单通过
 - [ ] 建了微服务：[service-creation](references/service-creation.md) 的生成后校验通过
 - [ ] 模板版本 ≥ 0.0.72 时没有多写 `e2e/target.json`；0.0.71 及更早时已登记前端工程位置
-- [ ] `.mcp.json` 已装配或用户明确说不需要；版本库根的忽略规则盖住了 `.mcp.json` 与 `appsettings.Development.json`
+- [ ] `.mcp.json` 已装配或用户明确说不需要；版本库根的忽略规则（git / SVN 各自机制，见 [忽略规则](references/project-creation.md)）盖住了 `.mcp.json` 与 `appsettings.Development.json`
 - [ ] 项目根 `README.md` 已写
 
 **发现不合规项时，先修正再交付，不要遗留问题。**

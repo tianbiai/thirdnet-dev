@@ -1,7 +1,7 @@
 // 发版断言脚本 check-layout.mjs 的测试（node:test，零依赖）
 // 运行：node --test scripts/check-layout.test.mjs
 // 纯规则直接 import；脚本本身顶层直接执行、不可 import，所以把仓库拷到临时目录、做变异后以子进程方式运行。
-// 4.0.0 的技能体系结构断言（路由清单 / 大脑三张表 / 写作约定 / 单一出处 / 插件 README 分层 / 旧技能名）
+// 4.0.0 的技能体系结构断言（路由清单 / 入口技能三张表 / 写作约定 / 执行规则一致 / 单一出处 / 插件 README 分层 / 参考文件孤儿 / 旧技能名）
 // 以仓库里的真实清单、技能与 README 为合法基准，纯规则与副本变异各测一遍。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -10,7 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { externalSourceError, skillCountErrors, duplicateJsonKeys, frontmatterNameError, markdownDocLinks, readmeSkillVersionErrors, versionRefErrors, changelogVersionErrors, staleClaimErrors, singleSourceErrors, routingErrors, brainTableErrors, writingConventionErrors, pluginReadmeLayerErrors } from './check-layout-rules.mjs'
+import { externalSourceError, skillCountErrors, duplicateJsonKeys, frontmatterNameError, frontmatterDuplicateKeyError, markdownDocLinks, readmeSkillVersionErrors, versionRefErrors, changelogVersionErrors, staleClaimErrors, singleSourceErrors, routingErrors, brainTableErrors, writingConventionErrors, executionRuleSyncErrors, orphanReferenceErrors, pluginReadmeLayerErrors } from './check-layout-rules.mjs'
 
 const SCRIPT = fileURLToPath(new URL('./check-layout.mjs', import.meta.url))
 const repoRoot = path.resolve(path.dirname(SCRIPT), '..')
@@ -285,7 +285,7 @@ test('过期说法：已纠正的旧口径各自命中，带路径与行号报�
     'f.md': 'Services/{Endpoint}/Xxx{Endpoint}Service.cs',
     'g.md': '项目根有 `e2e/` 时先过测试阶段\n项目根下有 e2e/（ThirdNet 测试底座）才查',
     'h.md': '根目录有 `e2e/` 目录',
-    'i.md': '协调技能建项的嵌套布局要在 e2e/target.json 里指路',
+    'i.md': '入口技能建项的嵌套布局要在 e2e/target.json 里指路',
     'j.md': '第 8 步要在 e2e/target.json 里给底座登记前端工程位置',
     'k.md': '在其下写 target.json——`{ "webDir": "../../frontend/web" }`',
   })
@@ -322,6 +322,17 @@ test('过期说法：小程序运行时——「只跑 H5」旧口径命中即�
   })
   assert.deepEqual(errors.map(e => e.split(' ')[0]), ['a.md:1', 'b.md:1', 'c.md:1'])
   assert.match(errors[0], /运行时可选，默认微信/)
+})
+
+test('过期说法：写回「SVN 提交会按 .gitignore 自动忽略」命中即报；现行口径与豁免词不报', () => {
+  const errors = staleClaimErrors({
+    'a.md': 'Git / SVN 提交会按 `.gitignore` 自动忽略该文件',
+    'b.md': 'SVN 提交会按 .gitignore 自动忽略开发配置',
+    'c.md': 'SVN 不读 .gitignore：要设 svn:global-ignores',
+    'd.md': 'Git 工程靠 .gitignore；SVN 工程不按 .gitignore 忽略',
+  })
+  assert.deepEqual(errors.map(e => e.split(' ')[0]), ['a.md:1', 'b.md:1'])
+  assert.match(errors[0], /SVN 不读 \.gitignore/)
 })
 
 test('过期说法：外部技能「任意 插件名: 前缀」与「详情接口返回 Item」命中即报，现行口径与豁免词不报', () => {
@@ -536,16 +547,29 @@ test('写作约定：现行 26 个技能无错；描述超 300 字符（折叠�
   assert.deepEqual(stageErrors, ['flow-plan: 缺固定标题「## 前置条件」'])
 })
 
+test('写作约定：描述须三句、以「。」结尾；非阶段技能不以「环节」开头', () => {
+  const r = realRouting()
+  const stageHeadings = ['何时进入', '前置条件', '步骤', '产出文档', '完成判据', '用到的技能', '下一步'].map(h => `## ${h}\n`).join('')
+  const stage = d => `---\nname: flow-test\ndescription: ${d}\nlicense: MIT\n---\n${stageHeadings}`
+  const only = (name, errors) => errors.filter(e => e.startsWith(`${name}: `))
+  assert.deepEqual(only('flow-test', writingConventionErrors({ 'flow-test': stage('环节 5·甲。乙。丙') }, r)), ['flow-test: description 须以「。」结尾'])
+  assert.deepEqual(only('flow-test', writingConventionErrors({ 'flow-test': stage('环节 5·甲。乙。') }, r)), ['flow-test: description 须为三句（做什么、何时用、边界），实际 2 句'])
+  assert.deepEqual(
+    only('thirdnet-fullstack', writingConventionErrors({ 'thirdnet-fullstack': '---\nname: thirdnet-fullstack\ndescription: 环节一。何时用。边界。\n---\n' }, r)),
+    ['thirdnet-fullstack: 只有阶段技能（flow-*）的描述以「环节」开头'],
+  )
+})
+
 test('写作约定：恰好 300 字符与 CRLF 的折叠块都认；缺 description、读不到的技能、模块缺两个标题各自报出', () => {
   const r = realRouting()
   const stageHeadings = ['何时进入', '前置条件', '步骤', '产出文档', '完成判据', '用到的技能', '下一步'].map(h => `## ${h}\r\n`).join('')
   const stage = d => `---\r\nname: flow-test\r\ndescription: >\r\n  ${d}\r\nlicense: MIT\r\n---\r\n# x\r\n${stageHeadings}`
-  const exactly = `环节 5·${'长'.repeat(295)}`
+  const exactly = `环节 5·甲。乙。${'长'.repeat(290)}。`
   assert.equal(exactly.length, 300)
   // 只传部分技能时，其余环节与模块技能会报「读不到」——下面的断言只看被测技能自己的那几条
   const only = (name, errors) => errors.filter(e => e.startsWith(`${name}: `))
   assert.deepEqual(only('flow-test', writingConventionErrors({ 'flow-test': stage(exactly) }, r)), [])
-  const over = `环节 5·${'长'.repeat(296)}`
+  const over = `环节 5·甲。乙。${'长'.repeat(291)}。`
   assert.deepEqual(only('flow-test', writingConventionErrors({ 'flow-test': stage(over) }, r)), ['flow-test: description 折叠空白后 301 字符，超过 300 字符上限'])
   assert.deepEqual(
     only('flow-test', writingConventionErrors({ 'flow-test': '---\nname: flow-test\nlicense: MIT\n---\n' }, r)),
@@ -553,15 +577,15 @@ test('写作约定：恰好 300 字符与 CRLF 的折叠块都认；缺 descript
   )
   assert.equal(writingConventionErrors({}, r).filter(e => e.endsWith(': 读不到 SKILL.md')).length, 7 + 11)
   assert.deepEqual(
-    only('be-dict', writingConventionErrors({ 'be-dict': '---\r\nname: be-dict\r\ndescription: x\r\n---\r\n## 适用范围\r\n' }, r)),
+    only('be-dict', writingConventionErrors({ 'be-dict': '---\r\nname: be-dict\r\ndescription: 做什么。何时用。边界。\r\n---\r\n## 适用范围\r\n' }, r)),
     ['be-dict: 缺固定标题「## 代码审查清单」', 'be-dict: 缺固定标题「## 相关规则」'],
   )
-  // 入口、手册与工具技能只查描述长度：超了才报
-  assert.deepEqual(only('thirdnet-fullstack', writingConventionErrors({ 'thirdnet-fullstack': '---\nname: thirdnet-fullstack\ndescription: 入口\n---\n' }, r)), [])
-  assert.deepEqual(only('tool-mcp', writingConventionErrors({ 'tool-mcp': '---\nname: tool-mcp\ndescription: ' + '长'.repeat(301) + '\n---\n' }, r)), ['tool-mcp: description 折叠空白后 301 字符，超过 300 字符上限'])
+  // 入口、手册与工具技能只查描述长度与描述三句：超了才报
+  assert.deepEqual(only('thirdnet-fullstack', writingConventionErrors({ 'thirdnet-fullstack': '---\nname: thirdnet-fullstack\ndescription: 做什么。何时用。边界。\n---\n' }, r)), [])
+  assert.deepEqual(only('tool-mcp', writingConventionErrors({ 'tool-mcp': '---\nname: tool-mcp\ndescription: 做。用。' + '长'.repeat(296) + '。\n---\n' }, r)), ['tool-mcp: description 折叠空白后 301 字符，超过 300 字符上限'])
 })
 
-test('单一出处：五条内容出现在归属文件之外才报，带路径与行号；归属文件、一句话指向、读不到的来源不报', () => {
+test('单一出处：七条内容出现在归属文件之外才报，带路径与行号；归属文件、一句话指向、读不到的来源不报', () => {
   const P = 'plugins/thirdnet-fullstack/'
   const errors = singleSourceErrors({
     [`${P}skills/be-api/SKILL.md`]: '补用例后起环境。\n### 测试阶段委派（带测试底座时）\n先清 http-cache 再装模板\n',
@@ -597,6 +621,34 @@ test('单一出处：五条内容出现在归属文件之外才报，带路径�
   assert.deepEqual(singleSourceErrors(ok), [])
   assert.deepEqual(singleSourceErrors({}), [])
   assert.deepEqual(singleSourceErrors({ 'a.md': null, 'b.md': 42 }), [])
+  // 新增配置项顺序只在 flow-backend「配置文件约定」写全，写回 framework-guide 手册即报
+  const configLine = '必须严格按以下顺序操作——先在 `appsettings.json` 添加模板版本'
+  assert.match(singleSourceErrors({ [`${P}skills/framework-guide/references/service-template.md`]: configLine }).join('\n'), /新增配置项顺序只在 flow-backend/)
+  assert.deepEqual(singleSourceErrors({ [`${P}skills/flow-backend/SKILL.md`]: configLine }), [])
+  // 轻量路径的定义只在入口技能写全，写回阶段技能即报
+  const lightLine = '需求一句话能说清、不新增模块或页面的修改'
+  assert.match(singleSourceErrors({ [`${P}skills/flow-frontend/SKILL.md`]: lightLine }).join('\n'), /轻量路径的定义只在入口技能/)
+  assert.deepEqual(singleSourceErrors({ [`${P}skills/thirdnet-fullstack/SKILL.md`]: lightLine }), [])
+})
+
+test('执行规则一致：flow-backend 与 flow-frontend 的执行规则逐字相同才通过；缺小节或改一处各自报出', () => {
+  const texts = skillTexts()
+  assert.deepEqual(executionRuleSyncErrors(texts), [])
+  const changed = { ...texts, 'flow-frontend': texts['flow-frontend'].replace('首次写入代码前', '首次写入前端代码前') }
+  assert.deepEqual(executionRuleSyncErrors(changed), ['flow-backend / flow-frontend 的「## 执行规则」须逐字相同（改一处要两处同改）'])
+  const missing = { ...texts, 'flow-backend': texts['flow-backend'].replace('## 执行规则', '## 规则') }
+  assert.deepEqual(executionRuleSyncErrors(missing), ['flow-backend: 缺「## 执行规则」小节'])
+})
+
+test('参考文件孤儿：本技能内被引用不报；未被引用报出；同名参考文件不能跨技能掩盖', () => {
+  const skills = {
+    'flow-a': { 'SKILL.md': '[x](references/a.md)', 'references/a.md': '# a' },
+    'flow-b': { 'SKILL.md': '没有链接', 'references/report-format.md': '# b' },
+    'flow-c': { 'SKILL.md': '提及 report-format.md', 'references/report-format.md': '# c' },
+  }
+  assert.deepEqual(orphanReferenceErrors(skills), ['flow-b: references/report-format.md 没有被本技能的 SKILL.md 或其他参考文件引用'])
+  assert.deepEqual(orphanReferenceErrors({ 'flow-a': { 'SKILL.md': 'x', 'references/self.md': 'self.md' } }), ['flow-a: references/self.md 没有被本技能的 SKILL.md 或其他参考文件引用'])
+  assert.deepEqual(orphanReferenceErrors({}), [])
 })
 
 test('插件 README 分层：五个层标题下的技能集合与 layers 一致才通过；缺标题、技能名不对各自报出', () => {
@@ -640,6 +692,18 @@ test('技能入口 name 与目录名不一致 → FAIL 且退出码 1', (t) => {
   assert.equal(r.out.includes('OK   自有技能入口与引用'), false)
 })
 
+test('技能入口 frontmatter 重复键 → FAIL 且退出码 1；纯规则对重复 description 报出', (t) => {
+  assert.equal(frontmatterDuplicateKeyError('---\nname: x\ndescription: a\ndescription: b\n---\n'), 'frontmatter 键「description」重复')
+  assert.equal(frontmatterDuplicateKeyError('---\nname: x\ndescription: a\nmetadata:\n  version: "1.0.0"\n---\n'), null)
+  const dir = copyRepo(t)
+  const file = path.join(dir, 'plugins/thirdnet-fullstack/skills/be-api/SKILL.md')
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('license: MIT', 'description: 重复描述。\nlicense: MIT'))
+  const r = run(dir)
+  assert.equal(r.status, 1, r.out + r.err)
+  assert.match(r.err, /FAIL 自有技能入口: skills\/be-api\/SKILL\.md frontmatter 键「description」重复/)
+  assert.equal(r.out.includes('OK   自有技能入口与引用'), false)
+})
+
 test('删掉一个被链接的参考文件 → 引用它的链接全部报 FAIL 且退出码 1', (t) => {
   const dir = copyRepo(t)
   fs.rmSync(path.join(dir, 'plugins/thirdnet-fullstack/skills/flow-scaffold/references/project-creation.md'))
@@ -647,14 +711,33 @@ test('删掉一个被链接的参考文件 → 引用它的链接全部报 FAIL 
   assert.equal(r.status, 1, r.out + r.err)
   const lines = r.err.split(/\r?\n/).filter(l => l.startsWith('FAIL 技能引用:'))
   // 同技能内的引用与跨技能的引用（../… 与 ../../… 两种深度）都要报出来
-  // 条数 = 当前全仓指向 project-creation.md 的链接数（flow-scaffold/SKILL.md 1 条 + flow-scaffold/references/project-init.md 1 条 + tool-mcp/SKILL.md 1 条 + framework-guide/references/service-template.md 1 条）；增删链接时同步改这里
-  assert.equal(lines.length, 4, r.err)
+  // 条数 = 当前全仓指向 project-creation.md 的链接数（flow-scaffold/SKILL.md 2 条 + tool-mcp/SKILL.md 1 条 + framework-guide/references/service-template.md 1 条 + flow-backend/SKILL.md 1 条）；增删链接时同步改这里
+  assert.equal(lines.length, 5, r.err)
   assert.ok(lines.every(l => /的链接（[^）]*project-creation\.md）目标不存在$/.test(l)), r.err)
   assert.ok(lines.some(l => l.includes('flow-scaffold/SKILL.md 的链接（references/project-creation.md）')), r.err)
-  assert.ok(lines.some(l => l.includes('flow-scaffold/references/project-init.md 的链接（project-creation.md）')), r.err)
   assert.ok(lines.some(l => l.includes('tool-mcp/SKILL.md 的链接（../flow-scaffold/references/project-creation.md）')), r.err)
   assert.ok(lines.some(l => l.includes('framework-guide/references/service-template.md 的链接（../../flow-scaffold/references/project-creation.md）')), r.err)
+  assert.ok(lines.some(l => l.includes('flow-backend/SKILL.md 的链接（../flow-scaffold/references/project-creation.md）')), r.err)
   assert.equal(r.out.includes('OK   自有技能入口与引用'), false)
+})
+
+test('参考文件孤儿：新增一个未被本技能引用的参考文件 → FAIL 参考文件孤儿且退出码 1', (t) => {
+  const dir = copyRepo(t)
+  fs.writeFileSync(path.join(dir, 'plugins/thirdnet-fullstack/skills/be-api/references/orphan.md'), '# orphan\n')
+  const r = run(dir)
+  assert.equal(r.status, 1, r.out + r.err)
+  assert.match(r.err, /FAIL 参考文件孤儿: be-api: references\/orphan\.md 没有被本技能的 SKILL\.md 或其他参考文件引用/)
+  assert.equal(r.out.includes('OK   自有技能入口与引用'), false)
+})
+
+test('执行规则一致：只改 flow-frontend 的执行规则 → FAIL 执行规则一致且退出码 1', (t) => {
+  const dir = copyRepo(t)
+  const file = path.join(dir, 'plugins/thirdnet-fullstack/skills/flow-frontend/SKILL.md')
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('首次写入代码前', '首次写入前端代码前'))
+  const r = run(dir)
+  assert.equal(r.status, 1, r.out + r.err)
+  assert.match(r.err, /FAIL 执行规则一致: flow-backend \/ flow-frontend 的「## 执行规则」须逐字相同/)
+  assert.equal(r.out.includes('OK   技能体系结构'), false)
 })
 
 test('根 README 的技能版本行写错 → FAIL 且退出码 1', (t) => {
@@ -774,6 +857,14 @@ test('过期说法：往技能文档写回 request.delete( / isMockEnabled / 不
   assert.equal(run(dir4).status, 0)
 })
 
+test('过期说法：往 flow-backend 写回「SVN 提交会按 .gitignore 自动忽略」→ FAIL 且退出码 1', (t) => {
+  const dir = copyRepo(t)
+  fs.appendFileSync(path.join(dir, 'plugins/thirdnet-fullstack/skills/flow-backend/SKILL.md'), '\nGit / SVN 提交会按 `.gitignore` 自动忽略该文件。\n')
+  const r = run(dir)
+  assert.equal(r.status, 1, r.out + r.err)
+  assert.match(r.err, /FAIL 过期说法: plugins\/thirdnet-fullstack\/skills\/flow-backend\/SKILL\.md:\d+ SVN 不读 \.gitignore/)
+})
+
 test('CHANGELOG 版本标题重复 → FAIL 且退出码 1；首个版本与 plugin.json 不一致同样 FAIL', (t) => {
   const dir = copyRepo(t)
   const file = path.join(dir, 'plugins/thirdnet-fullstack/.claude-plugin/CHANGELOG.md')
@@ -863,6 +954,24 @@ test('单一出处：往 be-api 写入「测试阶段委派（带测试底座时
   assert.match(r.err, /FAIL 单一出处: plugins\/thirdnet-fullstack\/skills\/be-api\/SKILL\.md:\d+ 「测试阶段委派」的完整做法只在 flow-test/)
   assert.equal(r.out.includes('OK   单一出处'), false)
   assert.ok(r.out.includes('OK   过期说法'))
+})
+
+test('单一出处：往 framework-guide 手册写回新增配置项顺序 → FAIL 单一出处且退出码 1', (t) => {
+  const dir = copyRepo(t)
+  fs.appendFileSync(path.join(dir, 'plugins/thirdnet-fullstack/skills/framework-guide/references/service-template.md'), '\n必须严格按以下顺序操作——先在 `appsettings.json` 添加模板版本。\n')
+  const r = run(dir)
+  assert.equal(r.status, 1, r.out + r.err)
+  assert.match(r.err, /FAIL 单一出处: plugins\/thirdnet-fullstack\/skills\/framework-guide\/references\/service-template\.md:\d+ 配置文件的新增配置项顺序只在 flow-backend/)
+  assert.equal(r.out.includes('OK   单一出处'), false)
+})
+
+test('单一出处：往 flow-frontend 写回轻量路径定义 → FAIL 单一出处且退出码 1', (t) => {
+  const dir = copyRepo(t)
+  fs.appendFileSync(path.join(dir, 'plugins/thirdnet-fullstack/skills/flow-frontend/SKILL.md'), '\n- 轻量路径：需求一句话能说清、不新增模块或页面的修改。\n')
+  const r = run(dir)
+  assert.equal(r.status, 1, r.out + r.err)
+  assert.match(r.err, /FAIL 单一出处: plugins\/thirdnet-fullstack\/skills\/flow-frontend\/SKILL\.md:\d+ 轻量路径的定义只在入口技能/)
+  assert.equal(r.out.includes('OK   单一出处'), false)
 })
 
 test('单一出处：根 README 里写出「自动识别嵌套布局」整句 → FAIL；写一行指向并带版本限定不报', (t) => {

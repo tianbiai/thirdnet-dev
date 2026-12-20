@@ -44,10 +44,37 @@ function readStdinSync() {
 const CACHE_VERSION = 2;
 // 缓存文件名算法（测试按同一算法定位缓存）：tmpdir/thirdnet-skillgate-<sha1(文件路径)前 16 位>.json
 const cacheFileFor = file => path.join(os.tmpdir(), 'thirdnet-skillgate-' + crypto.createHash('sha1').update(file).digest('hex').slice(0, 16) + '.json');
+// 过期缓存清理：写缓存时顺带删除 tmpdir 下 7 天未更新的 thirdnet-skillgate-*.json（每个缓存文件至多每 24 小时触发一次，
+// 失败静默），避免「每次会话一条缓存」只增不删。先清扫再写本文件；当前文件跳过。
+const CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const CACHE_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const CACHE_FILE_RE = /^thirdnet-skillgate-[0-9a-f]{16}\.json$/;
 
 // 单文件解析状态：size = 已解析字节偏移；byId = 按 tool_use id 登记的 Skill 调用；
-// noId = 正则兜底路径登记的调用名（拿不到 id，不会被撤回）；failed = 已收到 is_error:true 结果的 tool_use id
-function newFileState() { return { size: 0, byId: new Map(), noId: new Set(), failed: new Set() }; }
+// noId = 正则兜底路径登记的调用名（拿不到 id，不会被撤回）；failed = 已收到 is_error:true 结果的 tool_use id；
+// swept = 上次清扫过期缓存的时间戳（老缓存没有该字段时按 0 处理，写入时补扫一次）
+function newFileState() { return { size: 0, byId: new Map(), noId: new Set(), failed: new Set(), swept: 0 }; }
+
+// 删除 dir 下超过 maxAgeMs 未更新的缓存文件，返回删除个数；只认缓存命名，跳过 keepPath（正在写的本文件）。
+// 任何异常（目录不存在 / 不可读、单文件 stat/删除失败）静默忽略，不影响调用方。
+function sweepStaleCaches(dir, now = Date.now(), maxAgeMs = CACHE_MAX_AGE_MS, keepPath = '') {
+  let removed = 0;
+  let names;
+  try { names = fs.readdirSync(dir); } catch { return 0; }
+  const keep = keepPath ? path.resolve(keepPath) : '';
+  for (const name of names) {
+    if (!CACHE_FILE_RE.test(name)) continue;
+    const file = path.join(dir, name);
+    try {
+      if (keep && path.resolve(file) === keep) continue;
+      const stat = fs.statSync(file);
+      if (!stat.isFile() || now - stat.mtimeMs < maxAgeMs) continue;
+      fs.rmSync(file, { force: true });
+      removed++;
+    } catch { /* 单个文件失败不影响其余文件 */ }
+  }
+  return removed;
+}
 
 // 「已加载」= 未失败的有 id 调用 ∪ 无 id 调用
 function liveSkills(st) {
@@ -67,11 +94,19 @@ function loadFileState(cf, size) {
   for (const pair of c.byId) if (Array.isArray(pair) && pair.length === 2 && typeof pair[0] === 'string' && typeof pair[1] === 'string') fresh.byId.set(pair[0], pair[1]);
   for (const s of c.noId) if (typeof s === 'string') fresh.noId.add(s);
   for (const s of c.failed) if (typeof s === 'string') fresh.failed.add(s);
+  if (typeof c.swept === 'number' && Number.isFinite(c.swept) && c.swept >= 0) fresh.swept = c.swept;
   return fresh;
 }
 
 function saveFileState(cf, st) {
-  try { fs.writeFileSync(cf, JSON.stringify({ v: CACHE_VERSION, size: st.size, byId: [...st.byId], noId: [...st.noId], failed: [...st.failed] })); } catch { /* 缓存写失败不影响本次结果 */ }
+  const now = Date.now();
+  try {
+    if (!st.swept || now - st.swept >= CACHE_SWEEP_INTERVAL_MS) {
+      sweepStaleCaches(path.dirname(cf), now, CACHE_MAX_AGE_MS, cf);
+      st.swept = now;
+    }
+  } catch { /* 清扫失败不影响写入 */ }
+  try { fs.writeFileSync(cf, JSON.stringify({ v: CACHE_VERSION, size: st.size, byId: [...st.byId], noId: [...st.noId], failed: [...st.failed], swept: st.swept })); } catch { /* 缓存写失败不影响本次结果 */ }
 }
 
 function parseSkillCallsFromText(text, st) {
@@ -518,6 +553,8 @@ export {
   newFileState,
   liveSkills,
   CACHE_VERSION,
+  CACHE_MAX_AGE_MS,
+  sweepStaleCaches,
   has,
   EXTERNAL_SKILLS,
   companionPaths,

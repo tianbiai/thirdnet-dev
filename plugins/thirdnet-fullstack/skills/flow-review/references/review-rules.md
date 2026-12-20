@@ -109,7 +109,7 @@
 | 中间件顺序固定（`UseThirdNetMvc` 内），不在外部重复加认证/授权/路由中间件 | `framework-guide` | `Startup.Configure` 无重复中间件 |
 | 新模块 8 件套齐全（Model→Configuration→migration→View+Cache→DTO→Service→Controller→权限→DI→菜单定义） | `flow-backend` | 各产物文件均存在 |
 | Tools 层命名空间**无** `.Admin.` 中缀（`{Project}.Common.*` / `{Project}.Cache.*`） | `be-api` / `be-cache` | `Tools/**/*.cs` 命名空间正确 |
-| `appsettings.json` 提交且用占位描述串（非真实密钥）；`Development.json`/`Production.json` 不提交（`.gitignore`）；`JwtOptions.type=SM2` | `framework-guide` | `.gitignore` 含 Development/Production；无真实密钥入库 |
+| `appsettings.json` 提交且用占位描述串（非真实密钥）；`Development.json`/`Production.json` 不提交（忽略规则）；`JwtOptions.type=SM2` | `flow-backend`「配置文件约定」 | 忽略规则齐全（git：`.gitignore`；SVN：`svn:global-ignores` / `svn:ignore`，做法见 `flow-scaffold`「忽略规则」）；无真实密钥入库 |
 
 ### A7. 枚举 / 字典 / 后台任务
 
@@ -282,7 +282,7 @@
 | 检查点 | 来源 | 检查方法 |
 |--------|------|----------|
 | **禁**自实现加密/哈希/随机，必须走框架 `AddCrypto` | `be-auth` | 无自研 crypto 代码 |
-| `appsettings.json` 无真实密钥/密码（用占位描述串）；`Development.json`/`Production.json` 在 `.gitignore` | `framework-guide` | 配置文件无真实秘密；gitignore 齐全 |
+| `appsettings.json` 无真实密钥/密码（用占位描述串）；`Development.json`/`Production.json` 被忽略规则盖住 | `flow-backend`「配置文件约定」 | 配置文件无真实秘密；忽略规则齐全（git / SVN 各自机制） |
 | `View`/缓存对象**不含**敏感字段（`password_hash`/token/PII） | `be-cache` | View/缓存类无敏感字段 |
 | SQL **必参数化**，**禁**字符串拼接（`$"{var}"` 拼进 SQL） | `be-data` | 用 `NpgsqlParameter` 或安全插值 |
 | 权限全覆盖：所有变更端点带 `[PermissionAuthorize]`；公开端点（登录/刷新）例外且有理由 | `be-auth` | 端点权限覆盖核查 |

@@ -2,13 +2,13 @@
 
 ## 4.0.0 - 2026-12-19
 
-**技能体系按项目开发流程重构**——同事反馈插件「整体凌乱、规划与规则不够清晰、命名不统一」。根因在结构：没有总图，路由有四份且靠人工对齐，同一条规则在许多技能里复述，流程、编码规范、框架说明、模板安装四类内容混在一个目录里。本次把 24 个自有技能重排为四层 26 个，路由收敛到一份 `routing.json`。
+**技能体系按项目开发流程重构**——同事反馈插件「整体凌乱、规划与规则不够清晰、命名不统一」。根因在结构：没有总图，路由有四份且靠人工对齐，同一条规则在许多技能里复述，流程、编码规范、框架说明、模板安装四类内容混在一个目录里。本次把 24 个自有技能重排为四层加一组工具、共 26 个，路由收敛到一份 `routing.json`。
 
 ### Changed
 
 **结构与命名**
 
-- **四层结构**：入口（`thirdnet-fullstack`，名称不变）、阶段（7 个 `flow-*`：建项 → 规划 → 前端开发 → 后端开发 → 测试 → 审查验证 → 文档与交付）、模块（11 个 `be-*` / `fe-*`）、手册（`framework-guide`）、工具（6 个 `tool-*`）。1 + 7 + 11 + 1 + 6 = 26。
+- **分层结构（四层加一组工具）**：入口（`thirdnet-fullstack`，名称不变）、阶段（7 个 `flow-*`：建项 → 规划 → 前端开发 → 后端开发 → 测试 → 审查验证 → 文档与交付）、模块（11 个 `be-*` / `fe-*`）、手册（`framework-guide`）、工具（6 个 `tool-*`）。1 + 7 + 11 + 1 + 6 = 26。
 - **阶段技能不带序号**：环节顺序记在路由清单与技能描述开头（「环节 N·」），以后调整顺序不改技能名。
 - **入口技能重写为流程总图**：只留三张表（环节表、任务路由表、模块加载表）、任务分解与执行方式；原来的建项步骤、开发流程、子代理派发长例分别归到对应技能与参考文件。
 - **阶段技能统一七节**（何时进入 / 前置条件 / 步骤 / 产出文档 / 完成判据 / 用到的技能 / 下一步），只写流程，靠「用到的技能」指向模块技能与手册。原两个工作流里的需求澄清与文档模板拆出新的 `flow-plan`；模板安装章节并入 `flow-scaffold`。
@@ -58,6 +58,28 @@
 | `token-usage-analysis` → `tool-token-usage` | — |
 | `md-to-word` → `tool-md-to-word` | — |
 | `thirdnet-digital-twin` → `tool-digital-twin` | — |
+
+### 评审修订（2026-12-20）
+
+- **口径统一**：「四层」统一表述为「四层加一组工具」；`thirdnet-fullstack` 从「两张表」改为「三张表」；`CLAUDE.md` 的技能骨架约定改为与实际 / 断言一致（固定标题必须齐、顺序不限、可另加标题）。
+- **术语统一**：运行时文本中的「协调技能」「大脑」统一为「入口技能」。
+- **规则归位**：`framework-guide/references/service-template.md` 的「配置文件管理」只留模板事实（完整模板、示例、配置项说明），配置写法规则迁到 `flow-backend` 新增的「配置文件约定」；`framework-guide` 手册定位改为「以陈述事实为主」；`SINGLE_SOURCE_RULES` 新增第 6 条。
+- **清理**：删除未被引用的 `flow-scaffold/references/project-init.md`；合并 `flow-deliver` 重复表行、把 `flow-frontend` 的「移动端兼容」移为独立小节、删除 `be-auth` 空壳「完整流程」小节；`miniapp` 任务路由补「新模块先过 ② 规划」；`flow-backend` / `flow-frontend` 的「执行规则」统一为逐字相同；`shared-rules.md` 修正合规门核验方式的描述。
+- **断言**：新增参考文件孤儿、执行规则一致检查；写作约定新增描述「恰好三句、以「。」结尾、非阶段不以「环节」开头」检查。
+- **模块技能**：逐块核对后确认 `be-data` / `be-api` / `be-cache` 的示例与 references 是「精简模板 vs 完整示例」的互补内容，无整块逐字重复，不做删减。
+
+### 二次评审修订（2026-12-20）
+
+- **流程顺序**：`tool-upgrade` 的 Phase 2 判定表把 `e2e/` 下归模板所有的文件单列一组，Phase 3 先跳过、留到「升级后回归」第 2 步落地；第一轮括注改为「`e2e/` 模板文件未更新时，其余升级已落地」。
+- **SVN 忽略口径**：忽略规则做法收归 `flow-scaffold/references/project-creation.md`「忽略规则」（SVN 不读 `.gitignore`，设 `svn:global-ignores` / `svn:ignore`，提交前 `svn status` 确认）；`flow-backend`、`flow-scaffold`、`flow-review/references/review-rules.md` 同步；`STALE_CLAIM_RULES` 增加对应条目。
+- **分工与钩子表述**：`framework-guide`、插件 / 根 `README.md`、`CLAUDE.md`、《全栈开发手册》、入口技能的分工与钩子表述同步——编码规则含阶段技能的端级通用约定；钩子只拦截不自动加载技能；补 ZCode 空 transcript 时合规门 fail-open 的说明。
+- **锚点与清单**：`cross-side-contracts` 的「两端工作流」「代码规范速查」改为模块技能 / `be-api` DTO 规范；`tool-mcp/references/mcp-deep-dive.md` 的双库指向改为 `be-data`「双数据库上下文区别」；`flow-review` 的审查清单来源点全 11 个模块技能、八件套构成对齐 `flow-backend`。
+- **单一出处**：轻量路径定义收归入口技能「任务分解」末尾，阶段技能只写一行指向；`SINGLE_SOURCE_RULES` 新增第 7 条。
+- **单侧规划**：`flow-plan` 的文档表与完成判据按「涉及后端 / 涉及前端」限定。
+- **合规门收紧**：小程序新建页面 `anyOf` 收紧为 `fe-miniapp` / `frontend-design`（`fe-admin` / `fe-style` 对小程序仅作参考，不再满足），规则提示、README / CLAUDE 摘要与测试同步。
+- **钩子缓存**：`skill-gate.mjs` 写缓存时顺带清理 7 天未更新的 `thirdnet-skillgate-*.json`（每个缓存文件至多每 24 小时触发一次，失败静默），补纯函数测试。
+- **技能版本**：`CLAUDE.md`「技能编写约定」新增技能版本维护规则；本轮补 bump：`flow-backend` 1.10.0、`framework-guide` 1.1.0、`flow-scaffold` 1.1.0、`flow-frontend` 2.12.1、`flow-review` 1.9.1、`flow-plan` 1.0.1、`tool-upgrade` 0.13.5（根 `README.md` 同步）。
+- **顺带修复**：删除 `tool-upgrade` 与 `tool-md-to-word` frontmatter 中各一条重复的旧 `description` 行；发版断言的「自有技能入口」新增 frontmatter 重复键检查。
 
 ### 升级指引
 

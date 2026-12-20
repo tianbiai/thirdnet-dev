@@ -2,7 +2,7 @@
 // 发版断言：本地插件布局符合 Claude Code 约定——钩子必须在 <插件根>/hooks/hooks.json，
 // .claude-plugin/ 只放 plugin.json 清单。thirdnet-fullstack ≤2.55.1 曾因钩子放在
 // .claude-plugin/hooks/ 而整组静默失效（Claude Code 从不读取该位置），此脚本防止复发。
-// 另断言 thirdnet-fullstack 版本号在 plugin.json / marketplace 条目 / 协调技能 frontmatter /
+// 另断言 thirdnet-fullstack 版本号在 plugin.json / marketplace 条目 / 入口技能 frontmatter /
 // README.md / 仓库根 CLAUDE.md 五处一致（2.55.3 曾出现 CLAUDE.md 版本引用滞后）；插件 README 的版本行按格式断言
 // （插件版本与 marketplace 顶层 metadata.version 各占一位，根 README 的两处引用同步），CHANGELOG 首个版本标题
 // 须等于 plugin.json 的版本、同一版本不得有两个标题（2.20.0 曾记了两次）。
@@ -14,15 +14,16 @@
 // 另断言过期说法：技能 / 子代理 / 仓库级文档、清单与钩子的 description、prompt 型钩子的提示词里不得再出现
 // 已纠正的旧口径（框架改了、插件没跟上的那几类，规则见 check-layout-rules.mjs 的 STALE_CLAIM_RULES）。
 // 另断言路由清单：带合规门钩子的本地插件须有可读取的合法 routing.json（合规门的规则与外部技能名单由它派生）。
-// 另断言技能体系结构（4.0.0）：routing.json 自身合法（分层、环节、任务、模块、合规门规则引用），大脑三张表与清单一致，
-// 技能写作约定（描述 ≤ 300 字符、阶段技能以「环节 N·」开头、阶段七个与模块三个固定标题），插件 README 分层与 layers 一致；
-// 同一扫描范围里另查规则的单一出处（五条内容只许出现在归属文件）与 23 个旧技能名（迁移对照表与更新日志的历史行除外）。
+// 另断言技能体系结构（4.0.0）：routing.json 自身合法（分层、环节、任务、模块、合规门规则引用），入口技能三张表与清单一致，
+// 技能写作约定（描述 ≤ 300 字符、以「。」结尾且恰好三句、阶段技能以「环节 N·」开头、阶段七个与模块三个固定标题），
+// 执行规则一致（flow-backend / flow-frontend 逐字相同），插件 README 分层与 layers 一致；
+// 同一扫描范围里另查规则的单一出处（七条内容只许出现在归属文件）与 23 个旧技能名（迁移对照表与更新日志的历史行除外）。
 // 用法：在仓库根运行 node scripts/check-layout.mjs；失败时退出码 1。
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { EXTERNAL_SKILLS } from '../plugins/thirdnet-fullstack/hooks/skill-gate.mjs';
-import { externalSourceError, skillCountErrors, duplicateJsonKeys, frontmatterNameError, frontmatterVersion, markdownDocLinks, readmeSkillVersionErrors, versionRefErrors, changelogVersionErrors, staleClaimErrors, singleSourceErrors, routingErrors, brainTableErrors, writingConventionErrors, pluginReadmeLayerErrors } from './check-layout-rules.mjs';
+import { externalSourceError, skillCountErrors, duplicateJsonKeys, frontmatterNameError, frontmatterVersion, frontmatterDuplicateKeyError, markdownDocLinks, readmeSkillVersionErrors, versionRefErrors, changelogVersionErrors, staleClaimErrors, singleSourceErrors, routingErrors, brainTableErrors, writingConventionErrors, executionRuleSyncErrors, orphanReferenceErrors, pluginReadmeLayerErrors } from './check-layout-rules.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const marketplace = JSON.parse(fs.readFileSync(path.join(repoRoot, '.claude-plugin/marketplace.json'), 'utf8'));
@@ -73,25 +74,27 @@ for (const p of localPlugins) {
   let routing;
   try { routing = JSON.parse(text); console.log(`OK   routing: ${relPosix(file)} 可读取且是合法 JSON`); }
   catch (e) { console.error(`FAIL routing: ${relPosix(file)} 不是合法 JSON —— ${e.message}`); fail++; continue; }
-  // 清单可读之后比四组结构（4.0.0）：清单自身、大脑三张表、技能写作约定、插件 README 分层；规则与测试在 scripts/
+  // 清单可读之后比五组结构（4.0.0）：清单自身、入口技能三张表、技能写作约定、执行规则一致、插件 README 分层；规则与测试在 scripts/
   const readOrEmpty = f => fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
   const skillsDir = path.join(dir, 'skills');
   const skillNames = fs.existsSync(skillsDir)
     ? fs.readdirSync(skillsDir, { withFileTypes: true }).filter(e => e.isDirectory() && fs.existsSync(path.join(skillsDir, e.name, 'SKILL.md'))).map(e => e.name)
     : [];
   const brain = Array.isArray(routing?.layers?.brain) ? routing.layers.brain[0] : 'thirdnet-fullstack';
+  const allSkillTexts = Object.fromEntries(skillNames.map(n => [n, readOrEmpty(path.join(skillsDir, n, 'SKILL.md'))]));
   const groups = [
     ['routing', routingErrors(routing, skillNames)],
     ['大脑一致', brainTableErrors(readOrEmpty(path.join(skillsDir, brain, 'SKILL.md')), routing)],
-    ['写作约定', writingConventionErrors(Object.fromEntries(skillNames.map(n => [n, readOrEmpty(path.join(skillsDir, n, 'SKILL.md'))])), routing)],
+    ['写作约定', writingConventionErrors(allSkillTexts, routing)],
+    ['执行规则一致', executionRuleSyncErrors(allSkillTexts)],
     ['插件 README 分层', pluginReadmeLayerErrors(readOrEmpty(path.join(dir, 'README.md')), routing?.layers)],
   ].filter(([, list]) => list.length > 0);
   for (const [label, list] of groups) for (const e of list) console.error(`FAIL ${label}: ${e}`);
-  if (groups.length === 0) console.log(`OK   技能体系结构: routing.json 结构、大脑三张表、技能写作约定、插件 README 分层互相对得上（${skillNames.length} 个技能）`);
+  if (groups.length === 0) console.log(`OK   技能体系结构: routing.json 结构、入口技能三张表、技能写作约定、执行规则一致、插件 README 分层互相对得上（${skillNames.length} 个技能）`);
   else fail++;
 }
 
-// ---- 版本号同步断言（thirdnet-fullstack：plugin.json / marketplace 条目 / 协调技能 frontmatter / README / 仓库根 CLAUDE.md）----
+// ---- 版本号同步断言（thirdnet-fullstack：plugin.json / marketplace 条目 / 入口技能 frontmatter / README / 仓库根 CLAUDE.md）----
 const tf = localPlugins.find(p => p.name === 'thirdnet-fullstack');
 if (tf) {
   const dir = path.resolve(repoRoot, tf.source);
@@ -102,7 +105,7 @@ if (tf) {
     const skillText = fs.readFileSync(path.join(dir, 'skills/thirdnet-fullstack/SKILL.md'), 'utf8');
     const fm = skillText.match(/^---\r?\n([\s\S]*?)\r?\n---/);
     const fmVer = fm && fm[1].match(/version:\s*"([^"]+)"/);
-    if (!fmVer || fmVer[1] !== v) mism.push(`协调技能 frontmatter metadata.version=${fmVer ? fmVer[1] : '未找到'}`);
+    if (!fmVer || fmVer[1] !== v) mism.push(`入口技能 frontmatter metadata.version=${fmVer ? fmVer[1] : '未找到'}`);
     const readme = fs.readFileSync(path.join(dir, 'README.md'), 'utf8');
     const marketplaceVersion = (marketplace.metadata || {}).version;
     if (typeof marketplaceVersion !== 'string') mism.push('marketplace.json 顶层 metadata.version 缺失');
@@ -118,7 +121,7 @@ if (tf) {
       console.error(`FAIL 版本同步: plugin.json=${v}，不一致 → ${mism.join('；')}`);
       fail++;
     } else {
-      console.log(`OK   版本同步: thirdnet-fullstack ${v}（plugin.json / marketplace 条目 / 协调技能 frontmatter / README / CLAUDE.md / CHANGELOG 首版本；目录清单 ${marketplaceVersion} 的引用同步）`);
+      console.log(`OK   版本同步: thirdnet-fullstack ${v}（plugin.json / marketplace 条目 / 入口技能 frontmatter / README / CLAUDE.md / CHANGELOG 首版本；目录清单 ${marketplaceVersion} 的引用同步）`);
     }
   } catch (e) {
     console.error(`FAIL 版本同步: 读取失败 ${e.message}`);
@@ -159,6 +162,7 @@ const skillVersions = {};
 if (tf) {
   const skillsDir = path.join(repoRoot, tf.source, 'skills');
   let entryFail = 0, entryCount = 0, linkCount = 0;
+  const skillMdFiles = {};
   try {
     for (const e of fs.readdirSync(skillsDir, { withFileTypes: true })) {
       if (!e.isDirectory()) continue;
@@ -168,9 +172,17 @@ if (tf) {
       const entryText = fs.readFileSync(entryFile, 'utf8');
       const nameErr = frontmatterNameError(e.name, entryText);
       if (nameErr) { console.error(`FAIL 自有技能入口: skills/${e.name}/SKILL.md ${nameErr}`); entryFail++; }
+      const dupKeyErr = frontmatterDuplicateKeyError(entryText);
+      if (dupKeyErr) { console.error(`FAIL 自有技能入口: skills/${e.name}/SKILL.md ${dupKeyErr}`); entryFail++; }
       skillVersions[e.name] = frontmatterVersion(entryText);
       const refsDir = path.join(skillsDir, e.name, 'references');
-      for (const file of [entryFile, ...(fs.existsSync(refsDir) ? mdFilesUnder(refsDir) : [])]) {
+      const refFiles = fs.existsSync(refsDir) ? mdFilesUnder(refsDir) : [];
+      skillMdFiles[e.name] = { 'SKILL.md': entryText };
+      for (const file of refFiles) {
+        const rel = path.relative(path.join(skillsDir, e.name), file).split(path.sep).join('/');
+        skillMdFiles[e.name][rel] = fs.readFileSync(file, 'utf8');
+      }
+      for (const file of [entryFile, ...refFiles]) {
         for (const target of markdownDocLinks(fs.readFileSync(file, 'utf8'))) {
           linkCount++;
           let rel = target.split('#')[0];
@@ -182,11 +194,14 @@ if (tf) {
         }
       }
     }
+    const orphanErrors = orphanReferenceErrors(skillMdFiles);
+    for (const e of orphanErrors) console.error(`FAIL 参考文件孤儿: ${e}`);
+    entryFail += orphanErrors.length;
   } catch (e) {
     console.error(`FAIL 自有技能入口与引用: 读取失败 ${e.message}`);
     entryFail++;
   }
-  if (entryFail === 0) console.log(`OK   自有技能入口与引用: ${entryCount} 个技能的 name 与目录名一致，${linkCount} 条指向 .md 的相对链接目标均存在`);
+  if (entryFail === 0) console.log(`OK   自有技能入口与引用: ${entryCount} 个技能的 name 与目录名一致，${linkCount} 条指向 .md 的相对链接目标均存在，无参考文件孤儿`);
   fail += entryFail;
 }
 // ---- 过期说法断言：技能 / 子代理 / 仓库级文档与 Stop 提示词里不得再出现已纠正的旧口径 ----
@@ -238,7 +253,7 @@ if (tf) {
     for (const e of stale) console.error(`FAIL 过期说法: ${e}`);
     for (const e of single) console.error(`FAIL 单一出处: ${e}`);
     if (stale.length === 0) console.log(`OK   过期说法: ${Object.keys(sources).length} 份文档里没有已纠正的旧口径`);
-    if (single.length === 0) console.log(`OK   单一出处: ${Object.keys(sources).length} 份文档里，五条规则只出现在归属的文件`);
+    if (single.length === 0) console.log(`OK   单一出处: ${Object.keys(sources).length} 份文档里，七条规则只出现在归属的文件`);
     staleFail += stale.length + single.length;
   } catch (e) {
     console.error(`FAIL 过期说法: 读取失败 ${e.message}`);

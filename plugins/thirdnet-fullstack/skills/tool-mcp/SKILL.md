@@ -69,7 +69,7 @@ backend/{ProjectName}.Admin/Admin/{ProjectName}.Admin.APIService/appsettings.Dev
 
 ### 第 3 步：写 `.mcp.json` + 加 `.gitignore`
 
-写到**用户打开 IDE / 启动 Claude Code 的那一层目录**——项目级 `.mcp.json` 只在它所在的目录被当作工程根打开时才会加载。用协调技能 `thirdnet-fullstack` 建的全栈项目在最外层 `{项目根}/.mcp.json`（与 `README.md` 同级；后端解决方案在它下面的 `backend/{ProjectName}.Admin/`，把文件放那里不会生效）；只做后端、直接打开解决方案根时才是 `backend/{ProjectName}.Admin/.mcp.json`。拿不准就问用户平时在哪一层打开项目。范式见 [assets/mcp.json.template](assets/mcp.json.template)，把 `--dsn` 后的占位替换成第 2 步选中的真实连接串。
+写到**用户打开 IDE / 启动 Claude Code 的那一层目录**——项目级 `.mcp.json` 只在它所在的目录被当作工程根打开时才会加载。用入口技能 `thirdnet-fullstack` 建的全栈项目在最外层 `{项目根}/.mcp.json`（与 `README.md` 同级；后端解决方案在它下面的 `backend/{ProjectName}.Admin/`，把文件放那里不会生效）；只做后端、直接打开解决方案根时才是 `backend/{ProjectName}.Admin/.mcp.json`。拿不准就问用户平时在哪一层打开项目。范式见 [assets/mcp.json.template](assets/mcp.json.template)，把 `--dsn` 后的占位替换成第 2 步选中的真实连接串。
 
 ```json
 {

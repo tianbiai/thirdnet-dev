@@ -129,7 +129,21 @@ function frontmatterVersion(skillText) {
   return version ? version[1] : null
 }
 
-export { frontmatterNameError, frontmatterVersion }
+// frontmatter 顶层重复键：不同 YAML 解析器对重复键的处理不一致（报错或取最后一个），重复的 description
+// 会让技能描述与发版断言看到的不是同一份；键名重复即报。返回 null 表示无重复。
+function frontmatterDuplicateKeyError(skillText) {
+  const fm = typeof skillText === 'string' && skillText.match(/^---\r?\n([\s\S]*?)\r?\n---/)
+  if (!fm) return null
+  const seen = new Set(), dups = []
+  for (const line of fm[1].split(/\r?\n/)) {
+    const m = line.match(/^([A-Za-z0-9_-]+):/)
+    if (!m) continue
+    if (seen.has(m[1])) { if (!dups.includes(m[1])) dups.push(m[1]) } else seen.add(m[1])
+  }
+  return dups.length ? `frontmatter 键${dups.map(k => `「${k}」`).join('、')}重复` : null
+}
+
+export { frontmatterNameError, frontmatterVersion, frontmatterDuplicateKeyError }
 
 // Markdown 里指向 .md 文件的相对链接（代码块围栏内不算）。只取 .md：文档模板里给生成文档用的占位写法
 // （如 [截图](images/...)、[链接](url)）指的不是插件内的文件，不在检查范围内。
@@ -281,7 +295,7 @@ const STALE_CLAIM_RULES = [
   // 「任意 `插件名:` 前缀均可」会让代理按可用技能列表里没有的调用名去调，Skill 调用直接失败
   // 豁免词须在命中之前：跟在后面的「旧 / 失效」往往只是句子的另一半（「任意 前缀均可；旧前缀已失效」整句仍是错口径）
   { hit: /任意\s*`?插件名:`?\s*前缀/, exempt: /不要|禁止|不再|删掉|删去|旧|失效|历史|改判|原口径|CHANGELOG/, exemptBefore: true,
-    why: '外部技能的调用名是「裸名或其所属插件的 `插件名:技能名` 前缀名」（协调技能「技能加载纪律」、hooks/skill-gate.mjs）；`thirdnet-fullstack:` 旧前缀已失效——不要再写「任意 `插件名:` 前缀均可」' },
+    why: '外部技能的调用名是「裸名或其所属插件的 `插件名:技能名` 前缀名」（入口技能「技能加载纪律」、hooks/skill-gate.mjs）；`thirdnet-fullstack:` 旧前缀已失效——不要再写「任意 `插件名:` 前缀均可」' },
   // 详情接口的返回类型（3.7.1）：前端 `{Entity}Detail` ↔ 后端 `{Entity}Detail{Endpoint}Map`；写「返回 Item」会让前端契约少一个类型
   { hit: /get\w*Detail\(\)[^\n。]{0,10}返回\s*`?(?:\{Entity\})?Item\b/, exempt: /CHANGELOG|原口径|改判|历史|已改|不再|不要|禁止/,
     why: '详情接口的返回类型是 `{Entity}Detail`（前端）↔ `{Entity}Detail{Endpoint}Map`（后端），不是 `{Entity}Item`（3.7.1 起）；不要再写「getXxxDetail() 返回 Item」' },
@@ -295,6 +309,9 @@ const STALE_CLAIM_RULES = [
   // e2e 骨架的请求写法：ThirdNet 端点只有 GET / POST，删除与状态变更也是 POST（flow-test）
   { hit: /request\.(?:delete|put)\(/, exempt: /不要|禁止|不再|原口径|历史口径|旧口径|CHANGELOG/,
     why: 'ThirdNet 端点只有 GET / POST（删除、状态变更也是 POST），e2e 骨架没有 `request.delete` / `request.put`——用 `adminApi.postRaw(url, body)`' },
+  // SVN 不读 .gitignore（4.0.0 二次评审）：SVN 工程要设 svn:global-ignores / svn:ignore
+  { hit: /SVN\s*提交[^\n。]{0,16}按\s*`?\.gitignore`?/, exempt: /不读|不按|不会按/,
+    why: 'SVN 不读 .gitignore：git 工程用 .gitignore，SVN 工程设 svn:global-ignores / svn:ignore（flow-scaffold「忽略规则」）' },
 ]
 for (const [oldName, newName] of Object.entries(OLD_SKILL_NAMES)) {
   STALE_CLAIM_RULES.push({
@@ -342,6 +359,11 @@ const SINGLE_SOURCE_RULES = [
     why: '「Admin 模板 0.0.72 起自动识别嵌套布局」的完整说明只在 flow-scaffold（步骤 → 测试底座接线）与 tool-upgrade 的升级接线里；别处一行指向并带模板版本限定' },
   { hit: /清 http-cache/, allow: ['skills/flow-scaffold/'],
     why: '模板安装步骤（含「清 http-cache」）只在 flow-scaffold；别的技能与文档只写一行指向' },
+  { hit: /必须严格按以下顺序操作——先在 `appsettings\.json`/, allow: ['skills/flow-backend/'],
+    why: '配置文件的新增配置项顺序只在 flow-backend「配置文件约定」写全；framework-guide 手册只留事实与一行指向' },
+  // 轻量路径的定义（4.0.0 二次评审）：只在入口技能写全，阶段技能只写一行指向
+  { hit: /不新增模块(?:或页面)?的修改/, allow: ['skills/thirdnet-fullstack/'],
+    why: '轻量路径的定义只在入口技能「任务分解」末尾写全；阶段技能只写一行指向入口技能' },
 ]
 
 function singleSourceErrors(sources) {
@@ -595,8 +617,8 @@ function brainTableErrors(markdown, routing) {
 export { brainTableErrors }
 
 // ---- 技能写作约定（4.0.0）----
-// 阶段技能固定七个二级标题、模块技能固定三个（顺序不限，可另加标题）；description 折叠空白后不超过 300 字符，
-// 阶段技能以「环节 N·」开头（N = routing.json 的 order）。入口、手册与工具技能只查描述长度。
+// 阶段技能固定七个二级标题、模块技能固定三个（顺序不限，可另加标题）；description 折叠空白后不超过 300 字符、
+// 以「。」结尾且恰好三句；阶段技能以「环节 N·」开头（N = routing.json 的 order），非阶段技能不以「环节」开头。
 // writingConventionErrors(skillTexts, routing)：skillTexts 是 { 技能目录名: SKILL.md 全文 }；无问题返回 []。
 const STAGE_HEADINGS = ['何时进入', '前置条件', '步骤', '产出文档', '完成判据', '用到的技能', '下一步']
 const MODULE_HEADINGS = ['适用范围', '代码审查清单', '相关规则']
@@ -631,6 +653,12 @@ function writingConventionErrors(skillTexts, routing) {
     // 缺描述时标题照查：一次把问题报全，不让改的人改一处再跑一遍
     const description = (raw ?? '').replace(/\s+/g, ' ').trim()
     if (description.length > DESCRIPTION_MAX) errors.push(`${name}: description 折叠空白后 ${description.length} 字符，超过 ${DESCRIPTION_MAX} 字符上限`)
+    if (raw != null) {
+      if (!description.endsWith('。')) errors.push(`${name}: description 须以「。」结尾`)
+      const sentences = description.split('。').filter(s => s.trim().length > 0)
+      if (sentences.length !== 3) errors.push(`${name}: description 须为三句（做什么、何时用、边界），实际 ${sentences.length} 句`)
+      if (!flow.includes(name) && description.startsWith('环节')) errors.push(`${name}: 只有阶段技能（flow-*）的描述以「环节」开头`)
+    }
     if (!flow.includes(name) && !module.includes(name)) continue
     const headings = new Set(text.split(/\r?\n/).filter(l => /^## /.test(l)).map(l => l.replace(/^## /, '').trim()))
     if (flow.includes(name)) {
@@ -646,7 +674,54 @@ function writingConventionErrors(skillTexts, routing) {
   return errors
 }
 
-export { writingConventionErrors }
+// ---- 执行规则一致（4.0.0 复审）----
+// flow-backend / flow-frontend 的「## 执行规则」必须逐字相同：两段曾只差前后端示例句，改一处容易不同步；
+// 合规门核验的是 Skill 调用记录，不读正文，两段留在阶段技能里是为了随技能一起加载。
+function sectionByHeading(markdown, heading) {
+  if (typeof markdown !== 'string') return null
+  const lines = markdown.split(/\r?\n/)
+  const start = lines.findIndex(l => l.trim() === `## ${heading}`)
+  if (start < 0) return null
+  const end = lines.findIndex((l, i) => i > start && /^## /.test(l))
+  return lines.slice(start + 1, end === -1 ? lines.length : end).join('\n').trim()
+}
+
+function executionRuleSyncErrors(skillTexts) {
+  const texts = skillTexts && typeof skillTexts === 'object' ? skillTexts : {}
+  const names = ['flow-backend', 'flow-frontend']
+  const sections = {}
+  const errors = []
+  for (const name of names) {
+    const section = sectionByHeading(texts[name], '执行规则')
+    if (section == null) errors.push(`${name}: 缺「## 执行规则」小节`)
+    else sections[name] = section
+  }
+  if (errors.length === 0 && sections['flow-backend'] !== sections['flow-frontend']) {
+    errors.push('flow-backend / flow-frontend 的「## 执行规则」须逐字相同（改一处要两处同改）')
+  }
+  return errors
+}
+
+// ---- 参考文件孤儿（4.0.0 复审）----
+// 每个技能 references/ 下的文件须在本技能自己的 SKILL.md 或其他参考文件中出现（按文件名含 .md 匹配）；
+// 只在本技能范围内查：不同技能可有同名参考文件（如 flow-test 与 flow-review 都有 report-format.md），跨技能查会互相掩盖。
+// orphanReferenceErrors(skills)：skills 是 { 技能名: { 相对技能目录的 md 路径: 文本 } }；无问题返回 []。
+function orphanReferenceErrors(skills) {
+  const errors = []
+  for (const [skill, files] of Object.entries(skills || {})) {
+    if (!files || typeof files !== 'object') continue
+    for (const [rel] of Object.entries(files)) {
+      if (!/^references\/.+\.md$/.test(rel)) continue
+      const base = rel.split('/').pop()
+      const referenced = Object.entries(files).some(([other, text]) =>
+        other !== rel && typeof text === 'string' && text.includes(base))
+      if (!referenced) errors.push(`${skill}: ${rel} 没有被本技能的 SKILL.md 或其他参考文件引用`)
+    }
+  }
+  return errors
+}
+
+export { writingConventionErrors, executionRuleSyncErrors, orphanReferenceErrors }
 
 // ---- 插件 README 的技能清单 ↔ routing.json 的 layers（4.0.0）----
 // README 按层分五节（### 入口 / ### 阶段 / ### 模块 / ### 手册 / ### 工具），每节一张表、第一列是反引号包裹的技能名；

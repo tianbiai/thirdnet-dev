@@ -453,7 +453,7 @@ queryable = queryable.Where(x => visibleDeptIds.Contains(x.dept_id));
 
 ## 相关规则
 
-- `flow-backend`：后端开发环节的流程与端通用约定（架构三层、技术栈版本锚点、代码注释规范）；本技能只管接口层的写法。
+- `flow-backend`：后端开发环节的流程与端通用约定（架构三层、技术栈版本锚点、配置文件约定、代码注释规范）；本技能只管接口层的写法。
 - `framework-guide`：类清单——基类、扩展方法、DTO、过滤器、全局守卫在哪个命名空间、哪个文件（[backend-framework.md](../framework-guide/references/backend-framework.md) 框架库、[admin-template.md](../framework-guide/references/admin-template.md) 模板生成层）。写接口时用到的类型（`AdminControllerBase`、`WebApiException`、`SaveChangesWithUniqueGuardAsync`、`ToPageListAsync`、`UploadResult` 等）都查这里。
 - `be-auth`：权限字符串格式、`[PermissionAuthorize]` 的语义与通配匹配、App 用户认证体系、需改密令牌与全局守卫。
 - `be-data`：实体 / DbContext 约定、`SaveChangesWithUniqueGuardAsync` 的适用边界、统计与复杂查询下推。

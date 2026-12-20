@@ -13,6 +13,8 @@ import {
   parseSkillCallsFromText,
   newFileState,
   liveSkills,
+  CACHE_MAX_AGE_MS,
+  sweepStaleCaches,
   has,
   requiredBackendSkills,
   requiredFrontendSkills,
@@ -187,6 +189,36 @@ test('增量缓存：已有缓存时追加无法识别的内容，沿用缓存�
   assert.equal(JSON.parse(fs.readFileSync(cacheFile(file), 'utf8')).size, bytes(body + 'garbage that is not json\n'))
 })
 
+test('缓存清扫：只删除过期且匹配缓存命名的普通文件；跳过新缓存、其他文件与当前文件；目录不可读不抛错', (t) => {
+  const dir = tempDir(t, 'skillgate-sweep-')
+  const now = 1_000_000_000_000
+  const old = now - CACHE_MAX_AGE_MS - 1000
+  const fresh = now - 1000
+  const seed = (name, mtime) => {
+    const f = path.join(dir, name)
+    fs.writeFileSync(f, '{}')
+    fs.utimesSync(f, new Date(mtime), new Date(mtime))
+    return f
+  }
+  const oldCache = seed('thirdnet-skillgate-0123456789abcdef.json', old)
+  const keptCache = seed('thirdnet-skillgate-fedcba9876543210.json', fresh)
+  const otherFile = seed('other.json', old)
+  const shortName = seed('thirdnet-skillgate-short.json', old)
+  fs.mkdirSync(path.join(dir, 'thirdnet-skillgate-aaaaaaaaaaaaaaaa.json'))
+  const removed = sweepStaleCaches(dir, now, CACHE_MAX_AGE_MS)
+  assert.equal(removed, 1)
+  assert.equal(fs.existsSync(oldCache), false)
+  assert.ok(fs.existsSync(keptCache))
+  assert.ok(fs.existsSync(otherFile))
+  assert.ok(fs.existsSync(shortName))
+  assert.ok(fs.existsSync(path.join(dir, 'thirdnet-skillgate-aaaaaaaaaaaaaaaa.json')))
+  // keepPath 指向的文件即使过期也跳过
+  const skipped = seed('thirdnet-skillgate-bbbbbbbbbbbbbbbb.json', old)
+  assert.equal(sweepStaleCaches(dir, now, CACHE_MAX_AGE_MS, skipped), 0)
+  assert.ok(fs.existsSync(skipped))
+  assert.equal(sweepStaleCaches(path.join(dir, 'missing-dir'), now, CACHE_MAX_AGE_MS), 0)
+})
+
 test('增量缓存：单行完整 JSON 且无结尾换行时可识别', (t) => {
   const file = tempTranscript(t, skillCall('be-dict').trimEnd())
   let called = collectSkillCalls(file)
@@ -265,11 +297,11 @@ test('--pre 端到端：模板真实后端文件（菜单对账 / 迁移助手 /
 })
 
 test('小程序工程：新建页面与样式路由到 fe-miniapp，web 规则不变', () => {
-  // 新建小程序页面：anyOf 组加入 fe-miniapp，提示以它为首选
+  // 新建小程序页面：anyOf 组为 fe-miniapp / frontend-design，提示以 fe-miniapp 为首选
   const page = requiredFrontendSkills('x/frontend/minigram/src/pages/order/index.vue', true)
   const group = page.find(s => typeof s === 'object' && Array.isArray(s.anyOf))
   assert.ok(group, '应包含 anyOf 组')
-  assert.deepEqual(group.anyOf, ['fe-miniapp', 'fe-admin', 'frontend-design', 'fe-style'])
+  assert.deepEqual(group.anyOf, ['fe-miniapp', 'frontend-design'])
   assert.ok(group.hint.includes('fe-miniapp（小程序页面开发指南，首选）'))
 
   // 小程序样式：由 fe-miniapp 约束（--tn-* token），不再要求 fe-style
@@ -317,6 +349,24 @@ test('--pre 端到端：小程序新建页面未加载技能时阻断并点名 f
   const passed = run()
   assert.equal(passed.status, 0)
   assert.equal(passed.out, '')
+})
+
+test('--pre 端到端：小程序新建页面只加载 fe-admin / fe-style 仍阻断；加载 frontend-design 放行', (t) => {
+  const dir = slash(tempDir(t, 'gate-pre-mp-strict-'))
+  const transcript = path.join(dir, 'transcript.jsonl')
+  t.after(() => fs.rmSync(cacheFile(transcript), { force: true }))
+  const run = () => spawnSync(process.execPath, [HOOK, '--pre'], {
+    input: JSON.stringify({ tool_name: 'Write', cwd: dir, tool_input: { file_path: 'src/pages/order/index.vue' }, transcript_path: transcript }),
+    encoding: 'utf8',
+  })
+  fs.writeFileSync(transcript, JSON.stringify({ type: 'user', message: { role: 'user', content: '新增订单页' } }) + '\n'
+    + skillCall('vue-best-practices:vue-best-practices') + skillCall('fe-admin') + skillCall('fe-style'))
+  const blocked = run()
+  assert.equal(blocked.status, 2, blocked.stdout)
+  assert.ok(blocked.stdout.includes('fe-miniapp'))
+  fs.appendFileSync(transcript, skillCall('frontend-design:frontend-design'))
+  const passed = run()
+  assert.equal(passed.status, 0, passed.stdout)
 })
 
 test('入口守卫：经目录链接（junction / symlink）调用时同样执行——合规门不得静默失效', (t) => {

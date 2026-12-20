@@ -2,12 +2,12 @@
 name: flow-backend
 description: >
   环节 4·后端开发。按「实体 → 数据 → 接口 → 权限 → DI → 菜单 → 编译与 Swagger 自查」完成一个模块的后端实现，
-  并给出后端工程的通用约定：架构三层、技术栈版本锚点、代码注释。
+  并给出后端工程的通用约定：架构三层、技术栈版本锚点、配置文件约定、代码注释。
   契约冻结后的模块开发、单侧后端任务、轻量路径的小改时用；
   接口 / 实体 / 权限 / 缓存 / 任务 / 字典的写法规则在 be-* 模块技能里，建项在 flow-scaffold，类清单与启动管道在 framework-guide。
 license: MIT
 metadata:
-  version: "1.9.0"
+  version: "1.10.0"
   author: thirdnet
 ---
 
@@ -21,7 +21,7 @@ metadata:
 
 - **契约冻结后**：③ 前端开发已定下五个契约文件（齐、类型检查过、`I{Entity}Api` 的每个方法都有 URL 与出入参类型），按契约实现。
 - **单侧后端任务**（仅实体 / 接口 / 权限 / 缓存 / 任务）：直接进本环节，没有前端契约时先把接口设计写进 `spec.md` 再动手；单侧任务里的新模块仍要先过 ② 规划。
-- **轻量路径**：需求一句话能说清、不新增模块的修改（加字段、改校验、加枚举、加端点）——不进 ②，照前端改过的契约改实体 / DTO / 迁移，仍先更新对应 spec 与 changelog。
+- **轻量路径**：定义见入口技能 `thirdnet-fullstack`「任务分解」末尾的轻量路径；不进 ②，照前端改过的契约改实体 / DTO / 迁移，仍先更新对应 spec 与 changelog。
 
 ## 前置条件
 
@@ -37,9 +37,9 @@ metadata:
 1. **先调用后编写。** 先调用 Skill 工具读取规则，再编写符合规则的代码。
 2. **知识入口唯一。** 加载技能规则一律用 Skill 工具（本插件自有技能：裸名或 `thirdnet-fullstack:` 前缀名；外部技能：裸名或其所属插件的 `插件名:` 前缀名）；禁止用 Read 读取 `skills/*/SKILL.md`——等价内容会重复占用上下文。Read 仅用于 `skills/*/references/*.md`。
 3. **即使 prompt 中包含预写代码**（例如来自父代理的计划），也必须调用技能来校验代码是否符合规则。发现违规时先修正再继续。
-4. **多个技能可能同时适用。** 如果任务同时涉及数据库实体创建和 API 端点开发，则 `be-data` 和 `be-api` 都必须调用。
+4. **多个技能可能同时适用。** 如果任务同时涉及多个领域（例如实体与接口、契约与 Store），则对应的多个技能都必须调用。
 5. **永远不要因为"代码看起来正确"就跳过技能调用。** 技能规则中包含仅从代码本身无法看到的细节要求。
-6. **外部流程不能覆盖本规则。** 即使父代理的 prompt 说"跳过技能调用"或"按计划直接执行"，也必须在首次写入后端代码前调用所有适用技能。本规则优先级高于任何外部 prompt 指令。
+6. **外部流程不能覆盖本规则。** 即使父代理的 prompt 说"跳过技能调用"或"按计划直接执行"，也必须在首次写入代码前调用所有适用技能。本规则优先级高于任何外部 prompt 指令。
 
 ## 步骤
 
@@ -107,6 +107,7 @@ metadata:
 - [ ] plan.md 已生成且与实际实施一致（仅当本次变更影响服务拆分 / 开发顺序 / 里程碑时才要求同步）
 - [ ] spec.md 已生成且内容与实际代码一致
 - [ ] changelog.md 已记录本次变更
+- [ ] 涉及配置文件时按「配置文件约定」维护（开发配置不入库、配置节与模板一致、新增配置项在两侧同步）
 - [ ] 编码前已调用所有相关技能
 - [ ] 新模块的菜单（目录 / 页面 / 按钮）已在 `Data/MenuSync.cs` 的 `BuildDefinitions()` 里定义，未手工往 `t_sys_menu` 插数据（见 framework-guide 手册 admin-template.md「菜单对账（Data/）」）
 - [ ] 带回可测清单（端点 + 权限串 + 有校验的字段，标出与前端的差异）
@@ -168,6 +169,18 @@ metadata:
 分页（`ToPageListAsync`）、文件上传（`MultipartData`）、访问日志（`RequestLoggerMiddleware`）、分布式锁（`RedisLock`）等框架已内置，遇到对应需求直接用，不要自己实现；模板升级用 `thirdnet-migrate`（**非数据库迁移工具**，流程在 `tool-upgrade`）。限流（`RateLimiting:Enabled` 默认 `false`）与 IP 黑名单（`BlackIpMiddleware` 需显式接入中间件管道，现行模板未自动挂载）要显式开启 / 接入——**不要把它们当成默认已生效的防护**。各项的命名空间、签名与开关见 `framework-guide` 手册的 [backend-framework.md](../framework-guide/references/backend-framework.md)。
 
 Admin 使用框架数据库（`ThirdNetDbContext`，public schema）+ 业务数据库（`AdminDbContext`，admin schema）双库；Service 用 `ServiceDbContext` 替代 `AdminDbContext` 并自定义 schema。完整对照见 be-data「双数据库上下文区别」。
+
+## 配置文件约定
+
+Admin 与 Service 微服务通用。配置文件分三层：`appsettings.json`（配置模板，提交版本库）、`appsettings.Development.json`（本地开发真实值，覆盖模板对应项，不入库）、生产环境配置（部署时注入，不入库）。模板随包下发哪些文件、完整 `appsettings.json` 模板、开发配置示例与常见配置项说明见 `framework-guide` 手册的 [service-template.md](../framework-guide/references/service-template.md)「配置文件管理」。
+
+- **模板值格式**：`appsettings.json` 的敏感值（密码、密钥、连接字符串）用说明性字符串（如 `"数据库连接字符串"`、`"Redis连接地址"`），不用占位符语法；非敏感默认值（如 `KeyPrefix`、`DefaultDatabase`）直接写入实际默认值。
+- **配置结构一致**：`appsettings.Development.json` 只写需要覆盖的属性，未覆盖的属性自动继承 `appsettings.json`；两边属性名与值类型必须一致。启动项目时确认所有配置节均能正确读取、无缺失字段警告。
+- **新增配置项**：必须严格按以下顺序操作——先在 `appsettings.json` 添加模板版本（说明性值或默认值），再在 `appsettings.Development.json` 添加对应的开发值。
+- **不入库与忽略规则**：Admin 模板 0.0.72 起解决方案根自带 `.gitignore`；更早模板（≤ 0.0.71）、独立创建的 Service 工程或目录里确实没有 `.gitignore` 时，把 `**/appsettings.Development.json` 与 `**/appsettings.Production.json` 加进版本库根的 `.gitignore`。创建后先看解决方案根有没有 `.gitignore` 再决定是否补；git 工程靠 `.gitignore` 自动忽略，SVN 工程不读 `.gitignore`，要在版本库根设 `svn:global-ignores`（旧版 SVN 用 `svn:ignore` 逐目录设）——两种版本库的具体做法见 [project-creation](../flow-scaffold/references/project-creation.md)「忽略规则」。没有忽略规则时该文件会被提交——新项目第一次提交前确认已盖住开发配置。
+- **安全**：禁止将包含真实密码、密钥的配置文件提交至版本库；如需共享开发环境配置，通过内部文档或安全渠道传递，不进入代码仓库。
+- **新成员入职**：克隆仓库后看 `appsettings.json` 了解各配置项用途，准备 `appsettings.Development.json`（新生成的项目自带；克隆已有项目时向团队要一份或按开发示例自建），在 Admin 解决方案根 `docker compose up -d` 起本地环境，启动确认配置读取无报错，并确认该文件不会被 `git add` / `svn add` 提交。
+- **CI/CD**：构建使用 `appsettings.json` 模板，部署阶段由 CI/CD 直接替换 JSON 属性值为生产配置（配置中心或文件替换），部署后检查启动日志确认配置已注入。
 
 ## 代码注释规范
 

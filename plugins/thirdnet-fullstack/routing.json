@@ -62,7 +62,7 @@
       { "skill": "fe-api", "any": ["api/", "mock/"], "hint": "API/Mock 模块必须" },
       { "skill": "vue-pinia-best-practices", "any": ["stores/"], "hint": "Store 开发必须" },
       { "skill": "vue-router-best-practices", "any": ["router/"], "hint": "路由开发必须" },
-      { "if": { "write": true, "project": "minigram" }, "regex": ["(^|/)(views|pages|components)/"], "ext": ["vue"], "anyOf": ["fe-miniapp", "fe-admin", "frontend-design", "fe-style"], "hint": "新建小程序页面必须先加载：fe-miniapp（小程序页面开发指南，首选）/ frontend-design（设计方向参考）/ fe-admin、fe-style（Admin 模板规则，对小程序仅作参考）" },
+      { "if": { "write": true, "project": "minigram" }, "regex": ["(^|/)(views|pages|components)/"], "ext": ["vue"], "anyOf": ["fe-miniapp", "frontend-design"], "hint": "新建小程序页面必须先加载其一：fe-miniapp（小程序页面开发指南，首选）/ frontend-design（设计方向参考）；fe-admin、fe-style 对小程序仅作参考，不满足本门" },
       { "if": { "write": true, "project": "web" }, "regex": ["(^|/)(views|pages|components)/"], "ext": ["vue"], "anyOf": ["fe-admin", "frontend-design", "fe-style"], "hint": "新建页面/组件必须先加载其一：fe-admin（Admin CRUD 页，首选）/ frontend-design（设计方向参考）/ fe-style（Apple 风格视觉规范）" },
       { "if": { "project": "minigram" }, "skill": "fe-miniapp", "any": ["styles/"], "regex": ["\\.(scss|css)$"], "hint": "小程序模板的页面、样式与契约模块开发必须（--tn-* token、pages.json 注册、埋点）" },
       { "if": { "project": "web" }, "skill": "fe-style", "any": ["styles/"], "regex": ["\\.(scss|css)$"], "hint": "编写样式（.scss/.css/styles/）时必须（Apple 风格视觉规范）" }

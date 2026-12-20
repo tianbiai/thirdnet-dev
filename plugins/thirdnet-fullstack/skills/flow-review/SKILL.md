@@ -7,7 +7,7 @@ description: >
   默认只报告不改码（修复回 flow-backend / flow-frontend 后重审），不补用例跑回归（flow-test），不生成交付文档（flow-deliver）。
 license: MIT
 metadata:
-  version: "1.9.0"
+  version: "1.9.1"
   author: thirdnet
 ---
 
@@ -17,7 +17,7 @@ metadata:
 
 本技能在**一个功能模块开发完成后**（前后端都已落地），对受影响的代码做一次全方位审查，覆盖七大维度：后端规范、前端规范、跨端契约一致性、业务功能正确性、性能、安全性、文档与流程。最终产出一份 `review-report.md`，包含问题清单（带严重级别与修改方案）、整体优缺点、歧义与待确认项、阻断结论。
 
-> 与既有验证面的关系：本技能是**收尾的总闸**，不是又一处碎片。它复用 `be-api` / `be-cache` 的 `代码审查清单`、`flow-backend` / `flow-frontend` 的「完成判据」、`thirdnet-fullstack` 的 `约定同步检查清单`，并在其上叠加跨端契约比对、业务正确性、性能、安全、文档一致性等总览维度。
+> 与既有验证面的关系：本技能是**收尾的总闸**，不是又一处碎片。它复用涉及领域模块技能（`be-api`、`be-data`、`be-auth`、`be-cache`、`be-job`、`be-dict`、`fe-api`、`fe-admin`、`fe-miniapp`、`fe-dict`、`fe-style`）的 `代码审查清单`、`flow-backend` / `flow-frontend` 的「完成判据」、`thirdnet-fullstack` 的 `约定同步检查清单`，并在其上叠加跨端契约比对、业务正确性、性能、安全、文档一致性等总览维度。
 
 ## 何时进入
 
@@ -60,14 +60,14 @@ metadata:
 
 无 `.svn` 时回退到 git（`git status --porcelain` / `git diff` / `git log`）；二者皆无则全项目扫描。用户也可直接指定模块名（如 `notice`）或路径列表覆盖自动检测。
 
-**模块推断**：从改动文件路径反推 `{module}` / `{Entity}`，据此把「受影响文件」聚合到「受影响模块」，并定位该模块的完整产物——前端 5 类契约（类型、接口契约、Real + 工厂、Mock 实现、Mock 数据各一个文件；落点照所在工程的既有布局——web 在 `manager/` 子目录、小程序用 `{entity}Api.ts`，端由工程决定）+ 页面 `src/views/{module}/index.vue`（小程序为 `src/pages/{page}/index.vue`）；后端 8 件套（Model / EntityConfiguration / DTO(Map) / Service / Controller / 权限注解 / DI 注册 / 菜单定义 `Data/MenuSync.cs`）；测试产物按项目形态定——Admin 解决方案根带测试底座 `e2e/` 的 ThirdNet 项目是 `e2e/business/{module}.spec.ts`，带 `testing/` 的 Python 通道项目是对应的 `test_*.py`，两者都没有则记「无测试底座」。审查对象是**模块**，不是孤立文件。
+**模块推断**：从改动文件路径反推 `{module}` / `{Entity}`，据此把「受影响文件」聚合到「受影响模块」，并定位该模块的完整产物——前端 5 类契约（类型、接口契约、Real + 工厂、Mock 实现、Mock 数据各一个文件；落点照所在工程的既有布局——web 在 `manager/` 子目录、小程序用 `{entity}Api.ts`，端由工程决定）+ 页面 `src/views/{module}/index.vue`（小程序为 `src/pages/{page}/index.vue`）；后端 8 件套（Model / EntityConfiguration / 迁移文件 / DTO(Map) / Service / Controller / `Startup.cs` 的 DI 注册 / `Data/MenuSync.cs` 的菜单定义；权限注解按维度 A 另核）；测试产物按项目形态定——Admin 解决方案根带测试底座 `e2e/` 的 ThirdNet 项目是 `e2e/business/{module}.spec.ts`，带 `testing/` 的 Python 通道项目是对应的 `test_*.py`，两者都没有则记「无测试底座」。审查对象是**模块**，不是孤立文件。
 
 ### 审查执行流程
 
 按以下步骤推进，每步都要落到实地：
 
 1. **确定范围**——VCS 检测 + 模块推断，列出受影响模块清单与其完整产物路径（见 [scope-and-vcs](references/scope-and-vcs.md)）。
-2. **加载规范**——通过 Skill 工具调起涉及领域的权威清单：`be-api` 的 `代码审查清单`、`be-cache` 的 `代码审查清单`、`thirdnet-fullstack` 的 `约定同步检查清单`、两侧的「完成判据」；涉及性能维度（E）时再读 `flow-frontend`「通用交互约定 → 接口调用与加载」、`be-data`「统计与复杂查询」、`be-job`「非关键写入：异步批量落库」。**先调后审**，避免凭记忆漏规则。审查前先在可用技能列表里确认 6 个外部前端技能（`vue-best-practices`、`vue-pinia-best-practices`、`vue-router-best-practices`、`vue-jsx-best-practices`、`create-adaptable-composable`、`frontend-design`）都在（用裸名或其所属插件的 `插件名:技能名` 前缀名均可；`thirdnet-fullstack:` 旧前缀已失效）；**任一缺失不得给出「通过」结论**，在报告开头写明哪些规则源无法核对并附安装命令（见 `flow-frontend`「外部技能依赖」）。
+2. **加载规范**——通过 Skill 工具调起涉及领域的权威清单：涉及领域模块技能（`be-api`、`be-data`、`be-auth`、`be-cache`、`be-job`、`be-dict`、`fe-api`、`fe-admin`、`fe-miniapp`、`fe-dict`、`fe-style`）的 `代码审查清单`、`thirdnet-fullstack` 的 `约定同步检查清单`、两侧的「完成判据」；涉及性能维度（E）时再读 `flow-frontend`「通用交互约定 → 接口调用与加载」、`be-data`「统计与复杂查询」、`be-job`「非关键写入：异步批量落库」。**先调后审**，避免凭记忆漏规则。审查前先在可用技能列表里确认 6 个外部前端技能（`vue-best-practices`、`vue-pinia-best-practices`、`vue-router-best-practices`、`vue-jsx-best-practices`、`create-adaptable-composable`、`frontend-design`）都在（用裸名或其所属插件的 `插件名:技能名` 前缀名均可；`thirdnet-fullstack:` 旧前缀已失效）；**任一缺失不得给出「通过」结论**，在报告开头写明哪些规则源无法核对并附安装命令（见 `flow-frontend`「外部技能依赖」）。
 3. **逐维度检查**——
    - 小范围（单模块）：内联逐维度跑，参照 [review-rules](references/review-rules.md) 的检查方法。
    - 大范围（多模块 / 全项目）：用 Task 工具并行派发审查子代理（后端审查者 / 前端审查者 / 跨端审查者），prompt 与返回 schema 见 [references/report-format](references/report-format.md) 的「子代理派发」。子代理隔离上下文，主上下文只汇总。
@@ -86,7 +86,7 @@ metadata:
 | **C 跨端契约一致性** | 类型映射逐字段对照（`{Entity}Item`↔`{Entity}ItemMap`、`{Entity}Detail`↔`{Entity}DetailMap`）、`v-permission`↔`[PermissionAuthorize]` 串逐字比对、URL action≠权限 action、snake_case 全链路、`约定同步检查清单` 9 项 | `thirdnet-fullstack`（类型映射/RBAC 桥接/约定同步） |
 | **D 业务功能正确性** | 逻辑与 `spec.md`/`specs/{page}.md` 一致、边界/空值/并发、每个变更端点都有权限覆盖、事务完整、软删语义 | spec 文档 + 通用工程准则 |
 | **E 性能** | 接口调用与加载（首页 / 仪表盘单一汇聚接口、请求瀑布、重复请求 store 数据、轮询未停）、查询与缓存（N+1、`AsNoTracking`、先投影再分页、缺索引、缓存决策、聚合结果缓存、缓存穿透、拉明细后内存聚合）、请求路径（批量 vs 循环 `SaveChanges`、CTE 单语句、请求内大批量处理 / 逐条写日志、统计现算） | `flow-frontend`、`fe-miniapp`、`be-data`、`be-cache`、`be-api`、`be-job` + 通用准则 |
-| **F 安全性** | 禁自实现加密、`appsettings.json` 无真实密钥、`View`/缓存无敏感字段、SQL 必参数化、权限全覆盖、PII 不外泄、refresh_token 单次失效、需改密令牌只放行白名单端点、框架守卫在每个宿主生效 | `be-auth`、`be-cache`、appsettings 管理 + 通用准则 |
+| **F 安全性** | 禁自实现加密、`appsettings.json` 无真实密钥、`View`/缓存无敏感字段、SQL 必参数化、权限全覆盖、PII 不外泄、refresh_token 单次失效、需改密令牌只放行白名单端点、框架守卫在每个宿主生效 | `be-auth`、`be-cache`、`flow-backend`「配置文件约定」 + 通用准则 |
 | **G 文档与流程** | `plan/changelog/spec` 同步、`specs/{page}.md`、中文注释完整、`dotnet build` 0 警告、文档驱动流程合规 | `flow-backend` / `flow-frontend` 的「行为准则与文档驱动」与「完成判据」 |
 
 ### 跨端契约一致性（维度 C，重点）
@@ -103,7 +103,7 @@ metadata:
 
 审查按**项目内一致性**判定，而非把技能里的某处写法当作全局铁律。以下已知分歧，**只 flag 项目内不一致**，不要判 Critical：
 
-1. **创建端点 URL 已统一为 `/create`**——`fe-api` URL 规范表、`be-api` 端点模板与 `thirdnet-fullstack` 协调技能示例三处一致（2.55.4 收敛；历史版本协调技能示例曾用 `/add`）。存量项目/早期模块若整体用 `/add` 且前后端一致，视为历史遗留**不判错**；但**同项目内 `/add` 与 `/create` 混用**应报 Minor 提示收敛，新代码一律 `/create`。
+1. **创建端点 URL 已统一为 `/create`**——`fe-api` URL 规范表、`be-api` 端点模板与 `thirdnet-fullstack` 入口技能示例三处一致（2.55.4 收敛；历史版本入口技能示例曾用 `/add`）。存量项目/早期模块若整体用 `/add` 且前后端一致，视为历史遗留**不判错**；但**同项目内 `/add` 与 `/create` 混用**应报 Minor 提示收敛，新代码一律 `/create`。
 2. **`IAuthApi` 字段**——以 `api/interfaces/auth.ts` 实际契约为准，不按 reference 文档的形状判错。
 3. **`online-user` 无独立后端 Controller**——前端 `online-user` 模块只管心跳，list/kick 走 `user.ts`。不要报“缺失 `OnlineUserManagerController`”。
 4. **Controller 的 `Sys` 前缀**——多数 Controller 是 `{Entity}ManagerController`（无 `Sys`），仅 `SysConfigManagerController` 等少数带前缀。读实际类名判定，不要假设必须带或不带 `Sys`。
@@ -116,7 +116,7 @@ metadata:
 
 ### 子代理派发（大范围可选）
 
-范围较大（≥3 个模块或全项目）时，参照协调技能 `thirdnet-fullstack` 的 Task 派发模式，并行三路：
+范围较大（≥3 个模块或全项目）时，参照入口技能 `thirdnet-fullstack` 的 Task 派发模式，并行三路：
 
 - **后端审查者**：跑维度 A + 后端侧的 D/E/F/G，返回结构化 findings。
 - **前端审查者**：跑维度 B + 前端侧的 D/E/F/G。
@@ -163,7 +163,7 @@ metadata:
 ## 下一步
 
 - 报告的「修改方案汇总」按优先级排序（Critical → Major → Minor），每条指明位置与改法。
-- 用户确认要修后：单侧修复回到 `thirdnet-fullstack:flow-backend` / `flow-frontend`；跨端契约修复回到 `thirdnet-fullstack` 协调技能。**修复完成后必须重跑本技能**闭环，直到报告无 Critical/Major——这正是 Stop Hook 强制的循环。
+- 用户确认要修后：单侧修复回到 `thirdnet-fullstack:flow-backend` / `flow-frontend`；跨端契约修复回到入口技能 `thirdnet-fullstack`。**修复完成后必须重跑本技能**闭环，直到报告无 Critical/Major——这正是 Stop Hook 强制的循环。
 - 若用户明确“先不修，只看报告”，尊重之；在对话中告知阻断结论即可，不强行改码。
 - 报告无 Critical / Major → `flow-deliver`（带上审查结论与报告路径）。
 - 任务没走完整流程、用户只要一份报告 → 给出阻断结论后停止，不强行改码。

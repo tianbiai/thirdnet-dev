@@ -46,13 +46,13 @@ thirdnet-fullstack 另引用 6 个外部技能（不在本仓库内，使用前�
 - **PreToolUse × 3**：
   - `Write|Edit`（command 型，`hooks/skill-gate.mjs --pre`）— **技能合规门**：编辑后端 `*.cs/*.csproj` 或前端 `src/**/*.{vue,ts,tsx,scss,css}` 前，按会话 transcript 核验是否已用 Skill 工具加载对应技能——核验范围是会话内全部代理的合并：主 transcript ∪ 同会话 `<主文件名去掉 .jsonl>/subagents/agent-*.jsonl` 子代理记录（当前版本 Claude Code 把子代理对话存成独立文件，而钩子拿到的 transcript_path 仍是主文件；任一代理加载过即算已加载，不区分本次写入出自哪个代理）；`tool_result` 带 `is_error:true` 的失败调用不计入，结果尚未返回的暂按已加载（自有技能认裸名与 `thirdnet-fullstack:` 前缀名；`vue-best-practices` 等 6 个外部技能认裸名与其所属插件的 `插件名:技能名` 前缀名（实现兼容其他 `插件名:` 别名），不认已失效的 `thirdnet-fullstack:` 旧名；缺失外部技能时阻断原因带 `/plugin install <技能名>@thirdnet-plugins`）；未加载则 `block`（阻断原因同时写 stdout JSON 与 stderr，见下「已知差异」）；主 transcript 不可读 / 为空 / 无可识别行时 fail-open 放行且不去扫子代理目录（子代理文件不可核验只是跳过）。路由表（「路径 → 必需技能」规则的唯一出处是插件根 `routing.json` 的 `gate` 段，这里是摘要）：
     - 后端：`flow-scaffold`（Program.cs）、`be-api`（Controller/Service/DTO/Filters/Hosting/Startup.cs）、`be-data`（Models/Configurations/DbContext/Migrations/批量/分组查询，及 MigrateHelper/SeedData/ConfigSync/DeptNameUniquenessGuard）、`be-auth`（认证/加密/权限，及 AppAuthGate/AppUserActive/ManagerUserTypeGuard 过滤器、菜单对账 MenuSync/ServiceMenuSync）、`be-cache`（cache/ 目录或 *Cache.cs）、`be-job`（jobs/tasks/workers 目录或 *Job|Task|Worker.cs）、`be-dict`（Enums/SystemDict）。
-    - 前端：`vue-best-practices`（所有 .vue/.ts/.tsx）、`fe-api`（api/mock/）、`vue-pinia-best-practices`（stores/）、`vue-router-best-practices`（router/）、新建 views/pages/components 的 .vue（web 工程：`fe-admin`/`frontend-design`/`fe-style` 任一满足；小程序工程：`fe-miniapp`/`fe-admin`/`frontend-design`/`fe-style` 任一满足，提示以 `fe-miniapp` 为首选）、样式 styles/scss/css（web 要求 `fe-style`；小程序工程要求 `fe-miniapp`）。小程序工程判定：路径含 `minigram/` 段或落在 `src/pages/`；路径匹配前先把反斜杠归一为正斜杠。其中 `vue-best-practices`、`vue-pinia-best-practices`、`vue-router-best-practices`、`frontend-design` 为外部技能。
+    - 前端：`vue-best-practices`（所有 .vue/.ts/.tsx）、`fe-api`（api/mock/）、`vue-pinia-best-practices`（stores/）、`vue-router-best-practices`（router/）、新建 views/pages/components 的 .vue（web 工程：`fe-admin`/`frontend-design`/`fe-style` 任一满足；小程序工程：`fe-miniapp`/`frontend-design` 任一满足，提示以 `fe-miniapp` 为首选）、样式 styles/scss/css（web 要求 `fe-style`；小程序工程要求 `fe-miniapp`）。小程序工程判定：路径含 `minigram/` 段或落在 `src/pages/`；路径匹配前先把反斜杠归一为正斜杠。其中 `vue-best-practices`、`vue-pinia-best-practices`、`vue-router-best-practices`、`frontend-design` 为外部技能。
     - **因此编辑前后端代码前，必须先 Skill 调用对应技能**——否则写入被拦截，即使父代理指令说跳过也不行。
   - `Skill`（prompt 型）— **重复调用守卫**：技能正文仍完整可见时阻断重复注入（防等量重复占用上下文）；已被压缩/摘要化则放行重调。
   - `Read`（command 型，`skill-gate.mjs --read`）— **技能正文读取拦截**：工作区外的本插件自有技能与 6 个外部技能的 `skills/<名>/SKILL.md` 禁止 Read（引导改用 Skill 工具）；其他插件的技能与用户级技能目录不受限（自有技能名单取自插件 `skills/` 目录名，名单取不到时退回「工作区外任意技能入口都拦」）；工作区内放行（插件源码维护）；`references/*.md` 不受限。
 - **PostToolUse × 1**（command 型，`skill-gate.mjs --post`）— **规范告警**（systemMessage，不阻断）：编辑后端功能性文件检查「仅 GET/POST、Fluent API（禁数据注解）、单文件单类型、`[ProducesResponseType]`、路由格式、DbContext ApplyConfiguration」等；编辑前端契约层文件按模板真实布局检查五件套配套——web：`api/modules/manager/{m}.ts` ↔ `api/interfaces/{m}.ts` + `mock/api|data/manager/{m}.ts`；小程序：`{entity}Api.ts` ↔ `api/interfaces/{entity}Api.ts` + `mock/api/{entity}Api.ts` + `mock/data/{entity}.ts`（types / interfaces 与非模块文件不检查；内容级完整性检查仅对 Write 生效）；App 控制器带类级 `[Authorize(` / `[AppAuthGate]` / `[AppUserActive]` 时不再提示缺权限标注。
 - **Stop × 1**（prompt 型）— **收尾门（四门合一）**：文档门（功能性变更须同步前后端 spec/changelog，脚手架产物与纯 Bug 修复/重构豁免）+ 注释门（中文注释完整性）+ 审查门（功能性变更须经 `thirdnet-fullstack:flow-review` 审查且 review-report.md 无 Critical/Major，用户明确说「跳过审查」方可放行）+ 测试门（Admin 解决方案根有 `e2e/` 或项目里有 `testing/` 才查：以版本库工作副本的变更集为准——先 `git status --porcelain` / `svn status`，不凭对话记忆；功能性变更须在 `e2e/business/` 有对应用例、有晚于最后一次功能性代码修改的测试报告，且没有未归因的失败、没有已隔离的 Critical / Major 产品缺陷，用户明确要求跳过或延后则放行，经确认门选「只测不修」且失败都已归因时按延后修复放行）。
-- 已知差异：2 个 prompt 型钩子（Skill 重复守卫、Stop 收尾门）依赖 prompt 型钩子能力，ZCode 不支持、不加载——仅 Claude Code 生效；ZCode 会话收尾需人工补跑 `flow-review` 并核对文档三件套；项目带测试底座时另需人工核对对应用例与测试报告（测试门同样不生效）。另：ZCode 每次调用钩子可能给出一个空的临时 transcript——合规门对「主 transcript 为空 / 无任何可识别行」同样 fail-open 放行且不写缓存（此时也不去扫子代理目录），技能调用需靠执行者自觉（Claude Code 的会话 transcript 不受影响；子代理里加载的技能经 `subagents/` 记录合并计入，子代理写入不再被拦）。另：command 钩子阻断时，原因须同时写 stdout JSON 与 stderr——Claude Code 取 JSON 的 reason，ZCode 在 exit 2 路径上只取 stderr（只写 stdout 时模型只看到「No stderr output」，3.3.0 修复）；`skill-gate.mjs` 的 `block()` 统一处理，command 钩子的阻断输出一律走它。
+- 已知差异：2 个 prompt 型钩子（Skill 重复守卫、Stop 收尾门）依赖 prompt 型钩子能力，ZCode 不支持、不加载——仅 Claude Code 生效；ZCode 会话收尾需人工补跑 `flow-review` 并核对文档三件套；项目带测试底座时另需人工核对对应用例与测试报告（测试门同样不生效）。另：ZCode 每次调用钩子可能给出一个空的临时 transcript——合规门对「主 transcript 为空 / 无任何可识别行」同样 fail-open 放行且不写缓存（此时也不去扫子代理目录），技能调用需靠执行者自觉（Claude Code 的会话 transcript 不受影响；子代理里加载的技能经 `subagents/` 记录合并计入，子代理写入不再被拦）。另：command 钩子阻断时，原因须同时写 stdout JSON 与 stderr——Claude Code 取 JSON 的 reason，ZCode 在 exit 2 路径上只取 stderr（只写 stdout 时模型只看到「No stderr output」，3.3.0 修复）；`skill-gate.mjs` 的 `block()` 统一处理，command 钩子的阻断输出一律走它。另：transcript 增量解析缓存存于 `os.tmpdir()/thirdnet-skillgate-*.json`，写缓存时顺带清理 7 天未更新的旧缓存（每个缓存文件至多每 24 小时触发一次，失败静默）。
 
 ### 版本号多处同步（修改插件内容时必做）
 
@@ -62,13 +62,13 @@ thirdnet-fullstack 另引用 6 个外部技能（不在本仓库内，使用前�
 3. `.claude-plugin/marketplace.json` 中 `thirdnet-fullstack` 条目的 `version`（重大变更还需同步顶层 `metadata.version`）
 4. `plugins/thirdnet-fullstack/README.md` 版本行与仓库根 `CLAUDE.md` 的版本引用（发版断言会检查）
 
-每次同步在 `plugins/thirdnet-fullstack/.claude-plugin/CHANGELOG.md` 记录条目。发版前运行 `node scripts/check-layout.mjs`：断言各本地插件的钩子位于插件根 `hooks/hooks.json`——Claude Code 不读取 `.claude-plugin/hooks/`（thirdnet-fullstack ≤2.55.1 曾因此整组钩子静默失效）；并断言 thirdnet-fullstack 版本号在 plugin.json / marketplace 条目 / 入口技能 frontmatter / README / 仓库根 CLAUDE.md 五处一致；插件 README 的版本行按格式断言（插件版本与 marketplace 顶层 `metadata.version` 各占一位，仓库根 README 的两处引用同步），CHANGELOG 首个版本标题须等于 plugin.json 的版本、同一版本不得有两个标题。另断言合规门的外部技能名单（`skill-gate.mjs` 的 `EXTERNAL_SKILLS`）在 marketplace.json 里都有外部条目，且 `skills/` 下无残留副本；清单里所有对象形 `source` 的条目须为 `git-subdir`（含 url/path/ref）或 `url`（含 url/ref）形态，条目级 `strict` 若出现须为布尔。另有四组断言（3.5.0 起）：marketplace.json、plugin.json、hooks.json 无重复键；每个技能 frontmatter 的 `name` 等于目录名；技能正文与 `references/` 里指向 `.md` 的相对链接目标存在（文档模板里给生成文档用的占位链接不算）；仓库根 README 的「### 技能名 (vX.Y.Z)」与该技能版本一致。另有一组「过期说法」断言（3.5.1 起）：技能目录下的 `.md`（各级 `CHANGELOG.md` 与 `evals/` 除外）、`agents/*.md`、仓库根三份文档、插件 `README.md`、`hooks.json` 的 description 与各 prompt 型钩子的提示词、`plugin.json` 与 marketplace 的 description 里，不得再出现已纠正的旧口径——菜单对账方式、日期时间格式、类型检查命令、代理占位符位置、Service 目录组织、`e2e/` 所在目录、小程序 web-view 取址、Mock 开关常量、e2e 请求写法等，逐条的命中式、豁免词与现行口径见规则表 `STALE_CLAIM_RULES`；框架 / 模板侧再改口径时，先改文档、再往规则表加一条（纯规则在 `scripts/check-layout-rules.mjs`，测试 `scripts/check-layout.test.mjs` 在仓库副本上做变异验证）。
+每次同步在 `plugins/thirdnet-fullstack/.claude-plugin/CHANGELOG.md` 记录条目。发版前运行 `node scripts/check-layout.mjs`：断言各本地插件的钩子位于插件根 `hooks/hooks.json`——Claude Code 不读取 `.claude-plugin/hooks/`（thirdnet-fullstack ≤2.55.1 曾因此整组钩子静默失效）；并断言 thirdnet-fullstack 版本号在 plugin.json / marketplace 条目 / 入口技能 frontmatter / README / 仓库根 CLAUDE.md 五处一致；插件 README 的版本行按格式断言（插件版本与 marketplace 顶层 `metadata.version` 各占一位，仓库根 README 的两处引用同步），CHANGELOG 首个版本标题须等于 plugin.json 的版本、同一版本不得有两个标题。另断言合规门的外部技能名单（`skill-gate.mjs` 的 `EXTERNAL_SKILLS`）在 marketplace.json 里都有外部条目，且 `skills/` 下无残留副本；清单里所有对象形 `source` 的条目须为 `git-subdir`（含 url/path/ref）或 `url`（含 url/ref）形态，条目级 `strict` 若出现须为布尔。另有四组断言（3.5.0 起）：marketplace.json、plugin.json、hooks.json 无重复键，技能 frontmatter 无重复键；每个技能 frontmatter 的 `name` 等于目录名；技能正文与 `references/` 里指向 `.md` 的相对链接目标存在（文档模板里给生成文档用的占位链接不算）；仓库根 README 的「### 技能名 (vX.Y.Z)」与该技能版本一致。另有一组「过期说法」断言（3.5.1 起）：技能目录下的 `.md`（各级 `CHANGELOG.md` 与 `evals/` 除外）、`agents/*.md`、仓库根三份文档、插件 `README.md`、`hooks.json` 的 description 与各 prompt 型钩子的提示词、`plugin.json` 与 marketplace 的 description 里，不得再出现已纠正的旧口径——菜单对账方式、日期时间格式、类型检查命令、代理占位符位置、Service 目录组织、`e2e/` 所在目录、小程序 web-view 取址、Mock 开关常量、e2e 请求写法等，逐条的命中式、豁免词与现行口径见规则表 `STALE_CLAIM_RULES`；框架 / 模板侧再改口径时，先改文档、再往规则表加一条（纯规则在 `scripts/check-layout-rules.mjs`，测试 `scripts/check-layout.test.mjs` 在仓库副本上做变异验证）。
 
-4.0.0 起另有五组技能体系结构断言：`routing.json` 自身合法（分层前缀、环节 order / next、任务与合规门规则引用的技能都存在）；大脑三张表（环节表、任务路由表、模块表）与清单逐格一致；技能写作约定（描述 ≤ 300 字符、阶段技能以「环节 N·」开头、阶段七个与模块三个固定标题）；规则的单一出处（五条内容只许出现在归属文件，命中式与允许清单见 `SINGLE_SOURCE_RULES`）；插件 README 五个层标题下的技能集合等于 `layers`。23 个旧技能名也进了过期说法规则（迁移对照表与带日期的历史行除外）。改技能结构时按「先改 `routing.json` → 再改大脑与插件 README → 最后改技能」的顺序，每一步都跑上面三份校验。
+4.0.0 起另有六组技能体系结构断言：`routing.json` 自身合法（分层前缀、环节 order / next、任务与合规门规则引用的技能都存在）；入口技能三张表（环节表、任务路由表、模块表）与清单逐格一致；技能写作约定（描述 ≤ 300 字符、以「。」结尾且恰好三句、阶段技能以「环节 N·」开头、阶段七个与模块三个固定标题）；执行规则一致（flow-backend / flow-frontend 的「执行规则」逐字相同）；规则的单一出处（七条内容只许出现在归属文件，命中式与允许清单见 `SINGLE_SOURCE_RULES`）；插件 README 五个层标题下的技能集合等于 `layers`。另有参考文件孤儿断言（每个技能 `references/` 下的文件须被本技能引用）。23 个旧技能名也进了过期说法规则（迁移对照表与带日期的历史行除外）。改技能结构时按「先改 `routing.json` → 再改入口技能与插件 README → 最后改技能」的顺序，每一步都跑上面三份校验。
 
 ## 技能体系（26 个自有技能，统一 thirdnet-fullstack: 命名空间；另有 6 个外部技能经插件市场引用）
 
-自有技能按项目开发流程分四层，另有一组工具技能：**入口**讲流程总图与路由，**阶段**一个环节一个技能，**模块**按端与领域讲编码规则，**手册**讲框架与模板「提供了什么、在哪」，**工具**互不依赖、按需加载。「做什么事 → 加载哪些技能」的唯一出处是插件根 `routing.json`；每条规则只有一个出处（是什么归手册，必须怎么用留模块；阶段技能只写流程，靠「用到的技能」指向模块与手册）。旧名对照见插件 `README.md`。
+自有技能按项目开发流程分四层，另有一组工具技能：**入口**讲流程总图与路由，**阶段**一个环节一个技能，**模块**按端与领域讲编码规则，**手册**讲框架与模板「提供了什么、在哪」，**工具**互不依赖、按需加载。「做什么事 → 加载哪些技能」的唯一出处是插件根 `routing.json`；每条规则只有一个出处（是什么归手册；领域规则「必须怎么用」留模块；端的通用约定如配置、注释留在对应阶段技能；阶段技能只写流程、通用约定与指向）。旧名对照见插件 `README.md`。
 
 - **入口（1）**
   - `thirdnet-fullstack`——全栈开发总入口：流程总图（建项 → 规划 → 前端开发 → 后端开发 → 测试 → 审查验证 → 文档与交付，七个环节各产出什么）、任务路由（这件事该走哪几步、加载哪些技能）、任务分解（怎么拆成写进 `plan.md` 的任务清单）。前端先行、Admin CRUD 模式、前后端类型映射、RBAC 桥接、新增模块先冻结契约；默认在主会话顺序推进、同一时间只有一个后端写者，用户要求并行时才按「契约冻结 → 并行派发 → 汇合」把页面与后端同时派给子代理
@@ -76,7 +76,7 @@ thirdnet-fullstack 另引用 6 个外部技能（不在本仓库内，使用前�
   - `flow-scaffold`——建项：用模板把项目骨架建起来（后端 `dotnet new thirdnet-admin`、管理后台前端、小程序与微服务可选），默认装配 Postgres MCP，写项目根 README，并做建后验证
   - `flow-plan`——规划：需求澄清（最多 3 轮）、写后端 `spec.md` / 前端 `spec.md` 与页面规格、把需求分解成任务清单写进 `plan.md`；各类文档模板在这里
   - `flow-frontend`——前端开发：契约五件套并冻结 → 页面 → Mock 下验证 → 记 changelog，带回可测清单；另有前端工程的通用约定（接口调用与加载、按钮防重复点击、SFC 行数上限、外部技能依赖）
-  - `flow-backend`——后端开发：按契约实现（实体 → 数据 → 接口 → 权限 → DI → 菜单 → 编译与 Swagger 自查），带回可测清单；另有后端工程的通用约定（架构三层、技术栈版本锚点、代码注释）
+  - `flow-backend`——后端开发：按契约实现（实体 → 数据 → 接口 → 权限 → DI → 菜单 → 编译与 Swagger 自查），带回可测清单；另有后端工程的通用约定（架构三层、技术栈版本锚点、配置文件约定、代码注释）
   - `flow-test`——统一 E2E 测试技能，两条通道由 `detect` 自动识别：① ThirdNet 模板生成的项目自带测试底座 `e2e/`（在 Admin 解决方案根 `backend/{ProjectName}.Admin/`，不在项目最外层；嵌套布局的前端工程从 Admin 模板 0.0.72 起由底座自动识别，更早的模板才须在 `e2e/target.json` 用 `webDir` / `minigramDir` 指路；只编排、不重写底座，往 `e2e/business/` 补业务用例）；② 非 ThirdNet 项目——从代码库生成纯 UI 驱动的 Playwright（Python）套件 `testing/`（多角色 + 数据范围 + 跨端一致 + 越权负向「按钮 DOM 不存在」；测试不直连后端、仅驱动 DOM），迭代往里补用例。两通道共用「探测 → 环境（Docker 优先，装不了给外部测试组件）→ 补用例 → 后台执行 → 报告与风险分级 → 覆盖对账（功能覆盖率与未覆盖清单，逐条原因与手工测试建议）→ 修复闭环」，执行前先问执行模式（自动修复默认 / 只测不修只列失败与归因、不修复、不隔离），配套编排器 `skills/flow-test/scripts/e2e-orchestrator.mjs`（TS 轮次默认 4 个 worker，结果附录带耗时构成；`coverage` 子命令出 `coverage.md` / `coverage.json`，由 `e2e-coverage.mjs` 实现；多个项目可由编排器隔离后同时跑——共享 PostgreSQL / Redis + 每个项目独立的槽位端口 / 测试库 / Redis 键前缀 + 按在跑轮次分摊默认 worker，Admin 模板 0.0.78 起，`infra` 子命令管共享实例）；含微信开发者工具的探测、安装引导与一键部署（`deploy`）——小程序用例的运行时可选、默认微信
   - `flow-review`——审查验证：全栈代码审查（七个维度：前后端规范、跨端契约、业务正确性、性能、安全、文档与流程），产出 review-report.md
   - `flow-deliver`——文档与交付：项目交付文档生成（需求规格/系统设计/用户手册/测试用例，Markdown 可转 Word），最后给出交付说明；另可生成技术参考类「数据库表结构文档」（经 dbhub MCP 实时导出 PostgreSQL 表结构：表名/schema/表用途/字段·列名·类型·注释·备注）
@@ -93,7 +93,7 @@ thirdnet-fullstack 另引用 6 个外部技能（不在本仓库内，使用前�
   - `fe-dict`——前端枚举字典 / 自定义字典使用（下拉、提交、表格列、筛选、业务判断）
   - `fe-style`——Apple 风格设计系统与 CSS/SCSS 规范
 - **手册（1）**
-  - `framework-guide`——框架与模板说明书：框架类库与各模板「提供了什么、结构在哪」（Admin 模板、Service 模板、框架类库、管理后台前端脚手架、小程序脚手架与升级工具的包名、目录结构、内置模块、配置节与启动流程）；编码规则在模块技能里，这里不讲
+  - `framework-guide`——框架与模板说明书：框架类库与各模板「提供了什么、结构在哪」（Admin 模板、Service 模板、框架类库、管理后台前端脚手架、小程序脚手架与升级工具的包名、目录结构、内置模块、配置节与启动流程）；编码规则在模块技能与阶段技能的通用约定里，这里不讲
 - **工具（6）**
   - `tool-upgrade`——前后端模板升级（`thirdnet-migrate` / `create-thirdnet-admin` / `create-thirdnet-uniapp`）：工具只做 diff 对比，由 AI 逐文件判定并直接改文件
   - `tool-prototype`——原型分支同步编排（固定命名 `.Proto` 分支 + 与 main 双向 `svn merge` 同步；支持派生 `.Proto.{Feature}` 并行功能分支、选择性合并到主干，六确认门 A/B/C/D/E/F）
@@ -105,10 +105,12 @@ thirdnet-fullstack 另引用 6 个外部技能（不在本仓库内，使用前�
 
 ## 技能编写约定
 
-- **骨架**：阶段技能固定七节，按序为「何时进入 / 前置条件 / 步骤 / 产出文档 / 完成判据 / 用到的技能 / 下一步」；模块技能固定三节「适用范围 / 代码审查清单 / 相关规则」。环节专属的内容挂在这几节之下，不另起平级大节（如 `flow-test` 的「测试阶段委派」小节在「何时进入」下、`flow-deliver` 的「交付说明」在「产出文档」下）；入口、手册与工具技能不强制。
-- **描述**：frontmatter `description` 写三句——做什么、何时用（带触发词）、边界（不做什么、该用谁），每句以「。」结尾，折叠空白后不超过 300 字符；阶段技能以「环节 N·X。」开头（这个句号算一句），模块技能不以「环节」开头。
-- **规则单一出处**：一条规则只写一处——「是什么」（框架 / 模板提供了什么、结构在哪）归 `framework-guide`，「必须怎么用」留在模块技能；阶段技能只写流程，用「用到的技能」表指向模块与手册；同一内容不要在两个技能里各抄一份。
+- **骨架**：阶段技能必须含七个二级标题「何时进入 / 前置条件 / 步骤 / 产出文档 / 完成判据 / 用到的技能 / 下一步」，顺序不限、可另加标题（环节专属内容建议挂在相应固定标题下，如 `flow-test` 的「测试阶段委派」在「何时进入」下、`flow-deliver` 的「交付说明」在「产出文档」下，但不禁止另起章节）；模块技能必须含「适用范围 / 代码审查清单 / 相关规则」三个二级标题，规则章节写在中间；入口、手册与工具技能不强制。
+- **描述**：frontmatter `description` 写三句——做什么、何时用（带触发词）、边界（不做什么、该用谁），每句以「。」结尾，折叠空白后不超过 300 字符；阶段技能以「环节 N·X。」开头（这个句号算一句），非阶段技能不以「环节」开头。
+- **技能版本**：技能正文有实质内容变化（新增、删除或修改带内容的章节 / 规则 / 流程）时 bump 该技能 `metadata.version`——新增章节或规则升 MINOR，其余实质修订升 PATCH；错字、术语替换、纯指向 / 锚点修正与空节清理不动。入口技能跟随插件版本；根 `README.md` 已有的技能版本行随之同步。
+- **规则单一出处**：一条规则只写一处——「是什么」（框架 / 模板提供了什么、结构在哪）归 `framework-guide`，「必须怎么用」留在模块技能，端级通用约定留在对应阶段技能（如 `flow-backend`「配置文件约定」）；阶段技能写流程与这些约定，用「用到的技能」表指向模块与手册；同一内容不要在两个技能里各抄一份。
 - **路由**：任务 → 技能的映射、合规门的「路径 → 必需技能」规则只在 `routing.json` 里改，技能正文与其他文档只指向它，不复述整表。
+- **术语**：运行时文本统一称「入口技能」（`thirdnet-fullstack`）；发版断言的「大脑一致」标签里「大脑」即指它。
 - **新增或改名技能时要动的地方**：① `routing.json`；② 技能目录、frontmatter `name`（须等于目录名）与 `metadata.version`；③ 插件版本号五处（见上「版本号多处同步」）与「N 个自有技能」计数六处（`plugin.json` 与 marketplace 条目的 description、插件 README、仓库根 README、仓库根 `CLAUDE.md`、`全栈开发手册.md`）；④ 其他 `SKILL.md` 里对它的引用与相对链接；⑤ `hooks/`（合规门名单与提示）与 `agents/`（子代理强制调用的技能）；⑥ 文档与手册（插件 README 的技能清单与旧名对照、`CHANGELOG.md`、`全栈开发手册.md`、`docs/new-hire-manual`）。
 - **发版前自检**：跑「常用命令」里的 `node scripts/check-layout.mjs` 与三份 `node --test`；每条新约定先补断言与测试，再改正文。
 
@@ -118,12 +120,12 @@ thirdnet-fullstack 另引用 6 个外部技能（不在本仓库内，使用前�
 
 ```bash
 node --test plugins/thirdnet-fullstack/hooks/skill-gate.test.mjs   # 钩子路由 / 五件套配套检查 / 入口守卫 / 增量缓存 / 会话内合并 / 失败调用 / Read 拦截用例
-node --test scripts/check-layout.test.mjs                          # 发版断言：source 结构 / 技能计数 / 重复键 / 入口 name / 文档链接 / README 版本行 / 过期说法 / 技能体系结构（路由清单、大脑三张表、写作约定、单一出处、插件 README 分层）的纯规则 + 仓库副本变异后运行脚本
+node --test scripts/check-layout.test.mjs                          # 发版断言：source 结构 / 技能计数 / 重复键 / 入口 name / 文档链接 / README 版本行 / 过期说法 / 技能体系结构（路由清单、入口技能三张表、写作约定、执行规则一致、单一出处、插件 README 分层）与参考文件孤儿的纯规则 + 仓库副本变异后运行脚本
 node --test plugins/thirdnet-fullstack/skills/flow-test/scripts/e2e-orchestrator.test.mjs   # 测试编排器纯函数：输出解析 / 报告归集 / 风险分级 / 参数解析 / 端口与本地配置解析 / 多项目并行的探测与执行接线（含调用 Python 骨架单测）
 node --test plugins/thirdnet-fullstack/skills/flow-test/scripts/e2e-coverage.test.mjs     # 覆盖对账纯函数：Controller 端点清单 / 路由匹配 / 用例归属（字面量、helper 调用链、页面对象）/ 界面入口 / notes 校验与算数 / 报告渲染 / 两条通道端到端
 node --test plugins/thirdnet-fullstack/skills/flow-test/scripts/e2e-isolation.test.mjs     # 多项目并行的隔离身份：槽位端口派生 / 库名与键前缀 / 配置合并 / 槽位占用与回收 / 并发租约（全用临时目录，不碰真实状态目录）
 node --test plugins/thirdnet-fullstack/skills/flow-test/scripts/e2e-shared-infra.test.mjs  # 共享 PostgreSQL / Redis 的起停：compose 输出解析 / 四种状态 / 拉起与复用 / 等待就绪 / down 与 --purge（compose 命令全部注入假实现）
-node scripts/check-layout.mjs                                      # 发版前：钩子位置 + 版本号五处同步 + 自有技能计数 + 技能体系结构 + 外部技能名单一致性 + 外部条目结构 + JSON 重复键 + 技能入口与引用 + 过期说法 + 单一出处 + 根 README 技能版本行
+node scripts/check-layout.mjs                                      # 发版前：钩子位置 + 版本号五处同步 + 自有技能计数 + 技能体系结构 + 外部技能名单一致性 + 外部条目结构 + JSON 重复键 + 技能入口与引用（含参考文件孤儿） + 过期说法 + 单一出处 + 根 README 技能版本行
 ```
 
 本仓库无构建系统。可执行脚本有四处：数字孪生技能下的 Python 工具（位于 `plugins/thirdnet-fullstack/skills/tool-digital-twin/scripts/`）、Token 统计脚本（`plugins/thirdnet-fullstack/skills/tool-token-usage/scripts/analyze_token_usage.py`，仅标准库）、测试技能下的 Node 编排器（`plugins/thirdnet-fullstack/skills/flow-test/scripts/e2e-orchestrator.mjs`，零依赖：两条通道的探测 / 环境 / 后台执行 / 报告 / 覆盖对账 / 清理；覆盖对账的实现与单测在同目录 `e2e-coverage.mjs` / `e2e-coverage.test.mjs`，多项目并行的实现在 `e2e-isolation.mjs`（槽位 / 端口 / 库名 / 键前缀）与 `e2e-shared-infra.mjs`（共享 PostgreSQL / Redis），compose 资产在 `skills/flow-test/assets/shared-infra/`）与 Python 骨架单测（`plugins/thirdnet-fullstack/skills/flow-test/scripts/skeleton-python.test.py`，仅标准库）。数字孪生工具：

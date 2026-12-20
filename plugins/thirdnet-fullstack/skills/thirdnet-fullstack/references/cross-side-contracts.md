@@ -83,16 +83,16 @@ const canModify = computed(() => hasPermiOr(['sys:notice:edit', 'sys:notice:remo
 
 ## 共享 API 约定
 
-两端工作流各自独立描述这些契约，此处仅作协调要点提示：API 仅允许 GET/POST（网关限制）、字段统一 snake_case、成功响应直接返回 JSON 不做包装、认证采用 JWT（国密 SM2）+ HMAC-SM3 Basic Auth + API-Key 三 scheme：管理端浏览器登录 / 刷新走 `/api/manager/auth/public-login`、`/api/manager/auth/public-refresh`（`login` / `refresh` 保留给机对机 Basic 签名客户端），`/api/app/*` 用 `AppBasic`（应用签名）+ `AppUserPolicy`（小程序用户令牌），均非 IdentityServer。
+两侧模块技能各自独立描述这些契约（后端 `be-*` / 前端 `fe-*`），此处仅作协调要点提示：API 仅允许 GET/POST（网关限制）、字段统一 snake_case、成功响应直接返回 JSON 不做包装、认证采用 JWT（国密 SM2）+ HMAC-SM3 Basic Auth + API-Key 三 scheme：管理端浏览器登录 / 刷新走 `/api/manager/auth/public-login`、`/api/manager/auth/public-refresh`（`login` / `refresh` 保留给机对机 Basic 签名客户端），`/api/app/*` 用 `AppBasic`（应用签名）+ `AppUserPolicy`（小程序用户令牌），均非 IdentityServer。
 
-完整约定（响应包装细节、HTTP 状态码语义、DTO `Map` 后缀规则、路由格式 `/api/{endpoint}/{module}/{action}`、认证流程等）以两端工作流为权威源：`thirdnet-fullstack:flow-backend` 与 `thirdnet-fullstack:flow-frontend`（及 `be-api`、`be-auth`、`fe-api` 子技能）——一律用 Skill 工具加载，不要 Read 其 SKILL.md。
+完整约定（响应包装细节、HTTP 状态码语义、DTO `Map` 后缀规则、路由格式 `/api/{endpoint}/{module}/{action}`、认证流程等）以 `be-api`、`be-auth`、`fe-api` 等模块技能为权威源，流程与端级通用约定在 `thirdnet-fullstack:flow-backend` 与 `thirdnet-fullstack:flow-frontend`——一律用 Skill 工具加载，不要 Read 其 SKILL.md。
 
 ## 约定同步检查清单
 
 当修改任一技能中的共享约定时，必须检查另一端的技能是否需要同步更新：
 
 - [ ] HTTP 方法限制变更 → 检查 `be-api` 和 `fe-api`
-- [ ] 字段命名规则变更 → 检查 `flow-backend` 代码规范速查和 `fe-api` 核心约定
+- [ ] 字段命名规则变更 → 检查 `be-api` 的 DTO 规范（snake_case）和 `fe-api` 核心约定
 - [ ] 响应格式变更 → 检查 `be-api` 和 `fe-api`
 - [ ] DTO 命名后缀变更 → 检查 `be-api` 和 `fe-api` 映射规则
 - [ ] 认证流程变更 → 检查 `be-auth` 和 `fe-api` 认证模块

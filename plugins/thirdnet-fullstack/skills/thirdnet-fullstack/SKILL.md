@@ -14,7 +14,7 @@ metadata:
 
 本技能是 ThirdNet 项目的总调度：**流程总图**说明有哪七个环节、各产出什么；**任务路由**说明手上这件事该走哪几个环节；**任务分解**说明怎么把需求拆成可执行的任务清单。每个环节怎么做、每类代码怎么写，都在对应的阶段技能与模块技能里，这里不复述。
 
-技能分四层：入口（本技能）· 阶段（7 个 `flow-*`）· 模块（11 个 `be-*` / `fe-*`）· 手册（`framework-guide`，讲框架与模板「提供了什么、结构在哪」）· 工具（6 个 `tool-*`）。另有 6 个外部技能经插件市场引用（`vue-best-practices` 等），使用前须先安装——来源、安装命令与缺失时的处理见 `flow-frontend`「外部技能依赖」。完整的分层清单见插件 README；「做什么事 → 加载哪些技能」的唯一出处是插件根的 `routing.json`，下面两张表照它抄成，发版断言核对一致。编辑前后端代码前，插件的合规门会按这份清单检查对应技能是否已加载。
+自有技能分四层（入口 1、阶段 7、模块 11、手册 1），另有 6 个工具技能，共 26 个：入口（本技能）· 阶段（7 个 `flow-*`）· 模块（11 个 `be-*` / `fe-*`）· 手册（`framework-guide`，讲框架与模板「提供了什么、结构在哪」）· 工具（6 个 `tool-*`）。另有 6 个外部技能经插件市场引用（`vue-best-practices` 等），使用前须先安装——来源、安装命令与缺失时的处理见 `flow-frontend`「外部技能依赖」。完整的分层清单见插件 README；「做什么事 → 加载哪些技能」的唯一出处是插件根的 `routing.json`，下面三张表（环节表、任务路由表、模块表）照它抄成，发版断言核对一致。编辑前后端代码前，插件的合规门会按这份清单检查对应技能是否已加载。其他技能与文档称本技能为「入口技能」。
 
 ## 流程总图
 
@@ -44,11 +44,11 @@ metadata:
 | small-change | 既有模块小改（轻量路径） | `flow-frontend`、`flow-backend`、`flow-test`、`flow-review` | 不进 ②：契约和页面一起改、后端跟着改，仍先更新对应 spec 与 changelog |
 | frontend-only | 仅前端（页面 / 组件 / 路由 / 类型） | `flow-frontend` | 单侧任务里的新模块仍要先过 ② 规划 |
 | backend-only | 仅后端（实体 / 接口 / 权限 / 缓存 / 任务） | `flow-backend` | 单侧任务里的新模块仍要先过 ② 规划 |
-| miniapp | 新建小程序门户 / 在小程序里加业务模块 | `flow-scaffold`、`flow-frontend` | 页面规则在 `fe-miniapp`；要同时改后端 App 端（/api/app/*）时按 new-module 走 |
+| miniapp | 新建小程序门户 / 在小程序里加业务模块 | `flow-scaffold`、`flow-frontend` | 页面规则在 `fe-miniapp`；在小程序里加业务模块属于单侧任务里的新模块，仍要先过 ② 规划；要同时改后端 App 端（/api/app/*）时按 new-module 走 |
 | test-only | 跑 E2E / 回归 / 起测试环境 / 补用例 / 出测试报告 | `flow-test` | 只在带测试底座或 Python 套件时；不带时说明，不要为此引入底座 |
 | review-only | 审查 / 上线前检查 / 排查前后端数据、格式、权限不一致 | `flow-review` | 排查不一致也可以直接对照 [cross-side-contracts](references/cross-side-contracts.md) |
 | deliver-docs | 生成 / 导出交付文档 | `flow-deliver`、`tool-md-to-word` | 要 Word 时用 md 转 Word 工具 |
-| framework-lookup | 查框架与模板提供了什么、模板结构 | `framework-guide` | 只讲「提供了什么、在哪」；编码规则在 `be-*` / `fe-*` |
+| framework-lookup | 查框架与模板提供了什么、模板结构 | `framework-guide` | 只讲「提供了什么、在哪」；编码规则在 `be-*` / `fe-*` 与阶段技能的通用约定（如 flow-backend「配置文件约定」） |
 | tools | 模板升级 / 原型分支同步 / MCP 装配 / Token 分析 / 数字孪生 / md 转 Word | `tool-upgrade`、`tool-prototype`、`tool-mcp`、`tool-token-usage`、`tool-digital-twin`、`tool-md-to-word` | 六个工具技能互不依赖，按需加载 |
 
 模块技能什么时候加载（「改到什么 → 加载哪个模块」，与 `routing.json` 的 `modules` 一致；加载后按它的规则写）：

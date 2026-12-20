@@ -479,12 +479,6 @@ var visibleDeptIds = await _operatorContext.GetVisibleDeptIds();
    var visibleDeptIds = await _operatorContext.GetVisibleDeptIds();
    ```
 
----
-
-## 完整流程
-
-从登录到授权完成的完整请求生命周期图见 [rbac-flow.md](references/rbac-flow.md)。
-
 ## 代码审查清单
 
 - [ ] 需要权限的端点标了 `[PermissionAuthorize]`，权限串是全小写的 `module:entity:action`（模块前缀按项目实际，特例 action 以控制器实际标注为准）
@@ -499,6 +493,7 @@ var visibleDeptIds = await _operatorContext.GetVisibleDeptIds();
 
 ## 相关规则
 
+- 从登录到授权完成的完整请求生命周期图见 [rbac-flow.md](references/rbac-flow.md)。
 - `flow-backend`：后端开发环节的流程与端通用约定（代码注释规范）。
 - `framework-guide`：认证 / 授权 / 过滤器各在框架库的哪个文件（[backend-framework.md](../framework-guide/references/backend-framework.md)），模板生成层的校验器、缓存权限提供者、App 认证类（[admin-template.md](../framework-guide/references/admin-template.md)）；微服务宿主要自己注册什么见 [service-template.md](../framework-guide/references/service-template.md)。
 - `be-api`：`[PermissionAuthorize]` / `[OperLog]` 在端点上的组合、App 端端点模板、`[ProducesResponseType]`。
