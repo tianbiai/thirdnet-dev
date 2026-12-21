@@ -155,21 +155,21 @@ public class SomeService
 
 ## 迁移自动应用 —— `database update` 无需手动执行
 
-框架通过 `InitializeDatabasesAsync()` 在应用启动时自动应用迁移（自动发现所有已注册 DbContext 并执行 `Database.Migrate()`）。迁移文件的创建（`dotnet ef migrations add`）仍按主技能『迁移命令』手动执行；显式回滚到指定迁移仅本地调试使用。
+迁移不是框架「自动发现所有 DbContext」应用的：每个宿主的 `MigrateHelper.InitializeDatabasesAsync()`（`IHost` 扩展，模板自带的类，不在框架库里）写明了迁哪些 DbContext，应用启动时按它执行迁移。迁移文件的创建（`dotnet ef migrations add`）仍按主技能『迁移命令』手动执行；显式回滚到指定迁移仅本地调试使用。
 
 ```csharp
-// 在 Program.cs 中（Admin 项目）
+// Admin 项目 Program.cs（Admin 模板 0.0.80 起）：四项启动调用
 var host = AdminHostBuilder.BuildAdminWebHost<Startup>(args);
-await host.InitializeDatabasesAsync();           // 框架数据库自动迁移
-await host.InitializeFunctionTableAsync();        // 功能表初始化
-await host.InitializePermissionCatalogTableAsync(); // 权限目录自动同步
-await host.RunAsync();
+await host.InitializeDatabasesAsync();           // MigrateHelper：框架库 ThirdNetDbContext（+ seed）→ 部门同级同名预检 → AdminDbContext → 菜单 / 配置对账 → 种子 → 枚举字典同步
+await host.InitializeFunctionTableAsync();        // 功能表同步（按服务域）
+await host.InitializePermissionCatalogTableAsync(); // 权限目录同步（按服务域）
+await host.InitializeScopeCatalogTableAsync();      // scope 目录同步（Admin 模板 0.0.80 起多这一行）
 
-// 在 Program.cs 中（Service 项目）
-var host = AdminHostBuilder.BuildAdminWebHost<Startup>(args);
-await host.InitializeDatabasesAsync();
-await host.RunAsync();
+// Service 项目 Program.cs（Service 模板 0.0.66 起）：同样四项，第一项换成微服务自己的 MigrateHelper
+// （只迁移 ServiceDbContext，再由 ServiceMenuSync 对账本服务菜单）；0.0.65 及更早只有第一项
 ```
+
+完整的启动链、两个宿主各自迁什么见 framework-guide 手册的 [startup-pipeline.md](../../framework-guide/references/startup-pipeline.md) 与 [service-template.md](../../framework-guide/references/service-template.md)「Program.cs」。
 
 ## 原生 SQL 查询模式
 

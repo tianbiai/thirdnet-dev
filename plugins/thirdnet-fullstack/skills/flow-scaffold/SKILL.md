@@ -7,7 +7,7 @@ description: >
   只管建项，规划在 flow-plan，各工程的结构说明在 framework-guide，已有工程跟模板新版走 tool-upgrade。
 license: MIT
 metadata:
-  version: "1.1.0"
+  version: "1.1.1"
   author: thirdnet
 ---
 
@@ -26,7 +26,7 @@ metadata:
 ## 前置条件
 
 - **内部源地址**：NuGet / npm 的内外网地址以 `framework-guide` 手册的 [registries.md](../framework-guide/references/registries.md) 为唯一出处（一次性配置、外网 npm 端口与内网不同都在那里）。
-- **模板每次必须取最新**（后端）：清 http-cache → 卸载 → `--force` 安装 → `list` 核对，四步作用与各模板的包名 / 短名见 [template-install](references/template-install.md)。`--force` 只为避免「模板已注册」报错，取最新真正靠清 http-cache。
+- **模板每次必须取最新**（后端）：清 http-cache → 卸载 → `--force` 安装 → 核对已安装版本，四步作用与各模板的包名 / 短名见 [template-install](references/template-install.md)。`--force` 只为避免「模板已注册」报错，取最新真正靠清 http-cache。
 - **各端的工具前提**（Node 版本、Docker、微信开发者工具）写在对应安装参考文件的开头，建哪一端就看哪一份。
 
 ## 步骤
@@ -47,7 +47,7 @@ metadata:
 - 在 `backend/` 目录内执行 `dotnet new thirdnet-admin -n {ProjectName} -o {ProjectName}.Admin`：`-n` 传裸 `{ProjectName}` 作为命名空间前缀，`-o` 保留 `.Admin` 文件夹名，产出 `backend/{ProjectName}.Admin/`。
 - 模板自带解决方案 `{ProjectName}.slnx`（Admin / Tools 两个文件夹共 4 个工程）、本地环境 `docker-compose.yml` 与可直接使用的开发配置——**不要手动建解决方案、不要再执行 `dotnet new sln`、不要让用户手填连接串、不要手动跑迁移**；在解决方案根 `docker compose up -d` 之后直接 `dotnet run`，首次启动自动迁移、对账、播种。
 - 本地开发不用改 `appsettings.json`；生产部署才用真实值覆盖（占位串没替换时启动会被拒绝）。
-- 记下 `dotnet new list thirdnet-admin` 显示的模板版本，步骤 6 按它分支。
+- 记下已安装的 Admin 模板版本，步骤 6 按它分支：不带参数的 `dotnet new uninstall` 列出各模板包的版本（`dotnet new list` 只列模板名与短名，不显示版本）。
 
 **3. 管理后台前端**（建了后端就默认建；仅后端时跳过）: 命令、品牌参数、依赖与启动、安装后验证清单、安装类常见问题见 [web-creation](references/web-creation.md)。落点约束：在 `frontend/` 目录内执行，项目名固定传 `web`（落地 `frontend/web/`）；`create-thirdnet-admin` 的项目名即目录名，没有 `--out-dir` 参数，只能用 cwd 控制落点——仅当用户明确要求独立目录时才传自定义项目名。
 

@@ -74,12 +74,12 @@ public void ConfigureServices(IServiceCollection services)
 
 **与 Admin 的区别**：
 - Service 不注册 `IAccountValidator`（用户认证由 Admin 处理）
-- Service 不注册 `IApiKeyValidator`（沿用框架默认的 `DefaultApiKeyValidator`，恒返回 null）——接受 `X-API-Key` 的 Service 必须像 Admin 一样自行注册，否则带 `X-API-Key` 的请求一律认证失败（见 be-auth）
+- Service 不注册 `IApiKeyValidator`（沿用框架默认的 `DefaultApiKeyValidator`，no-op）——默认情况下 API Key 认证一律失败。要接受 API Key 的微服务自行注册（照 Admin 的 `CachedApiKeyValidator`），且目标端点标 `[ProviderAuthorize]` 或 `ApiKey` 策略（WebAPI 0.0.40 起默认策略不再收 API Key）；请求头是 `Authorization: Bearer sk-…`，`X-API-Key` 已停收（见 be-auth）
 - Service 不注册 `OperLogFilter`、其端点也不加 `[OperLog]` 特性（操作日志统一由 Admin 处理）
 - Service 使用 `ServiceDbContext` 而非 `AdminDbContext`
 - CacheDbContext 连接 Admin 业务库（`ConnectionString`，与 ServiceDbContext 共用），勿用框架库 `DefaultConnectionString`——缓存域回退查询 admin.* schema 表，须与 AdminDbContext 同库
 
-> **全局守卫不需要在 Service 里添加**：框架已随 `AddMvc` 默认注册 `ManagerUserTypeGuardAttribute` 与 `PasswordChangeRequiredAttribute`（`AddThirdNetDefaultMvc` 内；Service 经第 1 步 `AddAdminCommonInfrastructure` → `AddThirdNetMvcWithPostgresql` 间接调用），Service 的 Startup 保持上面的 `services.AddAdminCommonControllers();` 即可。行为影响：需改密的管理员令牌调 Service 端点返回 403 `password_change_required`；`*.Controllers.Manager` 下的控制器拒收 miniapp 令牌（403 `invalid_user_type`）。若有端点有意接受 miniapp 令牌，标 `[AllowMiniAppUser]`；登录后自服务端点须在强制改密期间可用的，标 `[AllowDuringPasswordChange]`；或在该 Service 的 appsettings 配 `ThirdNetGuard:EnableUserTypeGuard=false`（优先用特性豁免）。规则与白名单清单见 be-auth「需改密令牌服务端强制」。
+> **全局守卫不需要在 Service 里添加**：框架已随 `AddMvc` 默认注册 `PasswordChangeRequiredAttribute`（`AddThirdNetDefaultMvc` 内；Service 经第 1 步 `AddAdminCommonInfrastructure` → `AddThirdNetMvcWithPostgresql` 间接调用），Service 的 Startup 保持上面的 `services.AddAdminCommonControllers();` 即可。行为影响：需改密的管理员令牌调 Service 端点返回 403 `password_change_required`；登录后自服务端点须在强制改密期间可用的，标 `[AllowDuringPasswordChange]`，或在该 Service 的 appsettings 配 `ThirdNetGuard:EnablePasswordChangeGuard=false`（优先用特性豁免）。终端隔离不走过滤器：微服务自己的管理端业务控制器继承自带 Common 副本里的 `AdminControllerBase`（类上 `ManagerUser` 策略，随模板下发的 `HealthManagerController` 就是这么写的），就拒收小程序令牌、API Key 与管理端应用签名——小程序令牌打这类端点是 403，API Key 与应用签名是 401；匿名端点带小程序令牌访问照常放行；刷新接口在「请求体里的刷新令牌属于另一个终端」时仍返回 401 `invalid_user_type`（管理端 `refresh` / `public-refresh` 与小程序 `/api/app/auth/refresh`，均在 Admin）。规则与白名单清单见 be-auth「需改密令牌服务端强制」「认证」。
 
 ## 框架管道与中间件
 
@@ -94,16 +94,16 @@ public void ConfigureServices(IServiceCollection services)
 | MVC | `CustomExceptionFilter` | 全局异常，`WebApiException` 返回对应 HTTP 状态码 |
 | MVC | `ValidateModelAttribute` | 自动校验 ModelState |
 | MVC | `DefaultResultHeaderFilter` | 自动加 `X-Content-Type-Options: nosniff` / `X-Frame-Options: deny` 安全头 |
-| MVC | `ManagerUserTypeGuardAttribute` / `PasswordChangeRequiredAttribute` | **框架全局守卫**（`Filters/`）：`*.Controllers.Manager` 下的控制器拒收 miniapp 令牌（403 `invalid_user_type`，豁免 `[AllowMiniAppUser]`）；需改密令牌（`pwd_change_required` 声明）只放行标 `[AllowDuringPasswordChange]` 的端点（403 `password_change_required`，匿名端点自动豁免）。Admin / Service 等全部宿主自动获得，**Startup 不要重复注册** |
-| 选项 | `ThirdNetGuardOptions` | 自配置节 `ThirdNetGuard` 绑定（未配置项取默认）：`EnablePasswordChangeGuard` / `EnableUserTypeGuard`（默认 true）与两组错误码 / 文案 |
+| MVC | `PasswordChangeRequiredAttribute` | **框架全局守卫**（`Filters/`）：需改密令牌（`pwd_change_required` 声明）只放行标 `[AllowDuringPasswordChange]` 的端点（403 `password_change_required`，匿名端点自动豁免）。Admin / Service 等全部宿主自动获得，**Startup 不要重复注册**。WebAPI 0.0.40 起只有这一项；0.0.39 及更早另有一项拒收小程序令牌的 `ManagerUserTypeGuardAttribute`，已删除 |
+| 选项 | `ThirdNetGuardOptions` | 自配置节 `ThirdNetGuard` 绑定（未配置项取默认）：`EnablePasswordChangeGuard`（默认 true）与 `PasswordChangeRequiredErrorCode` / `PasswordChangeRequiredMessage` |
 | MVC | JSON 序列化 | 小写策略 + DateTime 转换器 |
-| 认证 | Basic + Bearer + API Key | 三层认证（ApiKey handler 由应用层注册 IApiKeyValidator 启用，见 be-auth） |
-| 授权 | 四个策略 | Default、Logon、Basic、Both |
+| 认证 | Basic + Bearer + ApiKey | 三个认证 scheme。API Key 从 WebAPI 0.0.40 起走 `Authorization: Bearer sk-…`（`X-API-Key` 已停收）；ApiKey 方案能否认证成功取决于宿主是否注册 `IApiKeyValidator`（见 be-auth） |
+| 授权 | 默认策略 + 两个终端策略 | 默认策略（不带参数的 `[Authorize]`）只收 Basic 与 Bearer；`ManagerUser` 只收管理端登录令牌、`ApiKey` 只收 API Key（策略名在 `ThirdNetPolicies`）。WebAPI 0.0.40 起没有 `Logon` / `Basic` / `Both` 三个旧策略（0.0.39 及更早有，已删除） |
 | 授权 | 通配符授权 | 支持角色通配符 `*` |
 | 缓存 | 应用/IP/角色缓存 | 内存缓存 |
 | 日志 | 访问日志 + 后台日志 | 批量写入 |
 | 批量 | `IDbAsyncBulk` | PostgreSQL 批量操作（Transient） |
-| 其他 | `ICheckClient`/`IAccountTokenTimeCache` 等 | 客户端签名、Token 检测 |
+| 其他 | `ICheckClient`/`IAccountTokenTimeCache` 等 | 客户端签名、Token 检测；`ICheckClient` / `IRolesProvider` / `IApiKeyValidator` 各有默认实现，`IApiKeyValidator` 的默认实现是 no-op |
 
 > **Redis 不在此方法内注册**。Admin / Service 经 `AddAdminCommonInfrastructure` 间接调用本方法时，`AddAdminCommonInfrastructure` 内部会先调用 `AddRedisExtensionService`，业务 Startup **不要**再重复注册；只有直接单独调用 `AddThirdNetMvcWithPostgresql` 时才需自己先调 `AddRedisExtensionService`，顺序必须先于这里。
 
@@ -133,7 +133,7 @@ Redis 由第 1 步 `AddAdminCommonInfrastructure` 内部的 `AddRedisExtensionSe
 {
   "RedisExtension": {
     "Connection": "Redis连接地址（host:port,password=xxx）",
-    "KeyPrefix": "myapp",
+    "KeyPrefix": "admin.api",
     "DefaultDatabase": 0
   }
 }
@@ -142,8 +142,8 @@ Redis 由第 1 步 `AddAdminCommonInfrastructure` 内部的 `AddRedisExtensionSe
 | 属性 | 说明 |
 |------|------|
 | `Connection` | Redis 连接字符串 |
-| `KeyPrefix` | 缓存键前缀，多应用隔离 |
-| `DefaultDatabase` | 默认数据库编号 |
+| `KeyPrefix` | 缓存键前缀。模板值是 `admin.api`：与 Admin 共用同一 Redis 时必须同 db 编号 + 同 KeyPrefix——本服务启动要清 Admin 写的 `admin.menu.tree`，前缀对不上就清不到，菜单最长 24h 不同步 |
+| `DefaultDatabase` | 默认数据库编号（模板值 0，与 Admin 同库） |
 
 ## 配置文件管理
 
@@ -154,24 +154,31 @@ Redis 由第 1 步 `AddAdminCommonInfrastructure` 内部的 `AddRedisExtensionSe
 
 ### 完整 appsettings.json 模板
 
-新建微服务项目时，`appsettings.json` 应包含以下标准配置节（根据项目需要增减）：
+新建微服务项目时，`appsettings.json` 应包含以下标准配置节（根据项目需要增减；2026-12-20 对照 Service 模板 0.0.66 源码核过，共 12 个顶层键）：
 
 ```json
 {
+  // 服务监听地址（模板值 http://localhost:5001，与 Admin 的 5000 错开）
+  "Urls": "http://localhost:5001",
+
+  // 反向代理 / 网关的可信代理：两个列表都为空时框架只信任本机回环地址
+  "KnownProxies": [], // 例：["10.0.0.1"]
+  "KnownIPNetworks": [], // 例：["10.0.0.0/8"]
+
   // 数据库连接字符串
   "DefaultConnectionString": "框架配置库连接字符串（Host=localhost;Port=5432;Username=xxx;Password=xxx;Database=xxx）",
   // 服务库连接串：存储服务自有业务数据；ServiceDbContext 与 CacheDbContext 共用，
   // Startup.cs / MigrateHelper.cs 以 Configuration["ConnectionString"]! 读取，不可缺失
   "ConnectionString": "服务数据库连接字符串（Host=localhost;Port=5432;Username=xxx;Password=xxx;Database=xxx）",
 
-  // Redis 缓存配置
+  // Redis 缓存配置（KeyPrefix / DefaultDatabase 须与 Admin 一致，原因见上「Redis 配置」）
   "RedisExtension": {
     "Connection": "Redis连接地址（host:port,password=xxx）",
-    "KeyPrefix": "myapp",
+    "KeyPrefix": "admin.api",
     "DefaultDatabase": 0
   },
 
-  // JWT 认证配置
+  // JWT 认证配置（与 Admin 共享同一密钥对）
   "JwtOptions": {
     "public_key": "JWT公钥",
     "private_key": "JWT私钥",
@@ -180,18 +187,37 @@ Redis 由第 1 步 `AddAdminCommonInfrastructure` 内部的 `AddRedisExtensionSe
 
   // Swagger 帮助页面（Versions：分组名 → 显示名，SwaggerHelper 据此生成各分组的 swagger 端点）
   "HelpPage": {
-    "Title": "服务名称 API",
+    "CompanyName": "ThirdNet",
+    "ConfigFiles": [],
     "Description": "服务描述",
+    "Title": "服务名称 API",
+    "Url": "API服务地址（如 http://localhost:5001）",
     "Versions": {
       "service": "service"
     }
   },
 
+  // 全局限流：Enabled=false 不生效；置 true 后按客户端 IP 分桶、每分钟 Times 次，/health* 探活路径豁免
+  "RateLimiting": {
+    "Enabled": false,
+    "Times": 1000
+  },
+
   // 跨域配置：AllowedOrigins 为字符串数组，支持通配符（*.example.com、192.168.1.*、* 全部允许）；
-  // 数组为空不放行任何来源，未配置 Cors 节时 CORS 不生效
+  // 数组为空不放行任何来源，未配置 Cors 节时不注册 CORS 策略
   "Cors": {
     "AllowedOrigins": []
-  }
+  },
+
+  // 访问日志自动清理
+  "VisitLog": {
+    "CleanupStrategy": "Archive",
+    "CleanupEnabled": true,
+    "CleanupRetentionDays": 30
+  },
+
+  // 系统级管理密钥（X-Admin-Secret）；未配置时管理密钥接口拒绝所有请求
+  "AdminSecret": ""
 }
 ```
 
@@ -206,7 +232,7 @@ Redis 由第 1 步 `AddAdminCommonInfrastructure` 内部的 `AddRedisExtensionSe
 
   "RedisExtension": {
     "Connection": "localhost:6379,password=devpass",
-    "KeyPrefix": "myapp"
+    "KeyPrefix": "admin.api"
   },
 
   "JwtOptions": {
@@ -239,18 +265,22 @@ Admin 模板 0.0.72 起，解决方案根自带 `.gitignore`（模式不带前�
 
 | 配置节 | 属性 | 说明 |
 |--------|------|------|
+| 顶层 | `Urls` | 服务监听地址（模板值 `http://localhost:5001`） |
+| 顶层 | `KnownProxies` / `KnownIPNetworks` | 反向代理 / 网关的可信代理 IP 与 CIDR 网段；两者都为空时框架只信任本机回环地址 |
 | 顶层 | `DefaultConnectionString` | PostgreSQL 框架配置库连接字符串 |
 | 顶层 | `ConnectionString` | 服务业务库连接字符串（`ServiceDbContext` 与 `CacheDbContext` 共用；`Startup.cs` / `MigrateHelper.cs` 以索引器读取，不可缺失） |
 | `RedisExtension` | `Connection` | Redis 连接地址（host:port,password=xxx） |
-| `RedisExtension` | `KeyPrefix` | 缓存键前缀，多应用隔离 |
-| `RedisExtension` | `DefaultDatabase` | 默认数据库编号 |
+| `RedisExtension` | `KeyPrefix` | 缓存键前缀（模板值 `admin.api`，与 Admin 同库同前缀，见上「Redis 配置」） |
+| `RedisExtension` | `DefaultDatabase` | 默认数据库编号（模板值 0） |
 | `JwtOptions` | `public_key` | JWT 公钥 |
 | `JwtOptions` | `private_key` | JWT 私钥 |
-| `JwtOptions` | `type` | 密钥类型（SM2/RSA） |
-| `HelpPage` | `Title` | Swagger 文档标题 |
-| `HelpPage` | `Description` | Swagger 文档描述 |
+| `JwtOptions` | `type` | 模板值 `SM2`；代码没有读取点，签名算法由 `AddAdminCommonInfrastructure` 固定按国密注册（与 Admin 相同，见 [admin-template.md](admin-template.md) 的 `JwtOptions` 行） |
+| `HelpPage` | `Title` / `Description` / `CompanyName` / `Url` / `ConfigFiles` | Swagger 文档标题、描述、公司名、服务基地址、额外的 XML 注释文件 |
 | `HelpPage` | `Versions` | Swagger 分组（分组名 → 显示名，如 `service`），`SwaggerHelper` 据此生成分组端点 |
-| `Cors` | `AllowedOrigins` | 允许的跨域来源（字符串数组，支持通配符 `*.example.com`、`192.168.1.*`、`*`）；数组为空不放行任何来源，未配置 `Cors` 节时 CORS 不生效 |
+| `RateLimiting` | `Enabled` / `Times` | 全局限流开关与每客户端每分钟上限（模板值 `false` / 1000）；`/health*` 豁免 |
+| `Cors` | `AllowedOrigins` | 允许的跨域来源（字符串数组，支持通配符 `*.example.com`、`192.168.1.*`、`*`）；数组为空不放行任何来源，未配置 `Cors` 节时不注册 CORS 策略 |
+| `VisitLog` | `CleanupStrategy` / `CleanupEnabled` / `CleanupRetentionDays` | 访问日志自动清理：归档或删除、是否启用、保留天数（模板值 30） |
+| 顶层 | `AdminSecret` | 系统级管理密钥（`X-Admin-Secret`）；未配置时管理密钥接口拒绝所有请求 |
 
 ## Program.cs
 
@@ -268,16 +298,25 @@ namespace {ServiceName}.API
         {
             var host = AdminHostBuilder.BuildAdminWebHost<Startup>(args);
 
-            // Service 调 await host.InitializeDatabasesAsync()（MigrateHelper 的 IHost 扩展）：迁移 ServiceDbContext，
-            // 再由 ServiceMenuSync.SyncAsync 把本服务菜单直写 admin.t_sys_menu，有变更则 MenuCache.RemoveMenuTree() 清菜单树缓存；
-            // 不调 Admin 的 InitializeFunctionTableAsync/InitializePermissionCatalogTableAsync（端点功能表/权限目录扫描，Service 不启用）。
+            // MigrateHelper 的 IHost 扩展：迁移 ServiceDbContext，
+            // 再由 ServiceMenuSync.SyncAsync 把本服务菜单直写 admin.t_sys_menu，有变更则 MenuCache.RemoveMenuTree() 清菜单树缓存
             await host.InitializeDatabasesAsync();
+
+            // 上报本服务的接口清单、权限目录与 scope 目录（Service 模板 0.0.66 起多这三行；都按服务域分区，只增删本域的行）。
+            // 框架库的表由 Admin 迁移建出：Admin 尚未升级时 scope 目录表还不存在，那一步会记错误日志并跳过，升级 Admin 后重启本服务即可
+            await host.InitializeFunctionTableAsync();
+            await host.InitializePermissionCatalogTableAsync();
+            await host.InitializeScopeCatalogTableAsync();
 
             await host.RunAsync();
         }
     }
 }
 ```
+
+> - **升级顺序先 Admin 后微服务**（WebAPI 0.0.40 / Service 模板 0.0.66 起）：`t_scope_catalog` 的建表迁移在 Admin 的框架库迁移里；微服务先重启时表还不存在，那一次 scope 同步会跳过并记一条错误日志，Admin 升级后要把微服务再重启一次。0.0.65 及更早的 `Program.cs` 在 `InitializeDatabasesAsync` 之后直接 `RunAsync`——只把 NuGet 版本调上去不会带来这三行，用 `thirdnet-migrate` 升级时没改过的 `Program.cs` 会自动带上，改过的要手工合并。
+> - **微服务启动时的接口重载检查**（Service 模板 0.0.66 起，与 Admin 一直有的检查相同）：上报接口清单时，`domain + controller + action` 相同但路径或方法不同的重载会让启动失败——有这种写法的微服务先把动作拆成不同的名字。各服务的 domain 取进程名小写，必须唯一。
+> - `InitializeFunctionTableAsync` / `InitializePermissionCatalogTableAsync` / `InitializeScopeCatalogTableAsync` 是框架库 `ThirdNetDatabaseHelper` 的 `IHost` 扩展（见 [backend-framework.md](backend-framework.md)「DI 与管线扩展」）。
 
 ## 添加业务模块
 

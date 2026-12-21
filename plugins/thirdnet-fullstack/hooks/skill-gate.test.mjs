@@ -552,6 +552,116 @@ test('--post 端到端：小程序 {entity}Api.ts 五件套齐全时不被告警
   assert.equal(((out && out.systemMessage) || '').includes('API 策略工厂架构不完整'), false)
 })
 
+// ---- --post 后端规范告警：Write 与 Edit 的检查范围 ----
+// Edit 的 new_string 只是片段，类级 [PermissionAuthorize]、别的方法上的 [ProducesResponseType]、DbContext 里的
+// ApplyConfiguration 都可能标在片段外：这些「缺某个属性」与整文件完整性的检查只对 Write 生效。
+// 片段内可直接判定的真实违规（禁用动词、匿名对象返回、不合规路由、定长 varchar、数据注解）对 Write 与 Edit 都查。
+const CONTROLLER = 'Admin/Demo.Admin.APIService/Controllers/Manager/NoticeManagerController.cs'
+const postMessages = input => (runPost(input)?.systemMessage) || ''
+
+test('--post：Edit 只改端点片段时不误报缺权限标注与缺 ProducesResponseType（属性标在片段外）', (t) => {
+  const dir = slash(tempDir(t, 'gate-post-edit-'))
+  put(dir, CONTROLLER, [
+    '[Route("api/manager/notice")]',
+    '[PermissionAuthorize("sys:notice:list")]',
+    'public class NoticeManagerController : AdminControllerBase',
+    '{',
+    '  [HttpGet("list")]',
+    '  [ProducesResponseType(typeof(PageListInfo<List<NoticeItemManagerMap>>), 200)]',
+    '  public async Task<IActionResult> GetList() => Ok();',
+    '}',
+  ].join('\n'))
+  const msgs = postMessages({ tool_name: 'Edit', cwd: dir, transcript_path: '', tool_input: {
+    file_path: dir + '/' + CONTROLLER,
+    old_string: 'GetList() => Ok();',
+    new_string: '[HttpGet("list")]\n  public async Task<IActionResult> GetList() => Ok(await _service.ListAsync());',
+  } })
+  assert.equal(msgs.includes('[ProducesResponseType]'), false)
+  assert.equal(msgs.includes('[PermissionAuthorize]'), false)
+})
+
+test('--post：Edit 片段里写了匿名对象返回仍然告警（片段内可判定的违规不区分 Write / Edit）', (t) => {
+  const dir = slash(tempDir(t, 'gate-post-edit-anon-'))
+  const msgs = postMessages({ tool_name: 'Edit', cwd: dir, transcript_path: '', tool_input: {
+    file_path: dir + '/' + CONTROLLER,
+    old_string: 'return Ok(new { ok = true });\n// 旧注释',
+    new_string: 'return Ok(new { ok = true });\n// 新注释',
+  } })
+  assert.ok(msgs.includes('禁止匿名对象返回'))
+  // 片段没有 HTTP 动词特性，也不触发属性存在性检查
+  assert.equal(msgs.includes('[ProducesResponseType]'), false)
+})
+
+test('--post：Edit 新增的禁用动词与不合规路由照常告警', (t) => {
+  const dir = slash(tempDir(t, 'gate-post-edit-route-'))
+  const verb = postMessages({ tool_name: 'Edit', cwd: dir, transcript_path: '', tool_input: {
+    file_path: dir + '/' + CONTROLLER, new_string: '[HttpPut("update")]\npublic IActionResult Update() => Ok();' } })
+  assert.ok(verb.includes('HttpPut/HttpDelete/HttpPatch'))
+  const route = postMessages({ tool_name: 'Edit', cwd: dir, transcript_path: '', tool_input: {
+    file_path: dir + '/' + CONTROLLER, new_string: '[Route("api/v1/notice")]' } })
+  assert.ok(route.includes('路由应遵循'))
+})
+
+test('--post：Edit 不做整文件完整性检查（DbContext ApplyConfiguration / Fluent API 拆分、单文件单类型）', (t) => {
+  const dir = slash(tempDir(t, 'gate-post-edit-whole-'))
+  const dbContext = postMessages({ tool_name: 'Edit', cwd: dir, transcript_path: '', tool_input: {
+    file_path: dir + '/Admin/Demo.Admin.Database/DbContext/AdminDbContext.cs',
+    new_string: 'modelBuilder.Entity<NoticeModel>(b =>\n{\n    b.ToTable("t_notice");\n});' } })
+  assert.equal(dbContext.includes('ApplyConfiguration'), false)
+  assert.equal(dbContext.includes('拆分到独立 Configuration'), false)
+  const twoTypes = postMessages({ tool_name: 'Edit', cwd: dir, transcript_path: '', tool_input: {
+    file_path: dir + '/Admin/Demo.Admin.APIService/Services/NoticeSharedService.cs',
+    new_string: 'public class NoticeSharedService { }\npublic class NoticeRow { }' } })
+  assert.equal(twoTypes.includes('单个 .cs 文件'), false)
+})
+
+test('--post：数据注解检查的 [DbBulk] 例外看落盘后的整文件——例外标在片段外不误报，文件读不到只看片段', (t) => {
+  const dir = slash(tempDir(t, 'gate-post-dbbulk-'))
+  const model = 'Admin/Demo.Admin.Database/Models/ImportRowModel.cs'
+  put(dir, model, '[DbBulk("t_import_row")]\npublic class ImportRowModel\n{\n    public long id { get; set; }\n}')
+  const fragment = '    [Table("t_import_row")]\n    public string name { get; set; }'
+  const exempt = postMessages({ tool_name: 'Edit', cwd: dir, transcript_path: '', tool_input: { file_path: dir + '/' + model, new_string: fragment } })
+  assert.equal(exempt.includes('禁止数据注解'), false)
+  const missing = postMessages({ tool_name: 'Edit', cwd: dir, transcript_path: '', tool_input: { file_path: dir + '/Admin/Demo.Admin.Database/Models/MissingModel.cs', new_string: fragment } })
+  assert.ok(missing.includes('禁止数据注解'))
+})
+
+test('--post：Write 仍然报出全部违规，合规的整文件没有 API / EF 规范告警', (t) => {
+  const dir = slash(tempDir(t, 'gate-post-write-'))
+  const write = (rel, content) => postMessages({ tool_name: 'Write', cwd: dir, transcript_path: '', tool_input: { file_path: dir + '/' + rel, content } })
+  const controller = write(CONTROLLER, [
+    '[Route("api/v1/notice")]',
+    'public class NoticeManagerController : AdminControllerBase',
+    '{',
+    '  [HttpPut("update")]',
+    '  public IActionResult Update() { return Ok(new { ok = true }); }',
+    '  [HttpPost("add")]',
+    '  public IActionResult Add() => Ok();',
+    '}',
+  ].join('\n'))
+  for (const part of ['HttpPut/HttpDelete/HttpPatch', '禁止匿名对象返回', '[ProducesResponseType]', '[PermissionAuthorize]', '路由应遵循']) {
+    assert.ok(controller.includes(part), '应报出：' + part)
+  }
+  const dbContext = write('Admin/Demo.Admin.Database/DbContext/AdminDbContext.cs', 'protected override void OnModelCreating(ModelBuilder modelBuilder)\n{\n    modelBuilder.Entity<NoticeModel>(b => { });\n}')
+  assert.ok(dbContext.includes('ApplyConfiguration'))
+  assert.ok(dbContext.includes('拆分到独立 Configuration'))
+  assert.ok(write('Admin/Demo.Admin.Database/Models/NoticeModel.cs', '[Table("t_notice")]\npublic class NoticeModel\n{\n    public string name { get; set; }\n}').includes('禁止数据注解'))
+  assert.ok(write('Admin/Demo.Admin.Database/Models/NoticeModel.cs', 'public class NoticeModel\n{\n    public string name { get; set; } // varchar(50)\n}').includes('定长 varchar'))
+  assert.ok(write('Admin/Demo.Admin.APIService/Services/Pair.cs', 'public class A { }\npublic class B { }').includes('单个 .cs 文件'))
+  // 合规：类级权限标注 + 端点有 ProducesResponseType + 规范路由，没有任何 API 规范告警
+  const good = write(CONTROLLER, [
+    '[Route("api/manager/notice")]',
+    '[PermissionAuthorize("sys:notice:list")]',
+    'public class NoticeManagerController : AdminControllerBase',
+    '{',
+    '  [HttpGet("list")]',
+    '  [ProducesResponseType(typeof(PageListInfo<List<NoticeItemManagerMap>>), 200)]',
+    '  public async Task<IActionResult> GetList() => Ok();',
+    '}',
+  ].join('\n'))
+  assert.equal(/API 规范/.test(good), false)
+})
+
 test('功能性目录含 tracker / bootstrap 等内置模块目录', () => {
   assert.equal(isFunctionalFrontendPath('x/src/tracker/tracker.ts'), true)
   assert.equal(isFunctionalFrontendPath('x/src/bootstrap/authBootstrap.ts'), true)
@@ -1004,7 +1114,11 @@ test('hooks.json：Stop 收尾门含测试门——有底座才查、以工作�
   assert.ok(prompt.includes('report.md'))
   assert.ok(prompt.includes('没有未归因的失败'))
   // 3.7.3：隔离了 Critical / Major 产品缺陷同样阻断——只看「没有失败」会把已隔离的严重缺陷放过去
-  assert.ok(prompt.includes('没有已隔离的 Critical / Major 产品缺陷'))
+  assert.ok(prompt.includes('没有本项目自己隔离的 Critical / Major 产品缺陷——隔离了 Critical / Major 仍是阻断'))
+  // 4.0.0（Admin 模板 0.0.80 起）：底座自带的隔离（框架已知缺陷 D 系列）每轮全量都有，不算本项目隔离，不能让收尾门误拦；
+  // 新增 / 变更的端点须登记在 e2e/business/permission-matrix.mjs（没登记时全量里的对账用例是红的）
+  assert.ok(prompt.includes('底座自带的隔离不算'))
+  assert.ok(prompt.includes('e2e/business/permission-matrix.mjs'))
   // 既有的「仅测试修改」豁免保持；用户明示跳过 / 延后可放行
   assert.ok(prompt.includes('仅文档/注释/配置/测试修改'))
   assert.ok(prompt.includes('先不跑测试'))

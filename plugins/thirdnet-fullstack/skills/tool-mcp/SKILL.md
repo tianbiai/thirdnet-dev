@@ -1,13 +1,12 @@
 ---
 name: tool-mcp
 description: >
-  为 thirdnet 工程装配 Postgres MCP 服务（让 Claude Code 直查项目数据库）：在用户打开项目的那一层写 .mcp.json，
-  连接串取自 appsettings*.json、用户确认暴露哪个库，挂载 @bytebase/dbhub。
-  当用户提到「postgres mcp」「安装 mcp」「配置 .mcp.json」「让 Claude 直查数据库」「dbhub」「数据库 MCP」时必须使用。
-  Admin 创建时由 flow-scaffold 默认装配，也可事后单独安装或改用无密 ${ENV} 占位版；只管 Admin 工程，不在插件仓自身挂 MCP。
+  为 thirdnet 工程装配 Postgres MCP（让 Claude Code 直查项目数据库）：在用户打开项目的那层写 .mcp.json，连接串取自 appsettings*.json、用户确认暴露哪个库，挂载 @bytebase/dbhub。
+  当用户提到「postgres mcp」「安装 mcp」「配置 .mcp.json」「让 Claude 直查数据库」「dbhub」「数据库 MCP」时必须用。
+  建项时由 flow-scaffold 默认装配，也可事后补装或改用无密 ${ENV} 占位版；只管 Admin 工程，不在插件仓挂 MCP。
 license: MIT
 metadata:
-  version: "0.1.3"
+  version: "0.1.4"
   author: thirdnet
 ---
 
@@ -49,7 +48,7 @@ backend/{ProjectName}.Admin/Admin/{ProjectName}.Admin.APIService/appsettings.Dev
 
 | 键 | 指向 | 库内容 |
 |----|------|--------|
-| `DefaultConnectionString` | 框架库 `ThirdNetDbContext`（public schema） | 框架自身的表：应用信息与应用授权（`t_applicationinfo` / `t_applicationauthority` / 框架应用角色 `t_rolesinfo`、`t_roles_authority`）、IP 黑白名单（`t_ipblacklist` / `t_ipwhitelist`）、访问日志及其历史（`t_visitlog` / `t_visitloghistory`）、权限目录（`t_permission_catalog`，只读「权限查看」页的数据）、功能表（`t_actionlist`）、后台任务日志（`t_background_job_log`） |
+| `DefaultConnectionString` | 框架库 `ThirdNetDbContext`（public schema） | 框架自身的表：应用信息与应用授权（`t_applicationinfo` / `t_applicationauthority` / 框架应用角色 `t_rolesinfo`、`t_roles_authority`）、IP 黑白名单（`t_ipblacklist` / `t_ipwhitelist`）、访问日志及其历史（`t_visitlog` / `t_visitloghistory`）、权限目录（`t_permission_catalog`，只读「权限查看」页的数据）、scope 目录（`t_scope_catalog`，各服务声明的 scope；框架库 WebAPI 0.0.40 起）、功能表（`t_actionlist`）、后台任务日志（`t_background_job_log`） |
 | `ConnectionString` | 业务库 `AdminDbContext`（admin schema） | `t_sys_*` 系统表（用户 / 角色 / 菜单 / 部门 / 字典 / 系统配置 / 操作日志 / 用户角色 / 角色菜单）、API 管理（`t_sys_api_service` / `t_sys_api_key`）、应用接入（App、App 用户、门户、公告、埋点与统计），以及你自己的业务实体表 |
 
 > 默认开发配置（`appsettings.Development.json`）里两个连接串指向**同一个数据库**，区别只在 schema（public / admin）。「框架库 / 业务库」说的是两组表，不一定是两个物理库——要只暴露其中一组，生产上把它们拆成两个库，或给 MCP 单独建受限账号（见「包选择」末尾的安全建议）。

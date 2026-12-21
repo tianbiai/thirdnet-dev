@@ -31,7 +31,7 @@
 |------|------|----------|
 | **仅 GET/POST**（网关屏蔽 PUT/DELETE/PATCH） | `flow-backend` / `be-api` | grep `[HttpPut]`/`[HttpDelete]`/`[HttpPatch]` → 命中即违例 |
 | 路由 `api/{端标识}/{模块}/{操作}`，**禁止**版本号（v1/v2） | `be-api` | `[Route]`/`[Http*]` 路径无 `v1`/`v2` |
-| 管理端 Controller 继承 `AdminControllerBase`（非 `ControllerBase`）；例外：含 Basic Auth / 匿名端点的 `AuthManagerController` 与全部 App 端控制器直接继承 `ControllerBase` | `be-api` | `Controllers/Manager/` 下非 auth 控制器 derive `AdminControllerBase`；`Controllers/App/` 全部 derive `ControllerBase` |
+| 管理端 Controller 继承 `AdminControllerBase`（非 `ControllerBase`）；例外：含 Basic Auth / 匿名端点的 `AuthManagerController`、给 API Key 调或按 scope 开放的控制器（动作标 `[ProviderAuthorize]` 或叠加 `ApiKey` 策略），以及全部 App 端控制器直接继承 `ControllerBase` | `be-api` | `Controllers/Manager/` 下不继承 `AdminControllerBase` 的控制器逐个核对属于上述例外（Admin 模板 0.0.80 起随包带 `ProviderScopeDemoController`、`ApiKeyScopeDemoController`）；`Controllers/App/` 全部 derive `ControllerBase` |
 | 端点模板合规：list=`[HttpGet("list")]+[FromQuery]QueryMap`→`PageListInfo`；detail=`[HttpGet("{id}")]`→`DetailMap`；create/update=`[HttpPost]+[FromBody]`；delete=`[HttpPost("delete/{id}")]`/`delete-batch` | `be-api` | 动词/路由/DTO 类型与模板表对照 |
 | 管理端变更端点（create/update/delete）**同时**带 `[PermissionAuthorize]` + `[OperLog]`；仅需登录的自服务端点（如 profile）只带 `[OperLog]`、不挂 `[PermissionAuthorize]`；查询端点只带 `[PermissionAuthorize]`，返回敏感信息（如完整手机号）的查询端点另挂 `[OperLog]` | `be-api` | 逐个端点对照三档：变更端点两特性齐全；自服务端点有 `[OperLog]` 且无 `[PermissionAuthorize]`；查询端点有 `[PermissionAuthorize]`、无 `[OperLog]`（敏感查询除外） |
 | **禁**返回匿名对象（`return Ok(new {...})`） | `be-api` | grep `return Ok(new {` / `return NotFound(new {` |
@@ -42,7 +42,7 @@
 | 分页用 `.ToPageListAsync(page_index,page_size)`，QueryMap 继承 `PageQueryDto` | `be-api` | 无手写 `Skip/Take` 分页 |
 | 不手动 `ModelState.IsValid`、不重复 `[ApiController]`/`[Authorize]`（基类已含） | `flow-backend` / `be-api` | grep `ModelState.IsValid` → 命中即多余 |
 | **App 端控制器**（`Controllers/App/`）类级 `[ApiController]` + `[Route("api/app/{module}")]` + `[Authorize(Policy = AppAuthSchemes.AppUserPolicy)]` + `[AppAuthGate]` + `[AppUserActive]`；不用 `[PermissionAuthorize]`；业务端点**仅 POST** + `[FromBody]`（列表、详情也是）；DTO 带 App 端段 `{Entity}{Action}AppMap` | `be-api` / `be-auth` | App 控制器类级特性齐全；无 `[HttpGet]` 业务端点；无 `[PermissionAuthorize]` |
-| 登录后自服务端点须在强制改密期间可用的，标 `[AllowDuringPasswordChange]`（后台与小程序各自维护白名单，现清单见 `be-auth`）；有意接受 miniapp 令牌的 Manager 端控制器 / 动作标 `[AllowMiniAppUser]` | `be-api` / `be-auth` | 对照 `be-auth` 白名单清单核端点特性；没有端点改用 `[AllowAnonymous]` 规避守卫 |
+| 登录后自服务端点须在强制改密期间可用的，标 `[AllowDuringPasswordChange]`（后台与小程序各自维护白名单，现清单见 `be-auth`） | `be-api` / `be-auth` | 对照 `be-auth` 白名单清单核端点特性；没有端点改用 `[AllowAnonymous]` 规避守卫 |
 
 ### A3. EF Core / 数据库规范
 
@@ -74,13 +74,16 @@
 | JWT claim 名固定：`user_id`(long)/`dept_id`/`admin_roles`/`name` | `be-auth` | `User.FindFirst("user_id")` 等 |
 | Admin **必须**注册 `IAccountValidator`；Service **不**注册 | `be-auth` / `framework-guide` | Admin Startup 有注册，Service 无 |
 | `[PermissionAuthorize("m:e:a")]` 走角色权限；`[ProviderAuthorize("scope")]` 读 scope claim | `be-auth` | 特性参数格式正确，未混用 |
-| Admin `Program.cs` 调 `InitializePermissionCatalogTableAsync()`；Service **不**调 | `be-auth` / `framework-guide` | Admin 有调用，Service 只调 `InitializeDatabasesAsync()`（迁移 ServiceDbContext + 菜单对账） |
+| Admin 与 Service 的 `Program.cs` 都有三项启动同步：`InitializeFunctionTableAsync()` / `InitializePermissionCatalogTableAsync()` / `InitializeScopeCatalogTableAsync()`（按服务域分区，只增删本域的行；Admin 模板 0.0.80 / Service 模板 0.0.66 起——Admin 模板 0.0.78 及更早没有 scope 目录同步那一行，Service 模板 0.0.65 及更早只有迁移那一项） | `be-auth` / `framework-guide` | 两边 `Program.cs` 都有三行；用 `thirdnet-migrate` 升级时改过的 `Program.cs` 要手工合并 |
+| 管理端业务控制器继承 `AdminControllerBase`（类上 `ManagerUser` 策略，WebAPI 0.0.40 起）；不继承它的只有两类——登录 / 刷新这类不经过管理端登录令牌的控制器，和给 API Key 调、按 scope 开放的控制器（动作标 `[ProviderAuthorize]` 或叠加 `ApiKey` 策略）；四种组合见 `be-auth`「范围授权」 | `be-auth` / `be-api` | `Controllers/Manager/` 下不继承 `AdminControllerBase` 的控制器逐个核对属于哪一类；没有已删除的 `[AllowMiniAppUser]` 与 `ManagerUserTypeGuardAttribute` 残留 |
+| API Key 走 `Authorization: Bearer sk-…`（WebAPI 0.0.40 起），`X-API-Key` 请求头已停收 | `be-auth` | grep `X-API-Key` → 命中即违例（调用方文档、HttpClient 默认头、测试代码都要改） |
+| `[ProviderAuthorize("scope")]` 声明的 scope 名合法：ASCII 字母、数字与 `: _ - .`，不是 `offline_access`；scope 的取法走 `ScopeResolver`，没有自己写白名单比对 | `be-auth` | grep `[ProviderAuthorize(` 逐个核对 scope 名；除 `ScopeResolver` 外没有手写的 scope 交集逻辑 |
 | 新模块的菜单（目录 / 页面 / 按钮）在 `Data/MenuSync.cs` 的 `BuildDefinitions()` 里有定义（页面 `Page(...)` + 按钮 `Buttons(...)`），按钮权限串与 `[PermissionAuthorize]` 一致；**禁**往 `admin.t_sys_menu` 手插数据（菜单是代码定义、启动对账入库，手插的行换库即丢） | `be-auth` / `flow-backend`（framework-guide 手册 admin-template.md「菜单对账（Data/）」） | `BuildDefinitions()` 含该模块的页面与按钮；按钮权限串覆盖 Controller 上的权限串；变更集里没有手写菜单 INSERT |
 | Token 失效用 `UserCacheInvalidation.InvalidateUserAuthAsync(...)`，**禁**直接 `_tokenCache.SetTokenInvalidationTime` | `be-auth` / `be-cache` | grep `_tokenCache.SetTokenInvalidationTime` → 命中即违例 |
 | Service **不**注册 `OperLogFilter`、端点**不**加 `[OperLog]`（操作日志统一由 Admin 处理） | `framework-guide` | Service 控制器无 `[OperLog]` |
 | 数据权限走应用层（`DeptFilterHelper` + `OperatorContext`），**禁** Postgres RLS | `be-auth` / `be-data` | 用 `OperatorContext`，无 RLS |
 | 登录端点 `[OperLog]` 必须 `RecordResponse = false` + `RecordFailure = true`；签发令牌 / 密钥或返回敏感信息的端点必须 `RecordResponse = false` | `be-api` / `be-auth` | `auth/login`、`public-login` 的 `[OperLog(...)]` 两标志齐全；`api-key/create`、`regenerate`、查看完整手机号等敏感端点 `RecordResponse = false` |
-| App 端两层认证：登录前端点 `[Authorize(AuthenticationSchemes = AppAuthSchemes.AppBasic)]`，用户态端点 `[Authorize(Policy = AppAuthSchemes.AppUserPolicy)]`；miniapp 令牌打 `/api/manager/*` 由 `ManagerUserTypeGuardAttribute` 拒绝（403 `invalid_user_type`）。该守卫与 `PasswordChangeRequiredAttribute` 均为框架级（`AddThirdNetDefaultMvc` 随 `AddMvc` 默认注册），Service 宿主同样生效 | `be-auth` | App 控制器只用 `AppAuthSchemes` 常量；Startup 注册 `AppBasic` scheme 与 `AppUserPolicy`；Service 的 Startup 不应重复注册守卫 |
+| App 端两层认证：登录前端点 `[Authorize(AuthenticationSchemes = AppAuthSchemes.AppBasic)]`，用户态端点 `[Authorize(Policy = AppAuthSchemes.AppUserPolicy)]`；miniapp 令牌打管理端业务端点由 `AdminControllerBase` 类上的 `ManagerUser` 策略拒绝（403），API Key 与应用签名是 401（WebAPI 0.0.40 起；0.0.39 及更早继承的是不带策略的 `[Authorize]`，小程序令牌同样被默认策略的角色检查拒绝，带小程序令牌访问管理端的匿名端点才由全局过滤器 `ManagerUserTypeGuardAttribute` 拦下，403 `invalid_user_type`，已删除）。`PasswordChangeRequiredAttribute` 是框架级全局守卫（`AddThirdNetDefaultMvc` 随 `AddMvc` 默认注册），Service 宿主同样生效 | `be-auth` | App 控制器只用 `AppAuthSchemes` 常量；Startup 注册 `AppBasic` scheme 与 `AppUserPolicy`；Service 的 Startup 不应重复注册守卫，微服务的管理端业务控制器同样继承 `AdminControllerBase` |
 
 ### A5. 缓存规范
 
@@ -287,7 +290,7 @@
 | SQL **必参数化**，**禁**字符串拼接（`$"{var}"` 拼进 SQL） | `be-data` | 用 `NpgsqlParameter` 或安全插值 |
 | 权限全覆盖：所有变更端点带 `[PermissionAuthorize]`；公开端点（登录/刷新）例外且有理由 | `be-auth` | 端点权限覆盖核查 |
 | refresh_token 单次失效（刷新即作废旧 token） | `be-auth` | 刷新逻辑作废旧 token |
-| 需改密令牌可访问的非白名单端点（守卫未在该宿主生效 / 端点误标 `[AllowDuringPasswordChange]` / 改用 `[AllowAnonymous]` 规避） | `be-auth` | 对照 `be-auth` 白名单清单核端点特性；两个守卫为框架级，Service 宿主同样生效、Startup 未重复注册 |
+| 需改密令牌可访问的非白名单端点（守卫未在该宿主生效 / 端点误标 `[AllowDuringPasswordChange]` / 改用 `[AllowAnonymous]` 规避） | `be-auth` | 对照 `be-auth` 白名单清单核端点特性；守卫是框架级的，Service 宿主同样生效、Startup 未重复注册 |
 | 文件上传/下载的路径校验、类型白名单、大小限制 | 通用准则 | 检查上传/下载处理 |
 | 敏感操作有审计日志（`[OperLog]`） | `be-api` | 变更端点有 OperLog |
 | 前端不硬编码权限列表、不存敏感信息到 localStorage（Admin Web 用 sessionStorage） | `thirdnet-fullstack` / `fe-api` | 权限动态获取；存储介质正确 |

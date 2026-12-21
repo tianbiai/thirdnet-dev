@@ -7,7 +7,7 @@ description: >
   接口 / 实体 / 权限 / 缓存 / 任务 / 字典的写法规则在 be-* 模块技能里，建项在 flow-scaffold，类清单与启动管道在 framework-guide。
 license: MIT
 metadata:
-  version: "1.10.0"
+  version: "1.10.1"
   author: thirdnet
 ---
 
@@ -150,7 +150,7 @@ metadata:
 
 ## 技术栈版本锚点
 
-> **技术栈版本锚点**：所有 ThirdNet 后端项目目标 **.NET 10（`net10.0`）**，数据访问用 **EF Core 10.x** + **Npgsql 10.x**（`Npgsql.EntityFrameworkCore.PostgreSQL` 10.x）。新建 `.csproj` 的 `TargetFramework` 一律写 `net10.0`，NuGet 包版本以模板的 `Directory.Build.props` 为准——不要自行降级或混用 8.x/9.x，否则会与框架库 `ThirdNet.Vibe.Common`/`ThirdNet.Vibe.WebAPI` 的依赖不兼容。
+> **技术栈版本锚点**：所有 ThirdNet 后端项目目标 **.NET 10（`net10.0`）**，数据访问用 **EF Core 10.x** + **Npgsql 10.x**（`Npgsql.EntityFrameworkCore.PostgreSQL` 10.x）。新建 `.csproj` 的 `TargetFramework` 一律写 `net10.0`，NuGet 包版本以生成项目各 `.csproj` 的 `PackageReference` 为准（框架类库的默认版本随模板包；从哪里看版本见 framework-guide 手册「包版本从哪里看」）——不要自行降级或混用 8.x/9.x，否则会与框架库 `ThirdNet.Vibe.Common`/`ThirdNet.Vibe.WebAPI` 的依赖不兼容。
 
 ## 架构三层
 

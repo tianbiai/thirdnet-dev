@@ -1,13 +1,12 @@
 ---
 name: be-api
 description: >
-  ThirdNet 后端接口规则：Controller / Service / DTO 按端分层（Manager / App / Shared 等）、AdminControllerBase、
-  端点模板、Map DTO、错误处理与 DI 注册，附代码审查清单。
-  在 ThirdNet 模板项目里写接口、Controller、Service、DTO，或提到 HttpGet / HttpPost / OperLog / AppUserPolicy 时用。
-  只管后端接口层：前端契约层归 fe-api，实体归 be-data，权限认证归 be-auth，类清单在 framework-guide。
+  ThirdNet 后端接口规则：Controller/Service/DTO 按端分层（Manager/App/Shared 等）、AdminControllerBase、端点模板、Map DTO、错误处理与 DI 注册，附代码审查清单。
+  在 ThirdNet 模板项目里写接口、Controller、Service、DTO，或提到 HttpGet/HttpPost/OperLog/AppUserPolicy 时用。
+  只管后端接口层：前端契约归 fe-api，实体归 be-data，权限认证归 be-auth，类清单在 framework-guide。
 license: MIT
 metadata:
-  version: "1.7.0"
+  version: "1.8.0"
   author: thirdnet
 ---
 
@@ -44,9 +43,13 @@ AdminControllerBase 提供：
 - `CurrentUserName` — 当前登录用户名
 - `CurrentDeptId` — 当前用户部门 ID
 - 自动初始化 `IOperatorContext`（在 OnActionExecuting 中调用）
-- 内置 `[ApiController]` 和 `[Authorize]`
+- 内置 `[ApiController]` 和 `[Authorize(Policy = ThirdNetPolicies.ManagerUser)]`（WebAPI 0.0.40 / Admin 模板 0.0.80 起；WebAPI 0.0.39 / Admin 模板 0.0.78 及更早是不带策略的 `[Authorize]`）——`ManagerUser` 只收管理端登录令牌，小程序令牌、API Key、管理端应用签名在授权层就被拒，这是终端隔离的落点
 
-> **例外**：当 Controller 包含不经过 JWT 认证的端点（如登录、刷新 Token 使用 Basic Auth）时，应直接继承 `ControllerBase`，而非 `AdminControllerBase`。原因是 `AdminControllerBase.OnActionExecuting` 会从 JWT Claims 提取 `user_id` 来初始化 `OperatorContext`，在 Basic Auth 请求中会导致 401 错误。典型示例：`AuthManagerController`。
+> **两类例外**（直接继承 `ControllerBase`，不继承 `AdminControllerBase`）：
+> 1. **不经过管理端登录令牌的端点**——典型是 `AuthManagerController`：登录、刷新要用管理端应用签名（Basic）。基类上的 `ManagerUser` 只认 Bearer 方案的身份，会把 Basic 请求拒掉；而且基类的 `OnActionExecuting` 会按 JWT Claims 初始化 `OperatorContext`，没有管理端令牌时无从初始化。这类控制器自行标注不带参数的 `[Authorize]`（默认策略收 Basic 与 Bearer），机对机的 `login` / `refresh` 不标 `[AllowAnonymous]`（沿用类上的 `[Authorize]`）；浏览器用的 `public-login` / `public-refresh` 与验证码接口（`captcha`、`captcha-status`）标 `[AllowAnonymous]`。
+> 2. **给 API Key 调、或按 scope 开放的接口**（WebAPI 0.0.40 起）：动作标 `[ProviderAuthorize("scope")]`，或再叠加 `ApiKey` 策略。基类的 `ManagerUser` 会拒收 API Key；范围授权不读当前用户，也不需要 `OperatorContext`。模板随包带四个范例控制器——`ProviderScopeDemoController`、`ApiKeyScopeDemoController` 属于这一类；`ManagerScopeDemoController` 只给带 scope 的管理端登录令牌用，仍继承基类。四个范例见 framework-guide 手册的「范例接口」，组合规则与 401 / 403 见 be-auth「范围授权」。
+>
+> 除这两类外，管理端业务控制器一律继承 `AdminControllerBase`。
 
 ### 端类型分层组织（Manager / App / Cockpit / Third / Shared）
 
@@ -144,6 +147,8 @@ AdminControllerBase 提供：
 禁止在路由中包含版本号（v1、v2）
 ```
 
+> **接口重载会让启动失败**（Admin 一直如此；Service 模板 0.0.66 起微服务同样检查）：服务启动时把接口清单写进功能表（`InitializeFunctionTableAsync`），同一服务域内 `domain + controller + action` 相同、但路径或方法不同的重载会抛 `InvalidOperationException`，异常消息里列出冲突的动作与各自的「方法 路径」。同一动作名不要写出两条路径或方法不同的入口——拆成不同的动作名。
+
 ## 端点模板
 
 以下为**管理端（Manager）** Controller 模板（路由 `api/manager/xxx/...`，类 `XxxManagerController`，注入 `XxxManagerService`）。Cockpit / Third 等按需端把 `Manager` 段换成对应端、路由前缀同步即可；**App 端不是换端段**——它是另一套约定，见下文「App 端（用户端）端点模板」。
@@ -220,7 +225,7 @@ App 端（`/api/app/*`，小程序 / H5 用户）**不是把 Manager 模板换�
 
 | 约定 | App 端 | 与 Manager 端的区别 |
 |------|------|------|
-| 基类 | 直接继承 `ControllerBase` | 不继承 `AdminControllerBase`（它的 `OnActionExecuting` 会按管理员 Claims 初始化 `OperatorContext`） |
+| 基类 | 直接继承 `ControllerBase` | 不继承 `AdminControllerBase`（它的 `ManagerUser` 只收管理端登录令牌，`OnActionExecuting` 还会按管理员 Claims 初始化 `OperatorContext`） |
 | 类级标注 | `[ApiController]` + `[Route("api/app/{module}")]` + `[Authorize(Policy = AppAuthSchemes.AppUserPolicy)]` + `[AppAuthGate]` + `[AppUserActive]` | 认证靠 `AppUserPolicy`（令牌 `user_type=miniapp`）；`[AppAuthGate]` 落实模块总开关（关闭时 503 `app_auth_disabled`）；`[AppUserActive]` 记录用户活跃 |
 | 登录前的端点 | `auth/login`、`auth/refresh`、`auth/methods`、`config/info` 标 `[Authorize(AuthenticationSchemes = AppAuthSchemes.AppBasic)]`；`auth/captcha` 标 `[AllowAnonymous]` | 这类控制器类上只挂 `[AppAuthGate]`，不挂类级 `[Authorize]` |
 | HTTP 方法 | 业务端点**仅 POST**，入参走 `[FromBody]`——列表与详情也是 | Manager 端查询用 GET + `[FromQuery]` / 路由参数 |
@@ -429,6 +434,8 @@ queryable = queryable.Where(x => visibleDeptIds.Contains(x.dept_id));
 - [ ] 每个端点有 `[ProducesResponseType]`
 
 ### 授权
+- [ ] 管理端业务控制器继承 `AdminControllerBase`（终端隔离靠它类上的 `ManagerUser` 策略）；不继承它的只有两类——登录 / 刷新这类不经过管理端登录令牌的控制器，和给 API Key 调、按 scope 开放的控制器（动作标 `[ProviderAuthorize]` 或叠加 `ApiKey` 策略）
+- [ ] 没有同名动作写出两条路径或方法不同的入口（启动时的接口重载检查会让服务起不来）
 - [ ] 变更端点标注 `[PermissionAuthorize]` + `[OperLog]`
 - [ ] 查询端点标注 `[PermissionAuthorize]`
 - [ ] App 端控制器直接继承 `ControllerBase`，类级 `[Authorize(Policy = AppAuthSchemes.AppUserPolicy)]` + `[AppAuthGate]` + `[AppUserActive]`；业务端点仅 POST + `[FromBody]`，不用 `[PermissionAuthorize]`（见「App 端（用户端）端点模板」）

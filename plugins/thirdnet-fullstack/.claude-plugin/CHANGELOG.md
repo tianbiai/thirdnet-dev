@@ -13,7 +13,7 @@
 - **入口技能重写为流程总图**：只留三张表（环节表、任务路由表、模块加载表）、任务分解与执行方式；原来的建项步骤、开发流程、子代理派发长例分别归到对应技能与参考文件。
 - **阶段技能统一七节**（何时进入 / 前置条件 / 步骤 / 产出文档 / 完成判据 / 用到的技能 / 下一步），只写流程，靠「用到的技能」指向模块技能与手册。原两个工作流里的需求澄清与文档模板拆出新的 `flow-plan`；模板安装章节并入 `flow-scaffold`。
 - **模块技能统一三节**（适用范围 / 代码审查清单 / 相关规则），只讲编码规则，并补上代码审查清单。`be-api` 的「框架类型速查」表、`fe-api` 的目录树与 env / 构建模式表收成一行指向手册（手册里缺的事实先补进去）；原两个工作流里复述模块规则的条目一并删去。
-- **新增手册 `framework-guide`**：讲框架类库与各模板「提供了什么、结构在哪」，七个参考文件（Admin 模板、Service 模板、框架类库、启动管道、管理后台前端脚手架、小程序脚手架、源与登记表）。本轮只把散在各技能里的资料搬迁归拢，没有对照最新框架代码校准（见下「下一轮」）。
+- **新增手册 `framework-guide`**：讲框架类库与各模板「提供了什么、结构在哪」，七个参考文件（Admin 模板、Service 模板、框架类库、启动管道、管理后台前端脚手架、小程序脚手架、源与登记表）。搬迁归拢后，对照框架仓源码的校准已在下文「三次评审修订」完成。
 - **每条规则只有一个出处**：「测试阶段委派」只在 `flow-test`，「交付前最后一步（全栈审查）」只在 `flow-review`，外部技能安装命令块只在 `flow-frontend` 与三份安装说明，「Admin 模板 0.0.72 起自动识别嵌套布局」只在 `flow-scaffold` 与 `tool-upgrade`，模板安装四步只在 `flow-scaffold`；别处一行指向。
 
 **路由与默认流程**
@@ -81,6 +81,27 @@
 - **技能版本**：`CLAUDE.md`「技能编写约定」新增技能版本维护规则；本轮补 bump：`flow-backend` 1.10.0、`framework-guide` 1.1.0、`flow-scaffold` 1.1.0、`flow-frontend` 2.12.1、`flow-review` 1.9.1、`flow-plan` 1.0.1、`tool-upgrade` 0.13.5（根 `README.md` 同步）。
 - **顺带修复**：删除 `tool-upgrade` 与 `tool-md-to-word` frontmatter 中各一条重复的旧 `description` 行；发版断言的「自有技能入口」新增 frontmatter 重复键检查。
 
+### 三次评审修订（2026-12-20）
+
+处理评审剩余的四项可选优化，并按框架仓 `feature/rbac-e2e-coverage` 分支源码（WebAPI 0.0.40 / Admin 模板 0.0.79 / Service 模板 0.0.66 / `create-thirdnet-admin` 0.0.50，均未发布）把框架手册与规则技能整体校准一遍。
+
+- **framework-guide 对照源码校准（1.1.0 → 1.2.0）**：「校准基线」自报的 8 项缺项全部处置——新增「包版本从哪里看」（唯一出处）；admin-template 新增 Admin 主工程 `appsettings.json` 的 18 个顶层键与四个范例接口，启动链补 `DeptNameUniquenessGuard` 与 `AppWeChatAppIdBackfill`；backend-framework 列全 `ThirdNetDbContext` 的 12 个 `DbSet`，新增「scope 目录」与「可复用扩展点（集中清单）」，授权表改为默认策略 + `ManagerUser` / `ApiKey` 终端策略 + 范围授权；service-template 补 API Key 的完整路径、401 / 403 口径与「先升 Admin 再升微服务」，`Program.cs` 改为四项启动调用，appsettings 模板按源码补齐 12 个键、Redis `KeyPrefix` 改回模板值 `admin.api`；web-template 新增「本地启动」「脚手架 CLI（创建模式）」「安装后验证要点」与 Scope 候选下拉的事实（组件 11 个、Composable 14 个）；minigram-template 新增 CLI 参数表与「安装后验证要点」。计数都带版本限定，「校准基线」列出未验证项。
+- **授权模型连带同步**：`be-auth`（1.3.0 → 1.4.0）按新授权模型重写 API Key 认证（走 `Authorization: Bearer sk-…`，只到标了 `[ProviderAuthorize]` 或 `ApiKey` 策略的接口）、终端隔离（`AdminControllerBase` 上的 `ManagerUser` 策略：小程序令牌 403，API Key 与应用签名 401）、范围授权的四种组合、`ScopeResolver` 的登录 / 重签口径、小程序登录的 `scope` 与 `client_id`、`ThirdNetGuardOptions` 三项、菜单权限标识防提权，审查清单与 `rbac-flow.md` 同步；`be-api`（1.7.0 → 1.8.0）写清两类不继承 `AdminControllerBase` 的例外原因与微服务启动时的接口重载检查；`be-data`（1.4.0 → 1.4.1）改掉「自动发现所有已注册 DbContext」，`Program.cs` 示例改为四项启动调用；`flow-review`（1.9.1 → 1.10.0）审查规则换掉旧守卫 / `[AllowMiniAppUser]` /「Service 不调」三行，新增策略组合、请求头、scope 声明三行；`flow-backend`（1.10.0 → 1.10.1）类库版本锚点改为 `.csproj` 的 `PackageReference`；`tool-mcp`（0.1.3 → 0.1.4）框架库表清单补 `t_scope_catalog`。根 `CLAUDE.md`、插件 `README.md`、《全栈开发手册》的 `be-auth` 摘要同步。
+- **模板版本查看口径**：实测 `dotnet new list` 不带版本，版本要用不带参数的 `dotnet new uninstall` 看。`flow-scaffold`（1.1.0 → 1.1.1）里「`dotnet new list` 显示版本」的 13 处说法订正（`SKILL.md` 2、`project-creation.md` 5、`service-creation.md` 3、`template-install.md` 3；另 `service-creation.md` 类库版本口径 1 处不计入），Service 的类库版本口径从 `Directory.Build.props` 改为模板参数 `--VibeCommonVersion` / `--VibeWebAPIVersion`。
+- **描述压缩**：`be-data`、`be-api`、`fe-api`、`tool-mcp`、`tool-token-usage` 的描述从 292–297 字符压到 277–279 字符（折叠空白后），三句结构、触发词与边界不变，只压缩并列与分隔；`be-auth` 描述补 scope 触发词（278 字符）。不 bump 版本。
+- **钩子误报修复**：`skill-gate.mjs --post` 对 Edit 的 `new_string` 片段只查「片段内可判定的违规」（禁用动词、匿名对象返回、不合规路由、模型文件的定长 varchar 与数据注解）；缺 `[ProducesResponseType]` / 权限标注、DbContext 拆分、单文件单类型、前端 Real + 工厂这些属性存在性与整文件完整性检查只对 Write 生效，不再因属性标在片段外而误报；`[DbBulk]` 例外按落盘后的整文件判断。新增 6 个测试，`CLAUDE.md` 与插件 `README.md` 的钩子说明同步。
+- **evals 补齐**：22 个技能各新增 `evals/evals.json`（每份 2 条：主触发情境 + 关键边界），26 个自有技能现在都有 evals。
+- **断言**：`STALE_CLAIM_RULES` 新增 4 条——API Key 的旧请求头 `X-API-Key`、已删除的终端守卫 `ManagerUserTypeGuard` 与放行标记 `[AllowMiniAppUser]`（含 `ThirdNetGuard` 节已删的三个键）、微服务「只调 `InitializeDatabasesAsync`」的旧启动流程、用 `dotnet new list` 看版本；豁免词先定（已停收 / 已删除 / 不再 / 旧口径 / 历史口径 / 带版本限定的「及更早」），测试补命中与豁免两组用例。
+- **逐条对源码复核后的订正（2026-12-20）**：按框架源码核对后订正 `admin-template.md` 的 `AdminControllerBase` 旧版本差异与两个配置键说明（`DefaultConnectionString` 的框架库内容、`JwtOptions.type` 不参与签名算法选择）、`be-api` 的 `[AllowAnonymous]` 标注位置（机对机 `login` / `refresh` 不标匿名）、`backend-framework` 的 `Provider` 四种组合与全局守卫表述、`service-template` 的匿名端点与刷新 `invalid_user_type` 边界、`be-auth` 的 scope 目录 / API Key 401 与 403 / 不继承基类接口限定 / 三层授权括注、`flow-review` 的例外清单与版本限定，并同步 `be-auth` eval ③ 的微服务限定；`STALE_CLAIM_RULES` 四条规则的版本限定与否定 / 迁移动词豁免同步调整（`X-API-Key`、终端守卫、Service 只调、`dotnet new list`），测试补命中与豁免用例及真实文档行回归组。
+- **四次评审的订正（2026-12-21）**：上一条订正里有三处历史半句写错——旧守卫 `ManagerUserTypeGuardAttribute` 是动作过滤器，授权放行后才执行；0.0.39 及更早带 `[Authorize]` 的管理端接口对小程序令牌本来就是授权层的空体 403，带 `invalid_user_type` 的只有管理端匿名接口带小程序令牌与刷新令牌跨终端两种请求（`backend-framework.md`「过滤器」、`be-auth`「App 用户认证体系」、`flow-review` 审查规则「App 端两层认证」一行）。另订正三处「改了一处、漏了同一事实在别处」的残留：`flow-review` 审查规则安全性一节的「两个守卫」（全局守卫只剩一项）、`be-auth`「Token 过期检查」里 `DefaultAccountTokenTimeCache`「为内存实现」（实为恒返回未命中）、`service-template.md` 配置项表的 `JwtOptions.type`「密钥类型」（没有读取点，与 `admin-template.md` 同口径）。顺带修掉 `be-auth` 三层授权括注的「见上文」（实为下文），给 `ManagerUser` 端点 401 的说法补上「不叠 `[ProviderAuthorize]`」的限定（叠了时 API Key 是 403），scope 候选下拉的两个弹窗统一按页面标题叫「API Key 管理」与「应用管理」（原写「接入应用」，易与 `t_app` 混淆；`web-template.md` 两处同）。存量的四处一并订正：`be-auth`「三层授权」里管理端 JWT 声明清单的论据（登录时按所用应用追加应用角色声明，默认策略与 `ManagerUser` 策略的应用角色检查读的就是它，原写「Admin JWT 只有 user_id / user_type / dept_id / admin_roles / name 这几个声明」）、「第一层：角色授权」的示例换成 `ThirdNetAuthorizationHandler` 的真实检查方式（原放的是第三层的 `PermissionAuthorizationHandler`，后者移到第三层）、`admin-template.md` 的 `TokenCache` 成员补全会话级读写、`be-auth` 的 `AccountTokenKeyProvider` 说明（生成 key 段，不是「基于 Redis 实现」）。`STALE_CLAIM_RULES` 再加三条（全局守卫的数量、默认实现「内存实现」、`type` 当密钥类型），测试补命中与豁免用例，「真实文档行」回归组扩到 20 行并加同步断言（回归组里的行不再是正文原行时测试失败）。涉及的技能版本已在本版本 bump 过，不重复 bump。
+- **框架合入 `main` 后的复核（2026-12-21）**：框架仓的授权模型分支（`feature/rbac-e2e-coverage`、`feature/apikey-permission-hardening`）已合入 `main` 并删除，Admin 模板版本 0.0.79 → **0.0.80**（0.0.79 只存在于仓库历史，没有发布）。逐项复核的结论与改动：
+  - 产品代码相对上次校准零变化（只有版本号，以及 `ApiKeyService` 一条 XML 注释的订正：「scopes 为空」表示这枚 Key 不带任何 scope，不是「不限制」）——技能里的产品事实不用改，`be-auth` 补了一句说明。
+  - **版本号与基线**：8 个文件 20 处「Admin 模板 0.0.79」改为「0.0.80」（「X 起」与「对照 0.0.80 的源码」；「0.0.78 及更早」的说法不变）；`framework-guide` 与 `be-auth` 的校准基线改为框架仓 `main`；发布状态改成可核实的口径（`create-thirdnet-admin` 0.0.50 未发布、npm 最新 0.0.49；.NET 包的发布状态本机核实不了）。
+  - **测试底座（Admin 模板 0.0.80）**：RBAC E2E 全量覆盖已落地——123 个 spec、666 条用例（`npx playwright test --list`，原 506 条），`09-permission-matrix/` 新增端点横扫与对账。`flow-test` 的 `ts-test-index.md` 按新底座重写；`SKILL.md`、`case-design.md`、`environment.md`、`fix-loop.md`、`report-format.md`、`coverage.md` 与 `tool-upgrade` 补齐四件事：① 项目自有端点必须登记进 `e2e/business/permission-matrix.mjs`（`PROJECT_MATRIX_ROWS`），否则对账用例 `PERM-LEDGER-002` 变红——补进阶段 2、推导规则、自检清单、收尾清单（`cross-side-contracts.md`）、审查门（`flow-review`）与 Stop 收尾门（`hooks.json`），`tool-upgrade` 补「升到 0.0.80 时第二轮固定的红」；登记不等于覆盖（覆盖对账沿静态导入追不到横扫用例，用框架仓现有的结果文件离线验证过）；② `--with-service` 的用法与微服务标记文件；③ 底座自带的跳过（框架已登记缺陷 D15 ~ D21 的 9 条 `test.fixme`、没带 `--with-service` 时 10 条微服务用例）；④ 规模与耗时（微信运行时下约 25 分钟）。
+  - **编排器的跳过归类**（`e2e-orchestrator.mjs`）：此前把所有带说明的跳过一律算成隔离，0.0.80 的底座上每轮全量都会被自动定成 P2「用例处于隔离，产品缺陷待修」。新增 `classifySkip` / `countSkips` / `onlyAsideSkips`：按「跳过原因 + 用例所在文件」把跑过但跳过的用例分成四类（本项目隔离、底座自带的隔离、本轮未纳入、没写原因）；`classifyRisk` 不再把后两类计入 P2（P3 的理由里交代条数），结果附录第 5 节给这两类打标签并在表后说明，`nextStepOf` 在跳过全是这两类时指「按本轮范围算全绿，不进修复闭环」；`start` 的全量提示改为「660 条上下、微信运行时下约 25 分钟」。单测 92 → 96（四类判定、分级、附录标注、0.0.80 干净全量定 P3），变异验证通过。
+  - **断言**：`STALE_CLAIM_RULES` 再加三条（未发布的 Admin 模板 0.0.79 不得写成「起」、已删除的校准分支名、旧的底座规模 500 / 506 条与 6 ~ 8 分钟），`skill-gate.test.mjs` 的 Stop 收尾门用例补「底座自带的隔离不算」与端点登记两句；「真实文档行」回归组随正文同步（三行）。涉及的技能版本已在本版本 bump 过，不重复 bump。
+- **版本同步**：本轮 bump 的技能在根 `README.md` 没有版本行，无需同步。
+
 ### 升级指引
 
 1. **更新插件**：做法见《全栈开发手册》2.4「插件更新」或插件 README「安装」一节；更新后重启会话。
@@ -105,13 +126,16 @@
 - 代码注释：`backend/src/Admin/ThirdNetVibe.Admin.Tests/AppAuth/AppManagerControllerTests.cs`、`backend/Template/ThirdNet.Migrate/ThirdNet.Migrate.csproj`
 - `docs/superpowers/` 下 16 份历史计划与设计：历史记录，建议不动
 
-### 下一轮：对照最新代码校准
+### 剩余事项
 
-本轮只整理结构；框架与模板的说明是搬迁而来的（最近一次对照源码的整体校准是 3.7.3）。等框架仓在途的两项（RBAC 鉴权 E2E 全量覆盖、API Key Scope）落地并发版后，在新结构上做一轮校准，范围：
+对照框架源码的校准已在「三次评审修订」完成（框架仓 `feature/rbac-e2e-coverage` 分支，2026-12-20）；分支合入 `main` 后又复核了一遍，见同节的「框架合入 `main` 后的复核（2026-12-21）」。还没做、或要等条件具备的：
 
-- `framework-guide/SKILL.md`「校准基线」列出的缺项：包版本从哪里看的统一说明、Admin 主工程 `appsettings.json` 的完整配置节清单、框架类库的包版本来源与 `ThirdNetDbContext` 实体清单、两个前端脚手架创建命令的参数全表与安装后验证、管理后台前端的启动方式（dev 命令、端口、代理）
-- 框架事实所在的几处：`framework-guide/references/*` 七个参考文件；`flow-scaffold` 的创建命令与模板版本差异；`flow-test` 的测试底座说明；`fe-admin` / `fe-miniapp` 的保护清单；`be-auth` / `be-api` 的鉴权规则；`tool-upgrade` 的命令
-- 结构上的一处小重叠：`admin-template.md` 与 `tool-upgrade` 的命令表
+- **发布后用生成包复核**：WebAPI 0.0.40 / Admin 模板 0.0.80 / Service 模板 0.0.66 / `create-thirdnet-admin` 0.0.50 还没发布（2026-12-21 核实：npm 最新仍是 0.0.49；.NET 包的发布状态本机核实不了），本机装的是旧模板包。手册里按源码写的目录树、配置文件与计数（Manager 控制器 29 个 / App 7 个、组件 11 个、Composable 14 个）没有用生成包实际生成项目核对；发版后按 `framework-guide` 两个前端参考文件的「安装后验证要点」与 `flow-scaffold` 的建项步骤走一遍，不符的回头改。
+- **没有实测的行为**：401 / 403 口径、`Cors` 节缺失时的运行时表现、「先升 Admin 再升微服务」取自源码与框架仓变更记录，没有在本机起服务验证。
+- **测试底座的说明没有实跑验证**：RBAC E2E 全量覆盖已落地，`flow-test` 的说明按底座源码（`playwright.config.ts`、`env/e2e-env.mjs`、`helpers/perm-matrix.mjs` 等）与 `npx playwright test --list` 的 666 条核对并重写；编排器的跳过归类只有单测，没有在 0.0.80 的生成项目上跑过一轮真实全量。
+- **本轮没有逐条复核的几处**：`fe-admin` / `fe-miniapp` 的保护清单、`tool-upgrade` 的命令表，以及 `admin-template.md` 与 `tool-upgrade` 的命令表重叠——本轮只校准了 `framework-guide` 与授权相关的规则技能。
+- **框架仓侧的两处没有改**：Admin `appsettings.json` 里 `Cors:AllowedOrigins`「为空则允许所有来源」的注释与代码相反（手册按代码写并标注了这一差异）；45 处旧技能名的说明文字仍按上文「框架仓需要跟进的说明文字」处理。
+- **尚未在真实项目上实跑**：新版授权口径下「加一个给 API Key 调的接口」与「老项目升级到 Admin 模板 0.0.80」两条流程只有文档与单测，没有在生成项目上走过。
 
 ## 3.8.0 - 2026-12-19
 

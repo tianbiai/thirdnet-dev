@@ -7,7 +7,7 @@ description: >
   默认只报告不改码（修复回 flow-backend / flow-frontend 后重审），不补用例跑回归（flow-test），不生成交付文档（flow-deliver）。
 license: MIT
 metadata:
-  version: "1.9.1"
+  version: "1.10.0"
   author: thirdnet
 ---
 
@@ -71,7 +71,7 @@ metadata:
 3. **逐维度检查**——
    - 小范围（单模块）：内联逐维度跑，参照 [review-rules](references/review-rules.md) 的检查方法。
    - 大范围（多模块 / 全项目）：用 Task 工具并行派发审查子代理（后端审查者 / 前端审查者 / 跨端审查者），prompt 与返回 schema 见 [references/report-format](references/report-format.md) 的「子代理派发」。子代理隔离上下文，主上下文只汇总。
-4. **运行校验（必查）**——能跑就跑：`dotnet build`（应为 0 警告）、前端 `npm run type-check`（Web 工程是 `vue-tsc -b`；直接跑 `vue-tsc --noEmit` 对方案式 tsconfig 是空跑，只适用于小程序工程）/ `npm run build`、相关单元测试；编译错误与失败测试一律 Critical。项目带测试底座时另查两件事——**TS 通道**（Admin 解决方案根有 `e2e/`）：本次改动在 `e2e/business/` 有对应用例，报告在 `e2e/.e2e-runtime/orchestrator/<轮次>/`；**Python 通道**（项目里有 `testing/`）：本次改动在 `testing/tests/` 有对应用例，报告在 `<套件目录>/.e2e-runtime/orchestrator/<轮次>/`（老项目手动跑的可用 `testing/reports/TEST_REPORT.md`）。两条通道都要求：交付说明里有最近一次全量结果（通过 / 失败 / 隔离），且没有未归因的失败、没有已隔离的 Critical / Major 产品缺陷——缺对应用例、留着未归因的失败、或隔离了 Critical / Major，按 Major 记。全量用例由 `thirdnet-fullstack:flow-test` 在「测试阶段」跑（后台执行），审查不重复跑，只核对用例、报告与交付说明里的测试结论三者一致。确实无法运行（缺 Docker / .NET SDK 等）则跳过，在报告中注明「未做运行时校验」并写明缺什么。
+4. **运行校验（必查）**——能跑就跑：`dotnet build`（应为 0 警告）、前端 `npm run type-check`（Web 工程是 `vue-tsc -b`；直接跑 `vue-tsc --noEmit` 对方案式 tsconfig 是空跑，只适用于小程序工程）/ `npm run build`、相关单元测试；编译错误与失败测试一律 Critical。项目带测试底座时另查两件事——**TS 通道**（Admin 解决方案根有 `e2e/`）：本次改动在 `e2e/business/` 有对应用例，报告在 `e2e/.e2e-runtime/orchestrator/<轮次>/`；**Python 通道**（项目里有 `testing/`）：本次改动在 `testing/tests/` 有对应用例，报告在 `<套件目录>/.e2e-runtime/orchestrator/<轮次>/`（老项目手动跑的可用 `testing/reports/TEST_REPORT.md`）。两条通道都要求：交付说明里有最近一次全量结果（通过 / 失败 / 隔离），且没有未归因的失败、没有本项目自己隔离的 Critical / Major 产品缺陷——缺对应用例、留着未归因的失败、或隔离了 Critical / Major，按 Major 记。底座自带的隔离不算（Admin 模板 0.0.80 起每轮全量都有：框架用例里 `test.fixme` 的框架已知缺陷 D 系列，结果附录第 5 节带【底座自带的隔离】标签，见 `flow-test` 的 `references/fix-loop.md` 第 0 节）；TS 通道另核一眼本次新增 / 变更的端点已登记进 `e2e/business/permission-matrix.mjs`（没登记时全量里 `PERM-LEDGER-002` 是红的，会被上面的失败检查拦下）。全量用例由 `thirdnet-fullstack:flow-test` 在「测试阶段」跑（后台执行），审查不重复跑，只核对用例、报告与交付说明里的测试结论三者一致。确实无法运行（缺 Docker / .NET SDK 等）则跳过，在报告中注明「未做运行时校验」并写明缺什么。
 5. **汇总去重**——合并子代理/各维度 findings，同位置问题去重，按严重级别排序。
 6. **写报告 + 摘要**——按 [references/report-format](references/report-format.md) 模板写 `review-report.md`（默认放被审模块 docs 目录或仓库根），并在对话内给一段摘要（总数、各级别数、Top 问题、阻断结论）。
 
@@ -86,7 +86,7 @@ metadata:
 | **C 跨端契约一致性** | 类型映射逐字段对照（`{Entity}Item`↔`{Entity}ItemMap`、`{Entity}Detail`↔`{Entity}DetailMap`）、`v-permission`↔`[PermissionAuthorize]` 串逐字比对、URL action≠权限 action、snake_case 全链路、`约定同步检查清单` 9 项 | `thirdnet-fullstack`（类型映射/RBAC 桥接/约定同步） |
 | **D 业务功能正确性** | 逻辑与 `spec.md`/`specs/{page}.md` 一致、边界/空值/并发、每个变更端点都有权限覆盖、事务完整、软删语义 | spec 文档 + 通用工程准则 |
 | **E 性能** | 接口调用与加载（首页 / 仪表盘单一汇聚接口、请求瀑布、重复请求 store 数据、轮询未停）、查询与缓存（N+1、`AsNoTracking`、先投影再分页、缺索引、缓存决策、聚合结果缓存、缓存穿透、拉明细后内存聚合）、请求路径（批量 vs 循环 `SaveChanges`、CTE 单语句、请求内大批量处理 / 逐条写日志、统计现算） | `flow-frontend`、`fe-miniapp`、`be-data`、`be-cache`、`be-api`、`be-job` + 通用准则 |
-| **F 安全性** | 禁自实现加密、`appsettings.json` 无真实密钥、`View`/缓存无敏感字段、SQL 必参数化、权限全覆盖、PII 不外泄、refresh_token 单次失效、需改密令牌只放行白名单端点、框架守卫在每个宿主生效 | `be-auth`、`be-cache`、`flow-backend`「配置文件约定」 + 通用准则 |
+| **F 安全性** | 禁自实现加密、`appsettings.json` 无真实密钥、`View`/缓存无敏感字段、SQL 必参数化、权限全覆盖、PII 不外泄、refresh_token 单次失效、需改密令牌只放行白名单端点、框架守卫在每个宿主生效、管理端业务控制器继承 `AdminControllerBase`（`ManagerUser` 终端隔离）、API Key 用 `Authorization: Bearer sk-…`、`[ProviderAuthorize]` 的 scope 名合法 | `be-auth`、`be-cache`、`flow-backend`「配置文件约定」 + 通用准则 |
 | **G 文档与流程** | `plan/changelog/spec` 同步、`specs/{page}.md`、中文注释完整、`dotnet build` 0 警告、文档驱动流程合规 | `flow-backend` / `flow-frontend` 的「行为准则与文档驱动」与「完成判据」 |
 
 ### 跨端契约一致性（维度 C，重点）

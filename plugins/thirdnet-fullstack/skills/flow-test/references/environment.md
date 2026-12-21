@@ -74,6 +74,22 @@ node $ORCH env <项目根> external --pg-host <主机> --pg-port <端口> --pg-u
 - **绕过编排器手跑**：底座自己不会拉起共享实例。在 `e2e/` 下直接 `npm run env:up` / `npm run deploy` 之前先 `infra up`；连接不上时底座预检的报错里也带着这句提示。
 - **回到 docker 模式**：删掉 `e2e.isolated.env`（以及 `e2e.local.env` 里的两个 HOST）后重跑 `detect`。
 
+## 连 Service 微服务一起测（ThirdNet 通道，`--with-service`）
+
+生成项目里默认**不起** Service 微服务。本次改动涉及微服务时给 `start` 加 `--with-service`（编排器透传给底座的 `run-isolated`；
+`deploy` 不带这个选项）：
+
+- 底座按 `thirdnet-migrate` 同一套规则发现微服务——项目根的直接子目录同时含 `<名称>.API.csproj` 与 `<名称>.Database.csproj`
+  （平铺或嵌套一层），且 API 工程引用共享 Tools——把它连进隔离环境：与 Admin 同库、同 Redis、同键前缀（菜单对账的前提），端口默认
+  5101（`E2E_SERVICE_PORT` 覆盖；多项目并行时随槽位错开，槽位 1 是 5111）。发现不了就在起环境前报错：核对布局，或去掉 `--with-service`。
+- 微服务探活通过后，底座把服务名与地址写进 `e2e/.e2e-runtime/service.json`；`env:up` 开头与 `env:down` 都会删它。Playwright 侧只读这个
+  文件：`connectedService()` 返回它或 `null`，`requireService()` 在没连时带原因跳过当前用例——只在连了微服务时才成立的用例必须在用例体
+  第一行调它，否则没连时会「什么都没做就算通过」。
+- 没带 `--with-service` 的轮次：微服务域横扫（`09-permission-matrix/endpoint-matrix-service.spec.ts`，6 条）与 `FLOW-SVC-001 ~ 004`
+  带原因「未带 --with-service…」跳过，编排器归为「本轮未纳入」（fix-loop.md 第 0 节），不计入分级；对账用例对只在微服务里的行
+  （`onlyWithService`）这时也不比。
+- 框架仓的发版前门（`node env/generated-env.mjs smoke`）默认带 `--with-service`；生成项目的常规一轮不带。
+
 ## Python 通道（testing/ 套件）
 
 Python 套件没有自己的环境脚本——它连一个「已经可达」的被测系统。环境的两条路：

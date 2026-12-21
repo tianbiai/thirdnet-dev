@@ -7,9 +7,15 @@
 ### 1. 用户登录
 
 ```
-客户端 → POST /api/manager/auth/public-login（Web 前端唯一登录路径，请求体带 client_id）
+客户端 → POST /api/manager/auth/public-login（Web 前端唯一登录路径，请求体带 client_id，可选 scope）
          │  （能保密应用密钥的机对机客户端改走 /login：Basic Auth + HMAC-SM3 签名；
          │    两条路径共用同一认证服务，签发的令牌结构一致）
+         │
+         ├── 校验顺序：验证码 → scope → 账号密码
+         │     ├── 验证码：captcha_enabled 时须带有效的 captcha_id / captcha_code
+         │     └── scope：ScopeResolver.ResolveStrict——请求为空得默认 offline_access；
+         │           任一项不在 client_id 对应应用配置的 scopes 白名单 → 400 invalid_scope，
+         │           不进入密码校验、不计入登录失败次数
          │
          ├── AdminAccountValidator.Validate(account, password) → Task<List<Claim>>
          │     ├── 从 AdminDbContext 查询用户
@@ -17,7 +23,7 @@
          │     ├── 检查账户锁定状态
          │     └── 返回 Claims：user_id、user_type=admin、dept_id、admin_roles、name
          │
-         ├── 生成 JWT（包含上述 Claims；需改密时应用层再追加 pwd_change_required）
+         ├── 生成 JWT（包含上述 Claims 与 scope；需改密时应用层再追加 pwd_change_required）
          ├── 缓存用户权限到 Redis
          └── 返回 { access_token, refresh_token, must_change_password }
 ```
@@ -34,8 +40,12 @@
          │     ├── 检查 Token 失效时间（TokenCache）
          │     └── 解析 Claims（user_id, admin_roles）
          │
+         ├── 授权：控制器类上的 ManagerUser 策略（AdminControllerBase）
+         │     └── 只认 Bearer 方案认证成功的身份，且 user_type 缺省或为 admin；
+         │           小程序令牌 → 403，API Key / 应用签名 → 401
+         │
          ├── AdminControllerBase.OnActionExecuting()
-         │     └── OperatorContext.Initialize(userId)
+         │     └── OperatorContext.Initialize(userId, userType)
          │         └── 设置 _operatorId，后续调用 GetPermissions/GetUserInfo 等懒加载
          │
          └── 进入 Controller Action 方法

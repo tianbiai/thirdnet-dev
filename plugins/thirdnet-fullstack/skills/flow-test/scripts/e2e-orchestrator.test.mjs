@@ -15,9 +15,11 @@ import {
   buildBaseArgs,
   buildExternalValues,
   classifyRisk,
+  classifySkip,
   cleanupProject,
   collectStatus,
   composeTakeOver,
+  countSkips,
   deployProject,
   describeDockerProblem,
   describeMpRuntime,
@@ -32,6 +34,7 @@ import {
   mergeLocalEnvLines,
   nestedFrontendDir,
   nextStepOf,
+  onlyAsideSkips,
   overlayProcessEnv,
   parseArgs,
   parseDeployArgs,
@@ -258,13 +261,42 @@ test('summarizeResults：按项目统计，失败带 1 起的行号 / 出错处 
     artifacts: ['screenshot: test-results/a/test-failed-1.png', 'error-context: test-results/a/error-context.md'],
   })
   assert.deepEqual(
-    results.skipped.map(item => [item.id, item.reason, item.ran, item.location]),
+    results.skipped.map(item => [item.id, item.reason, item.kind, item.ran, item.location]),
     [
-      ['FLOW-X-003', '产品缺陷 D14', true, '02/a.spec.ts:39'],
-      ['FLOW-X-004', '', true, '02/a.spec.ts:49'],
-      ['FLOW-C-001', '', false, '01/config.spec.ts:3'],
+      ['FLOW-X-003', '产品缺陷 D14', 'fixme', true, '02/a.spec.ts:39'],
+      ['FLOW-X-004', '', '', true, '02/a.spec.ts:49'],
+      ['FLOW-C-001', '', '', false, '01/config.spec.ts:3'],
     ],
   )
+})
+
+test('classifySkip / countSkips：跑过但跳过的按「说明 + 用例所在文件」分四类，底座自带的隔离与本轮未纳入的不算本项目隔离', () => {
+  // 本项目的隔离：business/ 里带说明的 test.fixme（绝对路径的落点也认）
+  assert.equal(classifySkip({ ran: true, kind: 'fixme', reason: '产品缺陷 PD1', location: 'business/order.spec.ts:12' }), 'isolated')
+  assert.equal(classifySkip({ ran: true, kind: 'fixme', reason: '产品缺陷 PD1', location: 'D:\\proj\\e2e\\business\\order.spec.ts:12' }), 'isolated')
+  // 底座自带的隔离：框架用例里的 test.fixme（Admin 模板 0.0.80 起每轮全量 9 条）
+  assert.equal(classifySkip({ ran: true, kind: 'fixme', reason: '产品缺陷 D15（2026-12-20 实测）：…', location: '09-permission-matrix/endpoint-matrix-auth.spec.ts:77' }), 'base')
+  // 本轮未纳入：没带 --with-service 的微服务用例、H5 下的仅微信用例（底座契约的原因前缀）
+  assert.equal(classifySkip({ ran: true, kind: 'skip', reason: '未带 --with-service：本轮环境没有连入 Service 微服务', location: '13-api-management/service-report.spec.ts:20' }), 'scoped')
+  assert.equal(classifySkip({ ran: true, kind: 'skip', reason: '仅微信运行时：uni.login 在 H5 构建期被改写', location: 'minigram/wechat-login.spec.ts:30' }), 'scoped')
+  // 原因里只是提到这两个词、不在开头：不算未纳入
+  assert.equal(classifySkip({ ran: true, kind: 'skip', reason: '环境异常：未带 --with-service 时本用例不该跑到这里', location: 'business/a.spec.ts:1' }), 'isolated')
+  // 其它带说明的跳过口径不变（按隔离计）；没写原因、没有运行记录各归各的
+  assert.equal(classifySkip({ ran: true, kind: 'skip', reason: '环境缺组件', location: 'business/a.spec.ts:1' }), 'isolated')
+  assert.equal(classifySkip({ ran: true, kind: '', reason: '', location: '02/a.spec.ts:49' }), 'unexplained')
+  assert.equal(classifySkip({ ran: false, kind: '', reason: '', location: '01/config.spec.ts:3' }), 'notRun')
+  // 框架用例里的 test.skip（不是 fixme）带说明：不算底座自带的隔离，仍按隔离计
+  assert.equal(classifySkip({ ran: true, kind: 'skip', reason: '环境缺组件', location: '02/a.spec.ts:60' }), 'isolated')
+
+  assert.deepEqual(countSkips([
+    { ran: true, kind: 'fixme', reason: '产品缺陷 PD1', location: 'business/order.spec.ts:12' },
+    { ran: true, kind: 'fixme', reason: '产品缺陷 D15', location: '09-permission-matrix/a.spec.ts:77' },
+    { ran: true, kind: 'fixme', reason: '产品缺陷 D16', location: '09-permission-matrix/b.spec.ts:77' },
+    { ran: true, kind: 'skip', reason: '未带 --with-service：本轮环境没有连入 Service 微服务', location: '13-api-management/service-report.spec.ts:20' },
+    { ran: true, kind: '', reason: '', location: '02/a.spec.ts:49' },
+    { ran: false, kind: '', reason: '', location: '01/config.spec.ts:3' },
+  ]), { notRun: 1, unexplained: 1, scoped: 1, base: 2, isolated: 1 })
+  assert.deepEqual(countSkips(undefined), { notRun: 0, unexplained: 0, scoped: 0, base: 0, isolated: 0 })
 })
 
 test('summarizeResults：报告缺失或结构不对时给空结构，不抛错', () => {
@@ -285,6 +317,22 @@ test('classifyRisk：四级只看客观结果', () => {
   assert.equal(classifyRisk({}).level, 'P3')
   // 有失败时别的数字不改变级别
   assert.equal(classifyRisk({ failures: 1, didNotRun: 10 }).level, 'P0')
+})
+
+test('classifyRisk：底座自带的隔离与本轮未纳入的用例不参与定级（Admin 模板 0.0.80 起每轮全量都有），只在理由里交代条数', () => {
+  // 只有底座自带的 9 条隔离 + 没带 --with-service 的 10 条：0.0.80 底座上一轮干净的全量就是这个形态 → P3
+  const clean = classifyRisk({ baseIsolated: 9, scopedSkips: 10 })
+  assert.equal(clean.level, 'P3')
+  assert.equal(clean.reason, '全部按预期通过；另有9 条底座自带的隔离（框架已登记的缺陷，见附录第 5 节）、10 条本轮未纳入的用例（专用档 / 运行时分支），不计入分级')
+  assert.equal(classifyRisk({ baseIsolated: 9 }).reason, '全部按预期通过；另有9 条底座自带的隔离（框架已登记的缺陷，见附录第 5 节），不计入分级')
+  assert.equal(classifyRisk({ scopedSkips: 4 }).reason, '全部按预期通过；另有4 条本轮未纳入的用例（专用档 / 运行时分支），不计入分级')
+  assert.equal(classifyRisk({}).reason, '全部按预期通过')
+  // 本项目自己隔离了一条：仍是 P2，条数只数本项目的
+  assert.deepEqual(classifyRisk({ explainedSkips: 1, baseIsolated: 9, scopedSkips: 10 }), { level: 'P2', label: '中', reason: '有 1 条用例处于隔离，对应的产品缺陷待修' })
+  // 没写原因的跳过、未执行、失败照旧压过一切
+  assert.equal(classifyRisk({ unexplainedSkips: 1, baseIsolated: 9 }).level, 'P1')
+  assert.equal(classifyRisk({ didNotRun: 2, baseIsolated: 9 }).level, 'P1')
+  assert.equal(classifyRisk({ failures: 1, baseIsolated: 9 }).level, 'P0')
 })
 
 test('classifyRisk：没跑到测试的轮次不分级，全是 0 不等于通过', () => {
@@ -337,7 +385,10 @@ test('renderResultsMarkdown：五节齐全，表格里的竖线与换行被转�
     '| FLOW-X-002 | FLOW-X-002: 失败的用例 | admin | 02/a.spec.ts:19 | pages/system/RoleManagementPage.ts:372 | Error: expect 失败 |'
     + ' screenshot: test-results/a/test-failed-1.png；error-context: test-results/a/error-context.md |',
   ))
-  assert.ok(markdown.includes('| 产品缺陷 D14 |'))
+  // 框架用例里的 fixme 是底座自带的隔离：行里带标签，表后交代它不算本轮查出的
+  assert.ok(markdown.includes('| 【底座自带的隔离】产品缺陷 D14 |'))
+  assert.ok(markdown.includes('底座自带的隔离 1 条：框架已登记的已知缺陷'))
+  assert.ok(!markdown.includes('本轮未纳入 '))
   assert.ok(markdown.includes('没有写原因的跳过'))
   assert.ok(markdown.includes('未执行（没有运行记录）'))
   // 汇总说 10 条未执行，报告里只有 FLOW-C-001 一条没有运行记录、对得上
@@ -639,6 +690,144 @@ test('nextStepOf：三种结论各指各的路', () => {
   assert.ok(nextStepOf({ verdict: 'error', reportAvailable: true }).includes('收尾阶段'))
   assert.ok(nextStepOf({ verdict: 'red' }).includes('fix-loop.md'))
   assert.ok(nextStepOf({ verdict: 'amber' }).includes('fix-loop.md'))
+})
+
+/** 一条跑过但跳过的用例（status skipped、有一条运行记录），annotations 原样带；file 是落点 */
+const skippedCase = (title, file, line, annotations) => ({
+  title,
+  file,
+  ok: true,
+  line,
+  column: 3,
+  tests: [{ projectName: 'admin', status: 'skipped', annotations, results: [{ status: 'skipped', duration: 1, attachments: [] }] }],
+})
+const BASE_FIXME = '产品缺陷 D15（2026-12-20 实测）：auth/login、auth/refresh 的授权用的是默认策略'
+const SERVICE_SKIP = '未带 --with-service：本轮环境没有连入 Service 微服务'
+const WECHAT_ONLY_SKIP = '仅微信运行时：uni.login 在 H5 构建期被改写成「不支持」'
+
+test('nextStepOf / onlyAsideSkips：有跳过只因为底座自带的隔离或本轮未纳入的用例时按全绿走，不进修复闭环', () => {
+  const base = { ran: true, kind: 'fixme', reason: BASE_FIXME, location: '09-permission-matrix/endpoint-matrix-auth.spec.ts:77' }
+  const scoped = { ran: true, kind: 'skip', reason: SERVICE_SKIP, location: '13-api-management/service-report.spec.ts:20' }
+  const isolated = { ran: true, kind: 'fixme', reason: '产品缺陷 PD1', location: 'business/order.spec.ts:12' }
+  const unexplained = { ran: true, kind: '', reason: '', location: '02/a.spec.ts:49' }
+  const notRun = { ran: false, kind: '', reason: '', location: '01/config.spec.ts:3' }
+  const summary = { passed: 647, failed: 0, skipped: 19, flaky: 0, didNotRun: 0 }
+  const clean = { verdict: 'amber', summary, skipped: [base, scoped] }
+  assert.equal(onlyAsideSkips(clean), true)
+  const text = nextStepOf(clean)
+  assert.ok(text.includes('跳过的 2 条全是1 条底座自带的隔离、1 条本轮未纳入的用例——按本轮范围算全绿，不进修复闭环'), text)
+  assert.ok(text.includes('执行 cleanup 收尾') && !text.includes('fix-loop.md'))
+  assert.ok(nextStepOf({ verdict: 'amber', summary, skipped: [base, base] }).includes('跳过的 2 条全是2 条底座自带的隔离'))
+  assert.ok(nextStepOf({ verdict: 'amber', summary, skipped: [scoped] }).includes('1 条本轮未纳入的用例'))
+
+  // 本项目隔离、没写原因、未执行、偶发，任一个在就不能按全绿走；跳过清单缺失（没有可用的 JSON 报告）也不
+  for (const status of [
+    { ...clean, skipped: [base, isolated] },
+    { ...clean, skipped: [base, unexplained] },
+    { ...clean, skipped: [base, notRun] },
+    { ...clean, summary: { ...summary, flaky: 1 } },
+    { verdict: 'amber', summary, skipped: [] },
+    { verdict: 'amber', summary },
+    { verdict: 'amber' },
+    { ...clean, verdict: 'red' },
+    { ...clean, verdict: 'green' },
+  ]) {
+    assert.equal(onlyAsideSkips(status), false, JSON.stringify(status))
+    if (status.verdict === 'amber') assert.ok(nextStepOf(status).includes('fix-loop.md'))
+  }
+  // H5 下仅微信的用例带原因跳过也是「本轮未纳入」：按全绿走，缺口照记
+  const h5 = { verdict: 'amber', summary: { ...summary, skipped: 1 }, skipped: [{ ran: true, kind: 'skip', reason: WECHAT_ONLY_SKIP, location: 'minigram/wechat-login.spec.ts:30' }], meta: { mpRuntime: 'h5' } }
+  const h5Text = nextStepOf(h5)
+  assert.ok(h5Text.includes('按本轮范围算全绿') && h5Text.includes('未在产品的最终形态上验证小程序界面'))
+})
+
+test('writeReport：0.0.80 底座上干净的全量（9 条底座自带的隔离 + 10 条微服务用例未纳入）定 P3，附录第 5 节分三类标注', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-orchestrator-test-'))
+  const paths = {
+    e2eDir: dir,
+    results: path.join(dir, 'test-results', 'results.json'),
+    htmlReport: path.join(dir, 'playwright-report', 'index.html'),
+    meta: path.join(dir, '.e2e-runtime', 'meta', 'meta.json'),
+    runsDir: path.join(dir, '.e2e-runtime', 'orchestrator'),
+  }
+  fs.mkdirSync(path.dirname(paths.results), { recursive: true })
+  fs.mkdirSync(path.dirname(paths.meta), { recursive: true })
+  const cases = [
+    // 底座自带的 9 条（D15 ~ D21 的回归用例，节选三条）
+    skippedCase('PERMMAT-711: [D15] 签名换令牌的接口应只认应用签名', '09-permission-matrix/endpoint-matrix-auth.spec.ts', 77, [{ type: 'fixme', description: BASE_FIXME }]),
+    skippedCase('FLOW-MENU-013: 持 sys:* 的操作者把自有按钮的标识改成自己前缀下的新码', '04-menu-management/menu-permission-guard-flows.spec.ts', 115, [{ type: 'fixme', description: '产品缺陷 D18（2026-12-20 实测）' }]),
+    skippedCase('MP-TERM-002b: app_id 指向不存在应用的令牌调埋点上报', 'minigram/mp-terminal-isolation.spec.ts', 204, [{ type: 'fixme', description: '产品缺陷 D20（2026-12-20 实测）' }]),
+    // 本轮未纳入：没带 --with-service
+    skippedCase('FLOW-SVC-001: 微服务三项上报', '13-api-management/service-report.spec.ts', 20, [{ type: 'skip', description: SERVICE_SKIP }]),
+    // 本项目自己隔离的一条
+    skippedCase('BIZ-ORDER-003: 无权限账号看不到入口、接口 403', 'business/order.spec.ts', 12, [{ type: 'fixme', description: '产品缺陷 PD1（2026-12-21）' }]),
+    // 没写原因的跳过
+    skippedCase('BIZ-ORDER-005: 跑了但没写原因的跳过', 'business/order.spec.ts', 40, []),
+  ]
+  // 每个 spec 放在自己的文件套里（suite.file 就是落点，classifySkip 靠它分本项目 / 框架用例）
+  const suiteOf = spec => ({ title: spec.file, file: spec.file, column: 0, line: 0, specs: [spec] })
+  const report = {
+    stats: { startTime: '2026-12-21T12:00:00.000Z', duration: 1_500_000, expected: 647, skipped: 6, unexpected: 0, flaky: 0 },
+    suites: cases.map(suiteOf),
+  }
+  const logFile = path.join(dir, 'output.log')
+  const t0 = Date.now() - HOUR
+  const setMtime = (file, offsetMs) => {
+    const at = new Date(t0 + offsetMs)
+    fs.utimesSync(file, at, at)
+  }
+  try {
+    const run = { runId: 'r2', pid: deadPid(), startedAt: new Date(t0).toISOString(), finishedAt: null, args: [], logFile }
+    fs.mkdirSync(path.join(paths.runsDir, run.runId), { recursive: true })
+
+    // ① 有本项目的隔离：P2，条数只数它（底座 3 条、未纳入 1 条不计）
+    fs.writeFileSync(paths.results, JSON.stringify(report))
+    fs.writeFileSync(paths.meta, JSON.stringify({ mode: 'project', templates: { admin: '0.0.80' }, excluded: ['90-env-specific'] }))
+    fs.writeFileSync(logFile, ['  6 skipped', '  494 passed', '[test:isolated] Playwright 退出码：0'].join('\r\n'))
+    setMtime(logFile, 26 * 60_000)
+    setMtime(paths.results, 25 * 60_000)
+    setMtime(paths.meta, 25 * 60_000)
+    const withOwn = await collectStatus(paths, run)
+    const own = await writeReport(paths, run, withOwn)
+    assert.equal(own.risk.level, 'P1', '没写原因的跳过压过一切')
+    let markdown = fs.readFileSync(own.reportFile, 'utf8')
+    assert.ok(markdown.includes('| 【底座自带的隔离】产品缺陷 D15（2026-12-20 实测）：auth/login、auth/refresh 的授权用的是默认策略 |'))
+    assert.ok(markdown.includes('| 【本轮未纳入】未带 --with-service：本轮环境没有连入 Service 微服务 |'))
+    assert.ok(markdown.includes('| 产品缺陷 PD1（2026-12-21） |'), '本项目隔离不带标签')
+    assert.ok(markdown.includes('底座自带的隔离 3 条：框架已登记的已知缺陷'))
+    assert.ok(markdown.includes('本轮未纳入 1 条：没带 `--with-service` 时只在微服务里才成立的用例'))
+
+    // ①b 去掉没写原因的那条：P2，条数只数本项目隔离的 1 条（底座 3 条、未纳入 1 条不计）；nextStep 仍指修复闭环的口径
+    report.suites = cases.slice(0, 5).map(suiteOf)
+    fs.writeFileSync(paths.results, JSON.stringify(report))
+    fs.writeFileSync(logFile, ['  5 skipped', '  495 passed', '[test:isolated] Playwright 退出码：0'].join('\r\n'))
+    setMtime(logFile, 27 * 60_000)
+    setMtime(paths.results, 26 * 60_000)
+    setMtime(paths.meta, 26 * 60_000)
+    const isolatedStatus = await collectStatus(paths, run)
+    const isolated = await writeReport(paths, run, isolatedStatus)
+    assert.equal(isolated.risk.level, 'P2')
+    assert.equal(isolated.risk.reason, '有 1 条用例处于隔离，对应的产品缺陷待修')
+    assert.ok(nextStepOf(isolatedStatus).includes('fix-loop.md'))
+
+    // ② 没有本项目的隔离、没有没写原因的跳过：P3（底座自带的与未纳入的只在理由里交代）
+    report.suites = cases.slice(0, 4).map(suiteOf)
+    fs.writeFileSync(paths.results, JSON.stringify(report))
+    fs.writeFileSync(logFile, ['  4 skipped', '[test:isolated] Playwright 退出码：0'].join('\r\n'))
+    setMtime(logFile, 26 * 60_000)
+    setMtime(paths.results, 25 * 60_000)
+    const cleanStatus = await collectStatus(paths, run)
+    assert.equal(cleanStatus.verdict, 'amber')
+    const clean = await writeReport(paths, run, cleanStatus)
+    assert.equal(clean.risk.level, 'P3')
+    assert.equal(clean.risk.reason, '全部按预期通过；另有3 条底座自带的隔离（框架已登记的缺陷，见附录第 5 节）、1 条本轮未纳入的用例（专用档 / 运行时分支），不计入分级')
+    markdown = fs.readFileSync(clean.reportFile, 'utf8')
+    assert.ok(markdown.includes('| 自动风险分级 | P3 低 — 全部按预期通过；另有3 条底座自带的隔离（框架已登记的缺陷，见附录第 5 节）、1 条本轮未纳入的用例（专用档 / 运行时分支），不计入分级 |'))
+    assert.ok(!markdown.includes('| 产品缺陷 PD1'))
+    assert.ok(nextStepOf(cleanStatus).includes('按本轮范围算全绿，不进修复闭环'))
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('nextStepOf：运行时是 h5 时四种结论都提醒写明运行时并记缺口；wechat 与老底座不加', () => {

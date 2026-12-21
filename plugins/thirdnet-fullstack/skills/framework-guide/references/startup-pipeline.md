@@ -6,30 +6,39 @@
 
 ```csharp
 using {ProjectName}.Admin.APIService.Hosting;
+using {ProjectName}.Admin.APIService.Services.AppAuth;
 using {ProjectName}.Common.Hosting;
-using ThirdNet.Vibe.WebAPI;
 
-var host = AdminHostBuilder.BuildAdminWebHost<Startup>(args);
+public static async Task Main(string[] args)
+{
+    var host = AdminHostBuilder.BuildAdminWebHost<Startup>(args);
 
-// 时间显示口径校验：页面时间 = 服务进程时区（框架 DateTimeConverter 按 ToLocalTime() 输出）。
-// 进程时区与 DisplayTimeZone 不一致时默认拒绝启动（fail-fast）；DisplayTimeZoneStrict=false 降级为告警。
-// 放在任何数据库初始化之前。
-DisplayTimeZoneValidator.Validate(
-    host.Services.GetRequiredService<IConfiguration>(),
-    host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Program"));
+    // 时间显示口径校验：页面时间 = 服务进程时区（框架 DateTimeConverter 按 ToLocalTime() 输出）。
+    // 进程时区与 DisplayTimeZone 不一致时默认拒绝启动（fail-fast）；DisplayTimeZoneStrict=false 降级为告警。
+    // 放在任何数据库初始化之前。
+    DisplayTimeZoneValidator.Validate(
+        host.Services.GetRequiredService<IConfiguration>(),
+        host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Program"));
 
-await host.InitializeDatabasesAsync();              // 框架库迁移 → 业务库迁移 → 菜单对账 → 默认配置对账 → 首次种子 → 枚举字典同步
-await host.InitializeFunctionTableAsync();        // 功能表初始化
-await host.InitializePermissionCatalogTableAsync(); // 权限目录自动同步
+    // 微信网关基址（AppAuth:WeChatApiBase）：Production 环境只允许默认值，配了非默认值启动即失败（先于库初始化）
+    WeChatClient.ValidateApiBase(
+        host.Services.GetRequiredService<IConfiguration>()["AppAuth:WeChatApiBase"],
+        host.Services.GetRequiredService<IHostEnvironment>().EnvironmentName);
 
-await host.RunAsync();
+    await host.InitializeDatabasesAsync();              // 框架库迁移 → 部门同名预检 → 业务库迁移 → 菜单对账 → 默认配置对账 → 首次种子 → 枚举字典同步 → AppID 回填
+    await host.InitializeFunctionTableAsync();        // 功能表同步（按服务域）
+    await host.InitializePermissionCatalogTableAsync(); // 权限目录同步（按服务域）
+    await host.InitializeScopeCatalogTableAsync();      // scope 目录同步（Admin 模板 0.0.80 起多这一行）
+
+    await host.RunAsync();
+}
 ```
 
 > 说明：
 > - `AdminHostBuilder.BuildAdminWebHost<Startup>(args)` 虽然名字带"Admin"，但它是**通用宿主构建方法**（`{ProjectName}.Common.Hosting` 命名空间），返回标准 `IHost`，Service 微服务也用它。
-> - `host.InitializeDatabasesAsync()` 是 `MigrateHelper`（`Admin/{ProjectName}.Admin.APIService/MigrateHelper.cs`）提供的扩展：先迁移框架库 `ThirdNetDbContext`（+ seed），再迁移 `AdminDbContext`，随后依次执行——`MenuSync.SyncAsync`（**菜单对账**：把代码里的菜单定义幂等写入 `admin.t_sys_menu`，有变更则清 `MenuCache` 菜单树缓存）→ `ConfigSync.SyncAsync`（默认配置对账：缺则补、不覆盖、不删）→ `SeedData.EnsureAdminSeedData`（首次种子）→ `SystemEnumDictSync.SyncAsync`（**枚举字典自动同步**）。菜单是代码定义：新增模块在 `Data/MenuSync.cs` 的 `BuildDefinitions()` 里加，不手插库（见 [admin-template.md](admin-template.md)「菜单对账（Data/）」）。
-> - `DisplayTimeZoneValidator.Validate(...)`（`{ProjectName}.Admin.APIService.Hosting`）是模板自带的启动校验，新写宿主时别漏。
-> - `InitializeFunctionTableAsync()` 扫描端点生成功能表；`InitializePermissionCatalogTableAsync()` 扫描 `[PermissionAuthorize]` 同步权限目录（只读的「权限查看」页，与菜单对账无关）。
+> - `host.InitializeDatabasesAsync()` 是 `MigrateHelper`（`Admin/{ProjectName}.Admin.APIService/MigrateHelper.cs`）提供的扩展：先迁移框架库 `ThirdNetDbContext`（+ seed），再由 `DeptNameUniquenessGuard.ValidateAsync` 做部门同级同名预检（存量数据有冲突就列出冲突行、抛异常拒绝启动），然后迁移 `AdminDbContext`，随后依次执行——`MenuSync.SyncAsync`（**菜单对账**：把代码里的菜单定义幂等写入 `admin.t_sys_menu`，有变更则清 `MenuCache` 菜单树缓存）→ `ConfigSync.SyncAsync`（默认配置对账：缺则补、不覆盖、不删）→ `SeedData.EnsureAdminSeedData`（首次种子）→ `SystemEnumDictSync.SyncAsync`（**枚举字典自动同步**）→ `AppWeChatAppIdBackfill.RunAsync`（微信 AppID 明文列回填：解密失败或撞唯一索引只记日志，不阻断启动）。菜单是代码定义：新增模块在 `Data/MenuSync.cs` 的 `BuildDefinitions()` 里加，不手插库（见 [admin-template.md](admin-template.md)「菜单对账（Data/）」）。
+> - `DisplayTimeZoneValidator.Validate(...)`（`{ProjectName}.Admin.APIService.Hosting`）与 `WeChatClient.ValidateApiBase(...)`（`{ProjectName}.Admin.APIService.Services.AppAuth`）是模板自带的启动校验，新写宿主时别漏。
+> - 三项启动同步都按服务域（进程名小写）分区，只增删本域的行：`InitializeFunctionTableAsync()` 扫描端点生成功能表；`InitializePermissionCatalogTableAsync()` 扫描 `[PermissionAuthorize]` 同步权限目录（只读的「权限查看」页，与菜单对账无关）；`InitializeScopeCatalogTableAsync()` 扫描 `[ProviderAuthorize]` 声明的 scope 同步 scope 目录（WebAPI 0.0.40 起，见 [backend-framework.md](backend-framework.md)「scope 目录」）。用 `thirdnet-migrate` 升级时，没改过的 `Program.cs` 会自动带上 `InitializeScopeCatalogTableAsync` 这一行，改过的要手工合并。
 
 ## Startup.cs DI 管道（10 步注册顺序）
 

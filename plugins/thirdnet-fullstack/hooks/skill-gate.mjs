@@ -2,7 +2,8 @@
 // thirdnet-fullstack Write|Edit 合规门与软规范告警 + Read 技能入口拦截（command 型钩子，零模型 token）
 // 用法：
 //   skill-gate.mjs --pre   PreToolUse(Write|Edit)：必需技能未加载则 block
-//   skill-gate.mjs --post  PostToolUse(Write|Edit)：机械规范告警（systemMessage，不阻断）
+//   skill-gate.mjs --post  PostToolUse(Write|Edit)：机械规范告警（systemMessage，不阻断）。
+//                       片段内可判定的违规对 Write / Edit 都查；「缺某个属性」与整文件完整性检查只对 Write 生效（见 --post 分支注释）
 //   skill-gate.mjs --read  PreToolUse(Read)：工作区外的本插件自有技能 / 外部技能的 skills/<名>/SKILL.md 禁止 Read，block
 // stdin：hook 输入 JSON {tool_name, tool_input:{file_path,...}, cwd, transcript_path}
 // 约定：任何异常静默放行（fail-open），与 prompt 版误判放行等价；裸名与 thirdnet-fullstack: 前缀名视为同一技能。外部技能（`EXTERNAL_SKILLS`）的指引口径是「裸名或其所属插件的 `插件名:技能名` 前缀名」；实现上为兼容不同市场名，任意 `插件名:` 前缀都算已加载（别名兼容），唯独不认已失效的 `thirdnet-fullstack:` 旧名。
@@ -467,8 +468,17 @@ function main() {
 
   if (mode === '--post') {
     const msgs = [];
-    const content = String((j.tool_input && (j.tool_input.content || j.tool_input.new_string)) || '');
+    const ti = j.tool_input || {};
+    const content = String(ti.content || ti.new_string || '');
     const base = path.resolve(j.cwd || process.cwd(), p);
+    // 整文件 vs 片段：Write 的 content 是整个文件；Edit 的 new_string 只是被替换的那一段，属性可能标在片段外
+    // （类级 [PermissionAuthorize]、别的方法上的 [ProducesResponseType]、DbContext 里的 ApplyConfiguration…）。
+    // 所以「缺某个属性」与「整文件才谈得上」的完整性检查只对 Write 做；片段内可直接判定的真实违规
+    // （禁用动词、匿名对象返回、不合规路由、定长 varchar、数据注解）对 Write 与 Edit 都做——Edit 写进了违规内容同样要提醒。
+    const whole = j.tool_name === 'Write';
+    // 落盘后的整文件（PostToolUse 在写入之后运行）：只用于「例外标注可能在片段外」的豁免判断；读不到就只看片段
+    let fileText = null;
+    try { fileText = fs.readFileSync(base, 'utf8'); } catch { fileText = null; }
 
     if (isCs) {
       const functional = ['controllers/', 'models/', 'configurations/', 'services/', 'dtos/', 'migrations/', 'dbcontext', 'program.cs'].some(k => p.toLowerCase().includes(k))
@@ -477,25 +487,35 @@ function main() {
         msgs.push('本次编辑可能涉及后端功能性变更。完成前请确保更新对应的 spec.md（项目级）和 changelog.md。模板参考：flow-plan 技能中的 backend-spec-template 与 changelog-template（references/ 下）。');
       }
       if (/controller\.cs$/i.test(p)) {
+        // 片段内可判定：Write 与 Edit 都查
         if (/Http(Put|Delete|Patch)\s*[\(\]]/.test(content)) msgs.push('API 规范：仅允许 [HttpGet] / [HttpPost]（网关限制），发现 HttpPut/HttpDelete/HttpPatch。');
         if (/return\s+\w+\s*\(\s*new\s*\{/.test(content)) msgs.push('API 规范：禁止匿名对象返回（如 return Ok(new {...})），必须使用类型化 Response DTO。');
-        if (/\[\s*Http(Get|Post)/.test(content) && !/\[\s*ProducesResponseType/.test(content)) msgs.push('API 规范：每个 HTTP 端点方法都应添加 [ProducesResponseType]。');
-        if (/\[\s*Http(Get|Post)/.test(content) && needsPermissionWarn(content)) msgs.push('API 规范：端点应有 [PermissionAuthorize] 权限标注或显式 [AllowAnonymous]。');
         if (/\[\s*Route\s*\(\s*"api\/(manager|app|cockpit|third)\//.test(content) === false && /\[\s*Route\s*\(/.test(content)) msgs.push('API 规范：路由应遵循 api/{端标识}/{模块名} 格式（端标识 ∈ manager/app/cockpit/third）。');
+        // 属性存在性：只对整文件（Write）查——Edit 片段不含类级标注与其它端点的标注，按片段判「缺失」是误报
+        if (whole) {
+          if (/\[\s*Http(Get|Post)/.test(content) && !/\[\s*ProducesResponseType/.test(content)) msgs.push('API 规范：每个 HTTP 端点方法都应添加 [ProducesResponseType]。');
+          if (/\[\s*Http(Get|Post)/.test(content) && needsPermissionWarn(content)) msgs.push('API 规范：端点应有 [PermissionAuthorize] 权限标注或显式 [AllowAnonymous]。');
+        }
       }
-      if (/DbContext\.cs$/i.test(p)) {
-        if (/OnModelCreating/.test(content) && /modelBuilder\.Entity</.test(content) && !/ApplyConfiguration</.test(content)) msgs.push('EF 规范：DbContext 的 OnModelCreating 应通过 ApplyConfiguration<> 注册实体配置，而非直接内联映射。');
+      // DbContext 的两项都是「整文件里有没有另一处配置」的判断：只对整文件（Write）查
+      if (/DbContext\.cs$/i.test(p) && whole) {
+        if (/OnModelCreating/.test(content) && /modelBuilder\.Entity</.test(content) && !/ApplyConfiguration/.test(content)) msgs.push('EF 规范：DbContext 的 OnModelCreating 应通过 ApplyConfiguration<> 注册实体配置，而非直接内联映射。');
         if (/modelBuilder\.Entity</.test(content) && !/xmin|timestamptz/i.test(content)) msgs.push('EF 规范：Fluent API 链式调用应拆分到独立 Configuration 文件（xmin 并发令牌全局注册等框架级循环，以及仅遗留库才用的可选 timestamptz 全局循环除外）。');
       }
       const modelFile = /(^|\/)models\//.test(p.toLowerCase()) || /model\.cs$/i.test(p);
-      if (modelFile && /\[\s*(Table|Column|Key|MaxLength|Required|StringLength)\s*\(/.test(content) && !/\[\s*DbBulk/.test(content)) {
-        msgs.push('EF 规范：应全部使用 Fluent API（Configurations/），禁止数据注解（[DbBulk] 批量操作标注除外）。');
+      if (modelFile) {
+        // [DbBulk] 例外可能标在片段外：落盘后的整文件里有就不报；文件读不到时只看片段
+        const dbBulk = /\[\s*DbBulk/.test(content) || (fileText !== null && /\[\s*DbBulk/.test(fileText));
+        if (/\[\s*(Table|Column|Key|MaxLength|Required|StringLength)\s*\(/.test(content) && !dbBulk) {
+          msgs.push('EF 规范：应全部使用 Fluent API（Configurations/），禁止数据注解（[DbBulk] 批量操作标注除外）。');
+        }
+        if (/varchar\s*\(/i.test(content)) {
+          msgs.push('EF 规范：字符串属性使用 string 类型（列名/长度约定交给 Fluent API），不要指定定长 varchar(n)。');
+        }
       }
-      if (modelFile && /varchar\s*\(/i.test(content)) {
-        msgs.push('EF 规范：字符串属性使用 string 类型（列名/长度约定交给 Fluent API），不要指定定长 varchar(n)。');
-      }
-      const generated = /Designer\.cs$|ModelSnapshot\.cs$/.test(p);
-      if (!generated) {
+      // 单文件单类型是整文件才成立的判断：只对整文件（Write）查
+      const generated = /Designer\.cs$|ModelSnapshot\.cs$/i.test(p);
+      if (!generated && whole) {
         const types = content.match(/^\s*(public|internal)\s+(sealed\s+|abstract\s+|static\s+|partial\s+)*(class|enum|interface|record)\s+/gm) || [];
         if (types.length > 1) msgs.push('后端规范：单个 .cs 文件只应定义一个顶级类型，请拆分到独立文件。');
       }

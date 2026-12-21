@@ -101,7 +101,7 @@
 
 | 类 | 文件 | 用途 |
 |----|------|------|
-| `ThirdNetWebApiExtensions` | `Library/ThirdNet.Vibe.WebAPI/ThirdNetWebApiExtensions.cs` | **`ToPageListAsync<T>(this IQueryable<T> query, int page_index, int page_size, int? count=null)` → `Task<PageListInfo<List<T>>>`**（分页，框架提供，无需手写）。另有 `GetAllFunctions`/`GetAllPermissionCatalogs`（反射扫描端点与权限目录）。 |
+| `ThirdNetWebApiExtensions` | `Library/ThirdNet.Vibe.WebAPI/ThirdNetWebApiExtensions.cs` | **`ToPageListAsync<T>(this IQueryable<T> query, int page_index, int page_size, int? count=null)` → `Task<PageListInfo<List<T>>>`**（分页，框架提供，无需手写）。另有三个反射扫描方法：`GetAllFunctions`（端点清单）、`GetAllPermissionCatalogs`（`[PermissionAuthorize]` 权限目录）、`GetAllProviderScopes`（`[ProviderAuthorize]` 声明的 scope，WebAPI 0.0.40 起）。 |
 | `PageListInfo<T>` | `.../PageListInfo.cs` | 分页结果 POCO：`List`/`Total`/`Index`/`Pages`。 |
 | `WebApiException` | `.../WebApiException.cs` | 业务异常：`HttpStatusCode` + `Error`。 |
 | `ErrorInfo` | `.../ErrorInfo.cs` | `error`/`error_description`/`code`。 |
@@ -110,7 +110,28 @@
 
 #### 框架数据库与实体（model/）
 
-`ThirdNetDbContext`（`.../model/ThirdNetDbContext.cs`）—— 框架库 DbContext（public schema），管理：`IpBlackList`/`IpWhiteList`/`RolesInfoList`/`ApplicationInfoList`/`RolesAuthorityList`/`ApplicationAuthorityList`/`VisitLogList`/`VisitLogHistoryList`/`ActionList`/`PermissionCatalog`/`BackgroundInfo` 等。配套实体模型与 EF 配置在 `model/`、`model/configuration/`、`model/cache/`。
+`ThirdNetDbContext`（`.../model/ThirdNetDbContext.cs`）—— 框架库 DbContext（public schema），WebAPI 0.0.40 起共 12 个 `DbSet`（0.0.39 及更早是 11 个，没有 `ScopeCatalog`）：
+
+| `DbSet` 属性 | 实体 | 内容 |
+|----|------|------|
+| `IpBlackList` / `IpWhiteList` | `IpBlackList` / `IpWhiteList` | IP 黑名单（含封停时长）/ 白名单 |
+| `RolesInfoList` | `RolesInfo` | 角色信息 |
+| `ApplicationInfoList` | `ApplicationInfo` | 框架应用配置：应用标识、HMAC 签名密钥、scope 白名单（`scopes` 列）等；管理端 `public-login` 的 `client_id` 对应这里的 `application` |
+| `RolesAuthorityList` | `RolesAuthority` | 角色拥有的权限（角色 → 域 / 控制器） |
+| `ApplicationAuthorityList` | `ApplicationAuthority` | 应用 ↔ 角色关联 |
+| `VisitLogList` / `VisitLogHistoryList` | `VisitLog` / `VisitLogHistory` | 访问日志与清理时归档的历史 |
+| `ActionList` | `ActionList` | 系统提供的 Web API 方法清单（服务域 / 控制器 / 方法），启动时同步 |
+| `PermissionCatalog` | `PermissionCatalog` | 权限目录：启动时反射 `[PermissionAuthorize]` 收集（只读的「权限查看」页） |
+| `BackgroundInfo` | `BackgroundLog` | 后台任务日志（类在 `ThirdNet.Vibe.Common`） |
+| `ScopeCatalog` | `ScopeCatalog` | scope 目录表 `t_scope_catalog(domain, scope)`：启动时反射 `[ProviderAuthorize]` 收集、各服务按自己的服务域增删；API Key 的 Scope 候选项从这里来 |
+
+配套实体模型与 EF 配置在 `model/`、`model/configuration/`、`model/cache/`。
+
+#### scope 目录（WebAPI 0.0.40 起）
+
+- 每个服务启动时把本服务 `[ProviderAuthorize]` 声明的 scope 写进 `t_scope_catalog`，联合主键是（服务域, scope），服务域取进程名小写；只增删本域的行，收集结果为空时删掉本域的旧行。各服务的进程名必须唯一，否则域会对不上。
+- Admin 模板 0.0.80 起带只读接口 `GET /api/manager/api-key/scopes`（`api:key:list` / `api:key:add` / `api:key:edit` 任一权限即可），返回 `{ scopes: [{ scope, domains }] }`，按 scope 升序，不缓存——管理后台前端 API Key 管理与应用管理两个弹窗的 Scope 候选下拉取的就是它。
+- 建表迁移在 Admin 的框架库迁移里：升级顺序是先 Admin 后微服务；微服务先重启时表还不存在，那一次同步记一条错误日志并跳过，Admin 升级后把微服务再重启一次。
 
 #### 认证（Authentication/）
 
@@ -119,24 +140,28 @@
 | `IAccountValidator` | Bearer/Validation/IAccountValidator.cs | `Task<List<Claim>> Validate(account, password)`，校验账密并产出 JWT claims（无 scope）；`Task<List<Claim>> BuildClaimsAsync(long userId)`，不校验密码、按 userId 重建 claims（无密码重签 token 用；默认实现抛 `NotSupportedException`，Admin 的 `AdminAccountValidator` 已覆写）。 |
 | `ICheckClient` / `DefaultCheckClient` | Basic/ | 应用（HMAC）认证：`Check(name, password, request)`；默认实现查应用缓存、校验 IP 白名单或 HMAC 签名。 |
 | `IRolesProvider` / `DefaultRolesProvider` | Basic/ | `GetRolesAsync(name)`，默认读 `ApplicationAuthorityCache`。 |
-| `IApiKeyValidator` / `ApiKeyValidationResult` | ApiKey/ | `ValidateAsync(apiKeyPlain)`；默认 no-op，Admin 项目用 `CachedApiKeyValidator` 覆盖。 |
-| `BasicAuthenticationHandler` / `ApiKeyAuthenticationHandler` | Basic/、ApiKey/ | "Basic"/"ApiKey" scheme 处理器，写 `client_id`/`scope` claims。 |
+| `IApiKeyValidator` / `ApiKeyValidationResult` | ApiKey/ | `ValidateAsync(apiKeyPlain)`；框架默认注册 `DefaultApiKeyValidator`（no-op，Key 认证一律失败），Admin 项目用 `CachedApiKeyValidator` 覆盖，Service 模板不覆盖。 |
+| `BasicAuthenticationHandler` / `ApiKeyAuthenticationHandler` | Basic/、ApiKey/ | "Basic"/"ApiKey" scheme 处理器，写 `client_id`/`scope` claims。API Key 从 WebAPI 0.0.40 起走 `Authorization: Bearer sk-…`（JWT 的 `OnMessageReceived` 遇到 `sk-` 前缀就跳过，由 `ApiKeyAuthenticationHandler.TryExtractBearerApiKey` 取 Key），`X-API-Key` 请求头已停收——令牌、Key、应用签名都走 `Authorization` 头，一个请求只能带一种凭据。 |
+| `ScopeResolver` | Authentication/ScopeResolver.cs | scope 的解析、校验与取交集，管理端与小程序的登录、重签共用：`ParseRequested` / `ParseWhitelist`（按逗号拆、去首尾空白、丢空项）、`ResolveStrict`（登录用：请求的每一项都须在应用白名单内，否则 400 `invalid_scope`）、`ResolveLenient`（重签用：按白名单取交集、静默丢弃）。请求为空默认 `offline_access`（`DefaultScope`）；白名单含 `*` 时全部允许；比较区分大小写。 |
 
 **JWT 签名与 Token（Authentication/Bearer/）：**
 `ISigner` / `RSASigner` / `SM2Signer`（Signing/）、`IJtiCheck`/`InMemoryJtiCheck`（JTI 去重）、`JwtTokenManager`/`JwtTokenGenerator`/`JwtHelper`、`JwtOptions`、`JwtSignType`（枚举 `SM2`/`RSA`，定义顺序即如此）、`ThirdNetTokenHandler`（TokenManagement/）。
 
 - 详见 `be-auth` 技能。
 
-#### 授权（Authorization/）—— 三层
+#### 授权（Authorization/）—— 策略、权限、范围
 
-| 层 | 类/特性 | 文件（Authorization/） | 用途 |
+| 层 | 类/特性 | 文件（Authorization/，另注者除外） | 用途 |
 |----|---------|------|------|
+| 默认策略 | 不带参数的 `[Authorize]` | `ThirdNetServiceCollectionExtensions.cs` | 只收管理端应用签名（Basic）与登录令牌（Bearer）两个方案，保留应用角色检查；API Key 不在其中（WebAPI 0.0.40 起；0.0.39 及更早默认策略也收 API Key）。 |
+| 终端策略 | `ThirdNetPolicies.ManagerUser` / `ThirdNetPolicies.ApiKey`（RoleBased/`ThirdNetPolicies.cs`）、`ManagerUserAuthorizationHandler` / `ManagerUserRequirement`、`ApiKeyAuthorizationHandler` / `ApiKeyRequirement` | RoleBased/ | `ManagerUser`：只接受 Bearer 方案认证成功的身份，且 `user_type` 缺省（旧令牌）或为 admin，保留应用角色检查——小程序令牌、API Key、应用签名都被拒。`ApiKey`：只接受 ApiKey 方案的身份，不查角色、不查 scope。两个处理器都按「该方案的认证结果」判定，不看合并后的 `context.User`（与 `[ProviderAuthorize]` 组合时策略含两个方案，声明会合并）。策略名用常量 `ThirdNetPolicies.ManagerUser` / `ThirdNetPolicies.ApiKey`，不写字面量。 |
 | 权限（细粒度+通配符） | `[PermissionAuthorize("sys:user:add")]`（`PermissionAuthorizeAttribute`）、`PermissionAuthorizationHandler`、`PermissionAuthorizationRequirement`、`IPermissionProvider`、`PermissionMatcher` | Permission/ | 读 `admin_roles` claim → `IPermissionProvider.GetPermissionsAsync` → `PermissionMatcher.Matches`（支持 `*`、`sys:*`、`sys:user:*`）。多特性为 OR。 |
-| 范围（scope） | `[ProviderAuthorize("scope1,scope2")]`、`ProviderAuthorizationHandler`、`ProviderRequirement` | Provider/ | 基于 JWT **scope claim** 的范围授权，按逗号拆分匹配。API Key 场景常用。 |
+| 范围（scope） | `[ProviderAuthorize("scope1,scope2")]`、`ProviderAuthorizationHandler`、`ProviderRequirement` | Provider/ | 凭据的 `scope` claim 与声明的 scope 取交集（两边都去首尾空白、区分大小写），命中任一项才放行，否则 `Fail()`。可单独使用，也可叠在 `ManagerUser`、`AppUser`（Admin 模板定义）、`ApiKey` 三种终端策略上，共四种组合；各自放行哪类凭据、401 与 403 怎么分见 `be-auth`「范围授权」。构造特性时校验 scope 名：按逗号拆、去空白后至少一项，每项只含 ASCII 字母、数字与 `: _ - .`，且不得为 `offline_access`（登录令牌默认都带它，声明它等于对所有登录用户开放）；不合法抛 `ArgumentException`，写错在启动构建控制器时就暴露。 |
 | 策略路由 | `ProviderPolicyProvider` | Provider/ | `IAuthorizationPolicyProvider`：`Permission*`→权限、`Provider*`→范围、其余回落默认。 |
-| 角色 | `ThirdNetAuthorizationHandler`、`ThirdNetAuthorizationRequirement`、`RolesAuthorityComparer` | RoleBased/ | 默认基于角色的授权。 |
+| 角色 | `ThirdNetAuthorizationHandler`、`ThirdNetAuthorizationRequirement`、`RolesAuthorityComparer` | RoleBased/ | 默认基于角色的授权（应用角色通配符 `*`）。 |
 
-- 详见 `be-auth` 技能。
+- WebAPI 0.0.40 起没有 `Logon` / `Basic` / `Both` 三个具名策略（0.0.39 及更早有，已删除）：老项目自定义接口上写了它们的，换成 `ManagerUser` 或对应的新策略，否则请求时报 500。
+- 策略怎么选、组合怎么标、升级时哪些控制器要改见 `be-auth` 技能。
 
 #### 过滤器（Filters/）
 
@@ -147,9 +172,9 @@
 | 类 | 行为 | 豁免 / 开关 |
 |----|------|------|
 | `PasswordChangeRequiredAttribute` | 令牌携带 `pwd_change_required` 声明（`UserClaimTypes.PasswordChangeRequired`，存在即生效）且端点未标 `[AllowDuringPasswordChange]` → 403 `password_change_required` | 匿名端点（`[AllowAnonymous]`）自动豁免；白名单端点标 `[AllowDuringPasswordChange]`（类 / 方法级） |
-| `ManagerUserTypeGuardAttribute` | 命名空间以 `.Controllers.Manager` 结尾的控制器拒收 `user_type=miniapp` 令牌 → 403 `invalid_user_type` | 端点或控制器标 `[AllowMiniAppUser]`（类 / 方法级）显式放行 |
-| `ThirdNetGuardOptions` | 配置节 `ThirdNetGuard`：`EnablePasswordChangeGuard` / `EnableUserTypeGuard`（默认 true）、`PasswordChangeRequiredErrorCode` / `PasswordChangeRequiredMessage`（`password_change_required` / 请先修改密码后再继续操作）、`InvalidUserTypeErrorCode` / `InvalidUserTypeMessage`（`invalid_user_type` / 小程序令牌无权访问管理端） | 未配置的项取默认值；被拦抛 `WebApiException`，由 `CustomExceptionFilter` 转结构化 JSON |
+| `ThirdNetGuardOptions` | 配置节 `ThirdNetGuard`：`EnablePasswordChangeGuard`（默认 true）、`PasswordChangeRequiredErrorCode` / `PasswordChangeRequiredMessage`（`password_change_required` / 请先修改密码后再继续操作） | 未配置的项取默认值；被拦抛 `WebApiException`，由 `CustomExceptionFilter` 转结构化 JSON |
 
+- 全局守卫只剩这一项（WebAPI 0.0.40 起）。WebAPI 0.0.40 起没有按命名空间拒收小程序令牌的 `ManagerUserTypeGuardAttribute`（0.0.39 及更早有，已删除）：终端隔离改由模板 `AdminControllerBase` 上的 `ManagerUser` 策略表达（见 [admin-template.md](admin-template.md)「控制器基类与操作者上下文」），不继承该基类、走默认策略的管理端接口对小程序令牌返回 403——拦它的是授权层的应用角色检查（小程序令牌没有应用角色声明），响应体为空，0.0.39 及更早也是这样；旧守卫是动作过滤器，授权放行后才执行，0.0.39 及更早带小程序令牌访问管理端的匿名接口时才由它拒绝（403 `invalid_user_type`），现在匿名接口带小程序令牌访问则放行；只标 `[ProviderAuthorize]` 的接口按 scope 判定（带该 scope 的小程序令牌也放行）；现在只有刷新接口在「请求体里的刷新令牌属于另一个终端」时仍返回 401 `invalid_user_type`。
 - 白名单清单、触发与解除规则见 `be-auth` 技能「需改密令牌服务端强制」。
 
 #### 中间件（Middleware/）
@@ -181,4 +206,35 @@
 | `HttpContextHelper` | `.../HttpContextHelper.cs` | `GetRemoteIp()`/`GetCurrentClientId()`/`GetCurrentUserName()`/`GetCurrentRoles()`/`GetCurrentIdentityProvider()`/`GetCurrentNameIdentifier()`。 |
 | `DatabaseMigrationExtensions` | Data/DatabaseMigrationExtensions.cs | EF Core 迁移辅助。 |
 | `CidrMatcher` | `.../CidrMatcher.cs` | CIDR 表示法 IP 匹配。 |
-| `CorsOptions` / `ThirdNetCorsExtensions` | 根 | CORS 配置与辅助。 |
+| `CorsOptions` / `ThirdNetCorsExtensions` | 根 | CORS 配置与辅助（`AddThirdNetCors`：`Cors` 节的 `AllowedOrigins` 支持 `*` 通配符，空数组不匹配任何来源，没有 `Cors` 节不注册）。 |
+| `ThirdNetDatabaseHelper` | `.../ThirdNetDatabaseHelper.cs` | 启动同步的三个 `IHost` 扩展：`InitializeFunctionTableAsync()`（端点功能表 `ActionList`）、`InitializePermissionCatalogTableAsync()`（权限目录 `PermissionCatalog`）、`InitializeScopeCatalogTableAsync()`（scope 目录，WebAPI 0.0.40 起）。三项都按服务域（进程名小写）分区、只增删本域的行；另有 `SeedThirdNetDbAsync(ThirdNetDbContext)`（框架库种子，Admin 的 `MigrateHelper` 调）、`AddInitDbWithPostgresql(...)`、`GetConnectionStringWithAppName(...)`。 |
+
+#### 可复用扩展点（集中清单）
+
+框架与模板按接口暴露的替换点，散在各节的收在这里。「框架默认」列是 `AddThirdNetMvcWithPostgresql` 里注册的实现；「模板里谁替换」列对照 Admin 模板 0.0.80 的 Startup（`Admin` = Admin 主工程，`Service` = 微服务模板）。
+
+| 接口 | 定义位置 | 框架默认 | 模板里谁替换 | 用途 |
+|----|---------|--------|------------|------|
+| `IAccountValidator` | WebAPI `Authentication/Bearer/Validation/` | 无（框架不注册） | Admin：`AdminAccountValidator`（`Auth/`，Scoped）；Service 不登录、不注册 | 校验账密、产出 JWT claims；无密码重签时按 userId 重建 claims |
+| `IApiKeyValidator` | WebAPI `Authentication/ApiKey/` | `DefaultApiKeyValidator`（Transient，no-op） | Admin：`CachedApiKeyValidator`（`Tools/{ProjectName}.Cache/Auth/`，Singleton）；Service 不替换 | API Key 校验。不替换时 Key 认证一律失败 |
+| `IPermissionProvider` | WebAPI `Authorization/Permission/` | 无（框架只注册处理器 `PermissionAuthorizationHandler`） | Admin 与 Service 都注册 `CachePermissionProvider`（`Tools/{ProjectName}.Cache/Auth/`，Scoped） | 按角色解析权限串，供 `[PermissionAuthorize]` |
+| `ICheckClient` / `IRolesProvider` | WebAPI `Authentication/Basic/` | `DefaultCheckClient` / `DefaultRolesProvider`（Transient） | 模板不替换 | 应用签名认证（查应用缓存、校验 IP 白名单或 HMAC 签名）与取应用角色 |
+| `IGetAccountTokenKey` | WebAPI `Middleware/` | `DefaultGetAccountTokenKey`（Singleton） | Admin 与 Service 都注册 `AccountTokenKeyProvider`（`{ProjectName}.Common.Auth`） | 强退 / 改密后令牌失效检查的取键；不替换则与 Admin 写入的 `token.time.{userType}.{userId}` 对不上，强退对 Service 不生效 |
+| `IAccountTokenTimeCache` | WebAPI `Middleware/` | `DefaultAccountTokenTimeCache`（Singleton，恒返回未命中） | Admin 与 Service 都经 `AddAdminCacheServices()` 用 `Replace` 换成 `TokenCache`（`Tools/{ProjectName}.Cache/Domain/`） | 令牌失效时间（未替换时失效检查永不命中） |
+| `IJtiCheck` | WebAPI `Authentication/Bearer/Signing/` | `InMemoryJtiCheck`（Singleton，`JwtHelper.AddThirdNetJwt` 注册） | Admin 与 Service 都经 `AddAdminCacheServices()` 用 `Replace` 换成 `RedisJtiCheck`（`Tools/{ProjectName}.Cache/Auth/`，SET NX 原子消费） | refresh token 的 jti 一次性消费 |
+| `IVisitLogger` | WebAPI `Logging/` | `NpgsqlVisitLogRunner`（Singleton + HostedService） | 模板不替换 | 访问日志落库 |
+| `IBackgroundLogger` | Common `async/` | `DatabaseBackgroundLogger`（WebAPI `controller/`） | 模板不替换；操作日志另有模板层的 `IOperLogLogger` | 后台任务日志 |
+| `IStorageProvider` / `IFileUrlResolver` | 模板 `Tools/{ProjectName}.Common/Storage/`（`IStorageProvider` 在框架库 `Storage/`） | — | 按 `Storage:Provider` 注册 `LocalStorageProvider` 或 `FtpStorageProvider`，`FileUrlResolver`（`AddThirdNetStorage`） | 上传文件的落盘与 `storage_path` ↔ 访问地址换算 |
+
+模板层（不在框架库）的扩展点：
+
+| 扩展点 | 位置 | 怎么扩展 |
+|----|------|------|
+| `IAppAuthMethodHandler` | Admin `Services/AppAuth/` | 小程序登录方法：一个 `Method` 一个实现（现有 `WeChatOpenidHandler`、`PasswordHandler`，均 Scoped 注册），登录服务按方法名分发 |
+| 菜单定义 | Admin `Data/MenuSync.cs` 的 `BuildDefinitions()`；微服务 `Data/ServiceMenuSync.cs` 的 `BuildDefinitions()` | 追加 `MenuDef`，启动时幂等对账进 `admin.t_sys_menu`（见 [admin-template.md](admin-template.md)「菜单对账」） |
+| 权限目录 | 控制器动作上的 `[PermissionAuthorize("…")]` | 无需登记：启动时反射收集，按服务域同步到权限目录 |
+| scope 目录 | 动作上的 `[ProviderAuthorize("…")]` | 无需登记：启动时反射收集，按服务域同步到 `t_scope_catalog` |
+| 系统枚举字典 | Admin `Tools/{ProjectName}.Common/Enums/` 里带 `[SystemDict]` 的枚举、带 `[EnumMeta]` 的成员 | `SystemEnumRegistry` 只扫 Admin 自己的 Common 程序集，启动时同步到字典表（Service 的 Common 副本不在此列） |
+| 操作日志落库 | Admin `OperLog/` 的 `IOperLogLogger` | 默认 `DatabaseOperLogLogger`（每 30s 批量写）；另可经 `OperLogRedactor.AddSensitiveKeys` 追加业务敏感键 |
+
+- 这些接口怎么用（注册顺序、替换时的注意事项）见 `be-auth`「认证」「授权」、`be-api`「DI 注册」与 `be-data`。

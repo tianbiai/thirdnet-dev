@@ -80,6 +80,31 @@ frontend/minigram/
 
 契约层布局是扁平目录 + `Api` 后缀：契约与实现层用 `{entity}Api.ts`，types 与 mock-data 层用 `{entity}.ts`（如 `api/types/home.ts` ↔ `api/interfaces/homeApi.ts`）。新模块照此落点（详见 `fe-api`「前端按工程分端」）。
 
+## 脚手架 CLI（创建模式）
+
+`create-thirdnet-uniapp` 的创建模式：`npx create-thirdnet-uniapp <项目名> [--brand <应用名>] [--api-target <地址>]`。在 `frontend/` 目录内执行、项目名固定传 `minigram`（全栈布局的落点 `frontend/minigram/`），项目生成在当前目录下的 `<项目名>/`，目录已存在则报错。
+
+| 参数 | 写入的占位符 | 缺省值 | 校验 | 落点 |
+|------|--------------|--------|------|------|
+| `<项目名>`（位置参数，必填） | `__PROJECT_NAME__` | — | 多出的位置参数报「无法识别的参数」 | `package.json` 的 `name` |
+| `--brand` | `__APP_NAME__` | `ThirdNet 小程序` | 不能含双引号、单引号、反斜杠或控制字符——占位符是纯文本替换，这些字符会让 `manifest.json` / `pages.json` 变成非法 JSON | `src/manifest.json` 的 `name`、`src/pages.json` 的 `navigationBarTitleText`、`src/config/brand.ts` 的 `APP_NAME` |
+| `--api-target` | `__API_TARGET__` | `http://localhost:5000` | 必须是 http(s) 地址，不含空白与控制字符 | `.env.development` 的 `VITE_API_TARGET` |
+
+创建完成时在工程根写出 `.template-version.json`：`templateIdentity` 为 `ThirdNet.Uniapp.Minigram`，`templateVersion` 是脚手架包自身的版本，`tokens` 是本次用到的全部参数值，`overrideFiles` 列出 4 个 override 文件（`package.json`、`src/manifest.json`、`src/pages.json`、`src/config/brand.ts`）；包内的 `gitignore` 同时还原成 `.gitignore`。命令收尾打印的下一步是 `npm install`、`npm run dev:h5`。更新模式（`check` / `diff` / `export-merge`）与升级流程见 `tool-upgrade`；完整的建项步骤见 `flow-scaffold`。
+
+### 安装后验证要点
+
+创建完成后，生成项目应满足下面各条；哪条不满足，说明创建参数没生效或模板包不完整。
+
+| 核对点 | 应满足 |
+|---|---|
+| `.template-version.json` | `templateIdentity` 是 `ThirdNet.Uniapp.Minigram`；`templateVersion` 等于所用脚手架的版本；`tokens.API_TARGET` 等于传入的 `--api-target`（没传则是 `http://localhost:5000`）；`overrideFiles` 列了上面 4 个文件 |
+| 占位符已替换 | `src/manifest.json`、`src/pages.json`、`src/config/brand.ts`、`package.json`、`.env.development` 里搜不到 `__APP_NAME__` / `__API_TARGET__` / `__PROJECT_NAME__` |
+| 应用名落点 | `manifest.json` 的 `name`、`pages.json` 的 `navigationBarTitleText`、`brand.ts` 的 `APP_NAME` 三处是同一个应用名 |
+| `.env.development` | `VITE_API_TARGET` 等于 `--api-target`；`VITE_MOCK_ENABLED=true`，带演示凭据（`mock-appkey` / `mock-app-secret`，仅开发 / 演示用） |
+| 类型检查 | `npm run type-check`（小程序工程是 `vue-tsc --noEmit`）无报错 |
+| 生产产物 | `npm run build:mp-weixin`（不带 `:proto`）的产物里不应出现 `mock-appkey` / `mock-app-secret`：`.env` 与 `.env.production` 的凭据留空，未注入即构建则登录必然失败（模板刻意让配置缺失显性化） |
+
 ## 内置模块职责
 
 | 层 | 模块 | 职责 |

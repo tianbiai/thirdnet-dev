@@ -1,10 +1,9 @@
 ---
 name: fe-api
 description: >
-  ThirdNet 前端契约层规则：接口契约 + 策略工厂（I{Entity}Api、Real / Mock 可互换、createXxxApi 工厂）、
-  五件套落点、URL 与 DTO 命名、Mock 生产剥离、认证模块，附代码审查清单。
-  在 ThirdNet 模板工程里新增或修改 src/api/、src/mock/ 的模块，或提到 API、接口、Mock、请求适配器、IXxxApi、DTO 时用。
-  只管前端契约层：后端接口归 be-api，字典字段归 fe-dict，页面调用归 fe-admin / fe-miniapp，工程目录与 env 在 framework-guide。
+  ThirdNet 前端契约层规则：接口契约+策略工厂（I{Entity}Api、Real/Mock 可互换、createXxxApi）、五件套落点、URL、DTO 命名、Mock 生产剥离、认证模块，附代码审查清单。
+  在 ThirdNet 模板工程里新增、修改 src/api/、src/mock/ 模块，或提到 API、接口、Mock、请求适配器、IXxxApi、DTO 时用。
+  只管前端契约层：后端接口归 be-api，字典字段归 fe-dict，页面调用归 fe-admin/fe-miniapp，工程目录、env 在 framework-guide。
 license: MIT
 metadata:
   version: "2.8.0"

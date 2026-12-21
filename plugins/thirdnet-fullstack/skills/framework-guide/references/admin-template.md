@@ -12,11 +12,13 @@
 
 | 类 | 命名空间 | 参考文件 | 用途 |
 |----|---------|---------|------|
-| `AdminControllerBase` | `{ProjectName}.Common.Controllers` | `Tools/{ProjectName}.Common/Controllers/AdminControllerBase.cs` | 抽象 `[ApiController][Authorize]`。属性 `CurrentUserId`/`CurrentUserName`/`CurrentDeptId`；`IActionFilter` 在 Action 前自动 `IOperatorContext.Initialize(CurrentUserId)`（ApiKey 鉴权跳过）。 |
-| `IOperatorContext` | `{ProjectName}.Common.Interfaces` | `.../Interfaces/IOperatorContext.cs` | `Initialize(long operatorId)`。 |
+| `AdminControllerBase` | `{ProjectName}.Common.Controllers` | `Tools/{ProjectName}.Common/Controllers/AdminControllerBase.cs` | 抽象 `[ApiController]` + `[Authorize(Policy = ThirdNetPolicies.ManagerUser)]`（Admin 模板 0.0.80 起；Admin 模板 0.0.78 及更早，对应 WebAPI 0.0.39 及更早，是不带策略的 `[Authorize]`——默认策略收 API Key（ApiKey 身份跳过角色检查），API Key 与管理端应用签名能进管理端业务接口；小程序令牌过不了默认策略的应用角色检查，另由全局过滤器 `ManagerUserTypeGuardAttribute` 按控制器命名空间拒收（403 `invalid_user_type`；该过滤器与放行标记 `[AllowMiniAppUser]` 已随 WebAPI 0.0.40 删除））。`ManagerUser` 只接受管理端登录令牌（Bearer 方案，`user_type` 缺省或为 admin），小程序令牌、API Key、管理端应用签名在授权层被拒。属性 `CurrentUserId`/`CurrentUserName`/`CurrentDeptId`；`IActionFilter` 在 Action 前自动 `IOperatorContext.Initialize(CurrentUserId, User.GetUserType())`。 |
+| `IOperatorContext` | `{ProjectName}.Common.Interfaces` | `.../Interfaces/IOperatorContext.cs` | `Initialize(long operatorId)` / `Initialize(long operatorId, string userType)`（缺省用户类型按 admin）。 |
 | `OperatorContext` | `{ProjectName}.Cache.Context` | `Tools/{ProjectName}.Cache/Context/OperatorContext.cs` | Scoped，基于 `AsyncMemo`。`GetPermissions()`/`HasWildcardPermission()`/`GetUserInfo()`/`GetUserRoleIds()`/`GetVisibleDeptIds()`。 |
 | `ClaimsPrincipalExtensions` | `{ProjectName}.Common.Extensions` | `.../Extensions/ClaimsPrincipalExtensions.cs` | `GetUserId()`/`GetUserName()`/`GetDeptId()`（从 JWT claim 取）。 |
 | `DeptFilterHelper` | `{ProjectName}.Common.Extensions` | 以模板实际文件为准 | 部门数据范围过滤，`GetVisibleDeptIds()`（把可见 `dept_id` 注入 `Where`）。 |
+
+> `Manager` 命名空间下不继承 `AdminControllerBase` 的控制器只有三个：`AuthManagerController`（类上标的是不带参数的 `[Authorize]`——默认策略收管理端应用签名与登录令牌，基类的 `ManagerUser` 会把登录、刷新用的应用签名拒掉），以及两个不读当前用户的范例控制器 `ProviderScopeDemoController`、`ApiKeyScopeDemoController`（见「内置模块对照」的「范例接口」）。App 域的管理端控制器经 `AppManagerControllerBase` 继承本基类。
 
 ### 分页 / 常量
 
@@ -68,7 +70,7 @@
 | `SystemEnumRegistry` | 同上 | 反射扫描带 `[SystemDict]` 的枚举——只扫 `typeof(SystemEnumRegistry).Assembly`，即 **Admin 自己的** `{ProjectName}.Common`；Service 的 Common 副本不在此列。 |
 | `SystemEnumDictSync` | `{ProjectName}.Admin.APIService.Data` | `SyncAsync(AdminDbContext)`，幂等同步代码枚举到库（触发点只有 Admin 的 `MigrateHelper`）。 |
 
-> 同步触发点：`Program.cs` 调 `host.InitializeDatabasesAsync()`（即 `MigrateHelper.InitializeDatabasesAsync(this IHost)` 扩展，`Admin/{ProjectName}.Admin.APIService/MigrateHelper.cs`），迁移 `AdminDbContext` 后依次执行：`MenuSync.SyncAsync`（菜单对账，见下节；有变更则 `MenuCache.RemoveMenuTree()`）→ `ConfigSync.SyncAsync(db)`（默认配置：缺则补、不覆盖、不删）→ `SeedData.EnsureAdminSeedData`（首次种子）→ `SystemEnumDictSync.SyncAsync(db)`（本节）。
+> 同步触发点：`Program.cs` 调 `host.InitializeDatabasesAsync()`（即 `MigrateHelper.InitializeDatabasesAsync(this IHost)` 扩展，`Admin/{ProjectName}.Admin.APIService/MigrateHelper.cs`）。顺序是：先迁移框架库 `ThirdNetDbContext`（含框架种子数据）→ 部门同级同名预检 `DeptNameUniquenessGuard.ValidateAsync`（存量数据在同一父级下有同名部门就列出冲突行并抛 `InvalidOperationException` 拒绝启动——唯一索引在这种数据上创建必然失败，先改名再升级）→ 迁移 `AdminDbContext`，迁移后依次执行：`MenuSync.SyncAsync`（菜单对账，见下节；有变更则 `MenuCache.RemoveMenuTree()`）→ `ConfigSync.SyncAsync(db)`（默认配置：缺则补、不覆盖、不删）→ `SeedData.EnsureAdminSeedData`（首次种子）→ `SystemEnumDictSync.SyncAsync(db)`（本节）→ `AppWeChatAppIdBackfill.RunAsync`（微信 AppID 明文列回填：解密失败或撞唯一索引只记日志，不阻断启动）。
 
 ### 菜单对账（Data/）——菜单是代码定义，启动自动入库
 
@@ -106,7 +108,7 @@
 | `UserCache` | UserCache.cs | 用户信息、权限、角色缓存；`UserCacheInvalidation` 配套失效。 |
 | `MenuCache` | MenuCache.cs | 菜单树缓存（用 `TreeBuilder.BuildForest`）。 |
 | `RoleCache` | RoleCache.cs | 角色→权限（`GetRolePermissions`）。 |
-| `TokenCache` | TokenCache.cs | Token 失效时间（实现 `IAccountTokenTimeCache`：`SetTokenInvalidationTime`/`ClearTokenInvalidationTime`/`TryGetAsync`）。注意：`GetUserRoleIds` 在 `UserCache` 上，不在 `TokenCache`。 |
+| `TokenCache` | TokenCache.cs | Token 失效时间（纯 Redis，无 DB 回退；实现 `IAccountTokenTimeCache`）。键 `token.time.{userType}.{userId}`，TTL 7 天；会话级键再加 `.s.{sid}`。写入：`SetTokenInvalidationTime`（用户级，改密 / 踢人 / 禁用）、`SetSessionInvalidationTime`（会话级，登出 / 刷新轮换）；读取：`TryGetAsync`、`TryGetSessionAsync`；清除：`ClearTokenInvalidationTime`（登录 / 重签 / 刷新令牌的路径不得调用）。注意：`GetUserRoleIds` 在 `UserCache` 上，不在 `TokenCache`。 |
 | `ConfigCache` | ConfigCache.cs | 系统配置缓存（`GetConfigInt`/`GetConfigBool`/`RemoveConfig(key)`/`RemoveAllConfigs()`）。 |
 | `DictCache` | DictCache.cs | 字典数据按 dict_type 缓存（含系统枚举和自定义字典）；key 与 TTL 见 [Admin 缓存域参考](../../be-cache/references/admin-cache-domains.md) |
 | `DeptCache` | DeptCache.cs | 部门树/可见部门。 |
@@ -138,7 +140,7 @@
 | `AppUserActiveAttribute` | 同上 | `.../Filters/AppUserActiveAttribute.cs` | App 业务端点进 Action 前记录用户活跃（`t_app_user.last_active_time`）。 |
 | `UploadThrottle` | `{ProjectName}.Admin.APIService.Services` | `.../Services/UploadThrottle.cs` | 文件上传限流：按用户限制每分钟上传次数与每日上传流量（Scoped，Redis 计数）。 |
 
-- Manager 端用户域守卫 `ManagerUserTypeGuardAttribute` 已从本表（Admin 模板 `Filters/`）下沉到框架库，见 [backend-framework.md](backend-framework.md)「过滤器」的「全局守卫」。
+- Manager 端的终端隔离由 `AdminControllerBase` 上的 `ManagerUser` 策略表达（见上文「控制器基类与操作者上下文」）；框架的全局守卫只剩需改密令牌一项，见 [backend-framework.md](backend-framework.md)「过滤器」的「全局守卫」。
 - 详见 `be-auth` 技能的「App 用户认证体系」「需改密令牌服务端强制」与 `be-api` 的「App 端（用户端）端点模板」。
 
 ### DI 扩展（{ProjectName}.Common 与 .Cache）
@@ -164,6 +166,32 @@
     └── {ProjectName}.Cache/        # Auth/Context/DbContext/Domain/Extensions/View
 ```
 
+## Admin 主工程 `appsettings.json` 配置节
+
+`Admin/{ProjectName}.Admin.APIService/appsettings.json`（入库；敏感值是说明性占位串）有 18 个顶层键，对照 Admin 模板 0.0.80 的源码：
+
+| 配置键 | 子项 | 说明 |
+|---|---|---|
+| `DefaultConnectionString` | — | 框架库连接串：应用信息与应用授权、框架应用角色、IP 黑白名单、访问日志及其历史、权限目录、scope 目录、功能表、后台任务日志（public schema；表清单见 `tool-mcp`；模板文件里「系统配置、操作日志」的注释与代码不符——系统配置与操作日志都在管理库） |
+| `ConnectionString` | — | 管理库连接串：用户、角色、菜单、部门、字典、配置等业务数据（admin schema） |
+| `Urls` | — | 服务监听地址，模板值 `http://*:5000` |
+| `KnownProxies` / `KnownIPNetworks` | — | 反向代理 / 网关 / 网闸的可信代理 IP 与网段（`AddThirdNetForwardedHeaders` 读取）；两个列表都为空时框架只信任本机回环地址，网关与应用不同机就拿不到真实客户端 IP |
+| `RedisExtension` | `Connection` / `KeyPrefix` / `DefaultDatabase` | Redis 连接、缓存键前缀（模板值 `admin.api`）、库编号 |
+| `JwtOptions` | `public_key` / `private_key` / `type` | JWT 国密 SM2 密钥对；模板固定按国密注册签名器（`AddThirdNetJwt(config, CryptoStandard.NationalStandard)`，`JwtHelper.cs` 按传入标准选 `SM2Signer` / `RSASigner`），`type` 配置没有读取点、不参与算法选择 |
+| `HelpPage` | `CompanyName` / `ConfigFiles` / `Description` / `Title` / `Url` / `Versions` | Swagger 帮助页；`Versions` 是「路由前缀 → 版本标识」分组（模板值 `admin`），访问地址 `/swagger/{key}/swagger.json` |
+| `RateLimiting` | `Enabled` / `Times` | 全局限流开关与每个客户端每分钟的请求上限（模板值 `false` / 5000）；`/health*` 探活路径豁免 |
+| `DisplayTimeZone` / `DisplayTimeZoneStrict` | — | 页面时间口径的时区（模板值 `Asia/Shanghai`）。进程时区与它不一致时默认拒绝启动（`Program.cs` 的 `DisplayTimeZoneValidator`），`DisplayTimeZoneStrict=false` 降级为告警 |
+| `Cors` | `AllowedOrigins` | 允许跨域的前端来源数组，支持 `*` 通配符（`*.example.com`）。**空数组不放行任何来源**；没有 `Cors` 节时 `AddThirdNetCors` 不注册任何策略——模板文件里「为空则允许所有来源」的注释与代码相反，以代码为准 |
+| `VisitLog` | `CleanupStrategy` / `CleanupEnabled` / `CleanupRetentionDays` | 访问日志自动清理：`Archive`（归档后删除）或 `Delete`、是否启用、保留天数（模板值 30） |
+| `AdminSecret` | — | 系统级管理密钥（`X-Admin-Secret`）；未配置时管理密钥接口拒绝所有请求 |
+| `PublicAuth` | `DefaultClientId` | `public-login` 请求未传 `client_id` 时用的默认应用标识（模板值 `swkj_web`）；置空则登录请求必须显式传 |
+| `AppAuth` | `Enabled` / `access_ttl_minutes` / `refresh_ttl_days` | App 用户认证模块总开关（关闭时所有 `/api/app/*` 返回 503 `app_auth_disabled`）与两种令牌有效期（模板值 120 分钟 / 7 天） |
+| `CryptoOptions` | `sm4_key` / `sm3_pepper` | SM4 数据加密密钥（手机号密文与渠道凭据共用）与 SM3 查重哈希 pepper；占位串未替换时启动守卫拒绝启动 |
+| `Storage` | `Provider` / `Local` / `Ftp` | 文件存储引擎（`AddThirdNetStorage`，实现在 `Tools/{ProjectName}.Common`）：`local`（`RootPath` 留空为项目内 `ContentRoot/uploads`，`BaseUrl` 留空为同源 `/uploads/...`）或 `ftp`（`Host` / `Port` / `User` / `Password` / `BasePath` / `BaseUrl`，模板里整段注释掉） |
+
+- **代码还读、模板文件里没写的键**：`AppAuth:WeChatApiBase`（微信网关基址，缺省 `https://api.weixin.qq.com`；Production 环境配了非默认值时启动即失败，非生产环境可指向 E2E 的微信接口桩）；`ThirdNetGuard` 节（可选，只剩 `EnablePasswordChangeGuard` / `PasswordChangeRequiredErrorCode` / `PasswordChangeRequiredMessage` 三项，未配置的取默认值，见 [backend-framework.md](backend-framework.md)「过滤器」）。
+- 随包的 `appsettings.Development.json` 指向解决方案根 `docker-compose.yml` 的本地库与 Redis；占位串怎么替换、开发配置怎么改的约定见 `flow-scaffold`「配置口径」与 `flow-backend`「配置文件约定」，这里不重复。
+
 ## `ThirdNet.Migrate` —— 模板升级工具（非数据库工具）
 
 模板升级工具 `ThirdNet.Migrate`，CLI：
@@ -174,6 +202,7 @@ thirdnet-migrate diff           # 预览用户项目与最新模板的差异（�
 thirdnet-migrate export-merge   # 把冲突文件导出为 AI 合并工作目录（3-way：base/mine/theirs + meta）
 thirdnet-migrate init-manifest  # 为项目生成/重建 .template-manifest.json（不改业务文件）
 thirdnet-migrate init-config    # 按自动识别结果写出 .thirdnet-migrate.json 配置模板
+thirdnet-migrate --version      # 查看升级工具自身版本（唯一参数）
 ```
 
 升级由 **AI 主导**：工具只出对比素材，不回写项目文件（没有落盘套用类命令）。内部组件（`ThirdNet.Migrate` 的 `Program.cs`）：`ProjectScanner`、`TemplateExtractor`、`SourceNameReplacer`、`FileDiffer`、`ManifestWriter`、`MigrationPreparer`、`InstanceDiscoverer`、`MigrateConfigLoader`、`MultiInstanceRunner`，命令类 `CheckCommand` / `DiffCommand` / `InitManifestCommand` / `ExportMergeCommand` / `InitConfigCommand`，完成「扫描→下载→替换 sourceName→三方 diff→导出素材 / 写清单」。用于让已生成的项目跟进模板更新。
@@ -182,13 +211,13 @@ thirdnet-migrate init-config    # 按自动识别结果写出 .thirdnet-migrate.
 
 ## 内置模块对照
 
-ThirdNet Admin 模板内置 26 个 Manager 控制器 + 6 个 App 控制器（以模板实际为准）。管理后台工程 `frontend/web/` 的 `src/api/modules/manager/` 与后端 `Controllers/Manager/` 基本一一对应（URL 走 `/api/manager/...`）；小程序工程 `frontend/minigram/` 的 `{entity}Api.ts` 契约模块对应后端 `Controllers/App/`（URL 走 `/api/app/...`）。下表用于新增业务模块时的命名参考。
+ThirdNet Admin 模板 0.0.80 起内置 29 个 Manager 控制器（26 个业务 + 3 个范例）与 7 个 App 控制器（6 个业务 + 1 个范例）；0.0.78 及更早没有范例控制器（Manager 26 个、App 6 个）。管理后台工程 `frontend/web/` 的 `src/api/modules/manager/` 与后端 `Controllers/Manager/` 基本一一对应（URL 走 `/api/manager/...`）；小程序工程 `frontend/minigram/` 的 `{entity}Api.ts` 契约模块对应后端 `Controllers/App/`（URL 走 `/api/app/...`）。下表用于新增业务模块时的命名参考；四个范例接口单列在后。
 
 ### 管理端（`Controllers/Manager/` ↔ `frontend/web/src/`）
 
 | 模块 | 后端 Controller | 前端 API 模块 |
 |------|----------------|--------------|
-| 认证 | `AuthManagerController`（浏览器登录 / 刷新走 `/api/manager/auth/public-login`、`public-refresh`；机对机客户端走 `login` / `refresh`（HMAC-SM3 Basic）。JWT 国密 SM2 + Basic + API-Key 三 scheme 由 `ThirdNet.Vibe.WebAPI` 框架内置，**非 IdentityServer**） | `api/modules/manager/auth.ts` |
+| 认证 | `AuthManagerController`（不继承 `AdminControllerBase`：浏览器登录 / 刷新走 `/api/manager/auth/public-login`、`public-refresh`；机对机客户端走 `login` / `refresh`（HMAC-SM3 Basic）。Basic 应用签名 / Bearer 登录令牌 / ApiKey 三个认证 scheme 由 `ThirdNet.Vibe.WebAPI` 框架内置，**非 IdentityServer**） | `api/modules/manager/auth.ts` |
 | 用户管理 | `UserManagerController` | `api/modules/manager/user.ts` |
 | 角色管理 | `RoleManagerController` | `api/modules/manager/role.ts` |
 | 菜单管理 | `MenuManagerController` | `api/modules/manager/menu.ts` |
@@ -228,8 +257,22 @@ ThirdNet Admin 模板内置 26 个 Manager 控制器 + 6 个 App 控制器（以
 | `AppAnnouncementController` | `/api/app/announcement` | `api/modules/announcementApi.ts` |
 | `AppConfigController` | `/api/app/config` | `api/modules/appConfigApi.ts` |
 | `AppTrackController` | `/api/app/track` | 不走契约模块：`tracker/tracker.ts` 直发 `track/batch` |
+| `AppScopeDemoController` | `/api/app/scope-demo` | 不走契约模块：范例接口（Admin 模板 0.0.80 起，见下文「范例接口」） |
 
 App 端业务端点只有 POST + JSON body（列表、详情也是）；两端的认证、模块开关与用户域隔离见 `be-auth`「App 用户认证体系」，控制器写法见 `be-api`「App 端（用户端）端点模板」。
+
+### 范例接口（Admin 模板 0.0.80 起，四个）
+
+随模板下发的四个 `POST …/echo` 接口，动作都声明 `demo:echo`，分别演示 `[ProviderAuthorize]` 的四种组合，是框架仓 E2E 的被测对象——升级模板时不要删。0.0.78 及更早的模板没有它们。
+
+| 控制器 | 继承 | 动作上的标注 | 哪类凭据能调通 |
+|---|---|---|---|
+| `ProviderScopeDemoController`（`Controllers/Manager/`，`api/manager/provider-scope-demo/echo`） | `ControllerBase` | 只标 `[ProviderAuthorize("demo:echo")]` | 带 `demo:echo` 的令牌（Bearer）或 API Key |
+| `ManagerScopeDemoController`（`Controllers/Manager/`，`api/manager/manager-scope-demo/echo`） | `AdminControllerBase`（`ManagerUser` 策略） | `[ProviderAuthorize("demo:echo")]` | 带 `demo:echo` 的管理端登录令牌 |
+| `AppScopeDemoController`（`Controllers/App/`，`api/app/scope-demo/echo`） | `ControllerBase`，类上标 `[AppAuthGate]` | `[Authorize(Policy = AppUser)]` + `[ProviderAuthorize("demo:echo")]` | 带 `demo:echo` 的小程序令牌 |
+| `ApiKeyScopeDemoController`（`Controllers/Manager/`，`api/manager/api-key-scope-demo/echo`） | `ControllerBase` | `[Authorize(Policy = ApiKey)]` + `[ProviderAuthorize("demo:echo")]` | 带 `demo:echo` 的 API Key |
+
+四种组合各自的放行条件与 401 / 403 口径见 `be-auth`「范围授权」。
 
 ### 命名模式
 

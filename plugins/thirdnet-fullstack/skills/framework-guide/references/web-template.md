@@ -77,7 +77,7 @@ src/
 │   ├── TagsView.vue        # 标签页导航
 │   └── components/         # 布局子组件（修改密码/个人资料/设置面板）
 │
-├── components/             # 公共组件（10 个，以模板实际为准）
+├── components/             # 公共组件（create-thirdnet-admin 0.0.50 起 11 个；0.0.49 及更早 10 个、没有 ScopeSelect）
 │   ├── HelpBubble.vue      # 帮助气泡（演示模式专用，给开发人员看）
 │   ├── ModuleHelp.vue      # 模块帮助气泡（非 Mock 模式渲染，给后台使用者讲模块用途与场景）
 │   ├── IconSelect.vue      # 图标选择器
@@ -86,10 +86,11 @@ src/
 │   ├── RichTextEditorCore.vue  # 富文本核心（只经 RichTextEditor 加载，不要直接引用）
 │   ├── FileUpload.vue      # 文件 / 图片上传（封装 el-upload，经 fileApi 上传，v-model 绑定返回的 url）
 │   ├── ResetPwdResultDialog.vue  # 重置密码结果弹层（新密码一次性展示 + 一键复制，关闭即焚毁）
+│   ├── ScopeSelect.vue     # Scope 下拉（0.0.50 起）：API Key 管理与应用管理两个弹窗共用，可多选、可搜索、可手填，值是逗号串
 │   ├── TableEmpty.vue      # 表格空状态
 │   └── TableSkeleton.vue   # 表格骨架屏
 │
-├── composables/            # 13 个组合式函数（以模板实际为准）
+├── composables/            # 14 个组合式函数（0.0.50 起；0.0.49 及更早 13 个、没有 useScopeCandidates）
 │   ├── useActionLoading.ts
 │   ├── useBreadcrumb.ts
 │   ├── useBreakpoint.ts
@@ -102,7 +103,8 @@ src/
 │   ├── useIdleTimeout.ts
 │   ├── useMenuItems.ts
 │   ├── usePagination.ts
-│   └── usePermission.ts
+│   ├── usePermission.ts
+│   └── useScopeCandidates.ts # scope 候选（0.0.50 起）：加载候选、判断是否已声明、保存前对未声明的值做确认
 │
 ├── stores/                 # Pinia Store（5 个）
 │   ├── app.ts              # 应用全局状态（loading、菜单折叠等）
@@ -158,8 +160,52 @@ src/
 │   ├── image.ts             # imgproxy 图片变体 URL 构造（?type=thumb/medium/large）
 │   ├── password.ts          # 随机密码生成（App 用户页口径）
 │   ├── passwordGen.ts       # 随机默认密码生成（用户管理页口径；与 password.ts 字母表不同，不可互相替换）
-│   └── redirect.ts          # 重定向路径安全校验（防开放重定向）
+│   ├── redirect.ts          # 重定向路径安全校验（防开放重定向）
+│   └── scopes.ts            # scope 串工具（0.0.50 起）：parseScopes / joinScopes / normalizeScopes，与后端 ScopeResolver.ParseWhitelist 同一口径
 ```
+
+## 本地启动
+
+生成项目 `frontend/web/` 的 `package.json` 带 6 个脚本：
+
+| 命令 | 作用 |
+|------|------|
+| `npm run dev` | Vite 开发服务器，端口 3000。`/api/manager` 与 `/uploads` 两条代理转发到 `.env` 的 `VITE_API_TARGET`（为空才回退 `http://localhost:5000`）；后端没起时把 `VITE_MOCK_ENABLED` 置 `true` 走 Mock |
+| `npm run type-check` | `vue-tsc -b`（工程是方案式 tsconfig，类型检查用这个脚本） |
+| `npm run build` | 生产构建（Mock 数据与演示文件剥离） |
+| `npm run preview` | 预览构建产物 |
+| `npm test` / `npm run test:coverage` | Vitest 单测 / 覆盖率 |
+
+- 首次：`npm install` → `npm run dev`，浏览器开 `http://localhost:3000`。
+- `dev:e2e`、`build:proto`、`lint`、`format` 只在框架仓参考工程 `frontend/web/` 的 `package.json` 里，生成项目不带。
+- 两个前端脚手架的版本怎么查、占位符怎么来，见下文「脚手架 CLI（创建模式）」与手册入口的「包版本从哪里看」。
+
+## 脚手架 CLI（创建模式）
+
+`create-thirdnet-admin` 的创建模式：`npx create-thirdnet-admin <项目名> [--brand <名称>] [--initial <首字母>] [--abbr <缩写>] [--api-target <地址>]`。在 `frontend/` 目录内执行，项目生成在当前目录下的 `<项目名>/`，目录已存在则报错。
+
+| 参数 | 写入的占位符 | 缺省值 | 落点 |
+|------|--------------|--------|------|
+| `<项目名>`（位置参数，必填） | `__PROJECT_NAME__` | — | `package.json` 的 `name`。只允许字母 / 数字开头，可含字母、数字、点、连字符、下划线 |
+| `--brand` | `__BRAND_NAME__` | `ThirdNet` | `index.html` 的 `<title>`、`src/config/brand.ts` 的 `BRAND_NAME` |
+| `--initial` | `__BRAND_INITIAL__` | `T` | `brand.ts` 的 `BRAND_INITIAL` |
+| `--abbr` | `__BRAND_ABBR__` | `TN` | `brand.ts` 的 `BRAND_ABBR` |
+| `--api-target` | `__API_PROXY_TARGET__` | `http://localhost:5000` | `.env` 的 `VITE_API_TARGET` |
+
+创建完成时在工程根写出 `.template-version.json`：`templateIdentity` 为 `ThirdNet.Admin.Frontend`，`templateVersion` 是脚手架包自身的版本，`tokens` 是本次用到的全部参数值（含缺省的），`overrideFiles` 列出 5 个 override 文件（见下文「Override 文件机制」）；包内的 `gitignore` 同时还原成 `.gitignore`。更新模式（`check` / `diff` / `export-merge`）与升级流程见 `tool-upgrade`；完整的建项步骤见 `flow-scaffold`。
+
+### 安装后验证要点
+
+创建完成后，生成项目应满足下面各条；哪条不满足，说明创建参数没生效或模板包不完整。操作步骤在 `flow-scaffold`，这里只列核对点。
+
+| 核对点 | 应满足 |
+|--------|--------|
+| `.template-version.json` | `templateIdentity` 是 `ThirdNet.Admin.Frontend`；`templateVersion` 等于所用脚手架的版本；`tokens.API_PROXY_TARGET` 等于传入的 `--api-target`（没传则是 `http://localhost:5000`）；`overrideFiles` 列了 `index.html`、`package.json`、`vite.config.ts`、`.env`、`src/config/brand.ts` 五个 |
+| 占位符已替换 | `index.html`、`src/config/brand.ts`、`.env`、`package.json` 里搜不到 `__BRAND_NAME__` / `__BRAND_INITIAL__` / `__BRAND_ABBR__` / `__API_PROXY_TARGET__` / `__PROJECT_NAME__` |
+| `package.json` | `name` 等于项目名 |
+| `.env` | `VITE_API_TARGET` 等于 `--api-target`；`VITE_MOCK_ENABLED=false`（连真实 API）；`VITE_LOGIN_SCOPE` 留空（种子应用没配 scopes，带任何 scope 登录都会 400 `invalid_scope`） |
+| 开发服务器 | `npm install && npm run dev` 后监听 3000 端口 |
+| 类型检查 | `npm run type-check`（`vue-tsc -b`）无报错 |
 
 ## 页面清单
 
@@ -212,9 +258,9 @@ src/
 | 欢迎页 | `welcome/` | 系统首页：统计卡与快捷入口读 `authStore`，不调用业务接口；改造成仪表盘时遵守 `flow-frontend`「接口调用与加载」 |
 | 404 | `error/` | 页面不存在 |
 
-## API 模块清单（27 个，以模板实际为准）
+## API 模块清单（27 个）
 
-来源：`frontend/web/src/api/modules/manager/`。每个 API 模块遵循策略工厂模式：`I{Entity}Api` 接口 + `Real{Module}Api` 实现 + `create{Module}Api()` 工厂；文件落点：契约 `api/interfaces/{module}.ts`、Real + 工厂 `api/modules/manager/{module}.ts`、Mock `mock/api/manager/{module}.ts` + `mock/data/manager/{module}.ts`。后端 Controller 类名以生成代码实际为准（多数系统/业务实体**不带** `Sys` 前缀，仅 `SysConfigManagerController` 个别带前缀）。
+来源：脚手架模板的 `src/api/modules/manager/`（由框架仓参考工程 `frontend/web/` 同步而来；2026-12-20 对照 `create-thirdnet-admin` 0.0.50 源码核过为 27 个）。每个 API 模块遵循策略工厂模式：`I{Entity}Api` 接口 + `Real{Module}Api` 实现 + `create{Module}Api()` 工厂；文件落点：契约 `api/interfaces/{module}.ts`、Real + 工厂 `api/modules/manager/{module}.ts`、Mock `mock/api/manager/{module}.ts` + `mock/data/manager/{module}.ts`。后端 Controller 类名以生成代码实际为准（多数系统/业务实体**不带** `Sys` 前缀，仅 `SysConfigManagerController` 个别带前缀）。
 
 | 模块 | 文件 | 对应后端 Controller |
 |------|------|---------------------|
@@ -246,7 +292,7 @@ src/
 | analytics | `analytics.ts` | `AppAnalyticsManagerController`（埋点数据分析） |
 | track | `track.ts` | `AppTrackManagerController`（埋点明细） |
 
-## Composable 清单（13 个，以模板实际为准）
+## Composable 清单（14 个，`create-thirdnet-admin` 0.0.50 起；0.0.49 及更早 13 个、没有 useScopeCandidates）
 
 | Composable | 文件 | 用途 |
 |------------|------|------|
@@ -263,6 +309,22 @@ src/
 | useMenuItems | `useMenuItems.ts` | 菜单项构建工具 |
 | usePagination | `usePagination.ts` | 分页逻辑封装 |
 | usePermission | `usePermission.ts` | 编程式权限检查 |
+| useScopeCandidates | `useScopeCandidates.ts` | scope 候选（0.0.50 起）：加载各服务已声明的 scope、判断某个值是否已声明、保存前对未声明的值弹一次确认；见下文「Scope 候选下拉」 |
+
+## Scope 候选下拉（`create-thirdnet-admin` 0.0.50 起）
+
+API Key 页（`views/system/api-key/`）与应用管理页（`views/api/application/`）的 Scope 字段共用同一套候选下拉；0.0.49 及更早没有这套候选下拉。
+
+| 文件 | 职责 |
+|------|------|
+| `components/ScopeSelect.vue` | 下拉本体：可多选、可搜索、可手填（`allow-create`），`v-model` 是逗号串。不在候选里的值标「未声明」；选项副文字显示声明它的服务，两个及以上只写「多个服务声明」。候选没加载到或为空时不显示任何提示，降级为纯手填 |
+| `composables/useScopeCandidates.ts` | `load()` 拉候选（调 `apiKeyApi.getScopes()`，即 `GET /api/manager/api-key/scopes`，失败不向外抛）；`isDeclared(scope)`；`confirmUndeclared(scopes)`——表单里含未声明的值时弹一次确认（「以下 scope 没有任何接口声明，保存后不会生效」），可以选择仍然保存 |
+| `utils/scopes.ts` | 三个纯函数：`parseScopes`（拆逗号串，不去重）、`joinScopes`（拼回逗号串）、`normalizeScopes`（去空白、去空、去重、保序）。与后端 `ScopeResolver.ParseWhitelist` 同一口径 |
+| `api/modules/manager/api-key.ts`、`api/types/api-key.ts` | `apiKeyApi.getScopes()` 与选项类型 `ApiKeyScopeOption`（`scope` + `domains`） |
+
+- 候选接口要 `api:key:list` / `api:key:add` / `api:key:edit` 任一权限；只管应用、没有 API Key 权限的账号在应用管理页同样降级为手填。前端先于后端发布时两个弹窗拉不到候选，也是降级为手填，保存不受影响。
+- 应用管理页给 `ScopeSelect` 传 `ignoreUndeclared`：`offline_access` 与 `*` 是框架应用 scope 白名单里的约定值，没有接口会声明它们，不算「未声明」。
+- `views/app/components/AppScopeSelect.vue` 名字相近但管的是「归属应用」（`app_ids`）多选，与 scope 无关。
 
 ## Store 清单（5 个）
 
@@ -280,13 +342,7 @@ src/
 
 ### 占位符对照表
 
-| 占位符 | CLI 参数 | 默认值 | 用途 |
-|--------|----------|--------|------|
-| `__BRAND_NAME__` | `--brand` | `ThirdNet` | 品牌名称，出现在登录页、侧边栏、导航栏、欢迎页、HTML 标题 |
-| `__BRAND_INITIAL__` | `--initial` | `T` | 品牌首字母，显示在 Logo 图标方块内（导航栏和侧边栏） |
-| `__BRAND_ABBR__` | `--abbr` | `TN` | 品牌缩写，侧边栏折叠时显示 |
-| `__API_PROXY_TARGET__` | `--api-target` | `http://localhost:5000` | 开发代理目标地址，写入 `.env` 的 `VITE_API_TARGET`；`vite.config.ts` 的代理 target 读这个环境变量（为空才回退 `http://localhost:5000`） |
-| `__PROJECT_NAME__` | 位置参数（项目名） | — | npm 包名，写入 package.json |
+占位符 ↔ CLI 参数 ↔ 缺省值 ↔ 落点，见上文「脚手架 CLI（创建模式）」的参数表，这里不重复。
 
 ### Override 文件清单
 

@@ -2,7 +2,7 @@
 
 > 本文件是 `flow-scaffold` 技能的后端建项参考：新建 Admin 管理后台项目时用 Read 打开，按步骤执行。核心约束（模板取最新强制流程、配置口径）以 SKILL.md 为准。
 >
-> 事实依据：Admin 模板 0.0.70 → 0.0.72 与 Service 模板 0.0.62 → 0.0.63 在隔离环境里实际生成过，下面的目录树、配置文件与命令结果都核过；测试底座 `e2e/` 自 Admin 模板 0.0.71 起随包下发，0.0.72 起底座自动识别嵌套布局的前端工程、解决方案根自带 `.gitignore`。实际版本以 `dotnet new list` 与解决方案根的 `.template-version.json` 为准。
+> 事实依据：Admin 模板 0.0.70 → 0.0.72 与 Service 模板 0.0.62 → 0.0.63 在隔离环境里实际生成过，下面的目录树、配置文件与命令结果都核过；测试底座 `e2e/` 自 Admin 模板 0.0.71 起随包下发，0.0.72 起底座自动识别嵌套布局的前端工程、解决方案根自带 `.gitignore`。实际版本以不带参数的 `dotnet new uninstall` 列出的模板包版本与解决方案根的 `.template-version.json` 为准（`dotnet new list` 只确认模板已注册，不显示版本）。
 >
 > 基线说明（各技能涉及模板版本的说法以本节为准，不另处标注）：2026-12-15 审核时本地框架仓源码基线为 Admin 模板 0.0.70 / Service 0.0.62（不含 `e2e/` 与 `.gitignore`），0.0.71 起的行为以已发布包的实际生成结果为准；拿到新模板后先按本文件目录树复核一遍再改文档。
 
@@ -13,12 +13,12 @@
 #    源是 HTTP：.NET 10 SDK 下要带 --allow-insecure-connections，否则报「NuGet 需要 HTTPS 源」
 dotnet nuget add source <NUGET_REGISTRY_URL> -n ThirdNet --allow-insecure-connections
 
-# 2. 安装最新模板（强制流程：清 http-cache → 卸载 → --force 安装 → list 核对；
+# 2. 安装最新模板（强制流程：清 http-cache → 卸载 → --force 安装 → 核对已安装版本；
 #    四步作用与"为何要清 http-cache"见 [template-install](template-install.md)）
 dotnet nuget locals http-cache clear
 dotnet new uninstall ThirdNet.Admin.Template 2>/dev/null || true
 dotnet new install ThirdNet.Admin.Template --force
-dotnet new list thirdnet-admin
+dotnet new uninstall                             # 不带参数：只列出已安装模板包与版本，不卸载任何东西
 
 # 3. 创建项目（在 backend/ 目录内）
 mkdir -p backend
@@ -68,7 +68,7 @@ dotnet run --project Admin/{ProjectName}.Admin.APIService
 - **连自己的数据库**：改 `appsettings.Development.json` 的两个连接串。换 API 端口也改这个文件里的 `Urls`（它的优先级高于 `launchSettings.json` 的 `applicationUrl`）；开发环境只绑定本机回环地址，局域网访问不到。
 - **生产部署**：用真实值覆盖 `appsettings.json` 或用环境变量。占位串没替换时启动会被拒绝——`Startup.ConfigureServices` 里的 `PhoneCipher.Configure` 读到空值或占位串直接抛异常，`HelpPage.Url` 的占位串不是合法 URI。`sm4_key` 与 `sm3_pepper` 的要求：前者建议 16 字符以上随机串（手机号密文与渠道凭据共用），后者建议 32 字符以上随机串（`phone_hash` 查重哈希的库外秘密）。
 
-`dotnet new list thirdnet-admin` 显示的版本低于 0.0.68 时，模板不带 `docker-compose.yml` 与随包的开发配置：先按强制流程把模板升到最新，不要退回「手填连接串再手动迁移」的旧做法。
+已安装的模板版本（不带参数的 `dotnet new uninstall` 输出里 `ThirdNet.Admin.Template` 的「版本」）低于 0.0.68 时，模板不带 `docker-compose.yml` 与随包的开发配置：先按强制流程把模板升到最新，不要退回「手填连接串再手动迁移」的旧做法。
 
 ### 忽略规则
 
@@ -115,7 +115,7 @@ backend/
 dotnet nuget locals http-cache clear
 dotnet new uninstall ThirdNet.Service.Template 2>/dev/null || true
 dotnet new install ThirdNet.Service.Template --force
-dotnet new list thirdnet-service
+dotnet new uninstall                             # 不带参数：只列出已安装模板包与版本，不卸载任何东西
 
 # 在 Admin 解决方案根内生成
 cd backend/{ProjectName}.Admin

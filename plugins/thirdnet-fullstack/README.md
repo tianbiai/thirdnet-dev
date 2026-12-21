@@ -38,7 +38,7 @@ ThirdNet 全栈 Admin 开发插件—— Claude Code 插件，为后端 .NET 10 
 |------|------|
 | `be-api` | 后端接口：Controller / Service / DTO / API 端点（按端分层 Manager / App / Cockpit / Third / Shared，含首页 / 仪表盘汇聚接口写法） |
 | `be-data` | 实体 / DbContext / 迁移 / 批量操作（含 PostgreSQL 最佳实践、统计与复杂查询的选型） |
-| `be-auth` | 认证（JWT/Basic/ApiKey）与授权（RBAC / `[PermissionAuthorize]`）；需改密令牌服务端强制（`pwd_change_required`、白名单、`ThirdNetGuardOptions`）与框架全局守卫 |
+| `be-auth` | 认证（JWT/Basic/ApiKey，API Key 走 `Authorization: Bearer sk-…`）与授权（RBAC / `[PermissionAuthorize]`、终端策略 `ManagerUser` / `ApiKey`、scope 范围授权 `[ProviderAuthorize]`）；需改密令牌服务端强制（`pwd_change_required`、白名单、`ThirdNetGuardOptions`）与框架全局守卫 |
 | `be-cache` | Redis 缓存域 / 缓存决策（什么数据必须缓存）/ 分布式锁 |
 | `be-job` | 后台任务（BackgroundRunner）/ 非关键写入异步批量落库 |
 | `be-dict` | 枚举字典 / 自定义字典的后端写法（`[SystemDict]`、响应 DTO 带 `*_label`、业务判断用枚举成员） |
@@ -132,8 +132,8 @@ ThirdNet 全栈 Admin 开发插件—— Claude Code 插件，为后端 .NET 10 
 ## 钩子（插件根 `hooks/hooks.json`，2 个 prompt 钩子 + 3 个 command 钩子）
 
 - **PreToolUse**：①`Write|Edit` 技能合规门（command 型 `hooks/skill-gate.mjs --pre`，零模型 token：按会话 transcript（主记录 ∪ 同会话 `subagents/` 子代理记录）核验必需技能的 Skill 调用记录，带错误结果的失败调用不计，自有技能认裸名与 `thirdnet-fullstack:` 前缀名；外部技能的调用名是裸名或其所属插件的 `插件名:技能名` 前缀名（实现兼容其他 `插件名:` 别名），不认已失效的 `thirdnet-fullstack:` 旧名，缺失则阻断（阻断原因同时写 stdout JSON 与 stderr：Claude Code 取前者，ZCode 在 exit 2 路径上只取后者）；「路径 → 必需技能」的规则取自插件根 `routing.json`，清单缺失或不是合法 JSON 时放行；小程序工程的新建页面要求 `fe-miniapp` / `frontend-design` 任一，样式要求 `fe-miniapp`；transcript 缺失、为空或无可识别行时放行（fail-open）——ZCode 传给钩子的是空的临时 transcript，合规门在 ZCode 上不拦截，技能调用靠执行者自觉）；②`Skill` 重复调用守卫（prompt 型：技能正文仍完整可见时阻断重复注入，防上下文等量重复占用；已被压缩/摘要化则放行重调）；③`Read` 拦截（command 型 `hooks/skill-gate.mjs --read`，零模型 token：工作区外的本插件自有技能与 6 个外部技能的 `skills/<名>/SKILL.md` 禁止 Read，改走 Skill 工具；其他插件的技能与用户级技能不受限；工作区内放行以支持插件源码维护；阻断原因同样走 stdout JSON + stderr 双通道）。
-- **PostToolUse**（command 型 `--post`，零模型 token）：编辑功能性代码后输出软规范告警（仅 GET/POST、类型化 DTO、Fluent API、单文件单类型、契约层五件套配套检查、文档同步提醒），不阻断。
-- **Stop**（1 个 prompt 型，四门合一）：文档门（功能性变更须同步前后端 spec/changelog，脚手架产物与纯 Bug 修复/重构豁免）+ 注释门（中文注释完整性）+ 审查门（功能性变更须通过 `flow-review` 且无 Critical/Major；用户明确要求跳过则豁免）+ 测试门（Admin 解决方案根有 `e2e/` 或项目里有 `testing/` 才查：以工作副本变更集为准，功能性变更须有对应用例与晚于它的测试报告，且没有未归因的失败、没有已隔离的 Critical / Major 产品缺陷；用户明确要求跳过或延后则放行，经确认门选「只测不修」且失败都已归因时按延后修复放行；由 `flow-test` 产出）。
+- **PostToolUse**（command 型 `--post`，零模型 token）：编辑功能性代码后输出软规范告警（仅 GET/POST、匿名对象返回、路由格式、Fluent API、单文件单类型、契约层五件套配套检查、文档同步提醒），不阻断。检查范围按工具划分：片段内可直接判定的违规（禁用动词、匿名对象返回、不合规 `[Route(`、模型文件的定长 varchar 与数据注解）对 Write 与 Edit 都查，Edit 的 `new_string` 里出现即告警；「缺 `[ProducesResponseType]`、缺权限标注」这类属性存在性检查与「DbContext ApplyConfiguration 与 Fluent API 拆分、单文件单类型、前端 Real + 工厂」这类整文件完整性检查只对 Write 生效——Edit 传入的是片段，属性可能标在片段外，按片段判缺失是误报（数据注解的 `[DbBulk]` 例外按落盘后的整文件判断，读不到文件时只看片段）。
+- **Stop**（1 个 prompt 型，四门合一）：文档门（功能性变更须同步前后端 spec/changelog，脚手架产物与纯 Bug 修复/重构豁免）+ 注释门（中文注释完整性）+ 审查门（功能性变更须通过 `flow-review` 且无 Critical/Major；用户明确要求跳过则豁免）+ 测试门（Admin 解决方案根有 `e2e/` 或项目里有 `testing/` 才查：以工作副本变更集为准，功能性变更须有对应用例（Admin 模板 0.0.80 起，新增 / 变更的端点还须登记在 `e2e/business/permission-matrix.mjs`）与晚于它的测试报告，且没有未归因的失败、没有本项目自己隔离的 Critical / Major 产品缺陷（底座自带的隔离不算）；用户明确要求跳过或延后则放行，经确认门选「只测不修」且失败都已归因时按延后修复放行；由 `flow-test` 产出）。
 
 ## 安装
 

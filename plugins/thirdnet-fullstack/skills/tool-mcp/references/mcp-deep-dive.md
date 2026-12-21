@@ -107,7 +107,7 @@ postgresql://<Username>:<Password>@<Host>:<Port>/<Database>
 
 | appsettings 键 | DbContext | schema | 典型内容 | 何时暴露给 Claude |
 |----------------|-----------|--------|---------|------------------|
-| `DefaultConnectionString` | `ThirdNetDbContext` | public | 框架自身的表：应用信息与应用授权、框架应用角色、IP 黑白名单、访问日志及其历史、权限目录、功能表、后台任务日志 | 排查应用授权、IP 黑白名单、访问日志问题时 |
+| `DefaultConnectionString` | `ThirdNetDbContext` | public | 框架自身的表：应用信息与应用授权、框架应用角色、IP 黑白名单、访问日志及其历史、权限目录、scope 目录（`t_scope_catalog`）、功能表、后台任务日志 | 排查应用授权、IP 黑白名单、访问日志、scope 声明问题时 |
 | `ConnectionString` | `AdminDbContext` | admin | `t_sys_*` 系统表（用户 / 角色 / 菜单 / 部门 / 字典 / 配置 / 操作日志）、API 管理（API 服务与 API Key）、应用接入（App / App 用户 / 门户 / 公告 / 埋点）、你的业务实体表 | 排查用户、角色、菜单、字典、配置、操作日志，或看业务数据时（**通常最常用**） |
 
 技能用 `AskUserQuestion` 让用户选——**不要替用户决定**，两个库用途不同。注意 `t_sys_*` 系统表在 admin schema（`ConnectionString`），不在框架库；默认开发配置里两个连接串指向同一个数据库、只是 schema 不同。

@@ -27,7 +27,7 @@ Admin 解决方案根（backend/{ProjectName}.Admin/）
 
 ### 前提条件
 
-- 已按强制流程装好最新的 `ThirdNet.Service.Template`（清 http-cache → 卸载 → `--force` 安装 → `list` 核对）。
+- 已按强制流程装好最新的 `ThirdNet.Service.Template`（清 http-cache → 卸载 → `--force` 安装 → 核对已安装版本）。
 - Admin 项目已创建，并且**启动过一次**：框架库（`admin` schema）由 Admin 迁移，微服务只迁移自己的 schema。
 - 微服务生成在 **Admin 解决方案根内**（`backend/{ProjectName}.Admin/`，`{ProjectName}.slnx` 所在目录，与 `Admin/` 同级）。模板按「与 Admin 同根」设计——不要在 `backend/` 或别的目录下生成，也不要另建独立的解决方案。
 
@@ -38,7 +38,7 @@ Admin 解决方案根（backend/{ProjectName}.Admin/）
 dotnet nuget locals http-cache clear
 dotnet new uninstall ThirdNet.Service.Template 2>/dev/null || true
 dotnet new install ThirdNet.Service.Template --force
-dotnet new list thirdnet-service
+dotnet new uninstall                             # 不带参数：只列出已安装模板包与版本，不卸载任何东西
 
 # 创建微服务（cwd = Admin 解决方案根）
 cd backend/{ProjectName}.Admin
@@ -49,7 +49,8 @@ dotnet new thirdnet-service -n {ServiceName}
 # 仅当 -n 无法正确推导出 Admin 前缀时才需显式传入：
 dotnet new thirdnet-service -n {ServiceName} --AdminName {ProjectName}
 
-# 框架库版本以模板 `Directory.Build.props` 为准，通常无需指定
+# 框架类库版本写在生成项目各 .csproj 的 PackageReference（默认值随模板包），通常无需指定；
+# 要锁定别的类库版本时用模板参数 --VibeCommonVersion / --VibeWebAPIVersion（从哪里看版本见 framework-guide 手册「包版本从哪里看」）
 ```
 
 ### 解决方案文件管理
@@ -112,4 +113,4 @@ dotnet build
 
 编译通过、`dotnet sln {ProjectName}.slnx list` 有 8 个工程，创建就完成了。
 
-> 旧模板的两处缺陷已不存在，不要再做手工修补。2026-11-28 复核时，Service 模板的 API 工程把 Tools 引用写死成 `..\..\Tools\{ProjectName}.*`，并残留 bare `ThirdNetVibe.` 命名空间字面量，需要改 ProjectReference 路径、替换残留字面量。2026-12-14 用已发布的 Service 模板 0.0.62 实际生成核对：API 工程引用的是 `..\..\Tools\{ServiceName}.Cache` 与 `..\..\Tools\{ServiceName}.Common`，在标准布局下路径正确；生成文件里没有 bare `ThirdNetVibe.`。`dotnet new list thirdnet-service` 显示的版本更低时，先按强制流程升级模板再判断。
+> 旧模板的两处缺陷已不存在，不要再做手工修补。2026-11-28 复核时，Service 模板的 API 工程把 Tools 引用写死成 `..\..\Tools\{ProjectName}.*`，并残留 bare `ThirdNetVibe.` 命名空间字面量，需要改 ProjectReference 路径、替换残留字面量。2026-12-14 用已发布的 Service 模板 0.0.62 实际生成核对：API 工程引用的是 `..\..\Tools\{ServiceName}.Cache` 与 `..\..\Tools\{ServiceName}.Common`，在标准布局下路径正确；生成文件里没有 bare `ThirdNetVibe.`。已安装的模板版本（不带参数的 `dotnet new uninstall` 输出里 `ThirdNet.Service.Template` 的「版本」）更低时，先按强制流程升级模板再判断。

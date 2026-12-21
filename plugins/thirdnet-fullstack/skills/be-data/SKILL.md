@@ -1,13 +1,12 @@
 ---
 name: be-data
 description: >
-  ThirdNet 数据库规则：EF Core 实体与 Fluent API 约定、DbContext 与 IDbContextFactory、迁移、timestamptz 时间字段、
-  唯一冲突兜底、原生 SQL 统计与 CTE、批量写入（COPY），附代码审查清单。
-  在 ThirdNet 模板项目里建实体、加字段、做迁移、写统计 / 聚合 / 原生 SQL / 批量导入，或遇到时区、UtcNow、Upsert、BulkCopy 时用。
-  只管后端的数据访问：接口层在 be-api，缓存域在 be-cache，批量落库的后台任务在 be-job，框架类清单在 framework-guide。
+  ThirdNet 数据库规则：EF Core 实体、Fluent API 约定、DbContext、IDbContextFactory、迁移、timestamptz 字段、唯一冲突兜底、原生 SQL 统计、CTE、COPY 批量写入，附代码审查清单。
+  在 ThirdNet 模板项目里建实体、加字段、做迁移、写统计/聚合/原生 SQL/批量导入，或遇到时区、UtcNow、Upsert、BulkCopy 时用。
+  只管后端数据访问：接口层在 be-api，缓存域在 be-cache，批量落库任务在 be-job，框架类清单在 framework-guide。
 license: MIT
 metadata:
-  version: "1.4.0"
+  version: "1.4.1"
   author: thirdnet
 ---
 

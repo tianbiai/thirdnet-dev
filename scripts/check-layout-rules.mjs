@@ -312,6 +312,49 @@ const STALE_CLAIM_RULES = [
   // SVN 不读 .gitignore（4.0.0 二次评审）：SVN 工程要设 svn:global-ignores / svn:ignore
   { hit: /SVN\s*提交[^\n。]{0,16}按\s*`?\.gitignore`?/, exempt: /不读|不按|不会按/,
     why: 'SVN 不读 .gitignore：git 工程用 .gitignore，SVN 工程设 svn:global-ignores / svn:ignore（flow-scaffold「忽略规则」）' },
+  // ---- 4.0.0 三次评审：对照框架仓 feature/rbac-e2e-coverage 分支（2026-12-21 已合入 main，对应 WebAPI 0.0.40 / Admin 模板 0.0.80 / Service 模板 0.0.66）加的四条 ----
+  // 授权模型重构后的旧说法。豁免词：写明「已停收 / 已删除 / 不再 / 旧口径」或带「及更早」版本限定的行可以提旧说法——
+  // 手册要交代升级前后两版各自的行为，这类行是合法的；只拦把旧说法当现行口径写回去的行
+  { hit: /X-API-Key/i,
+    exempt: /已停收|停收|已删除|不再|旧口径|历史口径|0\.0\.(?:39|78|65)\s*(?:及更早|及以前)|≤\s*0\.0\.(?:39|78|65)|(?:不要|不要用|不用|禁止|别再|不得|无需|不必|别用|仍在用|还在用|还在发|替代(?![成为])|替换(?![成为])|取代)[^\n，。；]{0,3}`?\[?X-API-Key|X-API-Key[^\n，。；]{0,8}(?:不要|不用|禁止|别再|不得|改成|改为|换成|换为|已改|已迁移)/i,
+    why: 'API Key 从 WebAPI 0.0.40 起走 Authorization: Bearer sk-…，X-API-Key 请求头已停收（be-auth「API Key 认证」）；提旧请求头须在同一行写明已停收、旧客户端/迁移语境或带版本限定（0.0.39 / 0.0.78 / 0.0.65 及更早）' },
+  { hit: /ManagerUserTypeGuard|AllowMiniAppUser|EnableUserTypeGuard|InvalidUserTypeErrorCode|InvalidUserTypeMessage/,
+    exempt: /已删除|已随[^。；\n]{0,12}删除|不再|旧口径|历史口径|0\.0\.(?:39|78|65)\s*(?:及更早|及以前)|≤\s*0\.0\.(?:39|78|65)|(?:不要|不要用|不用|禁止|别再|不得|无需|不必|别用|仍在用|还在用|还在发|替代(?![成为])|替换(?![成为])|取代)[^\n，。；]{0,3}`?\[?(?:ManagerUserTypeGuard|AllowMiniAppUser|EnableUserTypeGuard|InvalidUserTypeErrorCode|InvalidUserTypeMessage)|(?:ManagerUserTypeGuard|AllowMiniAppUser|EnableUserTypeGuard|InvalidUserTypeErrorCode|InvalidUserTypeMessage)[^\n，。；]{0,8}(?:不要|不用|禁止|别再|不得|去掉|移除|清理|残留|改成|改为|换成|换为|已改|已迁移)/,
+    why: '终端守卫 ManagerUserTypeGuardAttribute 与放行标记 [AllowMiniAppUser] 已删除（WebAPI 0.0.40 起）：终端隔离由 AdminControllerBase 上的 ManagerUser 策略表达，ThirdNetGuard 节只剩密码守卫三项（be-auth「App 用户认证体系」「需改密令牌服务端强制」）；提旧守卫须写明已删除或带版本限定（0.0.39 / 0.0.78 / 0.0.65 及更早）' },
+  { hit: /不调 Admin 的 InitializeFunctionTableAsync|Service[^\n。；]{0,30}(?<!不)只调\s*`?InitializeDatabasesAsync/,
+    exempt: /0\.0\.65\s*(?:及更早|及以前)|≤\s*0\.0\.65|不再|已改|不只|不是只|并非只/,
+    why: 'Service 的 Program.cs 从 Service 模板 0.0.66 起也调三项启动同步（InitializeFunctionTableAsync / InitializePermissionCatalogTableAsync / InitializeScopeCatalogTableAsync，按服务域分区）；只有 0.0.65 及更早才只迁移（framework-guide service-template「Program.cs」）' },
+  // 模板版本的查看命令（2026-12-20 实测）：dotnet new list 不带版本，本机装了哪版模板要用不带参数的 dotnet new uninstall 看
+  { hit: /版本[^\n]*dotnet new list|dotnet new list[^\n]*版本/,
+    exempt: /不显示版本|不带版本|没有版本|不列出?版本|看不到版本|不包含版本|不含版本|只列模板名|只显示模板名|只确认模板|(?:不用|不要用|别用|别拿|不能|无法|不可)[^\n，。；]{0,4}dotnet new list/,
+    why: 'dotnet new list 只列模板名、短名、语言与标记，不带版本：本机装了哪版模板用不带参数的 dotnet new uninstall 看（flow-scaffold「模板安装」、framework-guide「包版本从哪里看」）' },
+  // ---- 4.0.0 四次评审：改了一处、漏了同一事实在别处的出处，补三条 ----
+  // 全局守卫只剩需改密令牌一项：拒收小程序令牌的守卫随 WebAPI 0.0.40 删除后，不再有「两个守卫」
+  { hit: /两个(?:全局)?守卫/,
+    exempt: /0\.0\.39|及更早|已删除/,
+    why: '框架全局守卫只有 PasswordChangeRequiredAttribute 一项（WebAPI 0.0.40 起），拒收小程序令牌的 ManagerUserTypeGuardAttribute 已删除（be-auth「需改密令牌服务端强制」、framework-guide backend-framework「过滤器」）；提「两个守卫」须带版本限定（0.0.39 及更早）或写明已删除' },
+  // IAccountTokenTimeCache 的框架默认实现恒返回未命中，不是内存实现（Admin / Service 都换成 TokenCache）
+  { hit: /DefaultAccountTokenTimeCache[^\n]{0,16}内存实现|内存实现[^\n]{0,16}DefaultAccountTokenTimeCache/,
+    exempt: null,
+    why: '框架默认的 DefaultAccountTokenTimeCache 恒返回未命中（失效检查永不命中），不是内存实现；Admin 与 Service 都经 AddAdminCacheServices() 换成 TokenCache（framework-guide backend-framework「可复用扩展点」）' },
+  // JwtOptions.type 没有读取点：签名算法由模板固定按国密注册，不读这个键
+  { hit: /`type`[^\n]{0,8}\|[^\n]{0,6}(?:密钥|加密算法)类型/,
+    exempt: null,
+    why: 'JwtOptions.type 没有读取点、不参与签名算法选择：模板固定按国密注册签名器（AddThirdNetJwt(config, CryptoStandard.NationalStandard)，framework-guide admin-template 的 JwtOptions 行）' },
+  // ---- 4.0.0 框架合入 main 后的复核：基线挪到 Admin 模板 0.0.80、校准分支已删除、测试底座规模已变，补三条 ----
+  // Admin 模板 0.0.79 只存在于框架仓历史（没有发布，授权模型那一批变更随 0.0.80 发布）：「X 起」不能再写 0.0.79；
+  // 同一行写明「0.0.79 → 0.0.80」的是基线迁移的历史行，放行
+  { hit: /Admin 模板 0\.0\.79/,
+    exempt: /0\.0\.79\s*→\s*0\.0\.80/,
+    why: 'Admin 模板 0.0.79 只存在于框架仓历史、没有发布（授权模型那一批变更随 0.0.80 发布）：「X 起」写 Admin 模板 0.0.80，「及更早」写 0.0.78' },
+  // 校准基线是框架仓 main：feature/rbac-e2e-coverage 已于 2026-12-21 合入并删除，不再有「按这个分支校准」
+  { hit: /feature\/rbac-e2e-coverage/,
+    exempt: /合入|已删除/,
+    why: '校准基线是框架仓 main（feature/rbac-e2e-coverage 已于 2026-12-21 合入并删除）：不要再写「按这个分支校准」' },
+  // 测试底座的规模与耗时随 Admin 模板 0.0.80 变了：666 条，微信运行时下约 25 分钟
+  { hit: /500 条上下|约 500 条|506 条|6 ~ 8 分钟/,
+    exempt: /0\.0\.7\d|及更早/,
+    why: '测试底座的规模已变（Admin 模板 0.0.80：666 条，微信运行时下约 25 分钟、H5 下更短）：旧的 500 / 506 条与 6 ~ 8 分钟不要再写' },
 ]
 for (const [oldName, newName] of Object.entries(OLD_SKILL_NAMES)) {
   STALE_CLAIM_RULES.push({

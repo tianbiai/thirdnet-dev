@@ -246,6 +246,44 @@ function skipReasonOf(testCase) {
     .join('；')
 }
 
+/** 跳过带说明时用的是哪种标记：有 fixme 标注记 fixme，否则记 skip；没带说明为空串 */
+function skipKindOf(testCase) {
+  const notes = (testCase.annotations ?? []).filter(note => (note.type === 'fixme' || note.type === 'skip') && note.description)
+  return notes.some(note => note.type === 'fixme') ? 'fixme' : notes.length > 0 ? 'skip' : ''
+}
+
+/**
+ * 底座两种「本轮没纳入」的跳过，原因的前缀是底座契约（Admin 模板 0.0.80 起）：
+ *   未带 --with-service —— helpers/service.ts 的 requireService()：只在连了微服务时才成立的用例，没连就带原因跳过
+ *   仅微信运行时       —— minigram/runtime 的 wechatOnly()：仅微信的用例在 H5 运行时下带原因跳过
+ */
+const SCOPED_SKIP_PREFIXES = ['未带 --with-service', '仅微信运行时']
+
+/**
+ * 一条「跑了但跳过」的用例算哪一类（Python 通道没有跳过，只对 TS 通道的 JSON 报告有意义）：
+ *   notRun      没有运行记录——未执行，不是跳过
+ *   unexplained 没写原因
+ *   scoped      本轮没纳入的专用档 / 运行时分支（见 SCOPED_SKIP_PREFIXES）
+ *   base        底座自带的隔离：框架用例里的 test.fixme——项目不改框架用例，它只能是底座登记的已知缺陷
+ *               （编号 D 系列，记在 e2e/README.md「产品缺陷记录」），不是本轮查出的
+ *   isolated    本项目的隔离：business/ 里带说明的 test.fixme；其它带说明的跳过口径不变，也按隔离计
+ */
+export function classifySkip(item) {
+  if (!item.ran) return 'notRun'
+  const reason = String(item.reason ?? '')
+  if (!reason) return 'unexplained'
+  if (SCOPED_SKIP_PREFIXES.some(prefix => reason.startsWith(prefix))) return 'scoped'
+  if (item.kind === 'fixme' && !/(^|[\\/])business[\\/]/.test(String(item.location ?? ''))) return 'base'
+  return 'isolated'
+}
+
+/** 一组跳过里各类的条数（只数跑过的；键同 classifySkip 的返回值） */
+export function countSkips(skipped) {
+  const counts = { notRun: 0, unexplained: 0, scoped: 0, base: 0, isolated: 0 }
+  for (const item of skipped ?? []) counts[classifySkip(item)] += 1
+  return counts
+}
+
 /** 失败现场（截图 / 录像 / 出错时的页面快照）的路径，落在本轮 e2e/ 下的转成相对路径 */
 function artifactsOf(result, relative) {
   if (!result) return []
@@ -261,6 +299,8 @@ function artifactsOf(result, relative) {
  *   - spec.line 是从 1 起的行号，与 Playwright 列表输出里的「文件:行:列」一致；
  *   - 没执行的用例（依赖项目有失败、同文件 serial 组的前序用例失败）在报告里 status 也是 skipped，
  *     但没有运行记录——用 ran 区分，别和真正的跳过混在一起。
+ *   - 跳过项带 reason（说明）、kind（fixme / skip）与 ran；算本项目的隔离、底座自带的隔离还是本轮未纳入，
+ *     由 classifySkip 按「说明 + 用例所在文件」判（分级与附录第 5 节都按它的结论走）。
  *   - stats（Playwright 的起止与总时长）与 actualWorkers（config.metadata 里它实际用上的 worker 数）
  *     原样带出，供耗时构成用。
  */
@@ -303,7 +343,7 @@ export function summarizeResults(report, { rootDir } = {}) {
         } else if (testCase.status === 'flaky') entry.flaky += 1
         else {
           entry.skipped += 1
-          out.skipped.push({ ...item, reason: skipReasonOf(testCase), ran: (testCase.results ?? []).length > 0 })
+          out.skipped.push({ ...item, reason: skipReasonOf(testCase), kind: skipKindOf(testCase), ran: (testCase.results ?? []).length > 0 })
         }
       }
     }
@@ -411,12 +451,15 @@ export async function resolvePythonInterpreter(suiteDir, custom = '', run = capt
  * 自动风险分级——只看客观结果，归因之后由报告人按 report-format.md 调整：
  *   P0 阻断：有失败
  *   P1 高：没有失败，但有未执行或没写原因的跳过
- *   P2 中：只有带说明的跳过（隔离中的产品缺陷）
+ *   P2 中：只有带说明的跳过（本项目隔离中的产品缺陷）
  *   P3 低：全部按预期通过
  *   未分级：这一轮没跑到测试（notRun），或退出码异常（abnormalExit——不是 0/1，说明环境或
  *   用法出了问题，哪怕有一份结果文件也不可信，两通道同判），全是 0 不等于通过
+ * baseIsolated（底座自带的隔离）与 scopedSkips（本轮没纳入的专用档 / 运行时分支）不参与定级：
+ * 前者是框架已登记的已知缺陷（Admin 模板 0.0.80 起每轮全量都有，项目修不了），后者本轮范围本来就不含——
+ * 都只在理由里交代条数，报告里单列。
  */
-export function classifyRisk({ notRun = false, abnormalExit = false, failures = 0, didNotRun = 0, unexplainedSkips = 0, explainedSkips = 0 } = {}) {
+export function classifyRisk({ notRun = false, abnormalExit = false, failures = 0, didNotRun = 0, unexplainedSkips = 0, explainedSkips = 0, baseIsolated = 0, scopedSkips = 0 } = {}) {
   if (notRun) return { level: '—', label: '未分级', reason: '这一轮没有跑到测试，没有可分级的结果；处理环境问题后重新起一轮' }
   if (abnormalExit) return { level: '—', label: '未分级', reason: '退出码不是 0/1（环境或用法错误），本轮结果不可信：先看日志定位为什么异常退出，处理后再起一轮' }
   if (failures > 0) return { level: 'P0', label: '阻断', reason: `有 ${failures} 条失败，归因并处理之前不能交付` }
@@ -425,7 +468,10 @@ export function classifyRisk({ notRun = false, abnormalExit = false, failures = 
     return { level: 'P1', label: '高', reason: `有 ${unclear} 条没有执行或没写原因的跳过，覆盖面不完整` }
   }
   if (explainedSkips > 0) return { level: 'P2', label: '中', reason: `有 ${explainedSkips} 条用例处于隔离，对应的产品缺陷待修` }
-  return { level: 'P3', label: '低', reason: '全部按预期通过' }
+  const aside = []
+  if (baseIsolated > 0) aside.push(`${baseIsolated} 条底座自带的隔离（框架已登记的缺陷，见附录第 5 节）`)
+  if (scopedSkips > 0) aside.push(`${scopedSkips} 条本轮未纳入的用例（专用档 / 运行时分支）`)
+  return { level: 'P3', label: '低', reason: aside.length > 0 ? `全部按预期通过；另有${aside.join('、')}，不计入分级` : '全部按预期通过' }
 }
 
 const cell = value => String(value ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ')
@@ -559,11 +605,14 @@ export function renderResultsMarkdown({ run, output, results, risk, meta, channe
   lines.push('| --- | --- | --- | --- |')
   const notRun = results.skipped.filter(item => !item.ran).length
   if (results.skipped.length === 0 && summary.didNotRun === 0 && (results.notRunModules ?? []).length === 0) lines.push('| - | （无） | | |')
+  // 底座自带的隔离与本轮未纳入的用例加标签：它们不是本轮查出的隔离，分级不计，报告里单列（见 classifySkip）
+  const SKIP_TAGS = { base: '底座自带的隔离', scoped: '本轮未纳入' }
   for (const item of results.skipped) {
     const note = item.reason || (item.ran
       ? '没有写原因的跳过：test.skip() 没带说明，按规范应写明原因或改成 test.fixme(原因, 日期, 缺陷编号)'
       : '未执行（没有运行记录）：多半是依赖项目有失败导致整个项目没跑，或同文件 serial 组里前序用例失败')
-    lines.push(`| ${cell(item.id ?? '-')} | ${cell(item.title)} | ${cell(item.project)} | ${cell(note)} |`)
+    const tag = SKIP_TAGS[classifySkip(item)]
+    lines.push(`| ${cell(item.id ?? '-')} | ${cell(item.title)} | ${cell(item.project)} | ${tag ? `【${tag}】${cell(note)}` : cell(note)} |`)
   }
   // 「JSON 报告里没有对应条目」是 Playwright 报告（TS 通道）的形态；Python 通道未执行已按模块逐条列出
   if (channel !== 'python' && summary.didNotRun > notRun) {
@@ -571,6 +620,15 @@ export function renderResultsMarkdown({ run, output, results, risk, meta, channe
   }
   for (const module of results.notRunModules ?? []) {
     lines.push(`| - | ${cell(module)} | | 声明了但没有任何结果（按模块计）：这一轮没跑到它 |`)
+  }
+  const skipCounts = countSkips(results.skipped)
+  if (skipCounts.base > 0) {
+    lines.push('')
+    lines.push(`底座自带的隔离 ${skipCounts.base} 条：框架已登记的已知缺陷（编号 D 系列，记在 \`e2e/README.md\`「产品缺陷记录」），随模板下发、每轮都在——不是本轮查出的，项目不改框架用例，不修、不解除、不往 \`e2e/business/README.md\` 登记；不计入分级，报告里单列交代。`)
+  }
+  if (skipCounts.scoped > 0) {
+    lines.push('')
+    lines.push(`本轮未纳入 ${skipCounts.scoped} 条：没带 \`--with-service\` 时只在微服务里才成立的用例、H5 运行时下仅微信的用例——要测就带 \`--with-service\` 或用微信运行时另跑一轮；不计入分级，报告「范围与环境」的「没纳入本轮的」里写明。`)
   }
   lines.push('')
   return lines.join('\n')
@@ -1930,8 +1988,8 @@ async function checkBeforeStart(projectRoot, options) {
     if (options.project.length === 0 && options.grep.length === 0) {
       // 支持隔离的项目：别的项目可以并行（编排器隔离 + worker 分摊）；老底座仍是一台机器一轮
       hints.push(detected.isolation?.enabled
-        ? '这一轮是全量：框架用例 500 条上下，机器空闲时 6 ~ 8 分钟。同一套件目录同一时间只跑一轮；其他项目的 E2E 可由编排器隔离后并行（worker 自动分摊）。跑的期间不要在本机跑构建、单测，否则界面用例会因等待超时而假失败。'
-        : '这一轮是全量：框架用例 500 条上下，机器空闲时 6 ~ 8 分钟。跑的期间同一台机器上不要再跑构建、单测或另一轮 E2E，否则界面用例会因等待超时而假失败。')
+        ? '这一轮是全量：框架用例 660 条上下，微信运行时下约 25 分钟（H5 下更短）。同一套件目录同一时间只跑一轮；其他项目的 E2E 可由编排器隔离后并行（worker 自动分摊）。跑的期间不要在本机跑构建、单测，否则界面用例会因等待超时而假失败。'
+        : '这一轮是全量：框架用例 660 条上下，微信运行时下约 25 分钟（H5 下更短）。跑的期间同一台机器上不要再跑构建、单测或另一轮 E2E，否则界面用例会因等待超时而假失败。')
     }
   } else if (detected.channel === 'python') {
     if ((options.stage != null && options.stage > 1) || options.only) {
@@ -2450,8 +2508,11 @@ export async function writeReport(paths, run, status) {
       : classifyRisk({
         failures: Math.max(summary.failed, status.failures.length),
         didNotRun: Math.max(summary.didNotRun, status.skipped.length - ranSkips.length),
-        unexplainedSkips: ranSkips.filter(item => !item.reason).length,
-        explainedSkips: ranSkips.filter(item => item.reason).length,
+        // 跑过但跳过的按类分（classifySkip）：本项目隔离 / 底座自带 / 本轮未纳入 / 没写原因，四类互斥
+        unexplainedSkips: ranSkips.filter(item => classifySkip(item) === 'unexplained').length,
+        explainedSkips: ranSkips.filter(item => classifySkip(item) === 'isolated').length,
+        baseIsolated: ranSkips.filter(item => classifySkip(item) === 'base').length,
+        scopedSkips: ranSkips.filter(item => classifySkip(item) === 'scoped').length,
       })
   const finishedRun = { ...run, finishedAt: status.finishedAt }
   // 算一次，附录与 report 的输出共用同一份
@@ -2475,6 +2536,21 @@ export async function writeReport(paths, run, status) {
   return { reportFile, risk, timings }
 }
 
+/**
+ * 这一轮「有跳过」是不是只因为底座自带的隔离与本轮未纳入的用例（没有本项目隔离、没写原因的跳过、未执行与偶发）。
+ * 只在 amber 结论下问；跳过清单缺失（没有可用的 JSON 报告）时按「不是」处理——拿不准就走修复闭环的归因。
+ */
+export function onlyAsideSkips(status) {
+  if (status.verdict !== 'amber') return false
+  if ((status.summary?.flaky ?? 0) > 0) return false
+  const skipped = status.skipped
+  if (!Array.isArray(skipped) || skipped.length === 0) return false
+  return skipped.every(item => {
+    const kind = classifySkip(item)
+    return kind === 'base' || kind === 'scoped'
+  })
+}
+
 /** report 之后该做什么：三种结论各说各的，预检就失败的那一种要指出路；本轮跑在 H5 上时一律补一句记缺口 */
 export function nextStepOf(status) {
   let text
@@ -2493,6 +2569,13 @@ export function nextStepOf(status) {
         : '这一轮没有跑到测试，不算一次有效的执行：看 logTail。报「端口被占用…约 1 分钟后释放」是上一轮的端口还在释放期，'
           + '等约 1 分钟重新 start（不要用 --force）；别的报错先修环境再重新 start。'
     }
+  } else if (onlyAsideSkips(status)) {
+    // 「有跳过」只因为底座自带的隔离 / 本轮未纳入的用例（Admin 模板 0.0.80 起每轮全量都有）：不是本轮的问题，不进修复闭环
+    const counts = countSkips(status.skipped)
+    const parts = []
+    if (counts.base > 0) parts.push(`${counts.base} 条底座自带的隔离`)
+    if (counts.scoped > 0) parts.push(`${counts.scoped} 条本轮未纳入的用例`)
+    text = `没有失败，也没有本项目新增的隔离：跳过的 ${status.skipped.length} 条全是${parts.join('、')}——按本轮范围算全绿，不进修复闭环。${coverage}执行 cleanup 收尾，报告里把这两类单列交代（report-format.md 第 2、4 节）。`
   } else {
     text = `没有全绿。${coverage}按 fix-loop.md 归因：产品问题回工作流修，用例问题改用例；改完先重跑受影响的子集，再跑全量。`
   }

@@ -36,10 +36,11 @@ metadata:
 
 1. **只编排，不重写套件**。TS 通道：`e2e/` 下除 `business/` 与 `target.json` 外全部归模板所有——要改框架用例、
    页面对象、`env/` 时停手，把问题记进报告「被动发现」；项目合理改了框架行为时，把对应用例写进 `target.json`
-   的 `exclude`，不删不改用例文件。Python 通道：`lib/` 通用骨架只在生成时拷入，迭代改适配层（`selectors.py`、
+   的 `exclude`，不删不改用例文件。项目端点登记在 `business/permission-matrix.mjs`，不去改框架的端点表
+   `helpers/perm-matrix.mjs`（Admin 模板 0.0.80 起）。Python 通道：`lib/` 通用骨架只在生成时拷入，迭代改适配层（`selectors.py`、
    `web_crud.py`、用例文件），不改通用层的运行语义。
-2. **后台执行 + 轮询 + 结束必清理**（两通道）。一轮全量约 6 ~ 8 分钟（TS 500 条上下），超过执行环境单条命令的
-   时限。`start` 立即返回，`wait` 放进后台任务，结束后依次 `report` → `coverage`（覆盖对账，只读、秒级）→ `cleanup`——
+2. **后台执行 + 轮询 + 结束必清理**（两通道）。一轮全量 666 条上下（Admin 模板 0.0.80 的底座，`npx playwright test --list` 的数；含小程序），
+   微信运行时下实测 25 分钟上下、H5 下短得多，超过执行环境单条命令的时限。`start` 立即返回，`wait` 放进后台任务，结束后依次 `report` → `coverage`（覆盖对账，只读、秒级）→ `cleanup`——
    任何一步失败或会话被中断，恢复后第一件事是 `detect` 看残留。不在前台阻塞着等一轮跑完。嫌一轮慢，看 `report` 输出里的
    `timings`（整轮拆成起环境 / Playwright 运行段 / 收尾）：实测一轮里时间多半花在用例本身，想少等就缩范围
    （子集、`--grep`），不是加并发；整轮远大于运行段才是底座的环境阶段慢，归模板
@@ -64,7 +65,9 @@ metadata:
    永不 `down` / `-v`。任何组件都必须是测试专用——决策树与各组件的具体要求见 `references/environment.md`。
 6. **失败不许消音**（两通道）。不放宽断言、不写 `test.skip()`、不删用例。自动修复模式下，TS 查出产品缺陷按套件惯例
    `test.fixme(true, '<原因，日期，缺陷编号>')` 隔离并记进 `e2e/business/README.md`（只测不修不隔离，见铁律 9）；
-   没写原因的跳过与未执行在风险分级里一律按 P1 起算。
+   没写原因的跳过与未执行在风险分级里一律按 P1 起算。**底座自带的跳过不是本轮查出的**（Admin 模板 0.0.80 起每轮全量都有）：
+   框架用例里 `test.fixme` 的 9 条是框架已登记的缺陷 D15 ~ D21（记在 `e2e/README.md`「产品缺陷记录」），没带 `--with-service` 时
+   微服务用例、H5 下的仅微信用例会带原因跳过——不修、不解除、不登记、不计入分级，报告里单列交代（见 `references/fix-loop.md` 第 0 节）。
 7. **先归因，再动手，每轮修复前过确认门**。两种模式都先归因，失败分三类（用例自身 / 产品缺陷 / 环境与负载）；
    自动修复模式下产品代码的修复回 `flow-backend` / `flow-frontend`（Write / Edit 要过合规门），不在本技能里
    顺手改；只测不修只归因、不修复（铁律 9）。细则见 `references/fix-loop.md`。
@@ -104,7 +107,7 @@ metadata:
 
 上游（`thirdnet-fullstack` 或各开发环节）把本环节整体交给本技能，自己不手跑编排器命令：
 
-- **交给它**：项目根、本次改动的范围、可测清单（端点 + 权限串 + 有校验的字段；页面按钮 + 权限串 + 表单校验）。要连 Service 微服务一起测时说明。
+- **交给它**：项目根、本次改动的范围、可测清单（端点 + 权限串 + 有校验的字段；页面按钮 + 权限串 + 表单校验）。要连 Service 微服务一起测时说明（本技能用 `start --with-service`）。
 - **执行模式由本技能问用户**：进入执行前用 `AskUserQuestion` 问「自动修复（默认）/ 只测不修」；上游不替用户默认，也不要在用户选了只测不修后擅自接着修。
 - **要改产品代码的**，本技能带着证据回来过确认门，再交回 `flow-backend` / `flow-frontend` 修（Write / Edit 要过合规门）；技能只编排、不重写底座。
 - **拿回来**：一段测试结论，原样写进交付说明——内容见「产出文档」最后一条，交付说明的格式见 `flow-deliver`。
@@ -217,8 +220,9 @@ node ${CLAUDE_PLUGIN_ROOT}/skills/flow-test/scripts/e2e-orchestrator.mjs detect 
 
 - **TS**：输入是前端、后端两个环节带回的「可测清单」（端点 + 权限串 + 有校验的字段）、项目的 `spec.md` /
   `specs/{页面}.md`、Controller 权限标注与 Service 分支。新增 / 变更功能写进 `e2e/business/`：每端点至少
-  一条正向，带权限串的加「不授该权限」，有校验的字段加负向。推导方法、编号、骨架、写法约定见
-  `references/case-design.md`。写完先过静态检查：`cd e2e && npx tsc --noEmit -p tsconfig.json`（0 错误）与
+  一条正向，带权限串的加「不授该权限」，有校验的字段加负向；**新增 / 变更的端点同时登记进 `e2e/business/permission-matrix.mjs`**
+  （`PROJECT_MATRIX_ROWS`，Admin 模板 0.0.80 起的对账用例 `PERM-LEDGER-002` 对没登记的项目端点会红）。推导方法、编号、登记行的写法、骨架、
+  写法约定见 `references/case-design.md`。写完先过静态检查：`cd e2e && npx tsc --noEmit -p tsconfig.json`（0 错误）与
   `node --test env/test-id-uniqueness.test.mjs`（编号唯一性；用例平铺在 `business/` 与 `business/minigram/`，
   不要再分子目录）。
 - **Python 既有套件**：范围从本次改动与 `TEST_PLAN.md` 出发 → 新模块写 `tests/test_s<N>_*.py` →
@@ -235,6 +239,7 @@ ORCH=${CLAUDE_PLUGIN_ROOT}/skills/flow-test/scripts/e2e-orchestrator.mjs
 node $ORCH start <项目根> --grep BIZ-ORDER --project=admin
 node $ORCH wait  <项目根> --run-id <runId>      # 放进后台任务，用它的退出作完成通知
 node $ORCH start <项目根>                        # 全量（不带 --grep / --project 就是全量）
+node $ORCH start <项目根> --with-service         # 本次改动涉及 Service 微服务：把它连进隔离环境（微服务域横扫与 FLOW-SVC 只在这时真跑）
 
 # 小程序工程默认跑微信运行时：不带 --mp-runtime（装了开发者工具就跑微信；没装时 start 会拒绝，按阶段 0 的 not-installed 行先问用户）
 # 用户主动提出或确认用 H5 时：
@@ -251,6 +256,11 @@ node $ORCH start <项目根> --compose [--compose-service db,redis]
   `--run-id` 时取最近一轮）。
 - `wait` 退出码：0 全绿；1 没全绿（接着 `report`）；3 还在跑（执行环境没有后台任务时用前台
   `wait --timeout 540` 反复轮询，见到 3 就再执行一次，**不要重复 `start`**）；2 用法或环境错误。
+- **底座自带的跳过会让整轮显示为「有跳过」**（Admin 模板 0.0.80 起，`wait` / `report` 退出码 1）：只要跳过的全是底座自带的隔离
+  与本轮未纳入的用例，`report` 输出的「下一步」会写明「按本轮范围算全绿，不进修复闭环」——照它走，附录第 5 节已给这两类打了标签；
+  怎么辨认、报告里怎么交代见 `references/fix-loop.md` 第 0 节。
+- **整轮累计失败 10 条就提前中止**（底座的 `E2E_MAX_FAILURES`，默认 10）：附录里有一批未执行，环境脚本的输出会补一行说明（怎么调大
+  或关掉上限）——没跑的不算失败，也不代表通过；要看全就在 `--` 之后带 `--max-failures=0` 再跑一轮。
 - **并发数不用自己定**：TS 轮次由编排器补 `--workers`，用户显式给了 `--workers` 才用它。默认值是 4，有其他项目的
   E2E 在跑时自动下调——按「其他项目在跑几轮」k 算 `max(1, floor(4 / (k + 1)))`：别的项目有 1 轮在跑时 2 个，
   2 轮及以上 1 个（机器总预算固定 4，未升级的老底座轮次同样计入）；`hints` 里会写本轮按几个 worker 跑。
@@ -312,7 +322,7 @@ Python 套件不记录分段，只有整轮）。多项目并行的一轮，环�
 | 子命令 | 作用 | 退出码 |
 |---|---|---|
 | `detect <项目根>` | 只读探测：通道、套件完整性、依赖、Docker 三态、外部模式配置、残留、多项目并行的隔离身份（`isolation`）与共享基础设施状态（`sharedInfra`） | 0 正常；2 有阻断项 |
-| `start <项目根> [选项]` | 预检后后台起一轮，立即返回 `runId`；TS 子集 `--grep/--project`；默认 4 个 worker，其他项目有 E2E 在跑时自动下调（`--workers` 覆盖）；支持隔离的底座先定槽位、写 `e2e.isolated.env`、拉起 / 复用共享的 PostgreSQL / Redis；小程序工程默认跑微信运行时，用户主动提出或确认用 H5 时加 `--mp-runtime h5`；Python `--stage/--only/--compose/--env` | 0；2 不具备条件（阻断项、残留、选项与通道不匹配，没装微信开发者工具且没显式选 h5，或共享基础设施拉不起来） |
+| `start <项目根> [选项]` | 预检后后台起一轮，立即返回 `runId`；TS 子集 `--grep/--project`，连 Service 微服务 `--with-service`（默认不连，微服务用例带原因跳过）；默认 4 个 worker，其他项目有 E2E 在跑时自动下调（`--workers` 覆盖）；支持隔离的底座先定槽位、写 `e2e.isolated.env`、拉起 / 复用共享的 PostgreSQL / Redis；小程序工程默认跑微信运行时，用户主动提出或确认用 H5 时加 `--mp-runtime h5`；Python `--stage/--only/--compose/--env` | 0；2 不具备条件（阻断项、残留、选项与通道不匹配，没装微信开发者工具且没显式选 h5，或共享基础设施拉不起来） |
 | `deploy <项目根> [--mp-runtime]` | 一键部署：同步转调底座（起环境 + 测试数据 + 在开发者工具打开小程序），不跑用例，环境保持运行，卡片原样转出；支持隔离的底座同样先定槽位、备好共享实例 | 0 成功；2 用法或前置不满足（老底座、未安装）；其余为底座退出码 |
 | `status / wait` | 查一轮状态 / 阻塞到结束 | 3 在跑；0 / 1 已结束；2 出错 |
 | `report <项目根> [--run-id]` | 由结果生成结果附录 `results.md`，输出带耗时构成 `timings` | 0 全绿；1 非绿 |
@@ -329,8 +339,8 @@ Python 套件不记录分段，只有整轮）。多项目并行的一轮，环�
 
 ## 产出文档
 
-- **用例**：TS——`e2e/business/<模块>.spec.ts`（小程序 `e2e/business/minigram/<模块>.spec.ts`），要跳过框架
-  用例改 `e2e/target.json`，只动这两处；Python——`testing/tests/test_s<N>_<模块>.py` + `STAGES` 登记 +
+- **用例**：TS——`e2e/business/<模块>.spec.ts`（小程序 `e2e/business/minigram/<模块>.spec.ts`）与端点登记 `e2e/business/permission-matrix.mjs`
+  （都在 `business/` 里，归项目所有），要跳过框架用例改 `e2e/target.json`，只动这两处；Python——`testing/tests/test_s<N>_<模块>.py` + `STAGES` 登记 +
   `TEST_PLAN.md` 同步。
 - **结果附录**：`<套件目录>/.e2e-runtime/orchestrator/<runId>/results.md`（编排器生成，含耗时构成）。
 - **覆盖对账**：同目录 `coverage.md` / `coverage.json`（编排器 `coverage` 生成：测点与模块覆盖率、按模块、用例台账、
@@ -341,13 +351,14 @@ Python 套件不记录分段，只有整轮）。多项目并行的一轮，环�
   测试库、Redis 前缀）。只测不修模式第 7 节是「失败归因与建议」。
 - **交付说明里的测试结论**（交给入口技能与 `flow-review`）：执行模式、本轮范围、通过 / 失败 / 隔离数、风险级别、
   覆盖率（测点与模块，注明是功能覆盖）、未覆盖项与原因、需要用户手工验证的清单（测点 + 原因 + 手工测试建议；`todo`
-  类单独点名问要不要现在补）、隔离中的产品缺陷清单（只测不修为「无（未隔离）」）、本轮用到的外部组件（环境未隔离的部分）。
+  类单独点名问要不要现在补）、隔离中的产品缺陷清单（只测不修为「无（未隔离）」；底座自带的隔离另列一句「框架已知缺陷 D 系列，不计入」）、
+  本轮未纳入的用例（条数与原因）、本轮用到的外部组件（环境未隔离的部分）。
   只测不修时注明「未修复」，不把失败写成已修或已隔离。**最后的回复里把未覆盖清单原样列给用户**，不要只报一个百分比。
 
 ## 完成判据
 
 - [ ] 正式报告 `report.md` 已写（按 `references/report-format.md`），结论在第一屏
-- [ ] 结论写全：执行模式、本轮范围、通过 / 失败 / 隔离数、风险级别、功能覆盖率（测点与模块，注明是功能覆盖）、未覆盖项与原因、需要用户手工验证的清单、隔离中的产品缺陷清单、本轮用到的外部组件
+- [ ] 结论写全：执行模式、本轮范围、通过 / 失败 / 隔离数、风险级别、功能覆盖率（测点与模块，注明是功能覆盖）、未覆盖项与原因、需要用户手工验证的清单、隔离中的产品缺陷清单、底座自带的隔离与本轮未纳入的用例（单列，不计入隔离数）、本轮用到的外部组件
 - [ ] `coverage` 退出码 0——未覆盖项逐条有原因编码与手工测试建议
 - [ ] `cleanup` 无残留；清不掉的已按 `notes` 处理并写进报告
 - [ ] 没全绿时：自动修复模式已走修复闭环（产品代码的修复回了 `flow-backend` / `flow-frontend` 并过了确认门，全量重跑过）；只测不修模式报告第 7 节有失败归因与建议，结论注明「未修复」

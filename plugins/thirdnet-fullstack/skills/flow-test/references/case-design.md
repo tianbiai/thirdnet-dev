@@ -33,19 +33,49 @@
 | 来源 | 至少要有 | 断言要点 |
 |---|---|---|
 | 每个端点 | 一条正向 | 接口返回符合 `ProducesResponseType`；写操作后**回读**（详情 / 列表）与提交的一致 |
+| 新增 / 变更的端点（Admin 模板 0.0.80 起） | 一行登记 | 在 `e2e/business/permission-matrix.mjs` 的 `PROJECT_MATRIX_ROWS` 加一行（写法见下文「登记端点表」）。不登记：对账用例 `PERM-LEDGER-002` 变红，这个端点也没有任何 401 / 403 断言 |
 | 界面能走到的功能 | 一条界面正向 | 从侧边栏进页面 → 操作 → 界面回读（表格、详情、提示条），不只测接口 |
-| `[PermissionAuthorize("x:y:z")]` | 一条权限负向 | 不授该权限的账号：接口 403；界面上入口 `toBeHidden()`（`v-permission` 是 `display:none`，元素还在 DOM 里，不能用数量为 0） |
-| 多个 `[PermissionAuthorize]` | 一条「只授其一」 | 只授其中一个权限串也应通过（任一满足即通过） |
-| 权限串挂在菜单下 | （随上一行） | 受限账号通过「角色 → 菜单」造出来：`createRole` + `assignRoleMenus` + `createUser` + `activateUser`（骨架里有） |
+| `[PermissionAuthorize("x:y:z")]` | 一条权限负向 | 不授该权限的账号：接口 403 由横扫逐格断言（登记之后自动有，见下文）；自己写的是界面上入口 `toBeHidden()`（`v-permission` 是 `display:none`，元素还在 DOM 里，不能用数量为 0） |
+| 多个 `[PermissionAuthorize]` | 一条「只授其一」 | 只授其中一个权限串也应通过（任一满足即通过）；登记行的 `codes` 要写全部守护码 |
+| 权限串挂在菜单下 | （随上一行） | 受限账号通过「角色 → 菜单」造出来：`createRole` + `assignRoleMenus` + `createUser` + `activateUser`（骨架里有）。新权限码必须定义在某个菜单 / 按钮上，否则 `PERM-LEDGER-001`（权限码对账）红 |
 | Service 的每个校验分支 | 每个分支一条字段负向 | 传非法值 → 4xx + 接口的错误说明；界面上提交被拦、提示文案对得上 |
 | 数据范围（部门范围） | 一条越范围 | 只能看到 / 操作自己范围内的数据：拿范围外的 ID 查不到或被拒 |
 | 唯一性约束 | 一条重复提交 | 第二次被拒（409 / 400），数据不重复 |
 | 被引用的记录 | 一条删除保护 | 被引用时删除被拒（若后端有此守卫） |
 | 状态流转 | 每个分支一条 | Service 里每个 `if` / `switch` 分支至少一条：允许的流转成功，不允许的被拒 |
 | `[OperLog]` | 一条日志核对 | 操作日志里出现对应记录（后台批量落库，用 `helpers/oper-log.ts` 的 `waitForOperLog`，超时已放宽）。挑记录的谓词用 ASCII 标识——`request_url` 里的路径 + 新建记录的 id；别用中文去匹配 `request_param`（后端序列化时中文不保真，实测按中文名匹配永远不命中） |
-| 微服务端点 | 同上 | 起环境时加 `--with-service`，地址取 `buildConfig().service.baseUrl` |
+| 微服务端点 | 同上 | 起环境时加 `--with-service`；用例体第一行 `const service = requireService()`（从 `../helpers/service` 导入——没连微服务时带原因跳过，不静默通过），基地址用 `service.baseUrl`；登记行写 `domain: 'service'` 并加 `onlyWithService: true` |
 
 **断言的是行为，不是实现**：断言「提交后列表里出现这一条」，不断言「调用了哪个 Service 方法」。
+
+### 登记端点表（Admin 模板 0.0.80 起，新增 / 变更端点必做）
+
+底座有一套**权限矩阵**：把每个接口逐个归类，用十二种凭据（未登录、零权限令牌、只有某一个权限码的令牌、小程序令牌、API Key、
+应用签名、需改密令牌……）逐格断言它是确定的 401 / 403 / 放行（`09-permission-matrix/endpoint-matrix-<域>.spec.ts`）。它扫的是一张
+端点表 = 框架表（`helpers/perm-matrix.mjs`，归模板）+ 项目的 **`business/permission-matrix.mjs`**（归项目所有，升级不触碰）。对账用例
+`PERM-LEDGER-002` 默认开启：项目自己的接口没登记就红，失败信息里附一段可照抄的登记示例——照抄进来，按实际改 `kind`、`codes`、`probe`。
+
+```js
+// e2e/business/permission-matrix.mjs —— 项目的端点登记，归项目所有，升级不触碰
+export const PROJECT_MATRIX_ROWS = [
+  { domain: 'api', method: 'GET', path: '/api/manager/order/list', kind: 'permission', codes: ['order:list'], probe: { expect: 200 } },
+  { domain: 'api', method: 'POST', path: '/api/manager/order/create', kind: 'permission', codes: ['order:add'], probe: { expect: 400, body: {} } },
+]
+```
+
+| 字段 | 写什么 |
+|---|---|
+| `domain` | 只决定由哪个域的横扫用例扫它。对账示例按这个规则猜：`/api/manager/auth/` → `auth`；权限码以 `sys:` 开头 → `sys`；`/api/app/*` 或权限码以 `app:` 开头 → `app`；其余 → `api`；只在微服务里的 → `service` |
+| `method` / `path` | 运行时路径，小写、补首斜杠；路由参数一律写 `{id}` |
+| `kind` | 按端点的标注选：`permission`（标了 `[PermissionAuthorize]`，`codes` 写**全部**守护码、顺序不限，与标注对不上 `PERM-LEDGER-001` 会红）、`login`（只需登录、继承 `AdminControllerBase`）、`bare`（只需登录、不继承基类）、`anonymous`、`miniapp-user` / `miniapp-signature`（App 端两类）、`provider` / `provider-manager` / `provider-miniapp` / `provider-apikey`（标了 `[ProviderAuthorize]` 或叠加 `ApiKey` 策略，`scopes` 写声明的 scope，按控制器归属与同时标注的策略选一种）、`apikey`（只标 `ApiKey` 策略）、`manager-signature`、`ops-secret`。完整说明见 `helpers/perm-matrix.d.mts` 的 `EndpointRow` |
+| `probe` | 正向探测怎么打：`expect` 是放行时应得的状态码，不能是 401 / 403——读接口取 200，写接口给不合法的请求体取 400，指向不存在目标的取 404；路由参数用 `id` 给值 |
+
+登记之后，这个接口就被对应域的横扫用例逐格断言（账号由用例自己造，每个权限码一个），接口侧的 401 / 403 不用再手写。与框架表同
+「方法 + 路径」的行以项目行为准（例如你改了框架接口的权限码），其余追加在后。只想跳过对账：在 `target.json` 的 `exclude` 里写
+`"09-permission-matrix/endpoint-ledger.spec.ts"`。
+
+**登记不等于覆盖**：覆盖对账只沿静态导入追调用链，追不到横扫用例——只登记、没有任何用例引用这个路径的端点仍会列在未覆盖清单里
+（备注「沿调用链找不到调用它的用例」）。要么按上表写正向用例，要么在 `coverage-notes.json` 里写原因编码与手工测试建议。
 
 ## 4. 编号与落点
 
@@ -289,6 +319,7 @@ node --test env/test-id-uniqueness.test.mjs  # 编号唯一
 ## 8. 自检清单
 
 - [ ] 可测清单里的每个端点都有至少一条正向用例，带权限串的都有权限负向
+- [ ] 新增 / 变更的端点都登记进了 `e2e/business/permission-matrix.mjs`，`codes` 与标注一致、权限码都定义在菜单 / 按钮上（`PERM-LEDGER-001 / 002` 不红）
 - [ ] Service 里每个校验分支都有对应用例，或在 `coverage-notes.json` 里给了原因编码与手工测试建议
 - [ ] 编号 `BIZ-` 前缀、全项目唯一、标题一句话说清前提与预期
 - [ ] spec 平铺在 `e2e/business/`（或 `business/minigram/`），辅助文件是非 spec 文件
