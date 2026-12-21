@@ -1,0 +1,17 @@
+{
+  "skill_name": "fe-miniapp",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "小程序里加一个「我的订单」页面，带列表和详情",
+      "expected_output": "技能因「小程序新增页面」被触发。按页面开发规则（小程序页面开发指南）：页面放 src/pages/{名称}/，在 src/pages.json 注册（tabBar 不动）；契约层按 fe-api 的小程序布局落文件（api/types/{entity}.ts、api/interfaces/{entity}Api.ts、api/modules/{entity}Api.ts，mock 对应两件）；样式用模板 --tn-* token 与主题变量（双主题 / 适老化），不套用 fe-style；冷启动的认证闸门按指南的写法处理，不自建登录初始化；模板内置模块（登录、首页、我的、webview 等）按保护清单不改业务逻辑。",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "想直接改模板自带的登录页，把微信登录按钮换个位置",
+      "expected_output": "技能被触发，按「核心原则」的保护清单判断：pages/login 是模板内置模块，业务逻辑不可改；样式 / 位置调整要在保护清单允许的范围内做，并提示升级模板时的冲突风险；需要全新的登录形态时新建页面，不改内置逻辑。模板结构与导出清单在 framework-guide，升级模板走 tool-upgrade。",
+      "files": []
+    }
+  ]
+}

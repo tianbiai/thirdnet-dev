@@ -1,0 +1,17 @@
+{
+  "skill_name": "framework-guide",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "框架有没有现成的 IP 黑白名单能力？在哪个类、哪个命名空间？",
+      "expected_output": "技能因「框架有没有现成能力」被触发。按「怎么查」表定位到 backend-framework.md（框架数据库与实体里的 IpBlackList / IpWhiteList、中间件 BlackIpMiddleware 等节），用 Read 打开对应 references 读事实：有什么类、在哪个命名空间 / 文件、是否需要显式接入；只回答「提供了什么、在哪」，不在这里展开「必须怎么用」——用法指向 be-api / be-auth。",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "我刚装了 ThirdNet.Admin.Template，怎么确认装的是哪个版本？框架仓里 .template-version.json 写的 0.0.24 是不是我装的版本？",
+      "expected_output": "技能因「包版本从哪里看」被触发，按 SKILL.md「包版本从哪里看」回答：本机装了哪版模板用不带参数的 dotnet new uninstall（只列已安装模板包与版本，不卸载任何东西；dotnet new list 不带版本）；项目由哪版模板生成看解决方案根 / 微服务实例根 / 前端工程根的 .template-version.json 的 templateVersion；框架仓源码里的 .template-version.json 是占位文件（0.0.24），真实版本在打包时注入，不能当已发布版本看；框架类库版本看生成项目各 .csproj 的 PackageReference；升级工具版本用 thirdnet-migrate --version。",
+      "files": []
+    }
+  ]
+}

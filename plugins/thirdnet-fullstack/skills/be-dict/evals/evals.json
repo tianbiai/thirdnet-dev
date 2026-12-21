@@ -1,0 +1,17 @@
+{
+  "skill_name": "be-dict",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "通知加一个状态字段：草稿、已发布、已下架，后端怎么存、接口怎么返回？",
+      "expected_output": "技能因「新增枚举」被触发。值域固定且由代码决定 → 走枚举字典：在 Admin 的 {ProjectName}.Common/Enums/ 定义唯一一份 C# 枚举并标 [SystemDict]，成员标 [EnumMeta]（Label），字段用 int；Admin 启动时自动同步到字典表（只扫 Admin 自己的 Common，微服务的副本不在此列）；响应 DTO 同时返回 status（int）与 status_label（string，由 EnumHelper.GetLabel 填充）；业务判断用枚举成员，禁止裸值比较；按 §7 端到端清单走完。",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "通知的「来源渠道」要让运营自己随时能加选项，用枚举行不行？",
+      "expected_output": "技能被触发，按决策准则判断：运营可自行增删的值域 → 自定义字典（dict_source=1，string），不用枚举；后端字段用 string 存字典值，下拉选项走自定义字典接口；两条路径不混用（同一字段不要一半枚举一半自定义）。前端下拉 / 提交 / 表格取 *_label 的写法指向 fe-dict。",
+      "files": []
+    }
+  ]
+}

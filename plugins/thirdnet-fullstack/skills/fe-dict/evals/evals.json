@@ -1,0 +1,17 @@
+{
+  "skill_name": "fe-dict",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "通知状态在表格里要显示成文字，筛选用下拉，前端怎么取？",
+      "expected_output": "技能因「下拉选项 / 字典翻译 / *_label」被触发。先按决策准则判断字典类型：枚举字典（int）用 useDict（/dict/options）取选项，表单 / 筛选下拉绑定 int 值，表格列直接用后端返回的 *_label；自定义字典（string）用 getDictDataByType 取选项，字段用 string。两条路径不混用；业务分支判断用镜像的 TS enum（枚举字典专用），不写魔法数字。",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "代码里出现了 if (row.status === 1)，这样判断行吗？",
+      "expected_output": "技能被触发（枚举判断 / 魔法数字）：枚举字典的业务分支判断必须用镜像 TS enum 的成员（如 NoticeStatusEnum.Published），不写裸数字。后端对应的 C# 枚举与字典表归 be-dict，页面模板归 fe-admin / fe-miniapp，本技能只管前端 TS / Vue 侧。",
+      "files": []
+    }
+  ]
+}

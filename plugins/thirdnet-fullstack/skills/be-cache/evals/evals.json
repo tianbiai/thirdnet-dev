@@ -1,0 +1,17 @@
+{
+  "skill_name": "be-cache",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "订单状态这类基本不变的数据每次请求都查库，想加缓存",
+      "expected_output": "技能因「加缓存 / 热点数据」被触发。先按「缓存决策」判断（引用数据、读多写少、可容忍短时不一致的才缓存），再按模板建缓存域：继承框架 RedisCacheManager（熔断、防击穿、TTL 抖动由基类提供），三区域结构 Reader（public virtual）/ Remove（public virtual）/ Query（private，经 CacheDbContext 回退查询），缓存键按命名规范带业务前缀，TTL 按约定；写操作后必须调对应的 Remove* 失效。类清单（RedisCacheManager、RedisLock 等）在 framework-guide，本技能不重复。",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "缓存里查不到的数据每次都打到数据库，并发更新同一份缓存还想加把锁",
+      "expected_output": "技能因「缓存穿透 / 分布式锁」被触发。缓存穿透按本技能「缓存穿透」小节的既有做法处理，不自创方案；需要互斥的写路径用框架 RedisLock（await using 自动释放），锁键按缓存键命名规范；TTL、失效时机与批量查询按对应小节。写后记得失效对应缓存域。",
+      "files": []
+    }
+  ]
+}

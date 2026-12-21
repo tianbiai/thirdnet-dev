@@ -1,0 +1,17 @@
+{
+  "skill_name": "be-auth",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "新建的订单查询接口只让有 order:query:view 权限的角色能调，该怎么标？",
+      "expected_output": "技能因「权限标注」被触发。在动作上标 [PermissionAuthorize(\"order:query:view\")]（全小写 module:entity:action）；权限串随启动同步进权限目录，不用手工登记；要让角色拿到它，把页面与按钮定义写进 MenuSync.BuildDefinitions()（页面权限前缀的首段与所在目录一致），再到角色管理里分配。管理端业务控制器继承 AdminControllerBase。",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "第三方系统用 API Key 调我们的 /api/manager/order/query 一直是 401，Key 肯定没过期，怎么回事？",
+      "expected_output": "技能因「ApiKey」被触发。按三点诊断：①请求头——API Key 从 WebAPI 0.0.40 起走 Authorization: Bearer sk-…，不再收 X-API-Key 请求头，还发旧请求头的按未带凭据处理；②端点标注——默认策略与 AdminControllerBase 上的 ManagerUser 策略都不收 API Key，继承该基类的业务接口对 Key 一律拒绝：没标 [ProviderAuthorize] 是 401，标了但组合不对是 403；要让 Key 调通，把接口放到不继承 AdminControllerBase 的控制器上，动作标 [ProviderAuthorize(\"scope\")]（Key 的 scope 须命中）或 ApiKey 策略；③接口在微服务里时才涉及：微服务不注册 IApiKeyValidator，Key 认证一律失败，要接受 Key 须自行注册。两种拒绝响应都没有响应体。",
+      "files": []
+    }
+  ]
+}

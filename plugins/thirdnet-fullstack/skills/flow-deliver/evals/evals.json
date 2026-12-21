@@ -1,0 +1,17 @@
+{
+  "skill_name": "flow-deliver",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "项目要交付了，帮我生成一套交付文档",
+      "expected_output": "技能因「交付阶段 / 交付文档」被触发（环节 7·文档与交付）。未指明类型时用 AskUserQuestion 询问并推荐全部 4 类（需求规格说明书 / 系统设计文档 / 用户手册 / 测试用例文档）；然后定文档集合 → 扫描代码库 → 用户确认裁剪 → 按模板填充（文档与代码同源，不凭空编造）→ 输出 Markdown（可转 Word，tool-md-to-word）→ 给出交付说明。只产出文档：不写可执行的测试、不起环境、不改代码。",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "导出这个库的表结构文档，数据字典那种",
+      "expected_output": "技能因「数据库表结构文档（数据字典）」被触发。前提是 dbhub MCP 已连接：经 MCP 实时导出 PostgreSQL 表结构（表名 / schema / 表用途，字段的列名、类型、注释、备注）；dbhub 未连接时不硬做，先指向 tool-mcp 装配 Postgres MCP，连上后再导出。",
+      "files": []
+    }
+  ]
+}

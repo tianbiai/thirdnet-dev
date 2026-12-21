@@ -1,0 +1,17 @@
+{
+  "skill_name": "tool-prototype",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "按原型驱动的方式新开一个迭代：从 main 拉出 Demo.Proto 原型分支",
+      "expected_output": "技能因「拉原型分支 / 新建迭代原型」被触发。先确认迭代参数（项目名、功能分支名、SVN 路径），按确认门清单逐门让用户确认后再执行 svn 命令；分支遵循 {Project}.Proto 与 main 双向同步、{Project}.Proto.{Feature} 并行功能分支的命名；svn commit 由用户手动执行，技能绝不自动提交；原型上的编码委托 flow-frontend。",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "原型分支上做了两个功能，其中一个要合并回 main，另一个先放着",
+      "expected_output": "技能因「功能分支合并到主干 / 选择性合并」被触发。按并行功能分支生命周期做选择性合并：只把要交付的功能分支同步到主干，另一个留在原型功能分支；合并前列出差异与冲突文件并设确认门，真实后端实现在 main 上由 flow-backend 补齐；绝不自动 svn commit，交付校验清单过完再交给用户提交。",
+      "files": []
+    }
+  ]
+}

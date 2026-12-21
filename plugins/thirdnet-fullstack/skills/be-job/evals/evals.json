@@ -1,0 +1,17 @@
+{
+  "skill_name": "be-job",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "每天凌晨把前一天的通知浏览量汇总一遍，写个定时任务",
+      "expected_output": "技能因「定时 / 循环任务」被触发。用框架 BackgroundRunner 写循环任务（继承 BackgroundService）：设 SleepTime（毫秒间隔，不是 Cron 表达式）、Name、Check，实现 WorkAsync()；需要 Scoped 依赖时走 Scoped 服务模式；注册为 Singleton 并 AddHostedService；日志经 IBackgroundLogger 自动记录；按「请求路径之外」小节确认这类工作确实该移出请求路径，间隔参考 SleepTime 参考表。",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "接口里每来一条埋点就插一行数据库，高峰期数据库压力很大",
+      "expected_output": "技能因「批量落库」被触发。按「非关键写入：异步批量落库」小节：请求路径内只把数据放进内存队列（不直接写库），由后台任务按间隔批量落库（经 IDbAsyncBulk），参照 Admin 内置的埋点 / 心跳写入器；注意队列的丢失容忍度与停机时的残留刷新。批量写入本身的写法在 be-data，这里只管后台任务这一类。",
+      "files": []
+    }
+  ]
+}

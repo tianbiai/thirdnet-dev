@@ -1,0 +1,17 @@
+{
+  "skill_name": "tool-mcp",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "帮我把这个管理后台工程接上 postgres 的 mcp，让 Claude 能直接查数据库",
+      "expected_output": "技能因「postgres mcp / 让 Claude 直查数据库」被触发。先验证 npx 可用（没有 Node.js 先装 LTS）；读后端连接串——先读 appsettings.Development.json（真实值优先），回退 appsettings.json（读到占位串要识别并提示）；用 AskUserQuestion 让用户确认暴露框架库（DefaultConnectionString）还是业务库（ConnectionString），不替用户决定；在用户打开项目的那一层写 .mcp.json（全栈布局在 {项目根}/.mcp.json，只做后端在解决方案根），挂载 @bytebase/dbhub，并加入版本库根的 .gitignore（含真实账密，绝不入库）；给出批准与连接的下一步。",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": ".mcp.json 要提交到仓库里，能不能不要明文密码？",
+      "expected_output": "技能因「配置 .mcp.json」被触发。走降级路径的无密 ${ENV} 占位版：.mcp.json 里连接串用环境变量占位，不写明文账密；真实值放在不入库的环境配置里，并说明各客户端怎样注入环境变量；仍提醒不要把含真实账密的版本提交。本技能只管 Admin 工程，微服务暂不在默认流程内，也不在插件仓自身挂 MCP。",
+      "files": []
+    }
+  ]
+}

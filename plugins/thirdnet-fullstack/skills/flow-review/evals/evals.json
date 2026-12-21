@@ -1,0 +1,17 @@
+{
+  "skill_name": "flow-review",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "通知管理模块前后端都做完了，帮我审查一下代码",
+      "expected_output": "技能因「功能开发完成后审查」被触发（环节 6·审查验证）。先定范围（git / svn 变更集），加载对应规范（be-* / fe-* 与 flow-* 的通用约定），按七大维度（前后端规范、跨端契约、业务正确性、性能、安全、文档与流程）逐项检查并运行校验，产出 review-report.md：问题清单带严重级别与修改方案、整体优缺点、歧义与待确认项、阻断结论。默认只报告不改码——需要修复的回到 flow-backend / flow-frontend，修完再重审；不补用例跑回归（flow-test）、不生成交付文档（flow-deliver）。",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "审查报告出来了，这些问题你顺手直接改掉吧",
+      "expected_output": "技能被触发；出完 review-report.md 后用户要求修——修复不在本技能内完成：回到 flow-backend / flow-frontend 按报告改，改完再用 flow-review 重审，报告与修复分开留痕；向用户说明这是「只报告不改码」的环节分工，而不是拒绝修复。",
+      "files": []
+    }
+  ]
+}

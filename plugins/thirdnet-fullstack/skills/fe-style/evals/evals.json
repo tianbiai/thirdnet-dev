@@ -1,0 +1,17 @@
+{
+  "skill_name": "fe-style",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "这个统计卡片想要 Apple 风格：大圆角、柔和阴影、蓝色强调",
+      "expected_output": "技能因「写样式 / Apple 风格」被触发。按参考文件的速查表取值：色板用 Apple Blue 与纯黑 / 浅灰，排版按排版速查，圆角与间距按组件样式、布局速查，阴影遵循「阴影哲学」（克制、柔和、用于表达层级）；只写 SCSS / CSS，不引入新的 UI 库、不自创色值，变量用模板既有 token；对照 Do's & Don'ts 与代码审查清单。",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "小程序的按钮也按这套 Apple 风格来写样式",
+      "expected_output": "技能被触发但说明适用范围：小程序以模板 --tn-* token 为准（双主题 / 适老化），不套用本技能；本技能只管 ThirdNet 模板生成的 Web 工程与用户明确要 Apple 风格的页面。非模板的 C 端创意页面由 frontend-design 主导。",
+      "files": []
+    }
+  ]
+}

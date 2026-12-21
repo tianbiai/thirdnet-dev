@@ -1,0 +1,17 @@
+{
+  "skill_name": "be-data",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "加一张通知表：标题、分类 id、发布时间、是否置顶，帮我把实体和迁移建好",
+      "expected_output": "技能因「建实体 / 做迁移」被触发。实体纯 POCO 放 Admin/{ProjectName}.Admin.Database/Models/，主键 long id；全部用 Fluent API 配置（EntityConfigurations/，不用数据注解，[DbBulk] 除外），不建外键（用 long xxx_id 列 + 复合唯一索引），字符串不设 MaxLength（默认 text），审计字段用 ConfigureAuditFields()（5 个），时间字段用 DateTime（timestamptz）且赋值用 DateTime.UtcNow；DbContext 经 IDbContextFactory + await using；用 dotnet ef migrations add 生成迁移（启动时自动应用，不需要 database update）；统计查询优先原生 SQL，SQL 必参数化、表名带 schema 前缀。",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "批量导入 10 万条订单，用 SaveChanges 循环插入太慢了",
+      "expected_output": "技能因「批量导入 / BulkCopy」被触发。走「批量数据操作」小节：用框架 IDbAsyncBulk（PostgresqlAsyncBulk，COPY 协议）批量写入，列映射用 [DbBulk]，不用 SaveChanges 循环；已在库的多步操作用单语句 CTE；批量写入后必须手动删对应缓存。非关键写入的异步批量落库（后台任务）不在这里，指向 be-job。",
+      "files": []
+    }
+  ]
+}

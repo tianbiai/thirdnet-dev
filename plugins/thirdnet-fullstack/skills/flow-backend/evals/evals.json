@@ -1,0 +1,17 @@
+{
+  "skill_name": "flow-backend",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "前端契约已经冻结了，通知管理模块的后端现在开始写",
+      "expected_output": "技能因「契约冻结后的模块开发」被触发（环节 4·后端开发）。按步骤加载 be-data（实体与迁移）→ be-api（Service / Controller / DTO）→ be-auth（[PermissionAuthorize] 权限串、MenuSync 里的页面与按钮）→ be-cache / be-job（按需）→ DI 注册（Startup.cs 业务服务层）→ 编译与 Swagger 自查；管理端业务控制器继承 AdminControllerBase，权限串全小写 module:entity:action，菜单写进 MenuSync.BuildDefinitions()；带回可测清单。",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "后端加一个给第三方用 API Key 调的订单查询接口",
+      "expected_output": "技能被触发，实现时加载 be-api 与 be-auth：给 API Key 调的接口放在不继承 AdminControllerBase 的控制器上（直接继承 ControllerBase），动作标 [ProviderAuthorize(\"scope\")]（scope 名合法、不是 offline_access），返回 Map DTO、只用 GET / POST、带 [ProducesResponseType]；scope 的比对交给框架，不自己写白名单交集。",
+      "files": []
+    }
+  ]
+}

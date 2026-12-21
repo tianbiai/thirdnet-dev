@@ -1,0 +1,17 @@
+{
+  "skill_name": "flow-scaffold",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "帮我新建一个全栈项目：后端管理后台、前端管理后台、微信小程序都要，项目名叫 Demo",
+      "expected_output": "技能因「新建项目」被触发（环节 1·建项）。先确认建项范围（全栈 / 仅后端 / 仅管理后台 / 仅小程序）与目标目录，再按步骤执行：模板安装四步（清 http-cache → 卸载 → --force 安装 → 核对已安装版本）→ dotnet new thirdnet-admin 生成后端（解决方案根 backend/Demo.Admin/）→ create-thirdnet-admin 生成管理后台前端（frontend/web/，按需传品牌与 --api-target 参数）→ create-thirdnet-uniapp 生成小程序（frontend/minigram/，项目名固定传 minigram）→ docker compose 起本地环境 → 启动并用 /health/ready 验证 → 默认装配 Postgres MCP（调用 tool-mcp）→ 写项目根 README → 建后验证（编译、版本标记、占位符已替换）。微服务可选。建完给出布局说明并指向 flow-plan。",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "我们解决方案已经有了，想再加一个订单微服务 OrderService",
+      "expected_output": "技能因「给已有解决方案加微服务」被触发，只走微服务分支：前提是 Admin 已创建并启动过一次（框架库由 Admin 迁移，微服务只迁自己的 schema）；在 Admin 解决方案根内（backend/{ProjectName}.Admin/，与 .slnx、Admin/ 同级）执行 dotnet new thirdnet-service -n OrderService，不在 backend/ 下另建解决方案；把带出的 4 个工程加进 Admin 的 .slnx，dotnet build 验证。不会重做后端 / 前端建项；规划指向 flow-plan。",
+      "files": []
+    }
+  ]
+}

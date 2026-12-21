@@ -1,0 +1,17 @@
+{
+  "skill_name": "fe-api",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "给通知管理加前端接口模块，后端接口是 /api/manager/notice/*",
+      "expected_output": "技能因「新增 src/api/ 模块 / 接口」被触发。按策略工厂模式落五件套：类型 src/api/types/notice.ts、接口 src/api/interfaces/notice.ts（INoticeApi）、Real 实现 + createNoticeApi() 工厂 + 单例 src/api/modules/manager/notice.ts、Mock 实现 src/mock/api/manager/notice.ts、Mock 数据 src/mock/data/manager/notice.ts；URL 用 /api/manager/notice/*，DTO 字段与后端 Map 一致，详情返回 {Entity}Detail；页面不直接 import Real 或 Mock，经工厂按 Mock 开关切换；生产构建由 mockDataStripPlugin 剥离 Mock 数据。",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "页面里能不能直接 import RealNoticeApi 来调接口，省得绕工厂？",
+      "expected_output": "技能被触发并说明不可以：页面只依赖接口 INoticeApi 与工厂单例（按 Mock 开关返回 Real / Mock），直接 import Real 会让 Mock 模式失效、生产剥离也失效——Real 与 Mock 可互换是契约层的设计前提。页面调用按「页面调用」小节的既有写法。",
+      "files": []
+    }
+  ]
+}

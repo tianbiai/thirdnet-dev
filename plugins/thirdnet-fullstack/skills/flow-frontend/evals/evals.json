@@ -1,0 +1,17 @@
+{
+  "skill_name": "flow-frontend",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "规划文档写好了，现在开始做通知管理模块的前端：契约和页面",
+      "expected_output": "技能因「规划完成后的模块开发」被触发（环节 3·前端开发）。先加载 fe-api 与 fe-admin（写样式时再加载 fe-style）及外部技能，按「契约五件套 → 冻结契约 → 页面（CRUD 单文件模式）→ Mock 下验证 → 记 changelog」推进，遵守本技能的通用约定（接口调用与加载、按钮防重复点击、SFC 行数上限、中文注释）；带回可测清单与冻结的接口契约，下一步由 flow-backend 按契约实现。",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "小程序里加一个「我的订单」页面",
+      "expected_output": "技能被触发，工程判定为小程序（frontend/minigram，uni-app）：页面规则加载 fe-miniapp，契约层仍按 fe-api 的小程序布局（{entity}Api.ts）落文件，样式用模板 --tn-* token，不套用 fe-style；不改模板内置模块的业务逻辑。建项与模板结构说明不在本技能重复。",
+      "files": []
+    }
+  ]
+}

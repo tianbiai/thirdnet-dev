@@ -1,0 +1,17 @@
+{
+  "skill_name": "fe-admin",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "在管理后台加一个「通知管理」页面：列表、新增、编辑、删除、置顶",
+      "expected_output": "技能因「新增业务页面」被触发。走「CRUD 页面开发」（单文件模式，参考代码与 CRUD 页面指南）：页面放 src/views/{模块}/，列表用 PaginationBar（不用 el-pagination）、TableEmpty / TableSkeleton，按钮用 v-permission（权限串与后端 [PermissionAuthorize] 一致）并防重复点击，中文注释；契约层加载 fe-api（接口 + Mock + 工厂），样式加载 fe-style；不改模板内置模块（system / api / app 域）的业务逻辑；做完在 Mock 下验证。",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "用户管理页面右上角想再加一个「导出」按钮，直接改模板自带的这个页面行吗？",
+      "expected_output": "技能被触发，按「核心原则」的保护清单判断：system/user 是模板内置模块，业务逻辑不可改，升级模板时会被模板变更覆盖；导出按钮属于对内置模块的扩展——给出保护清单允许的做法（或与用户确认后接受升级冲突的风险），不直接改内置业务逻辑；变更记 changelog。",
+      "files": []
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "skill_name": "be-api",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "帮我写通知管理的后端接口：分页列表、新增、修改、删除",
+      "expected_output": "技能因「写接口 / Controller / Service / DTO」被触发。Controller 放 Controllers/Manager/、命名 {Module}ManagerController 并继承 AdminControllerBase；DTO 放 DTOs/Manager/{Module}/，类名 {Entity}{Action}ManagerMap；Service 按业务域放 Services/{Domain}/，命名 XxxManagerService 并在 Startup.cs 业务服务层 AddScoped。只用 GET / POST（删除也是 POST），路由 api/manager/{module}/{action} 不带版本号；端点标 [PermissionAuthorize(\"sys:notice:…\")]，变更端点再加 [OperLog]；每个端点带 [ProducesResponseType]；返回 Map DTO、错误用 WebApiException、分页用 ToPageListAsync；写入唯一键字段用 SaveChangesWithUniqueGuardAsync 兜底。",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "有一个接口要开放给第三方，用 API Key 调，这个 Controller 怎么写？",
+      "expected_output": "技能被触发，并连带加载 be-auth：给 API Key 调的控制器不继承 AdminControllerBase（它的 ManagerUser 策略会拒收 Key，OnActionExecuting 还会按令牌初始化 OperatorContext），直接继承 ControllerBase，动作标 [ProviderAuthorize(\"scope\")] 或再叠加 ApiKey 策略；其余规则（Map DTO、仅 GET / POST、[ProducesResponseType]）不变。除「登录 / 刷新」与「API Key / scope 开放」两类例外，管理端业务控制器仍必须继承 AdminControllerBase。",
+      "files": []
+    }
+  ]
+}
