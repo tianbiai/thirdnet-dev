@@ -138,7 +138,7 @@
 | 每模块 5 文件齐全，落点照所在工程的既有布局——web：`api/types/{m}.ts`、`api/interfaces/{m}.ts`、`api/modules/manager/{m}.ts`、`mock/api/manager/{m}.ts`、`mock/data/manager/{m}.ts`；小程序：`api/types/{e}.ts`、`api/interfaces/{e}Api.ts`、`api/modules/{e}Api.ts`、`mock/api/{e}Api.ts`、`mock/data/{e}.ts` | `fe-api` | 对每个模块文件，其余 4 个按对应布局存在 |
 | 接口名 `I{Entity}Api`，仅接口定义无实现 | `fe-api` | 文件含 `export interface I{Entity}Api` |
 | Real 模块文件（web `api/modules/manager/{m}.ts` / 小程序 `api/modules/{e}Api.ts`）含三件：`class Real{Entity}Api implements I{Entity}Api` + `export function create{Entity}Api(): I{Entity}Api` + `export const {entity}Api` 单例 | `fe-api` | 三件齐全，工厂返回类型为接口 |
-| Mock 类数据取自 `@/mock/data/`，非硬编码；方法签名与接口一致 | `fe-api` | Mock 类无内联数据字面量 |
+| Mock 类数据取自 `@/mock/data/`，非硬编码；方法签名与接口一致；Mock 数据只在方法 / 构造函数（或惰性初始化的函数）里读，不在模块顶层展开（生产构建把数据换成空桩后，模块顶层语句不随 Mock 类被 tree-shaking，桩的形状对不上时页面 chunk 一加载就白屏） | `fe-api` | Mock 类无内联数据字面量；模块顶层没有 `[...mockXxxList]` 这类展开语句 |
 | DTO 命名 `{Entity}QueryParams`/`CreateParams`/`UpdateParams`/`Item`，QueryParams 继承 `PaginationParams` | `fe-api` | 类型名匹配 |
 | **仅** GET/POST，`request.ts` **禁**导出 PUT/DELETE/PATCH 便捷方法 | `fe-api` | grep `export.*put\|delete\|patch` → 命中即违例 |
 | 字段全 snake_case，**禁** camelCase | `fe-api` | 接口/mock 字段为 snake_case |

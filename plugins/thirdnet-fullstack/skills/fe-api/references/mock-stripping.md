@@ -4,131 +4,174 @@
 
 生产构建（`vite build`）**且 Mock 关闭**时，通过自定义 Vite 插件 `mockDataStripPlugin()`（`vite.config.ts`）剥离 Mock 数据，配合 `MOCK_ENABLED` 静态为 `false` 让 Mock 分支成为死代码被 tree-shaking 移除。Mock 开启的生产构建（原型/演示）不剥离。
 
-## 完整插件源码（可直接粘贴运行）
+**桩必须保持原导出的形状。** 管理后台工程（参考工程与脚手架模板）按原导出逐个生成同形状的空值——数组 → `[]`、对象 → `{}`、函数 / 类 → 空壳、`Map` / `Set` → 空容器（脚手架模板自 `create-thirdnet-admin` 0.0.49 起，0.0.48 及更早一律 `{}`）。小程序工程目前仍是一律 `{}`，靠「Mock 数据只在方法里读」不出事（见「桩的形状为什么重要」）。
 
-下面是一份完整、可直接运行的通用实现——含 `fs` 读文件、`@/` 别名解析、导出名提取、空桩生成、`loadEnv` 读 Mock 开关、`command === 'build' && !mockEnabled` 双守卫、`.filter(Boolean)` 挂载。它**不是** `frontend/web/vite.config.ts` 的逐字拷贝，与真实文件的差异如下：
+## 插件在哪、怎么挂载
 
-- **桩值**：本块为空数组 `[]`；`frontend/web/vite.config.ts` 与脚手架所用 `frontend/create-thirdnet-admin/overrides/vite.config.ts` 均为空对象 `{}`（空数组会破坏消费方对导出的对象访问类型）。
-- **`resolveId`**：本块对 `@/` 别名基于 `srcDir` 解析；两处真实文件均为 `source.replace('@/', '')` 后按 importer 目录解析。
-- **`loadEnv`**：本块为 `loadEnv(mode, process.cwd())`（默认只读 `VITE_` 前缀）；两处真实文件均为 `loadEnv(mode, process.cwd(), '')`。
-- **额外插件**：两处真实文件（参考工程与脚手架 override）都另配有 `stripMockPublicFilesPlugin`（Mock 关闭的构建删除 `dist/` 中来自 `public/` 的文件）与 `viteCompression`（gzip 预压缩）；只有下面这份通用粘贴示例没有。
+管理后台工程的实现是两个文件，参考工程 `frontend/web/` 与脚手架模板（`create-thirdnet-admin` 生成项目的 `vite-plugins/`）是同一份：
 
-照抄本块即可运行；要与现有工程逐字一致时，以该工程的 `vite.config.ts` 为准：
+| 文件 | 职责 |
+|---|---|
+| `vite-plugins/mock-data-strip-plugin.ts` | Vite 插件本体：拦截导入、读原文件、把生成桩的事交给下一个文件（全文见下节） |
+| `vite-plugins/mock-data-stub.ts` | 纯函数 `generateMockDataStub(code, fileName?)`：用 TypeScript 编译器 API 读顶层导出，源码进、桩源码出（形状规则见「桩的形状规则」） |
+
+`vite.config.ts` 里的挂载（参考工程与脚手架模板的 override 文件写法相同）：
 
 ```typescript
-// vite.config.ts
-import { defineConfig, loadEnv, type Plugin } from 'vite'
-import path from 'path'
+import { mockDataStripPlugin } from './vite-plugins/mock-data-strip-plugin'
+
+export default defineConfig(({ command, mode }) => {
+  // 取 loadEnv 的结果：.env 文件与命令行变量都生效
+  const env = loadEnv(mode, process.cwd(), '')
+  const mockEnabled = env.VITE_MOCK_ENABLED === 'true'
+  return {
+    plugins: [
+      // 生产构建时剥离 Mock 数据（开启 Mock 的构建不剥离，否则页面拿到的是空桩数据）
+      command === 'build' && !mockEnabled ? mockDataStripPlugin(path.resolve(__dirname, 'src')) : null,
+      // Mock 关闭的构建删除仅供 mock 使用的 public 文件
+      command === 'build' && !mockEnabled ? stripMockPublicFilesPlugin(mockEnabled) : null,
+      viteCompression({ algorithm: 'gzip', threshold: 10240, deleteOriginFile: false }),
+    ].filter(Boolean) as Plugin[],
+  }
+})
+```
+
+- `loadEnv(mode, process.cwd(), '')`：第三参给空串，`.env` 文件与命令行变量都读得到。不要改成读 `process.env`——Vite 的 `loadEnv` 不会把 `.env` 文件里的值写进 `process.env`，那样只在命令行设了变量时生效。
+- `stripMockPublicFilesPlugin(mockEnabled)`：两个 `vite.config.ts` 各自定义一份，Mock 关闭的构建在 `closeBundle` 里删掉 `dist/` 中来自 `public/` 的文件（changelog 阅读器等演示文件）。
+- `viteCompression`：生产构建预压缩（gzip）。
+
+## mock-data-strip-plugin.ts 全文
+
+下面是 `frontend/web/vite-plugins/mock-data-strip-plugin.ts` 的全文。给新工程配备时连同 `mock-data-stub.ts` 一起拷进 `vite-plugins/`，不要重新实现：
+
+```typescript
+// ============================================================================
+// 生产构建 Mock 数据剥离插件 —— 参考工程与模板的 vite.config.ts 共用
+// ============================================================================
+// 生产构建且 VITE_MOCK_ENABLED=false 时，拦截 @/mock/data/ 导入，读取原文件的导出，
+// 按原导出的形状生成空桩模块（./mock-data-stub.ts），让 Mock 实现成为死代码被
+// tree-shaking 裁掉。
+//
+// 桩的形状必须与原导出一致：此前一律生成 `{}`，Mock API 模块里
+// `let stored = [...mockXxxList]` 这类顶层语句在 Mock 类被裁掉后仍留在 chunk 里，
+// 求值成 `[...{}]` 直接抛 TypeError，页面 chunk 加载失败白屏
+// （2026-12-19 回归，create-thirdnet-admin 0.0.44 起）。
+//
+// 用法：plugins 里按需挂载——`command === 'build' && !mockEnabled ? mockDataStripPlugin(srcDir) : null`。
+// dev / 单测 / 开启 Mock 的构建都不经过本插件，种子数据照常加载。
+// ============================================================================
+
 import fs from 'fs'
+import path from 'path'
+import type { Plugin } from 'vite'
+
+/** 虚拟模块 ID 前缀：每个数据模块对应一个唯一的桩模块 */
+const STUB_PREFIX = '\0mock-stub:'
 
 /**
- * 生产构建 Mock 数据剥离插件
- *
- * 仅在「生产构建（command === 'build'）且 Mock 关闭（VITE_MOCK_ENABLED !== 'true'）」时由
- * defineConfig 挂载。挂载后拦截 @/mock/data/ 导入，读取原文件导出名称，生成等价的空数组桩模块。
- * 配合 MOCK_ENABLED=false 让 new MockXxxApi() 分支成为死代码，被 tree-shaking 移除。
- *
- * Mock 开启的生产构建（原型/演示，VITE_MOCK_ENABLED=true）不挂载本插件——此时 Mock 分支是
- * 存活分支，剥离 /mock/data/ 会让演示界面拿不到数据。
- *
- * 拦截范围仅 /mock/data/（数据层）；/mock/api/（Mock 类）靠 MOCK_ENABLED + tree-shaking。
+ * @param srcDir 项目 src 目录绝对路径（`@` 别名指向的目录；importer 缺失时的解析基准）
  */
-function mockDataStripPlugin(): Plugin {
-  const prefix = '\0mock-stub:'
-  // 注：__dirname 在 vite.config.ts 中可用 —— vite 加载配置时会 shim（非 Node 原生 ESM 行为）。
-  const srcDir = path.resolve(__dirname, 'src')
-
+export function mockDataStripPlugin(srcDir: string): Plugin {
   return {
     name: 'mock-data-strip',
     enforce: 'pre',
     resolveId(source, importer) {
-      // 只拦截路径含 /mock/data/ 的导入
       if (!source.includes('/mock/data/')) return null
-      // @/ 别名基于 srcDir 解析；其余按 importer 相对解析
-      const resolved = source.startsWith('@/')
-        ? path.resolve(srcDir, source.slice(2))
-        : path.resolve(path.dirname(importer || srcDir), source)
-      return prefix + resolved
+      // 从 importer 推算真实路径，生成唯一虚拟 ID
+      const resolved = path.resolve(path.dirname(importer || srcDir), source.replace('@/', ''))
+      return STUB_PREFIX + resolved
     },
-    load(id) {
-      if (!id.startsWith(prefix)) return null
-      const realPath = id.slice(prefix.length)
+    load: async (id) => {
+      if (!id.startsWith(STUB_PREFIX)) return null
+      const realPath = id.slice(STUB_PREFIX.length)
 
       // 尝试读取原 mock 文件
       const candidates = [realPath, realPath + '.ts', realPath + '.js']
       let content: string | null = null
       for (const p of candidates) {
-        try { content = fs.readFileSync(p, 'utf-8'); break } catch { /* next */ }
+        try {
+          content = fs.readFileSync(p, 'utf-8')
+          break
+        } catch {
+          /* next */
+        }
       }
       if (!content) return 'export {}'
 
-      // 提取所有具名导出
-      const names = [...content.matchAll(/export\s+(?:const|let|var|function|class)\s+(\w+)/g)]
-        .map(m => m[1])
-      if (names.length === 0) return 'export {}'
-
-      // 生成空桩 —— 桩值不影响正确性：该分支为死代码（MOCK_ENABLED=false 时永不执行），仅为占位。
-      // 这里用空数组是通用示例；真实模板（web 参考工程与 create-thirdnet-admin override）用空对象 {}，
-      // 因为消费方会按对象访问导出（空数组会破坏类型），与现有工程逐字一致时以工程文件为准
-      return names.map(n => `export const ${n} = []`).join('\n')
+      // 按原导出的形状生成空桩。TypeScript 只在这里按需加载——只在真正剥离数据的生产
+      // 构建里付这份启动开销
+      const { generateMockDataStub } = await import('./mock-data-stub')
+      return generateMockDataStub(content)
     },
   }
 }
-
-export default defineConfig(({ command, mode }) => {
-  // 仅「生产构建 + Mock 关闭」时启用剥离：
-  //   MOCK_ENABLED=false（正式/测试）→ 剥离 /mock/data/，配合 tree-shaking 移除 Mock 类
-  //   MOCK_ENABLED=true（原型/演示构建）→ 不剥离，保留真实 Mock 数据供演示
-  //
-  // 注：MOCK_ENABLED（import.meta.env.VITE_MOCK_ENABLED）在 vite.config.ts 作用域不可用，
-  //     配置期必须用 loadEnv(mode, process.cwd()) 读 .env。
-  const env = loadEnv(mode, process.cwd())
-  const mockEnabled = env.VITE_MOCK_ENABLED === 'true'
-  return {
-    plugins: [
-      // 其它插件保持不变：
-      //   web      → vue() / AutoImport / Components ...
-      //   minigram → uni()
-      command === 'build' && !mockEnabled ? mockDataStripPlugin() : null,
-    ].filter(Boolean),
-  }
-})
 ```
+
+## 桩的形状规则（mock-data-stub.ts）
+
+用 TypeScript 编译器 API 读原文件的顶层导出（注释与字符串里的 `export`、多行声明都处理正确），逐个生成同形状的空值；TypeScript 只在真正剥离数据的生产构建里按需加载。源码以工程里 `vite-plugins/mock-data-stub.ts` 为准，规则如下：
+
+| 原导出 | 桩 |
+|---|---|
+| 类型注解为数组（`T[]` / `readonly T[]` / `Array<T>` / `ReadonlyArray<T>`）；或初始化是数组字面量、`Array` / `Array.from` / `Array.of` / `Object.keys` / `Object.values` / `Object.entries` 的调用、对接收者为数组 / 字符串的 `map` / `filter` / `slice` 等序列方法的调用 | `[]` |
+| 对象字面量；`new X()`（`X` 不是数组或容器）；推断不出形状的 | `{}` |
+| 字符串 / 数字 / 布尔 / bigint 字面量，或类型注解就是这几种基本类型 | `''` / `0` / `false` / `0n` |
+| `null` | `null` |
+| 箭头函数 / 函数表达式 / 函数声明 | `() => {}` / `function 名() {}` |
+| 类声明 / 类表达式 | `class 名 {}` / `class {}` |
+| `new Map()` / `new Set()` / `new WeakMap()` / `new WeakSet()` | 同类空容器 |
+| 枚举 | `{}` |
+| `export const a = b`（别名） | 沿用 `b` 的形状 |
+
+- `interface` / `type` 等纯类型导出不产出；没有任何运行时导出时桩为 `export {}`。
+- **不处理的写法**：`export * from`、`export { x } from './y'`、解构导出、`namespace`、`export import`。桩里没有这个名字，消费方一导入就在构建期报「not exported」——宁可构建失败，不留运行期隐患。
+- `export default`：指向顶层名字时沿用它的形状；匿名函数 / 类给空壳；其余 `export default {}`。
+
+## 桩的形状为什么重要
+
+2026-12-19 的回归（影响 `create-thirdnet-admin` 0.0.44 ~ 0.0.48）：剥离插件一律生成 `{}`，而某个 Mock API 模块顶层写了 `let stored = [...mockList]`。生产构建里 Mock 类被 tree-shaking 裁掉了，这条模块顶层语句却还留在 chunk 里，求值成 `[...{}]` → `TypeError: {} is not iterable`，页面 chunk 一加载就抛错、白屏。只在生产包出现——开发服务器与跑在 dev server 上的 E2E 都复现不了，E2E 全绿盖不住。两条结论：
+
+- **给新工程配备剥离时复用上面两个文件**，不要用正则提导出名再一律写 `{}` 或 `[]`（`[]` 同样错：按对象访问导出的消费方会坏）。
+- **Mock 数据只在 `MockXxxApi` 的方法 / 构造函数（或惰性初始化的函数）里读，不在模块顶层展开。** 模板两端的 Mock API 模块都是这么写的：管理后台工程是 `let storedX: T[] | null = null` 的惰性副本，小程序工程在方法里 `[...MOCK_ANNOUNCEMENTS]`。小程序工程的剥离目前仍一律 `{}`，靠的就是这一条。
 
 ## 拦截范围（重要）
 
 插件**只拦截 `/mock/data/`**（Mock 数据文件），**不拦截 `/mock/api/`**。
 
-- `/mock/data/**`：被替换为空桩模块（真实模板为空对象 `{}`，上文通用示例为 `[]`），真实 Mock 数据不进生产包。
+- `/mock/data/**`：被替换为空桩模块（管理后台工程保持原导出的形状；小程序工程每个具名导出的桩是 `{}`），真实 Mock 数据不进生产包。
 - `/mock/api/**`（`MockXxxApi` 类）：不靠本插件。它通过 `MOCK_ENABLED=false` 让工厂函数中 `new MockXxxApi()` 所在分支不可达，再由 Rollup tree-shaking 移除整个类。
 
 开发模式（`command !== 'build'`）插件不启用，Mock 模块正常加载。**Mock 开启的生产构建**（`command === 'build'` 且 `VITE_MOCK_ENABLED=true`，即原型/演示构建）也不启用——此时 Mock 分支存活，需保留真实 Mock 数据。
 
 ## 原理
 
-生产构建**且 Mock 关闭**时（`command === 'build' && !mockEnabled`），所有 `/mock/data/**` 的导入被 `mockDataStripPlugin` 拦截，替换为「每个具名导出 = 空桩（模板为 `{}`）」的虚拟桩模块。由于 `MOCK_ENABLED` 静态为 `false`，工厂函数中 `new MockXxxApi()` 所在分支不可达，Rollup tree-shaking 移除该分支；Mock 数据本身已被桩替换，最终产物中不含真实 Mock 数据。若 Mock 开启（原型/演示构建），插件不挂载，`/mock/data/**` 原样保留供演示。
+生产构建**且 Mock 关闭**时（`command === 'build' && !mockEnabled`），所有 `/mock/data/**` 的导入被 `mockDataStripPlugin` 拦截，替换为「每个具名导出 = 同形状空桩」的虚拟桩模块。由于 `MOCK_ENABLED` 静态为 `false`，工厂函数中 `new MockXxxApi()` 所在分支不可达，Rollup tree-shaking 移除该分支；Mock 数据本身已被桩替换，最终产物中不含真实 Mock 数据。若 Mock 开启（原型/演示构建），插件不挂载，`/mock/data/**` 原样保留供演示。
 
 **切换流程**：通过环境变量 `VITE_MOCK_ENABLED`（开发期 `.env`）控制，无需手动改配置。工厂函数在模块初始化时执行一次，运行期间不再切换。
 
 ## Web 与小程序端一致性
 
-`fe-api` 覆盖 Web 与 uniapp 小程序两端，`mockDataStripPlugin` 因此**两端都需配备**：`frontend/web/vite.config.ts` 与 `frontend/minigram/vite.config.ts` 直接复用同一个 `mockDataStripPlugin` 函数即可。
+`fe-api` 覆盖 Web 与 uniapp 小程序两端，`mockDataStripPlugin` 因此**两端都要有**，但两份实现目前不一样：
 
-**小程序端关键差异**：`frontend/minigram/vite.config.ts` 默认常写成对象形式 `defineConfig({...})`，对象形式拿不到 `command`/`mode`，插件守卫失效。必须改为**函数形式** `defineConfig(({ command, mode }) => ({...}))` 才能既按 `command === 'build'` 启用插件、又用 `loadEnv(mode, ...)` 读 Mock 开关：
+- **管理后台工程**：`vite-plugins/` 里的两个文件（见上），按形状生成桩。
+- **小程序工程**（`frontend/minigram/vite.config.ts`）：函数形式 `defineConfig(({ command, mode }) => …)`、`loadEnv(mode, process.cwd(), '')`，内联一份无参的 `mockDataStripPlugin()`——用正则提导出名，每个具名导出的桩是 `{}`；文件注释写「移植自 web 工程 vite.config.ts，行为一致」，但 Web 那份已改成按形状生成，这份没有跟。另挂 `stripMockStaticFilesPlugin({ mockEnabled, outputDir: uniOutputDir() })`（`./vite.plugins.ts`），剔除仅供 mock / 演示使用的 static 文件。
+
+给新的 uniapp 工程配备时，照管理后台工程的做法：把 `vite-plugins/` 两个文件拷进来，按上文的写法挂载。`vite.config.ts` 常写成对象形式 `defineConfig({...})`，对象形式拿不到 `command` / `mode`，插件守卫失效——必须用函数形式：
 
 ```typescript
 // frontend/minigram/vite.config.ts
 import { defineConfig, loadEnv } from 'vite'
 import uni from '@dcloudio/vite-plugin-uni'
-// mockDataStripPlugin 定义同上文（两端可共享一个文件导入，或各自内联同一函数）
+import path from 'path'
+import { mockDataStripPlugin } from './vite-plugins/mock-data-strip-plugin'
 
 export default defineConfig(({ command, mode }) => {
-  const env = loadEnv(mode, process.cwd())
+  const env = loadEnv(mode, process.cwd(), '')
   const mockEnabled = env.VITE_MOCK_ENABLED === 'true'
   return {
     plugins: [
       uni(),
-      command === 'build' && !mockEnabled ? mockDataStripPlugin() : null,
+      command === 'build' && !mockEnabled ? mockDataStripPlugin(path.resolve(__dirname, 'src')) : null,
     ].filter(Boolean),
   }
 })
@@ -143,6 +186,8 @@ export default defineConfig(({ command, mode }) => {
 构建后验证生产包确实不含 Mock 数据：在产物目录（如 `dist/`）grep 一个**只存在于 `mock/data/**`** 的特征字面量（如某条 mock 订单号、测试手机号），应**无命中**。
 
 > 注意：`mock/api/**` 的 Mock 类方法体中硬编码的值（如某些测试手机号）即使成为死代码也可能在 tree-shaking 阶段残留——这是 Mock 类死代码遗留（与 web 一致）。因此验证字面量应挑选 `mock/data` 文件**独有**的，而非 `mock/api` 类方法体里的。
+
+「不含 Mock 数据」不等于「产物能加载」。参考工程 `npm run build` / `npm run build:proto` 在 `vite build` 之后还会跑 `scripts/check-prod-bundle.mjs`（逐个 import 产物的 chunk，加载期抛错即构建失败）；脚手架模板的 `build` 脚本只有 `vite build`（2026-12-21 看 `frontend/create-thirdnet-admin/template/package.json`），生成项目没有这一步——改过 `vite.config.ts`、Mock 实现或路由懒加载之后，生产包要在真实后端上把关键页面点开看一遍，开发服务器与跑在 dev server 上的 E2E 都走不到只在构建期执行的逻辑。
 
 ## 生产环境剥离开发辅助文案
 
@@ -162,10 +207,11 @@ const helpContent = '本页面用于管理订单，支持筛选、导出和批�
 
 ## 通用性
 
-该实现完全通用，不绑定具体项目或模块：
+该实现不绑定具体项目或模块：
 
 - `source.includes('/mock/data/')` 按路径子串拦截——任何模块只要数据放在 `mock/data/` 下都自动覆盖，**新增模块无需改插件**。
-- `srcDir = path.resolve(__dirname, 'src')` 中 `__dirname` 是 vite.config.ts 自身位置，`src` 是 ThirdNet 全前端统一的源码目录约定——约定依赖，非硬编码。
-- `@/`→`src/` 是所有 ThirdNet 前端标准别名；`.ts`/`.js` 候选扩展名不限定文件名。
+- `srcDir` 由挂载处传入（`path.resolve(__dirname, 'src')`）：`@` 别名指向的目录，只在 importer 缺失时作解析基准；其余导入从 importer 所在目录推算。
+- 候选扩展名 `.ts` / `.js`；读不到原文件时桩为 `export {}`。
+- `@/`→`src/` 是所有 ThirdNet 前端标准别名。
 
 唯一前提是项目布局约定：vite.config 在工程根、源码在 `src/`、mock 数据在 `src/mock/data/`、别名 `@/`→`src/`——这正是 `fe-api` 在「目录结构」中规定的标准布局，所有遵循该技能的项目都满足。

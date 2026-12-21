@@ -21,6 +21,7 @@ frontend/web/
 ├── index.html              # SPA 入口 HTML（品牌名称已替换）
 ├── package.json            # override 文件：项目名称已替换
 ├── vite.config.ts          # override 文件：开发端口 3000，代理 target 读 .env 的 VITE_API_TARGET；生产构建经 mockDataStripPlugin 剥离 Mock 数据
+├── vite-plugins/           # Mock 数据剥离插件的实现（mock-data-strip-plugin.ts + mock-data-stub.ts）：随模板下发（create-thirdnet-admin 0.0.49 起），vite.config.ts 从这里导入
 ├── .env                    # override 文件，共享默认值：VITE_MOCK_ENABLED（默认 false 连真实 API；设 true 走 Mock）/ VITE_API_BASE_URL / VITE_AUTH_CLIENT_ID / VITE_API_TARGET（--api-target 写入）/ VITE_LOGIN_SCOPE
 ├── .env.local / .env.production   # 模板不下发；按需自建的 Vite mode 覆盖文件（.env.local 不入库）
 ├── tsconfig.json
@@ -379,7 +380,7 @@ mock/data/manager/{module}.ts       → 纯数据导出
 
 > Admin 模板属管理后台工程，URL 前缀固定为 `/api/manager/...`（由工程所属端决定）。契约层照模板既有布局：Real + 工厂、Mock 实现、Mock 数据都收在 `manager/` 子目录，接口契约与类型在 `api/interfaces/`、`api/types/`——新建模块照邻近模块的落点与命名，不要在 `api/modules/` 下直接放文件。
 
-通过 `VITE_MOCK_ENABLED` 环境变量切换 Real/Mock 实现。生产构建时由 `vite.config.ts` 的 `mockDataStripPlugin()` 插件拦截 `/mock/data/**` 导入，为每个具名导出生成空对象桩模块（export const xxx = {}），配合 `VITE_MOCK_ENABLED=false` + tree-shaking 彻底移除 Mock 代码；同一文件还配有 `stripMockPublicFilesPlugin`（Mock 关闭的构建删除 `dist/` 中来自 `public/` 的演示文件）与 `viteCompression`（详见 `fe-api` 技能「生产构建排除机制」与 [mock-stripping.md](../../fe-api/references/mock-stripping.md)）。
+通过 `VITE_MOCK_ENABLED` 环境变量切换 Real/Mock 实现。生产构建时由 `vite.config.ts` 的 `mockDataStripPlugin()`（实现在 `vite-plugins/` 下，与参考工程同一份）拦截 `/mock/data/**` 导入，按原导出的形状生成空桩（数组 → `[]`、对象 → `{}`、函数 / 类 → 空壳、`Map` / `Set` → 空容器；`create-thirdnet-admin` 0.0.49 起，0.0.48 及更早一律 `{}`），配合 `VITE_MOCK_ENABLED=false` + tree-shaking 彻底移除 Mock 代码；同一文件还配有 `stripMockPublicFilesPlugin`（Mock 关闭的构建删除 `dist/` 中来自 `public/` 的演示文件）与 `viteCompression`（详见 `fe-api` 技能「生产构建排除机制」与 [mock-stripping.md](../../fe-api/references/mock-stripping.md)）。
 
 ### 动态路由
 

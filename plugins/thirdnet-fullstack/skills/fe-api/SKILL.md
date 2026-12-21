@@ -345,6 +345,7 @@ export class MockOrderApi implements IOrderApi {
 - 只放 Mock 实现类，不硬编码数据（数据从 `@/mock/data/` 导入）
 - 实现 `IXxxApi` 接口，方法签名与接口契约一致
 - 使用 `export class` 导出，供 `api/modules/` 中的工厂函数引用
+- **Mock 数据只在 `MockXxxApi` 的方法 / 构造函数（或惰性初始化的函数）里读，不在模块顶层展开**（`let stored = [...mockOrderList]` 这类语句不能写在模块顶层）：生产构建把 `@/mock/data/` 换成空桩后，模块顶层语句不随 Mock 类被 tree-shaking，桩的形状对不上时页面 chunk 一加载就抛 `TypeError`、白屏——只在生产包出现，开发服务器与跑在 dev server 上的 E2E 都复现不了（来由见 [mock-stripping.md](references/mock-stripping.md)「桩的形状为什么重要」）
 
 #### 不同工程的 URL 前缀
 
@@ -378,9 +379,9 @@ export const MOCK_ENABLED: boolean = import.meta.env.VITE_MOCK_ENABLED === 'true
 
 #### 生产构建排除机制
 
-生产构建（`vite build`）**且 Mock 关闭**时，自定义 Vite 插件 `mockDataStripPlugin()` 拦截 `/mock/data/` 导入替换为空对象桩（`export const xxx = {}`），配合 `MOCK_ENABLED` 静态为 `false` 让 `new MockXxxApi()` 分支成为死代码被 Rollup tree-shaking 移除；开发模式与 Mock 开启的生产构建（原型/演示）插件不启用。
+生产构建（`vite build`）**且 Mock 关闭**时，自定义 Vite 插件 `mockDataStripPlugin()` 拦截 `/mock/data/` 导入，按原导出的形状替换为空桩（数组 → `[]`、对象 → `{}`、函数 / 类 → 空壳、`Map` / `Set` → 空容器；管理后台工程的实现是 `vite-plugins/` 下的两个文件，脚手架模板自 `create-thirdnet-admin` 0.0.49 起，0.0.48 及更早一律 `{}`；小程序工程目前仍一律 `{}`），配合 `MOCK_ENABLED` 静态为 `false` 让 `new MockXxxApi()` 分支成为死代码被 Rollup tree-shaking 移除；开发模式与 Mock 开启的生产构建（原型/演示）插件不启用。
 
-完整 `mockDataStripPlugin()` 源码、tree-shaking 原理与开发辅助文案剥离示例见 [mock-stripping.md](references/mock-stripping.md)，当修改 `vite.config.ts` 或排查 tree-shaking 问题时再读。
+插件源码、桩的形状规则、tree-shaking 原理与开发辅助文案剥离示例见 [mock-stripping.md](references/mock-stripping.md)，当修改 `vite.config.ts` 或排查 tree-shaking 问题时再读。
 
 ## 认证模块（`auth.ts`）
 
@@ -434,7 +435,7 @@ async function loadOrders() {
 - [ ] `API_BASE_URL` 默认空串，没有设成 `/api` 造成 `/api/api/...` 双前缀
 - [ ] DTO 命名 `{Entity}QueryParams` / `{Entity}CreateParams` / `{Entity}UpdateParams` / `{Entity}Item` / `{Entity}Detail`，与后端 `Map` 逐字段对得上
 - [ ] 枚举：命名 `{Entity}{Property}Enum`，每个成员加 JSDoc；只有「纯前端常量」和「业务判断用的后端枚举镜像」两种用途用 TS enum，判断写枚举成员、没有裸数字；纯展示 / 提交 / 筛选的字典字段维持 `number` / `string`
-- [ ] Mock 开关取自本工程（web `@/config`、小程序 `@/env` 的 `MOCK_ENABLED`）；生产构建 Mock 剥离没被破坏
+- [ ] Mock 开关取自本工程（web `@/config`、小程序 `@/env` 的 `MOCK_ENABLED`）；生产构建 Mock 剥离没被破坏，Mock 数据没有在模块顶层展开
 - [ ] 认证：`login` / `refreshToken` 设 `skipAuthRefresh: true`；小程序的 AppBasic 签名由 `adapter.uni.ts` 完成，模块内没有手写，新增登录前端点已同步 `isBasicEndpoint(url)`
 - [ ] 全面 TypeScript：`.ts` 与 `<script setup lang="ts">`，没有 `.js`
 

@@ -66,7 +66,9 @@ class Findings:
         # 噪音过滤：第三方资源加载失败、favicon、开发工具提示等
         if any(s in text for s in ("favicon", "Failed to load resource", "Download the React DevTools")):
             return
-        self.add("console", msg.type, text, tag=tag, url=msg.location.url if msg.location else "")
+        # 来源 URL：Python 版 Playwright 的 msg.location 是字典 {url, lineNumber, columnNumber}，不是对象——
+        # 按对象取属性会让监听器抛异常，这条捕获（以及之后的每条 console 消息）就丢了
+        self.add("console", msg.type, text, tag=tag, url=(msg.location or {}).get("url", ""))
 
     def on_pageerror(self, tag, err: PWError):
         self.add("pageerror", "error", str(err), tag=tag)

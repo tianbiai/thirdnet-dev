@@ -181,7 +181,7 @@ frontend/minigram/
 | `.env.development.local` / `.env.production.local`（不入库） | 按所写值 | 连真实后端时在此覆盖同 mode 的 `.env.development` / `.env.production`。**不要用 `.env.local`**：Vite 先加载它再加载 `.env.[mode]`，mode 文件已定义全部四个键，会被盖掉 |
 
 - **规范豁免**：通用 env 矩阵默认 `.env.development` 连真实 API；本工程有意开启 Mock——App 端日常开发以前端独立联调为主。这是本工程对通用矩阵的唯一显式偏离。
-- **发布检查**：构建命令不带 `:proto`（`--mode prototype` 产出全 Mock 演示包）；生产构建且 Mock 关闭时 `vite.config.ts` 的 `mockDataStripPlugin()` 把 `/mock/data/` 导入替换为空桩，Mock 代码被 tree-shaking 移除。
+- **发布检查**：构建命令不带 `:proto`（`--mode prototype` 产出全 Mock 演示包）；生产构建且 Mock 关闭时 `vite.config.ts` 里内联的 `mockDataStripPlugin()` 把 `/mock/data/` 导入替换为空桩（每个具名导出的桩是 `{}`——没有跟 Web 工程的「按原导出形状生成」），Mock 代码被 tree-shaking 移除。
 - 凭据分层：演示凭据只落 `.env.development` / `.env.prototype`；`.env` 与 `.env.production` 留空，未注入即构建 → 产物无有效凭据、登录必然失败（刻意让配置缺失显性化）。
 
 ## 微信端配置

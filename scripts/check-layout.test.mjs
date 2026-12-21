@@ -404,11 +404,37 @@ test('过期说法：把 Admin 模板 0.0.79 写成「起」、按已删除的�
     'j.md': '> 基线：授权口径按框架仓 `main` 源码校准（WebAPI 0.0.40 / Admin 模板 0.0.80 起，2026-12-21 复核）',
     'k.md': '一轮全量 666 条上下（Admin 模板 0.0.80 的底座），微信运行时下实测 25 分钟上下、H5 下短得多',
     'l.md': '上一版（Admin 模板 0.0.78 及更早）的底座 6 ~ 8 分钟能跑完',
+    // 豁免词跟在命中后面：多半只是同一行的另一个事实，现行口径照样写错了
+    'm.md': '一轮全量约 6 ~ 8 分钟（Admin 模板 0.0.78 起支持多项目并行）',
+    'n.md': 'Admin 模板 0.0.79 起内置四个范例接口（版本号 Admin 模板 0.0.79 → 0.0.80）',
   })
-  assert.deepEqual(errors.map(e => e.split(' ')[0]), ['a.md:1', 'b.md:1', 'c.md:1', 'd.md:1', 'e.md:1', 'f.md:1', 'g.md:1'])
+  assert.deepEqual(errors.map(e => e.split(' ')[0]), ['a.md:1', 'b.md:1', 'c.md:1', 'd.md:1', 'e.md:1', 'f.md:1', 'g.md:1', 'm.md:1', 'n.md:1'])
   assert.match(errors[0], /没有发布/)
   assert.match(errors[2], /合入并删除/)
   assert.match(errors[3], /666 条/)
+})
+
+test('过期说法：Mock 剥离「一律空对象桩」「桩值不影响正确性」命中即报；按形状生成的现行口径与带版本限定的历史说法不报', () => {
+  const errors = staleClaimErrors({
+    'a.md': '生产构建（`vite build`）且 Mock 关闭时，自定义 Vite 插件 `mockDataStripPlugin()` 拦截 `/mock/data/` 导入替换为空对象桩（`export const xxx = {}`），配合 `MOCK_ENABLED` 静态为 `false`',
+    'b.md': '      // 生成空桩 —— 桩值不影响正确性：该分支为死代码（MOCK_ENABLED=false 时永不执行），仅为占位。',
+    'c.md': '为每个具名导出生成空对象桩模块（export const xxx = {}），配合 `VITE_MOCK_ENABLED=false` + tree-shaking 彻底移除 Mock 代码',
+    'd.md': '- `/mock/data/**`：被替换为空桩模块（真实模板为空对象 `{}`，上文通用示例为 `[]`），真实 Mock 数据不进生产包。',
+    'e.md': '- **桩值**：本块为空数组 `[]`；`frontend/web/vite.config.ts` 与脚手架所用 `frontend/create-thirdnet-admin/overrides/vite.config.ts` 均为空对象 `{}`',
+    'f.md': '替换为「每个具名导出 = 空桩（模板为 `{}`）」的虚拟桩模块。',
+    'g.md': '按原导出的形状替换为空桩（数组 → `[]`、对象 → `{}`、函数 / 类 → 空壳、`Map` / `Set` → 空容器；管理后台工程的实现是 `vite-plugins/` 下的两个文件，脚手架模板自 `create-thirdnet-admin` 0.0.49 起，0.0.48 及更早一律 `{}`；小程序工程目前仍一律 `{}`）',
+    'h.md': '脚手架模板自 `create-thirdnet-admin` 0.0.49 起，0.0.48 及更早一律 `{}`',
+    'i.md': '内联一份无参的 `mockDataStripPlugin()`——用正则提导出名，每个具名导出的桩是 `{}`；文件注释写「移植自 web 工程 vite.config.ts，行为一致」',
+    'j.md': '2026-12-19 的回归（影响 `create-thirdnet-admin` 0.0.44 ~ 0.0.48）：剥离插件一律生成 `{}`，而某个 Mock API 模块顶层写了 `let stored = [...mockList]`',
+    // 历史说法：版本限定或「此前」写在命中之前才算豁免
+    'k.md': '0.0.48 及更早：替换为空对象桩',
+    'l.md': '此前替换为空对象桩，现在按形状生成',
+    // 豁免词跟在命中后面：多半只是同一行的历史半句，现行口径照样写错了
+    'm.md': '替换为空对象桩（脚手架模板自 `create-thirdnet-admin` 0.0.49 起按形状生成；0.0.48 及更早一律 `{}`）',
+  })
+  assert.deepEqual(errors.map(e => e.split(' ')[0]), ['a.md:1', 'b.md:1', 'c.md:1', 'd.md:1', 'e.md:1', 'f.md:1', 'm.md:1'])
+  assert.match(errors[0], /按原导出的形状/)
+  assert.match(errors[1], /白屏/)
 })
 
 test('过期说法：修后的真实技能文档行不误报（与技能正文同步）', () => {

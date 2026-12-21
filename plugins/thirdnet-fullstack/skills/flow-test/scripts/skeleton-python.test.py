@@ -9,6 +9,7 @@
 - 结尾打印「[run_all] 退出码：N」且进程退出码一致；
 - 失败现场截图多页时文件名不重复（harness.TestRunner，进程内注入假 playwright）；
 - 首登强制改密三态：无弹窗不动 / 空密码报错 / 有密码改密并回写（web_login）；
+- console 监听器按 Python 版 Playwright 的真实形状记消息（location 是字典，harness.Findings）；
 - 两个骨架目录（lib-skeletons / adapt-skeletons）的全部骨架在临时副本上 py_compile（不在 assets/ 留 __pycache__）。
 
 由 Node 侧的 e2e-orchestrator.test.mjs 调用，也可直接跑：
@@ -417,6 +418,32 @@ class SkeletonHelpersTest(unittest.TestCase):
         self.assertIn(('confirm.click', ''), log)
         self.assertIn(('dialog.hidden', 'hidden'), log)
         self.assertEqual(self.cfg.ADMIN_PWD, 'N3w-Pwd!')
+
+    def test_console_listener_records_messages_as_python_playwright_shapes_them(self):
+        """console 监听器按 Python 版 Playwright 的真实形状工作：location 是字典，不是对象。
+
+        2026-12-21 实测（Playwright for Python）：ConsoleMessage.location 返回
+        {'url', 'lineNumber', 'columnNumber'} 字典。此前写成 msg.location.url，每条 console 消息
+        都抛 AttributeError，console error / warning 一条也记不进 findings。
+        """
+        class _Msg:
+            def __init__(self, type_, text, location):
+                self.type = type_
+                self.text = text
+                self.location = location  # Python 版给的是字典；没有来源时是空串 / 0 组成的字典
+
+        findings = self.harness_module.Findings()
+        findings.on_console('TC-95', _Msg(
+            'error', 'TypeError: x is not a function',
+            {'url': 'http://127.0.0.1:4173/assets/index-abc.js', 'lineNumber': 12, 'columnNumber': 7}))
+        findings.on_console('TC-95', _Msg('warning', '[Vue warn] Missing required prop', {'url': '', 'lineNumber': 0, 'columnNumber': 0}))
+        findings.on_console('TC-95', _Msg('log', '不进 findings 的级别', {'url': '', 'lineNumber': 0, 'columnNumber': 0}))
+        self.assertEqual(
+            [(item['kind'], item['severity'], item['message'], item.get('url')) for item in findings.items],
+            [
+                ('console', 'error', 'TypeError: x is not a function', 'http://127.0.0.1:4173/assets/index-abc.js'),
+                ('console', 'warning', '[Vue warn] Missing required prop', ''),
+            ])
 
 
 if __name__ == '__main__':
