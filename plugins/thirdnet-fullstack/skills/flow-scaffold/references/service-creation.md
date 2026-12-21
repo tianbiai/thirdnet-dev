@@ -69,7 +69,7 @@ dotnet sln {ProjectName}.slnx add \
 
 ### 生成的项目结构
 
-Service 模板 0.0.62 实际生成的结果（`dotnet new thirdnet-service -n {ServiceName}`，cwd 为 Admin 解决方案根）：
+Service 模板实际生成的结果（`dotnet new thirdnet-service -n {ServiceName}`，cwd 为 Admin 解决方案根；按 0.0.62 实际生成核对，0.0.63 起微服务实例根多一份随包的 `.gitignore`）：
 
 ```
 backend/{ProjectName}.Admin/                    # Admin 解决方案根（共享根）
@@ -87,6 +87,7 @@ backend/{ProjectName}.Admin/                    # Admin 解决方案根（共享
 │   └── {ServiceName}.Cache/                    # 微服务自带的副本，命名空间仍是 {ProjectName}.Cache.*
 └── {ServiceName}/                              # 微服务实例根（dotnet new 生成）
     ├── .template-version.json                  # 微服务自己的版本标记
+    ├── .gitignore                              # 0.0.63 起随包下发（包内带扩展名，经 rename 落成）
     ├── .vscode/
     ├── README.md                               # 模板自带的启动说明
     ├── {ServiceName}.API/                      # API 宿主

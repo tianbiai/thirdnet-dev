@@ -3,7 +3,7 @@ name: tool-md-to-word
 description: 将 Markdown 文件转换为 Word (.docx) 文件。当用户需要 md 转 word、markdown 转 docx、生成 word 文档、导出 docx，或由 flow-deliver 在交付文档时调用，使用此技能。转换只用 scripts/md_to_docx.py，不手写 docx 生成逻辑。
 license: MIT
 metadata:
-  version: "0.1.3"
+  version: "0.1.4"
   author: thirdnet
 ---
 
@@ -29,7 +29,7 @@ metadata:
 运行脚本前确保 Python 依赖已安装：
 
 ```bash
-pip install python-docx markdown Pillow
+pip install python-docx Pillow
 ```
 
 ### 3. 调用转换脚本
@@ -67,8 +67,8 @@ python ${CLAUDE_PLUGIN_ROOT}/skills/tool-md-to-word/scripts/md_to_docx.py <input
 | `> 引用` | 缩进 + 斜体 |
 | 普通段落 | 正文样式 |
 | **表格** | **Word 表格**（第一行作为表头加粗） |
-| `![alt](url)` 图片 | **嵌入实际图片**（本地路径或 URL 均可，宽度自适应页宽）；加载失败时降级为 `[图片: alt]` 文本 |
-| `---` 分隔线 | 水平线 |
+| `![alt](url)` 图片 | **嵌入实际图片**（本地路径或 URL 均可，宽度自适应页宽）；普通段落、引用块、列表项里都嵌入，表格单元格里不嵌入、直接写成 `[图片: alt]`；加载失败时同样降级为 `[图片: alt]` 文本 |
+| `---` 分隔线 | 忽略（不产出水平线） |
 
 ## 示例
 
@@ -105,7 +105,7 @@ python ${CLAUDE_PLUGIN_ROOT}/skills/tool-md-to-word/scripts/md_to_docx.py notes.
 
 1. **文件不存在**：检查输入路径是否正确
 2. **权限错误**：检查文件读取/写入权限
-3. **依赖缺失**：运行 `pip install python-docx markdown Pillow`
+3. **依赖缺失**：运行 `pip install python-docx Pillow`
 4. **格式异常**：检查 Markdown 文件是否包含特殊格式
 
 ## 注意事项

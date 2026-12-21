@@ -16,7 +16,7 @@
 
 文件：`api/types/auth.ts`（类型）、`api/interfaces/auth.ts`（契约，并重导出类型）、`api/modules/manager/auth.ts`（Real + 工厂 + 单例）、`mock/api/manager/auth.ts`（Mock 实现）、`mock/data/manager/auth.ts`（`mockCurrentUser`、`mockMenuTree`）。
 
-Token 工具 `src/utils/token.ts`：`sessionStorage`，键名取自 `@/constants/storage-keys` 的 `STORAGE_KEYS`；导出 `getToken` / `setToken` / `getRefreshToken` / `setRefreshToken` / `clearToken`。
+Token 工具 `src/utils/token.ts`：`sessionStorage`，键名取自 `@/constants/storage-keys` 的 `STORAGE_KEYS`；导出 `getToken` / `setToken` / `getRefreshToken` / `setRefreshToken` / `clearToken`，以及需改密标记的 `setMustChangePwd` / `getMustChangePwd`（登录响应 `must_change_password=true` 时写入，改密成功后清除；刷新浏览器后路由守卫靠它拦住未改密用户）。
 
 **`api/interfaces/auth.ts`**（节选）：
 
@@ -99,7 +99,7 @@ export const authApi = createAuthApi()
 
 文件：`api/types/auth.ts`（类型）、`api/interfaces/authApi.ts`（契约）、`api/modules/authApi.ts`（Real + 工厂 + 单例 `authApi`）、`mock/api/authApi.ts`、`mock/data/auth.ts`。
 
-Token 工具 `src/utils/token.ts`：`uni.getStorageSync` / `uni.setStorageSync` / `uni.removeStorageSync`；导出 `getToken` / `setToken` / `getRefreshToken` / `setRefreshToken` / `clearToken`。
+Token 工具 `src/utils/token.ts`：微信端用 `uni.getStorageSync` / `uni.setStorageSync` / `uni.removeStorageSync`，H5 端用 `localStorage`（按 `utils/platform.ts` 的 `isWeixinMp()` 运行时分支）；导出 `getToken` / `setToken` / `getRefreshToken` / `setRefreshToken` / `clearToken`，以及凭据代际 `getAuthEpoch`（每次写入 / 清除令牌递增，适配器据此识别刷新在途期间本地凭据已被登出、换账号或另一次登录改写）。
 
 **`api/interfaces/authApi.ts`**（节选）：
 

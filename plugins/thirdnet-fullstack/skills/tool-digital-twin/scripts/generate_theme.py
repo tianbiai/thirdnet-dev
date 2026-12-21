@@ -148,7 +148,7 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(description="从主题 token JSON 确定性生成 tokens.css（--twin-* CSS 变量）。")
     p.add_argument("style", nargs="?", help="风格名（cyber/realistic/night-realistic）")
     p.add_argument("--tokens", help="直接指定 token JSON 路径（优先于 style）")
-    p.add_argument("--out", default="src/styles/tokens.css", help="输出路径（默认 src/styles/tokens.css；Windows 上务必写文件不要 --stdout）")
+    p.add_argument("--out", default="src/styles/tokens.css", help="输出路径（默认 src/styles/tokens.css；CSS 只写文件，不走 stdout）")
     p.add_argument("--check", metavar="EXISTING", help="校验已有 tokens.css 是否与当前 token 一致（不一致退出码 1）")
     p.add_argument("--brand", metavar="HEX", help="v2.5 品牌色 #rrggbb——按 HSL 派生协调强调色族（收口散落 hex 漂移）；配合 --save-json 写回派生 token 驱动 3D")
     p.add_argument("--save-json", metavar="PATH", help="v2.5 把（含 --brand 派生的）token JSON 写到此路径，供 theme.ts 导入驱动 3D 侧")

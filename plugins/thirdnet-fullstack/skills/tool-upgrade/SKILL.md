@@ -3,7 +3,7 @@ name: tool-upgrade
 description: 把用 ThirdNet 模板生成的旧项目（.NET Admin/Service 后端、Vue 前端、uni-app 小程序）升级到模板最新版本：工具只做 diff 对比，由 AI 逐文件判定并直接改文件（Edit/Write），默认前后端齐升、内网优先，不就范围与网络询问用户。当用户说升级 / 更新 / 同步模板、模板出新版了、迁移模板项目、thirdnet-migrate、老项目跟随新包，或要调和自己的改动与模板变更时使用。只用于 ThirdNet 模板生成的已有项目：首次建项走 flow-scaffold，业务开发走 flow-* 各环节。
 license: MIT
 metadata:
-  version: "0.13.5"
+  version: "0.13.6"
   author: thirdnet
 ---
 
@@ -147,7 +147,7 @@ AI 读 Phase 1 的 `diff` 输出（必要时读 `.tw/units/*/` 的 base/mine/the
    - `keep-user`：跳过，不改
    - `flag-with-plan`：**不写该文件**，但把它的冲突两侧代码 + 双方逻辑 + 合并建议整理好，留到 Phase 4 报告「待人工决策的冲突」呈现
    - `flag-human`：不动，记入 Phase 4 报告
-4. **更新版本标记**：有文件落地后，AI 更新版本标记——前端（管理后台与小程序相同）改 `.template-version.json` 的 `templateVersion`；后端改的同样是 `.template-version.json` 的 `templateVersion`（工具只从这个文件读当前版本，`templateIdentity` / `sourceName` 不动；`.template-manifest.json` 里并没有 `targetTemplateVersion`，该键只存在于 `export-merge` 工作目录的 `manifest.json`），值 = 本次实际升到的模板版本；然后跑 `thirdnet-migrate init-manifest`（用 `--version` 升到指定版本时带 `-v <同一版本>`）以目标模板为基线重算 `.template-manifest.json`，避免清单版本与标记版本漂移——`init-manifest` 只写清单、**不会**更新 `.template-version.json`，标记必须由 AI 自己改。两步都做完后 `thirdnet-migrate check` 应显示"当前已是最新版本"，且不再有"清单版本…与标记版本…不一致"的告警。
+4. **更新版本标记**：有文件落地后，AI 更新版本标记——前端（管理后台与小程序相同）改 `.template-version.json` 的 `templateVersion`；后端改的同样是 `.template-version.json` 的 `templateVersion`（工具只从这个文件读当前版本，`templateIdentity` / `sourceName` 不动；`.template-manifest.json` 里并没有 `targetTemplateVersion`，该键只存在于 `export-merge` 工作目录的 `manifest.json`），值 = 本次实际升到的模板版本；**多实例项目（Admin + Service）逐个实例改**——每个实例只读自己根目录下的标记（Admin 在解决方案根，Service 在 `{ServiceName}/`），只改解决方案根会漏掉 Service，下次 `check` 它仍显示有更新可用；然后跑 `thirdnet-migrate init-manifest`（用 `--version` 升到指定版本时带 `-v <同一版本>`）以目标模板为基线重算 `.template-manifest.json`，避免清单版本与标记版本漂移——`init-manifest` 只写清单、**不会**更新 `.template-version.json`，标记必须由 AI 自己改。两步都做完后跑 `thirdnet-migrate check` 验收：单实例显示「当前已是最新版本」，且不再有「清单版本…与标记版本…不一致」的告警；多实例每个实例各显示「✅ 已是最新 (<版本>)」（多实例的 `check` 不打印漂移告警）。
 5. **不删文件**：`Deleted` 态只 `flag-human` 提示，AI 不删用户文件。
 6. **不自动提交**：agent 不执行 `git commit` / `svn commit`；用户审阅报告后自行落库。
 
@@ -198,7 +198,7 @@ Admin 解决方案根（`backend/{ProjectName}.Admin/`，`.slnx` 所在目录）
 1. **第一轮（`e2e/` 模板文件未更新时，其余升级已落地）**：委派 `flow-test` 跑全量——此时跑的是旧版套件对升级后的项目，**红 = 升级不兼容**，逐条归因后写进升级报告。
 2. **更新模板文件**：落地 Phase 3 跳过的那组 `e2e/` 模板文件，按 Phase 2 的判定执行——`e2e/` 下除 `business/` 与 `target.json` 外归模板所有，没改的按模板整体覆盖，改了的按 Conflict 流程合并。`e2e/package.json` / `package-lock.json` 默认按模板版采纳，但**项目为业务用例追加的 devDependency 要保留**（合并后在报告里列出保留了哪些）。
 3. **第二轮（模板文件更新后）**：再委派 `flow-test` 跑一次全量——**红 = 本地适配与新版框架行为冲突**。把失败用例与 `thirdnet-migrate diff` 的 userModified 清单交叉引用：失败用例涉及的文件恰好在 userModified 里，就是本地改动与新行为冲突；不在，则多半是用例或框架行为本身变了。
-   - **升到 Admin 模板 0.0.80 及以上**时第二轮有一种固定的红：`PERM-LEDGER-002`（归类对账）把项目自己的每个端点列为未归类。这不是不兼容，是新版底座的登记要求——`e2e/business/permission-matrix.mjs` 归项目所有、升级永不触碰，项目里还没有就按模板那份新建（`PROJECT_MATRIX_ROWS` 先留空数组），再把失败信息里逐条附的登记示例抄进去、按实际改 `kind` / `codes` / `probe`，重跑 `09-permission-matrix/endpoint-ledger.spec.ts` 与该域的 `endpoint-matrix-<域>.spec.ts`。`PERM-LEDGER-001` 若报「没有菜单定义的权限码」，是项目有权限码没挂在菜单 / 按钮上（分配不了给非超管角色）——如实写进升级报告的合并后风险，交用户决定。登记行的写法见 `flow-test` 的 `references/case-design.md`「登记端点表」。
+   - **升到 Admin 模板 0.0.80 及以上**时，项目自己加了端点又没登记的，第二轮会出一种固定的红（模板直接生成的项目对账是绿的，不会自然触发）：`PERM-LEDGER-002`（归类对账）把项目自己的每个端点列为未归类。这不是不兼容，是新版底座的登记要求——`e2e/business/permission-matrix.mjs` 归项目所有（本技能约定升级时不碰它），项目里还没有就按模板那份新建（`PROJECT_MATRIX_ROWS` 先留空数组），再把失败信息里逐条附的登记示例抄进去、按实际改 `kind` / `codes` / `probe`，重跑 `09-permission-matrix/endpoint-ledger.spec.ts` 与该域的 `endpoint-matrix-<域>.spec.ts`。`PERM-LEDGER-001` 若报「没有菜单定义的权限码」，是项目有权限码没挂在菜单 / 按钮上（分配不了给非超管角色）——如实写进升级报告的合并后风险，交用户决定。登记行的写法见 `flow-test` 的 `references/case-design.md`「登记端点表」。
    - 新版底座自带的跳过（框架用例里 `test.fixme` 的 D 系列缺陷、没带 `--with-service` 时的微服务用例）编排器会打标签、不计入分级；两轮对照时把它们与本项目的隔离分开记，别记成升级带来的问题。
 4. **写报告**：升级报告附回归结论（两轮各自的通过 / 失败 / 隔离数、风险级别、报告路径）与版本对照（升级前后的模板版本）。
 

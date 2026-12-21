@@ -43,7 +43,7 @@ namespace {ProjectName}.Admin.Database.Models
         public long dept_id { get; set; }              // 所属部门
         public bool include_sub_depts { get; set; }    // 是否包含子部门数据
         public StatusEnum status { get; set; }         // 0=正常 1=禁用
-        public string login_ip { get; set; }           // 最后登录IP
+        public string? login_ip { get; set; }          // 最后登录IP
         public DateTime? login_date { get; set; }      // 最后登录时间
 
         // 审计字段（IAuditableEntity）
@@ -79,8 +79,8 @@ namespace {ProjectName}.Admin.Database.EntityConfigurations
             builder.ToTable("t_sys_user");        // t_ 前缀
             builder.HasKey(x => x.id);             // long id 主键
 
-            // 唯一索引
-            builder.HasIndex(x => x.user_name).IsUnique();
+            // 唯一索引（模板存量索引沿用 IX_t_sys_* 兼容名，显式写死、升级不改；新索引一律 idx_{短表名}_{列}，见 SKILL「索引策略」）
+            builder.HasIndex(x => x.user_name).IsUnique().HasDatabaseName("IX_t_sys_user_user_name");
 
             // 普通索引
             builder.HasIndex(x => x.dept_id).HasDatabaseName("idx_user_dept_id");
@@ -151,11 +151,9 @@ public class SysRoleConfiguration : IEntityTypeConfiguration<SysRoleModel>
         builder.ToTable("t_sys_role");
         builder.HasKey(x => x.id);
 
-        // role_key 唯一索引
-        builder.HasIndex(x => x.role_key).IsUnique();
-
-        // dept_id 索引（用于范围过滤）
-        builder.HasIndex(x => x.dept_id);
+        // role_key 唯一索引、dept_id 索引（用于范围过滤）——沿用模板存量的 IX_t_sys_* 兼容名
+        builder.HasIndex(x => x.role_key).IsUnique().HasDatabaseName("IX_t_sys_role_role_key");
+        builder.HasIndex(x => x.dept_id).HasDatabaseName("IX_t_sys_role_dept_id");
 
         builder.Property(x => x.id).HasComment("主键");
         builder.Property(x => x.role_name).IsRequired().HasComment("角色名称");
@@ -189,11 +187,11 @@ namespace {ProjectName}.Admin.Database.Models
         public long parent_id { get; set; }          // 父菜单ID（0=顶级）
         public string menu_name { get; set; }        // 菜单名称
         public MenuTypeEnum menu_type { get; set; }  // 0=目录 1=菜单 2=按钮
-        public string path { get; set; }             // 路由地址
-        public string component { get; set; }        // 前端组件路径
-        public string permission { get; set; }       // 权限标识（如 sys:user:add）
-        public string permission_prefix { get; set; } // 权限前缀
-        public string icon { get; set; }             // 图标
+        public string? path { get; set; } = string.Empty;             // 路由地址
+        public string? component { get; set; } = string.Empty;        // 前端组件路径
+        public string? permission { get; set; } = string.Empty;       // 权限标识（如 sys:user:add）
+        public string? permission_prefix { get; set; } // 权限前缀
+        public string? icon { get; set; } = string.Empty;             // 图标
         public int order_num { get; set; }           // 排序号
         public VisibleEnum visible { get; set; }     // 0=显示 1=隐藏
         public StatusEnum status { get; set; }       // 0=正常 1=禁用
@@ -221,7 +219,7 @@ public class SysMenuConfiguration : IEntityTypeConfiguration<SysMenuModel>
 
         // 权限标识唯一索引（过滤空值）
         builder.HasIndex(x => x.permission)
-            .HasFilter("permission <> ''").IsUnique();
+            .HasFilter("permission <> ''").IsUnique().HasDatabaseName("IX_t_sys_menu_permission");
 
         // 父菜单ID索引
         builder.HasIndex(x => x.parent_id).HasDatabaseName("idx_menu_parent_id");
@@ -269,8 +267,9 @@ public class SysUserRoleConfiguration : IEntityTypeConfiguration<SysUserRoleMode
     {
         builder.ToTable("t_sys_user_role");
         builder.HasKey(x => x.id);
-        // 复合唯一约束
-        builder.HasIndex(x => new { x.user_id, x.role_id }).IsUnique();
+        // 复合唯一约束（沿用模板存量的 IX_t_sys_* 兼容名）+ role_id 单列索引
+        builder.HasIndex(x => new { x.user_id, x.role_id }).IsUnique().HasDatabaseName("IX_t_sys_user_role_user_id_role_id");
+        builder.HasIndex(x => x.role_id).HasDatabaseName("idx_user_role_role_id");
     }
 }
 ```
@@ -285,7 +284,7 @@ namespace {ProjectName}.Admin.Database.Models
         public long id { get; set; }
         public long role_id { get; set; }
         public long menu_id { get; set; }
-        public string permission_string { get; set; } // 权限标识（冗余存储，加速查询）
+        public string? permission_string { get; set; } // 权限标识（冗余存储，加速查询）
     }
 }
 ```

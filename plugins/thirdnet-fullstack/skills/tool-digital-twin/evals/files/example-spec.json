@@ -3,9 +3,9 @@
   "style": "cyber",
   "stage": { "width": 1920, "height": 1080 },
   "tokens": {
-    "void-bg": "#06030f", "panel-top": "#160a30", "panel-bot": "#070314",
-    "cyan": "#1de9ff", "cyan-bright": "#7ff5ff", "mint": "#3df0c8",
-    "magenta": "#ff2bd6", "text-hi": "#f3eaff", "text-mid": "#e8f6ff", "text-lo": "#9b8fb5"
+    "palette": {
+      "cyan": "#1de9ff", "cyan-bright": "#7ff5ff", "magenta": "#ff2bd6", "mint": "#3df0c8"
+    }
   },
   "shaders": {
     "grid": { "u_gridColor": "#2a7fff", "u_cell": 46, "u_strength": 0.85 }

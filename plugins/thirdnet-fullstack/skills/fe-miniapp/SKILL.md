@@ -6,7 +6,7 @@ description: >
   建项与安装见 flow-scaffold，契约层写法在 fe-api，模板结构与导出清单在 framework-guide，升级模板走 tool-upgrade。
 license: MIT
 metadata:
-  version: "1.3.0"
+  version: "1.3.1"
   author: thirdnet
 ---
 
@@ -25,7 +25,7 @@ metadata:
 - **内置模块的业务逻辑受保护，安装后不可修改**，只允许样式微调；扩展靠新建业务模块。受保护清单：
   - 9 个内置页面（`src/pages/` 下的 index、login、password、apps、mine、webview、announcement/list、announcement/detail、doc）
   - 5 个内置契约模块：`authApi` / `userApi` / `homeApi` / `announcementApi` / `appConfigApi`
-  - `tracker/`（埋点 SDK 与 `pageTitles.ts`）、`bootstrap/authBootstrap.ts`（启动认证时序，含需改密分流与认证闸门开关）、`api/adapter.uni.ts`（请求层：AppBasic 签名、冷启动认证闸门等待、401 单飞刷新、需改密 403 跳转）、`utils/`、`styles/tokens.ts`（设计 token）
+  - `tracker/`（埋点 SDK 与 `pageTitles.ts`）、`bootstrap/`（`authBootstrap.ts` 启动认证时序，含需改密分流与认证闸门开关；`sessionRecovery.ts` 令牌被否定后的会话自动恢复）、`api/adapter.uni.ts`（请求层：AppBasic 签名、冷启动认证闸门等待、401 单飞刷新、需改密 403 跳转）、`utils/`、`styles/tokens.ts`（设计 token）
 - **依赖 Admin 的 App 认证体系**：后端 `AppAuth:Enabled` 控制整个 `/api/app/*`，应用凭证在框架「API 应用管理」页维护（详见 `be-auth`「App 用户认证体系」）。
 
 ## 页面开发规则

@@ -87,4 +87,4 @@ MOBILE_TABS = {"home":"首页","search":"搜索","orders":"订单","mine":"我�
 MOBILE_SUBMIT_TEXTS = ["提交","确认","发送","保存"]
 ```
 
-完整的、要适配的辅助函数集见 `assets/adapt-skeletons/minigram_ui.py.tpl`。
+上面的函数名与常量名是讲解用的示意，落到骨架时用骨架的名字：`confirm_dialog` / `cancel_dialog` → `confirm` / `cancel`，`fill_picker` → `native_picker`，`goto_tab` → `navigate_tabbar`（`go_back` 骨架没有，按真实 DOM 自补），`MOBILE_TAB` / `MOBILE_TABS` / `MOBILE_SUBMIT_TEXTS` → `MOBILE_TABBAR_TAB` / `MOBILE_TABBAR_LABELS` / `MOBILE_SUBMIT`。完整的、要适配的辅助函数集见 `assets/adapt-skeletons/minigram_ui.py.tpl`。

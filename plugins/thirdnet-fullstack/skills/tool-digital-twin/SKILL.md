@@ -37,10 +37,10 @@ metadata:
 判断用户处于哪种模式（文字+访谈 / 手绘草图 / 效果图 / `.pen` 设计源 / 建筑平面图），按 `references/intake.md` 对应路径执行。
 
 ### 2. 抽取 Park Spec 草稿
-按 `references/park-spec.md`（schema 是唯一事实来源）产出草稿 `spec.json`。`.pen` 输入先跑抽取器 `python scripts/extract_pen.py <file.pen> --out spec.json`；草图/效果图用 `Read` 工具或 `zai` 的 `analyze_image` MCP 提取拓扑/配色，再通过提问补全数字。文字访谈模式下楼栋只有尺寸没有坐标时，先跑 `python scripts/layout_park.py spec.json` 自动排布。
+按 `references/park-spec.md`（schema 是唯一事实来源）产出草稿 `spec.json`。`.pen` 输入先跑抽取器 `python scripts/extract_pen.py <file.pen> --out spec.json`；草图/效果图用 `Read` 工具或 `zai` 的 `analyze_image` MCP 提取拓扑/配色，再通过提问补全数字。文字访谈模式下楼栋只有尺寸没有坐标时，先跑 `python scripts/layout_park.py spec.json` 自动排布——默认不改原文件，结果写到同目录的 `spec.layout.json`（加 `--in-place` 才原地覆盖），后面的校验与生成都用带坐标的那一份。
 
 ### 3. 与用户确认 spec
-对无法推断的内容用 `AskUserQuestion` 确认——标题、车库入口位置/朝向、位置/尺寸（**不再问车库车位数**——车库不显示占用）；同时让用户**选择视觉风格**（3 选 1，默认赛博），写入 `spec.style`；按需追加「环境与氛围」「兴趣点 POI」「航拍巡航」问题组（均智能默认，用户不答就走默认）。然后校验：
+对无法推断的内容用 `AskUserQuestion` 确认——标题、车库入口位置/朝向、位置/尺寸（**不再问车库车位数**——地面车库入口标记 `category:'garage'` 不显示占用；地下坑体 `garages[]` 里 parking 用途的仍要给车位参数 `cols` / `rows` / `capacity` / `occupied`，见 `references/park-spec.md`）；同时让用户**选择视觉风格**（3 选 1，默认赛博），写入 `spec.style`；按需追加「环境与氛围」「兴趣点 POI」「航拍巡航」问题组（用户不答就走默认；地面车位例外，要显式给 `environment.surfaceParking` 才会建）。然后校验：
 ```bash
 python scripts/validate_spec.py spec.json
 ```
@@ -69,7 +69,7 @@ python scripts/generate_theme.py <style> --out <项目根>/src/styles/tokens.css
 选中接线已固化在拷贝的 `GlobalTwin.vue` + `useSelection.ts` 里——**不要临场改写**（铁律见 `references/scene-recipe.md §8`：楼层点击只调 `selectFloor`、相机聚焦走 `watch(focusedBuildingId)`、点空白 `clearFocus`）。
 
 ### 8. 验证
-`npm run dev`（端口 3000），执行下方「验证」清单 + `references/scene-recipe.md`/`shell.md` 的检查清单。然后 `npm run typecheck`。截图与用户确认布局与风格。
+`npm run dev`（端口 3000），执行下方「验证」清单 + `references/scene-recipe.md`/`shell.md` 的检查清单。然后跑类型检查——Admin 模板宿主是 `npm run type-check`，独立最小工程是 `npm run typecheck`。截图与用户确认布局与风格。
 
 ## 数据分层（速查）
 
@@ -128,8 +128,8 @@ v2.17 起**程序化发光窗流水线覆盖全部 2 个深色风格**（cyber/n
 ## 约定
 
 - **Vue 3 `<script setup lang="ts">`**，Composition API，严格 TS。除非项目已存在，否则不用 router/pinia。
-- **开发服务器端口 3000**（独立脚手架默认；嵌入 Admin 模板宿主时沿用宿主端口，Admin 模板生成的项目 dev 端口为 3000）。脚本：`dev`、`build`（`vue-tsc --noEmit && vite build`）、`typecheck`。
-- **字体**：Noto Sans SC（中文）+ Rajdhani（拉丁/数字），来自 Google Fonts。
+- **开发服务器端口 3000**（独立脚手架默认；嵌入 Admin 模板宿主时沿用宿主端口，Admin 模板生成的项目 dev 端口为 3000）。脚本：`dev`、`build`（`vue-tsc --noEmit && vite build`）、`typecheck`——这是独立最小工程的脚本名；Admin 模板宿主的 `package.json` 里类型检查是 `type-check`（`vue-tsc -b`），`build` 只跑 `vite build`、不含类型检查。
+- **字体**：Noto Sans SC（中文）+ Rajdhani（拉丁/数字，只有 cyber 用；写实两风格的拉丁字体是 Inter），来自 Google Fonts。
 - **固定 1920×1080 舞台**，通过 `useScaleBoard` 信箱式缩放（非响应式）。
 - **数据分层**：基础信息静态内联，动态数据走 `IDigitalTwinApi`（GET-only、snake_case、响应无 `{code,message,data}` 信封；`VITE_MOCK_ENABLED` 字符串 `"true"`/`"false"` 切 Mock/Real——**非** `VITE_USE_MOCK`）。
 - **图片 URL**：每张 `<img>` 配 `@error` 兜底；图床遇 403/屏蔽换源即可。
@@ -143,7 +143,7 @@ v2.17 起**程序化发光窗流水线覆盖全部 2 个深色风格**（cyber/n
 
 ## 验证（端到端）
 
-80+ 条 checklist 按 spec 配置分基础 + 6 个条件子清单（POI/地下/写实/航拍/多风格/连廊），完整清单见 `references/scene-recipe.md` 末「验证」段与 `references/shell.md`。**基础必查项**：
+验证清单有两处、按 spec 配置取用：下面的基础必查项，和 `references/scene-recipe.md` 末「验证」段的场景侧检查（POI / 地下 / 写实 / 航拍 / 多风格 / 连廊按需对照）。**基础必查项**：
 
 - [ ] `validate_spec.py` 对 spec 返回 `OK`（含 `style` 枚举校验）。
 - [ ] 舞台 1920×1080 信箱式缩放；外围为空（无 TopBar / 角括号 / 数据面板）。
@@ -161,7 +161,7 @@ v2.17 起**程序化发光窗流水线覆盖全部 2 个深色风格**（cyber/n
 - [ ] **地面内外透明**（v2.17）：园区边界内地面不透明（含 `garages[]` 时从楼上俯瞰坑体被地面遮挡）、边界外透明（透出页面背景、呈漂浮园区岛）；市政道路/人行道/闸机仍保留。
 - [ ] **地面车位二维网格**（v2.17）：`environment.surfaceParking.stalls` 较大时呈规整多排网格、全部落在边界内（旧版是一条直线且溢出边界）；`validate_spec.py` 对超容车位出 WARN。
 - [ ] **360° 旋转**：左键拖动可水平全方位环绕（范式代码本就支持，无方位角夹紧）；滚轮缩放、右键平移正常。
-- [ ] 性能/健壮性/a11y/token 自洽（详见条件子清单）。
-- [ ] `npm run typecheck` 干净通过。
+- [ ] 性能/健壮性/a11y/token 自洽（场景侧细项见 `references/scene-recipe.md` 末「验证」段）。
+- [ ] 类型检查干净通过（Admin 模板宿主 `npm run type-check`，独立最小工程 `npm run typecheck`）。
 
 版本演进与设计动机见 `CHANGELOG.md`。

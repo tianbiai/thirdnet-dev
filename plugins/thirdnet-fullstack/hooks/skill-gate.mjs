@@ -296,8 +296,11 @@ function ownSkillNames() {
 // ---- 路径 → 必需技能（规则来自 routing.json 的 gate 段；与技能路由表、发版断言共用一份）----
 // 每条规则：skill（必需的单个技能）或 anyOf（组内任一已加载即满足），hint 是缺失时的提示。
 // 关键字的选择依据：cache / job 匹配收紧为目录段或文件名后缀，避免子串误命中（如 *.Cache.csproj）；
-// Filters/ 与 Hosting/（过滤器、启动期校验等宿主层）归 API 技能；App 认证过滤器与菜单对账 MenuSync 归认证技能；
-// MigrateHelper / SeedData / ConfigSync / DeptNameUniquenessGuard（迁移与启动期数据对账）归数据技能。
+// 前端契约层认 src/api/ 与 src/mock/（不带 src 的 api/ 会把 views/api/ 这类「API 管理」页面误判成契约层）；
+// Filters/ 与 Hosting/（过滤器、启动期校验等宿主层）归 API 技能；App 认证过滤器与菜单对账 MenuSync 归认证技能，
+// 登录 / Token（AuthService、AuthManagerController）、App 认证体系（AppAuth*）、API Key（ApiKey*）与用户 / 角色 / 菜单的
+// SysUser·SysRole·SysMenu 同归认证技能；MigrateHelper / SeedData / ConfigSync / DeptNameUniquenessGuard / DeptNameConflict /
+// AppWeChatAppIdBackfill（迁移与启动期数据对账）归数据技能；自定义字典的管理文件（SysDict* / DictManager）与枚举字典同归字典技能。
 function ruleApplies(rule, s, isWrite) {
   const cond = rule.if || {};
   // 只看写了的条件：没写 write 的规则对 Write 与 Edit 都生效；没写 project 的规则不分工程
@@ -507,7 +510,7 @@ function main() {
         // [DbBulk] 例外可能标在片段外：落盘后的整文件里有就不报；文件读不到时只看片段
         const dbBulk = /\[\s*DbBulk/.test(content) || (fileText !== null && /\[\s*DbBulk/.test(fileText));
         if (/\[\s*(Table|Column|Key|MaxLength|Required|StringLength)\s*\(/.test(content) && !dbBulk) {
-          msgs.push('EF 规范：应全部使用 Fluent API（Configurations/），禁止数据注解（[DbBulk] 批量操作标注除外）。');
+          msgs.push('EF 规范：应全部使用 Fluent API（EntityConfigurations/），禁止数据注解（[DbBulk] 批量操作标注除外）。');
         }
         if (/varchar\s*\(/i.test(content)) {
           msgs.push('EF 规范：字符串属性使用 string 类型（列名/长度约定交给 Fluent API），不要指定定长 varchar(n)。');

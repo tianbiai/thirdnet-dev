@@ -103,6 +103,7 @@
 |----|------|------|
 | `ThirdNetWebApiExtensions` | `Library/ThirdNet.Vibe.WebAPI/ThirdNetWebApiExtensions.cs` | **`ToPageListAsync<T>(this IQueryable<T> query, int page_index, int page_size, int? count=null)` → `Task<PageListInfo<List<T>>>`**（分页，框架提供，无需手写）。另有三个反射扫描方法：`GetAllFunctions`（端点清单）、`GetAllPermissionCatalogs`（`[PermissionAuthorize]` 权限目录）、`GetAllProviderScopes`（`[ProviderAuthorize]` 声明的 scope，WebAPI 0.0.40 起）。 |
 | `PageListInfo<T>` | `.../PageListInfo.cs` | 分页结果 POCO：`List`/`Total`/`Index`/`Pages`。 |
+| `DatabaseTransactionExtensions` | `Library/ThirdNet.Vibe.WebAPI/Data/DatabaseTransactionExtensions.cs` | **`ExecuteInSerializableTransactionAsync<T>(this DatabaseFacade, Func<Task<T>> action, int maxAttempts = 10)`**（另有 `Func<Task>` 无返回值重载）：在 SERIALIZABLE 事务中执行，事务被 40001 / 40P01 中止时清空变更跟踪器并自动重跑；委托须自包含（实体在委托内构造、结果用返回值带出、不做缓存 / Redis / HTTP）。另有指定隔离级别、不重跑的 `ExecuteInTransactionAsync`（事务被数据库中止后，回滚不再覆盖原始异常）。用法见 be-api「核心模式」第 5 条。 |
 | `WebApiException` | `.../WebApiException.cs` | 业务异常：`HttpStatusCode` + `Error`。 |
 | `ErrorInfo` | `.../ErrorInfo.cs` | `error`/`error_description`/`code`。 |
 | `DefaultOptions` | `.../DefaultOptions.cs` | 根配置：`DefaultConnectionString`/`VisitLog`/`Timestamp`/`SwaggerAuth`/`AdminSecret`。 |
@@ -191,7 +192,7 @@
 
 #### 访问日志（Logging/）
 
-`IVisitLogger` / `DefaultVisitLogger` / `DatabaseVisitLogger`、`NpgsqlVisitLogRunner`（`BackgroundRunner` 批量写访问日志）、`VisitLogCleanupRunner`（清理历史访问日志）、`VisitLogAuthMasker`（访问日志落库前对 `Authorization` 头掩码——Bearer 访问令牌 / Basic 凭据不得明文落 `t_visitlog.auth`；口径见模板 `docs/oper-log-security.md`）。
+`IVisitLogger` / `DefaultVisitLogger` / `DatabaseVisitLogger`、`NpgsqlVisitLogRunner`（`BackgroundRunner` 批量写访问日志）、`VisitLogCleanupRunner`（清理历史访问日志）、`VisitLogAuthMasker`（访问日志落库前对 `Authorization` 头掩码——Bearer 访问令牌 / Basic 凭据不得明文落 `t_visitlog.auth`；口径见框架仓 `docs/oper-log-security.md`（在框架仓根目录，不随模板下发））。
 
 #### 内置管理控制器（controller/）
 

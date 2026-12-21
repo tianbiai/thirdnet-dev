@@ -12,7 +12,7 @@
 
 1. **确认 dbhub MCP 已连接**：服务名 `postgres`（由 `tool-mcp` 装配的 `@bytebase/dbhub`）。判定——会话内是否可用其两个工具 `execute_sql` 与 `search_objects`（可 `/mcp` 查看，状态为 `✔ Connected` 才算就绪；`⏸ Pending approval` 表示尚未批准，也不可用）。
 2. **未连接 → 中止**：明确告知用户「数据库表结构文档需要 PostgreSQL MCP（dbhub）已连接」，引导其先运行 `thirdnet-fullstack:tool-mcp`（或用 `claude mcp list` 诊断、`claude mcp get postgres` 看配置），挂好 dbhub 并在交互式会话批准连接后重试。**不要降级为 EF Core 代码扫描**——本类型要的是线上真实结构，代码扫描不替代（用户已明确选「MCP 硬依赖」）。
-3. **只读约定**：只用 `search_objects` 与 `execute_sql` 的查询能力，**绝不执行 DML/DDL**（不 INSERT/UPDATE/DELETE/改结构）。dbhub 默认有只读保护，仍以自律为先。
+3. **只读约定**：只用 `search_objects` 与 `execute_sql` 的查询能力，**绝不执行 DML/DDL**（不 INSERT/UPDATE/DELETE/改结构）。默认装配并不保证只读（`tool-mcp` 的模板没带 `--readonly`），所以以自律为先；生产库建议改用只读角色，做法见 `tool-mcp`。
 
 ## 选库与范围（AskUserQuestion）
 

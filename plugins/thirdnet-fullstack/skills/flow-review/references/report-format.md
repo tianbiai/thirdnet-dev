@@ -186,7 +186,7 @@
 1. 先通过 Skill 工具调用 thirdnet-fullstack:fe-api、vue-best-practices、
    thirdnet-fullstack:fe-admin、thirdnet-fullstack:fe-dict 读取规范；
    调用 thirdnet-fullstack:flow-frontend 读取「完成判据」与「通用交互约定 → 接口调用与加载」。
-2. 按 references/review-rules.md 的 B1-B4、D、E、F、G 逐项检查。
+2. 按 references/review-rules.md 的 B1-B5、D、E、F、G 逐项检查。
 3. 高优先扫：5 文件契约齐全性、策略工厂三件、useCrudTable/PaginationBar/useDialogFocus/validators、
    el-pagination 违禁、v-permission 数组与 action 混用、MOCK_ENABLED 守卫、按钮防重复点击、
    字典 useDict/getDictDataByType 不混、表列 *_label、.js 违禁、Pinia 解构、Router next() 违禁、

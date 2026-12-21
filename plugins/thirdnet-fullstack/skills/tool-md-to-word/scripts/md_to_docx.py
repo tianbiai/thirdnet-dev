@@ -22,13 +22,15 @@ try:
     from docx.enum.text import WD_ALIGN_PARAGRAPH
     from docx.enum.style import WD_STYLE_TYPE
     from docx.oxml.ns import qn
-    import markdown
-    from markdown.extensions import fenced_code, tables
     from PIL import Image
 except ImportError as e:
-    print(f"错误: 缺少必要的依赖。请运行: pip install python-docx markdown Pillow")
+    print(f"错误: 缺少必要的依赖。请运行: pip install python-docx Pillow")
     print(f"详细信息: {e}")
     sys.exit(1)
+
+
+# Markdown 图片语法 ![alt](path)：路径里不能含右括号
+IMG_PATTERN = r'!\[(.*?)\]\((.*?)\)'
 
 
 class MarkdownToDocxConverter:
@@ -370,23 +372,35 @@ class MarkdownToDocxConverter:
             # 解析列表项
             indent = self._get_list_indent(line)
             content = self._extract_list_content(line)
-            formatted_content = self._format_inline(content)
 
-            # 添加列表项 - 使用 run 确保字体生效
-            if re.match(r'^[\s]*\d+[.)]', line.lstrip()):
-                # 有序列表
-                p = self.doc.add_paragraph(style='List Number')
-            else:
-                # 无序列表
-                p = self.doc.add_paragraph(style='List Bullet')
+            # 列表项里的图片同样嵌入：先把图片摘出来，文字部分照常做成列表项（只剩图片时不建空的项目符号），
+            # 图片另起一段紧跟其后
+            images = list(re.finditer(IMG_PATTERN, content))
+            if images:
+                content = re.sub(IMG_PATTERN, '', content).strip()
 
-            # 添加带字体的 run
-            run = p.add_run(formatted_content)
-            self._set_run_font(run, '宋体')
+            if content:
+                formatted_content = self._format_inline(content)
 
-            # 设置缩进级别
-            if indent > 0:
-                p.paragraph_format.left_indent = Inches(0.25 * (indent + 1))
+                # 添加列表项 - 使用 run 确保字体生效
+                if re.match(r'^[\s]*\d+[.)]', line.lstrip()):
+                    # 有序列表
+                    p = self.doc.add_paragraph(style='List Number')
+                else:
+                    # 无序列表
+                    p = self.doc.add_paragraph(style='List Bullet')
+
+                # 添加带字体的 run
+                run = p.add_run(formatted_content)
+                self._set_run_font(run, '宋体')
+
+                # 设置缩进级别
+                if indent > 0:
+                    p.paragraph_format.left_indent = Inches(0.25 * (indent + 1))
+
+            for match in images:
+                if not self._add_image_to_doc(match.group(2), match.group(1)):
+                    self._add_placeholder_paragraph(match.group(1))
 
             i += 1
 
@@ -427,14 +441,18 @@ class MarkdownToDocxConverter:
             else:
                 break
 
-        # 添加引用段落
-        content = ' '.join(content_lines)
-        p = self.doc.add_paragraph()
-        p.paragraph_format.left_indent = Inches(0.3)
-        run = p.add_run(self._format_inline(content))
-        run.italic = True
-        self._set_run_font(run, '宋体')
-        run.font.color.rgb = RGBColor(100, 100, 100)
+        # 添加引用段落：引用块里的图片同样嵌入——含图片的行单独成段（文字与图片分开），其余行仍合并成一段
+        text_lines = []
+        for content in content_lines:
+            if not re.search(IMG_PATTERN, content):
+                text_lines.append(content)
+                continue
+            if text_lines:
+                self._add_paragraph(' '.join(text_lines), quote=True)
+                text_lines = []
+            self._add_paragraph(content, quote=True)
+        if text_lines:
+            self._add_paragraph(' '.join(text_lines), quote=True)
 
         return i
 
@@ -491,21 +509,36 @@ class MarkdownToDocxConverter:
         # 设置标题样式
         p.style = self.doc.styles[f'Heading {min(level, 3)}']
 
-    def _add_paragraph(self, line: str):
-        """添加普通段落，支持图片"""
-        # 检查是否包含图片
-        img_pattern = r'!\[(.*?)\]\((.*?)\)'
+    def _add_text_paragraph(self, text: str, quote: bool = False):
+        """添加纯文字段落 - 使用 run 确保字体生效；quote=True 时用引用块的样式（缩进、斜体、灰色）"""
+        p = self.doc.add_paragraph()
+        run = p.add_run(self._format_inline(text))
+        self._set_run_font(run, '宋体')
+        if quote:
+            p.paragraph_format.left_indent = Inches(0.3)
+            run.italic = True
+            run.font.color.rgb = RGBColor(100, 100, 100)
+        return p
 
+    def _add_placeholder_paragraph(self, alt_text: str, quote: bool = False):
+        """图片加载失败时的占位段落"""
+        p = self.doc.add_paragraph()
+        run = p.add_run(f'[图片: {alt_text}]')
+        run.italic = True
+        self._set_run_font(run, '宋体')
+        run.font.color.rgb = RGBColor(150, 150, 150)
+        if quote:
+            p.paragraph_format.left_indent = Inches(0.3)
+        return p
+
+    def _add_paragraph(self, line: str, quote: bool = False):
+        """添加普通段落（quote=False）或引用块里的一段（quote=True），支持图片"""
         # 查找所有图片
-        images = list(re.finditer(img_pattern, line))
+        images = list(re.finditer(IMG_PATTERN, line))
 
         if not images:
-            # 没有图片，按普通段落处理 - 使用 run 确保字体生效
-            formatted_content = self._format_inline(line)
-            p = self.doc.add_paragraph()
-            run = p.add_run(formatted_content)
-            self._set_run_font(run, '宋体')
-            return
+            # 没有图片，按普通段落处理
+            return self._add_text_paragraph(line, quote)
 
         # 处理包含图片的段落
         # 策略：将图片和文本分开处理
@@ -515,10 +548,7 @@ class MarkdownToDocxConverter:
             # 添加图片前的文本
             text_before = line[last_end:match.start()]
             if text_before.strip():
-                formatted_text = self._format_inline(text_before)
-                p = self.doc.add_paragraph()
-                run = p.add_run(formatted_text)
-                self._set_run_font(run, '宋体')
+                self._add_text_paragraph(text_before, quote)
 
             # 添加图片
             alt_text = match.group(1)
@@ -527,21 +557,14 @@ class MarkdownToDocxConverter:
             success = self._add_image_to_doc(image_path, alt_text)
             if not success:
                 # 图片加载失败，显示占位符
-                p = self.doc.add_paragraph()
-                run = p.add_run(f'[图片: {alt_text}]')
-                run.italic = True
-                self._set_run_font(run, '宋体')
-                run.font.color.rgb = RGBColor(150, 150, 150)
+                self._add_placeholder_paragraph(alt_text, quote)
 
             last_end = match.end()
 
         # 添加最后一段文本
         text_after = line[last_end:]
         if text_after.strip():
-            formatted_text = self._format_inline(text_after)
-            p = self.doc.add_paragraph()
-            run = p.add_run(formatted_text)
-            self._set_run_font(run, '宋体')
+            self._add_text_paragraph(text_after, quote)
 
     def _format_inline(self, text: str) -> str:
         """
@@ -560,11 +583,14 @@ class MarkdownToDocxConverter:
         # 行内代码 `code`
         text = re.sub(r'`(.*?)`', r'\1', text)
 
+        # 图片 ![alt](url) - 转换为 [图片: alt]。必须排在链接之前：否则 ![alt](url) 先被链接规则吃掉，只剩 "!alt"
+        text = re.sub(IMG_PATTERN, r'[图片: \1]', text)
+
         # 链接 [text](url) - 只保留文本
         text = re.sub(r'\[(.*?)\]\(.*?\)', r'\1', text)
 
-        # 图片 ![alt](url) - 转换为 [图片: alt]
-        text = re.sub(r'!\[(.*?)\]\(.*?\)', r'[图片: \1]', text)
+        # <br> 换行标签 - 换成换行符（add_run 会把换行符写成 Word 的换行），表格单元格里常用
+        text = re.sub(r'<br\s*/?>', '\n', text, flags=re.IGNORECASE)
 
         return text
 

@@ -7,7 +7,7 @@ description: >
   页面与契约的写法规则在 fe-* 模块技能里，建项在 flow-scaffold，需求澄清与文档模板在 flow-plan，本技能不复述。
 license: MIT
 metadata:
-  version: "2.12.1"
+  version: "2.12.2"
   author: thirdnet
 ---
 

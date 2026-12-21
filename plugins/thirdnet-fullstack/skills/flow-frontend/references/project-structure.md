@@ -31,7 +31,7 @@ frontend/
         ├── env.ts                # API_TARGET、APP_KEY、APP_SECRET、MOCK_ENABLED
         ├── manifest.json         # uni-app 应用配置
         ├── pages.json            # 路由注册 + tabBar（无 vue-router）
-        ├── pages/                # index login apps mine webview announcement doc + 业务页面
+        ├── pages/                # index login apps mine webview announcement doc password + 业务页面
         ├── static/               # changelog.md + viewer.html + marked.min.js
         ├── tracker/  bootstrap/  # 埋点 SDK + pageTitles / 启动认证时序
         ├── config/               # brand、helpTexts、version

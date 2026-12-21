@@ -7,7 +7,7 @@ description: >
   接口 / 实体 / 权限 / 缓存 / 任务 / 字典的写法规则在 be-* 模块技能里，建项在 flow-scaffold，类清单与启动管道在 framework-guide。
 license: MIT
 metadata:
-  version: "1.10.1"
+  version: "1.10.2"
   author: thirdnet
 ---
 
@@ -158,7 +158,7 @@ metadata:
 
 | 层 | 位置 | 说明 |
 |----|------|------|
-| **① 框架库** | NuGet 包 `ThirdNet.Vibe.Common` / `ThirdNet.Vibe.WebAPI` | 加密、分组查询、Redis 缓存/锁、批量、限流、multipart、CIDR、JWT、RBAC、操作日志、访问日志、分页等——**最优先复用**。 |
+| **① 框架库** | NuGet 包 `ThirdNet.Vibe.Common` / `ThirdNet.Vibe.WebAPI` | 加密、分组查询、Redis 缓存/锁、批量、限流、multipart、CIDR、JWT、RBAC、访问日志、分页等——**最优先复用**。 |
 | **② 模板生成层** | 生成项目的 `Tools/{ProjectName}.Common` / `Tools/{ProjectName}.Cache` / `Admin/{ProjectName}.Admin.APIService` | `AdminControllerBase`、`OperatorContext`、`SystemConfigKeys`、`[OperLog]`、`[SystemDict]`、各缓存域等。随 `dotnet new thirdnet-admin` 生成。 |
 | **③ 业务代码** | 生成项目的 `Admin/{ProjectName}.Admin.APIService`（Controllers/Services/DTOs）与 `.Database`（Models/EntityConfigurations） | 你自己写的实体、Service、Controller。 |
 

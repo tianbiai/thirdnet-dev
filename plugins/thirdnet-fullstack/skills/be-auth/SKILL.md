@@ -6,7 +6,7 @@ description: >
   只管后端 C# 侧：按钮级权限与登录页按 fe-admin/fe-miniapp，类清单在 framework-guide。
 license: MIT
 metadata:
-  version: "1.4.0"
+  version: "1.4.1"
   author: thirdnet
 ---
 
@@ -71,7 +71,7 @@ Authorization: Bearer {api_key}
 ```
 
 - 请求头（WebAPI 0.0.40 起）：`Authorization: Bearer sk-…`，值为明文 API Key（如 `sk-a1b2c3d4...`）。JWT 的 `OnMessageReceived` 遇到 `sk-` 前缀就跳过，由 `ApiKeyAuthenticationHandler.TryExtractBearerApiKey` 从 Bearer 里取 Key；`X-API-Key` 请求头已停收，还发旧请求头的调用方按未带凭据处理（Key 不用重新生成）。令牌、Key、应用签名都走 `Authorization` 头，一个请求只能带一种凭据。
-- 框架自动 SHA256 哈希后验证；认证不出结果时返回 `NoResult`，不阻断其他认证方式。
+- 验证器先把明文 Key 做 SHA256 哈希再查库（Admin 模板的 `CachedApiKeyValidator`，带 Redis 缓存）；认证不出结果时返回 `NoResult`，不阻断其他认证方式。
 
 验证流程：
 

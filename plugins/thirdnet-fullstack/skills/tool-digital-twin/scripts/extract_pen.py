@@ -2,8 +2,8 @@
 """
 extract_pen.py — extract a Park Spec DRAFT from a Pencil .pen design source.
 
-The .pen in this project is UTF-8 JSON (see the repo's CLAUDE.md extraction
-pattern). This script automates the tedious parts of going from design → spec:
+The .pen is expected to be UTF-8 JSON on disk (see the "UTF-8 抽取模式" section of
+references/design-source.md). This script automates the tedious parts of going from design → spec:
   - design tokens (the `variables` block)               → spec.tokens
   - the grid shader's uniform overrides                 → spec.shaders.grid
   - building headers like "主楼 10F · 12单位"            → spec.buildings[*].{name,floors,units}

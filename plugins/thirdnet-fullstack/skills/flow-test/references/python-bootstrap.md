@@ -104,7 +104,7 @@
 │   ├── calibrate.py     # 活校准探针（第 4b 步用）
 │   ├── selectors.py     # 项目的选择器/路由登记表（适配，唯一事实源）
 │   ├── web_crud.py / web_login.py / web_entities.py   # web 适配层
-│   └── [mobile_ui.py / mobile_login.py / role_builder.py / verify.py]
+│   └── [minigram_ui.py / minigram_login.py / role_builder.py / verify.py]   # 前两个的文件名以骨架 import 为准
 ├── tests/               # 每条业务流一个文件 test_s<N>_*.py
 ├── fixtures/            # 二进制测试素材
 └── reports/             # 入库：stage_NN.md、TEST_REPORT.md、plan.json、findings.json、calibration.md

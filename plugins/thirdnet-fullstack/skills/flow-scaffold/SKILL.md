@@ -7,7 +7,7 @@ description: >
   只管建项，规划在 flow-plan，各工程的结构说明在 framework-guide，已有工程跟模板新版走 tool-upgrade。
 license: MIT
 metadata:
-  version: "1.1.1"
+  version: "1.1.2"
   author: thirdnet
 ---
 
@@ -46,7 +46,7 @@ metadata:
 
 - 在 `backend/` 目录内执行 `dotnet new thirdnet-admin -n {ProjectName} -o {ProjectName}.Admin`：`-n` 传裸 `{ProjectName}` 作为命名空间前缀，`-o` 保留 `.Admin` 文件夹名，产出 `backend/{ProjectName}.Admin/`。
 - 模板自带解决方案 `{ProjectName}.slnx`（Admin / Tools 两个文件夹共 4 个工程）、本地环境 `docker-compose.yml` 与可直接使用的开发配置——**不要手动建解决方案、不要再执行 `dotnet new sln`、不要让用户手填连接串、不要手动跑迁移**；在解决方案根 `docker compose up -d` 之后直接 `dotnet run`，首次启动自动迁移、对账、播种。
-- 本地开发不用改 `appsettings.json`；生产部署才用真实值覆盖（占位串没替换时启动会被拒绝）。
+- 本地开发不用改 `appsettings.json`，只有一处例外：它的 `Storage:Local:RootPath` 模板值是模板作者机器上的 `e:\test\pic`，`Startup.cs` 的 `Configure` 读到非空值就无条件创建该目录（不看环境）——本机没有这个盘（或无权写入）时后端一启动就崩。此时在**不入库的开发配置** `Admin/{ProjectName}.Admin.APIService/appsettings.Development.json` 里加 `"Storage": { "Local": { "RootPath": "" } }` 置空（留空回退到项目内 `uploads/`，目录不存在会自动创建），不要去改入库的 `appsettings.json`。生产部署才用真实值覆盖 `appsettings.json`（占位串没替换时启动会被拒绝）。
 - 记下已安装的 Admin 模板版本，步骤 6 按它分支：不带参数的 `dotnet new uninstall` 列出各模板包的版本（`dotnet new list` 只列模板名与短名，不显示版本）。
 
 **3. 管理后台前端**（建了后端就默认建；仅后端时跳过）: 命令、品牌参数、依赖与启动、安装后验证清单、安装类常见问题见 [web-creation](references/web-creation.md)。落点约束：在 `frontend/` 目录内执行，项目名固定传 `web`（落地 `frontend/web/`）；`create-thirdnet-admin` 的项目名即目录名，没有 `--out-dir` 参数，只能用 cwd 控制落点——仅当用户明确要求独立目录时才传自定义项目名。
@@ -67,7 +67,7 @@ metadata:
 
 **9. 验证**: 逐端过安装后验证清单（在对应参考文件里）。硬门槛：
 
-- 后端：`GET http://localhost:5000/health/ready` 返回 200（后端是纯 API，根地址 404 属正常）；`dotnet sln {ProjectName}.slnx list` 看到 4 个工程。种子账号 admin / admin@2026，首次登录强制改密。
+- 后端：`GET http://localhost:5000/health/ready` 返回 200（后端是纯 API，根地址 404 属正常）；`dotnet sln {ProjectName}.slnx list` 看到 4 个工程。种子账号 admin / admin@2026，首次登录强制改密。启动即崩、日志停在创建上传目录那一步的，按第 2 步的例外把开发配置里的 `Storage:Local:RootPath` 置空后重启。
 - 管理后台前端：`npm run dev` 后访问 `http://localhost:3000` 登录页正常；Mock 模式（`VITE_MOCK_ENABLED=true`）可无后端独立运行。
 - 小程序：`npm run dev:h5` 可用 Mock 登录；`npm run type-check` 0 错误。
 - 微服务：在 Admin 解决方案根 `dotnet build` 通过，`dotnet sln {ProjectName}.slnx list` 有 8 个工程。

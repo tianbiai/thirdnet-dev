@@ -7,7 +7,7 @@ description: >
   只管后台任务这一类写法：批量接口在 be-data，缓存刷新在 be-cache，请求路径内该做什么在 be-api，框架类清单在 framework-guide。
 license: MIT
 metadata:
-  version: "1.2.0"
+  version: "1.2.1"
   author: thirdnet
 ---
 
@@ -78,7 +78,7 @@ HTTP 请求内只做「当次请求必须立刻返回」的事。下列工作**�
 照模板的生产者-消费者范式写。范本：`DatabaseOperLogLogger`（`Tools/{ProjectName}.Common/OperLog/`，`lock` 保护的 `List` 缓冲）与 `AppTrackWriter`（`Jobs/`，`ConcurrentQueue` + 计数上限）：
 
 1. **生产者**：请求内只调用批量写入器（Singleton）上的入队方法（如 `Log(entry)` / `Write(...)`），不碰数据库。
-2. **缓冲**：进程内缓冲，设上限（范本 1 万条），溢出丢弃并计数——非关键数据宁丢不反压。
+2. **缓冲**：进程内缓冲，设上限（范本 1 万条），溢出静默丢弃、不计数（范本 `AppTrackWriter` 即如此）——非关键数据宁丢不反压。
 3. **消费者**：继承 `BackgroundRunner`，`SleepTime = 30000`，`Check` 为「缓冲非空」，`WorkAsync` 一次性取出整批 → `_bulk.CopyToServer<T>(连接串, "admin.t_xxx", list)`。类名以 `Task` / `Job` / `Worker` 结尾（命名约定见「创建任务类」）。
 4. **停机清空**：重写 `StopAsync`，应用停止时把缓冲区剩余数据写完。
 5. **注册**：三行注册（`AddSingleton` + 接口转发 + `AddHostedService`），同一个实例承担三种角色（见「注册服务」）。
@@ -248,7 +248,7 @@ services.AddHostedService(sp => sp.GetRequiredService<AppTrackWriter>());
 
 ### 访问日志清理（VisitLogCleanupRunner）
 
-框架内置的访问日志定期清理任务（`ThirdNet.Vibe.WebAPI.Logging`），由 `AddThirdNetMvcWithPostgresql` 自动注册为 `IHostedService`，**不需要手动注册**。框架另有 `NpgsqlVisitLogRunner`（同样是 `BackgroundRunner`）负责批量写访问日志，同样自动注册。
+框架内置的访问日志定期清理任务（命名空间 `ThirdNet.Vibe.WebAPI`，源码在包内 `Logging/`），由 `AddThirdNetMvcWithPostgresql` 自动注册为 `IHostedService`，**不需要手动注册**。框架另有 `NpgsqlVisitLogRunner`（同样是 `BackgroundRunner`）负责批量写访问日志，同样自动注册。
 
 **执行条件**：
 - `CleanupEnabled` 为 `true`（默认）

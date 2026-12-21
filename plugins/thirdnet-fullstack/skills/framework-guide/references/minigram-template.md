@@ -6,7 +6,7 @@
 
 | 项 | 取值 |
 |---|---|
-| 框架 | uni-app `3.0.0-5030420261029002`（`@dcloudio/uni-app` 等 5 个包同版本） |
+| 框架 | uni-app `3.0.0-5030420261029002`（`@dcloudio/uni-app` 等 9 个 `@dcloudio/*` 包同版本：5 个在 dependencies、4 个在 devDependencies；`@dcloudio/types` 另为 `^3.4.8`） |
 | 视图 / 状态 | Vue `^3.4.21`、Pinia `^2.1.7` |
 | 构建 / 语言 | Vite `5.2.8`、TypeScript `^4.9.4`、`vue-tsc` |
 | 样式 | Sass `^1.99.0`（`uni.scss` + `styles/themes.scss`） |
@@ -59,8 +59,11 @@ frontend/minigram/
 │   │   ├── tracker.ts                  # 埋点 SDK
 │   │   ├── pageViewMixin.ts            # 全局 PV mixin（页面 onShow 自动采 page_view）
 │   │   └── pageTitles.ts               # 路由 → 页面名称映射（与 pages.json 同源维护）
-│   ├── bootstrap/authBootstrap.ts      # 启动认证时序（startAuthBootstrap 单飞执行，引导期间开启认证闸门）
+│   ├── bootstrap/
+│   │   ├── authBootstrap.ts            # 启动认证时序（startAuthBootstrap 单飞执行，引导期间开启认证闸门）
+│   │   └── sessionRecovery.ts          # 会话自动恢复：微信身份会话的令牌被否定后，在首个 401 里静默重登（不进登录页、不换号）
 │   ├── config/
+│   │   ├── routes.ts                   # 页面路径常量（LOGIN_PAGE_PATH / PASSWORD_PAGE_PATH），零依赖叶子
 │   │   ├── brand.ts                    # APP_NAME（品牌，创建项目时替换）
 │   │   ├── version.ts                  # APP_VERSION
 │   │   ├── helpTexts.ts                # 各页帮助文案（MOCK_ENABLED 守卫）
@@ -69,10 +72,12 @@ frontend/minigram/
 │   │   ├── token.ts  basicAuth.ts  appJump.ts  platform.ts  datetime.ts  richText.ts
 │   │   ├── authGate.ts                 # 启动认证闸门：beginAuthGate / endAuthGate / waitAuthGate（零依赖叶子）
 │   │   ├── navigation.ts               # relaunchToPasswordPage：改密页收口导航（闩锁去重、已在改密页不重复跳）
-│   │   └── password.ts                 # 密码复杂度单一事实源（meetsComplexity / PASSWORD_COMPLEXITY_MSG，与后端同一规则）
+│   │   ├── password.ts                 # 密码复杂度单一事实源（meetsComplexity / PASSWORD_COMPLEXITY_MSG，与后端同一规则）
+│   │   └── sessionClaims.ts  sessionRecoveryRegistry.ts   # 会话恢复的旧令牌声明解析与恢复回调登记
 │   ├── styles/
 │   │   ├── tokens.ts                   # --tn-* 设计 token（双主题 / 适老缩放）
-│   │   └── themes.scss
+│   │   ├── themes.scss
+│   │   └── pages/                      # 页面级样式
 │   └── static/                         # changelog.md、viewer.html、marked.min.js（文档页渲染三件套）+ logo.png
 ├── spec.md  specs/                     # 模板规格与页面级规格（index / login / password / apps / mine / webview / announcement / doc）
 ├── vite.config.ts  vitest.config.ts  tsconfig.json
@@ -140,9 +145,9 @@ frontend/minigram/
 | `utils/platform.ts` | `isWeixinMp` |
 | `utils/richText.ts` | `normalizeRichTextContent`、`normalizeRichTextHtml`、`plainTextToHtml`、`isRichTextEmpty`、`isLegacyPlainText` |
 | `utils/datetime.ts` | `formatMonthDay`、`formatDateTime` |
-| `utils/token.ts` | `getToken`、`setToken`、`getRefreshToken`、`setRefreshToken`、`clearToken`（`uni.*StorageSync`） |
+| `utils/token.ts` | `getToken`、`setToken`、`getRefreshToken`、`setRefreshToken`、`clearToken`、`getAuthEpoch`（微信端 `uni.*StorageSync`，H5 端 `localStorage`） |
 | `utils/authGate.ts` | `beginAuthGate()`、`endAuthGate()`、`waitAuthGate()`（返回 `Promise<boolean>`：`true` = 等待过进行中的引导，`false` = 当前无引导、立即返回）；测试专用 `__resetAuthGateForTest()` |
-| `utils/navigation.ts` | `relaunchToPasswordPage()`——`uni.reLaunch` 到强制改密页（闩锁去重、已在改密页不重复跳）；页面路径常量 `PASSWORD_PAGE_PATH`（`/pages/password/index`）在 `stores/user.ts` |
+| `utils/navigation.ts` | `relaunchToPasswordPage()`——`uni.reLaunch` 到强制改密页（闩锁去重、已在改密页不重复跳）；页面路径常量 `PASSWORD_PAGE_PATH`（`/pages/password/index`）定义在 `config/routes.ts`（`stores/user.ts` 只是 re-export） |
 | `utils/password.ts` | `meetsComplexity(password)`（≥ 8 位且含字母、数字、符号）、`PASSWORD_COMPLEXITY_MSG`——改密页预检与 Mock 共用，与后端 `ValidatePasswordComplexity` 同一规则 |
 | `config/helpTexts.ts` | `INDEX_HELP`、`LOGIN_HELP`、`APPS_HELP`、`MINE_HELP`、`ANNOUNCEMENT_HELP`、`DOC_HELP`、`WEBVIEW_HELP`（值由 `MOCK_ENABLED` 守卫，生产为 null） |
 | `config/version.ts` | `APP_VERSION`（与 `static/changelog.md` 最新条目同步） |
@@ -151,7 +156,7 @@ frontend/minigram/
 
 ## 启动认证闸门（utils/authGate.ts）
 
-`App.onLaunch` 的 `startAuthBootstrap()` 是异步的，首个页面的 `onLoad` / `onShow` 与首屏请求会先于它完成（spec §6.3「启动期竞态收口」）。`utils/authGate.ts` 是零依赖叶子模块（不得 import 任何模块，`moduleGraph.test.ts` MG-002 守护），把「引导进行中」这个信号提供给请求层与页面：
+`App.onLaunch` 的 `startAuthBootstrap()` 是异步的，首个页面的 `onLoad` / `onShow` 与首屏请求会先于它完成（spec §6.3「启动期竞态收口」）。`utils/authGate.ts` 是零依赖叶子模块（它自己不 import 任何模块；`moduleGraph.test.ts` MG-002 守护的是 `api/`、`utils/` 的传递依赖不触及 `stores/`、`pages/`、`bootstrap/`、`composables/`），把「引导进行中」这个信号提供给请求层与页面：
 
 | 项 | 行为 |
 |---|---|

@@ -24,8 +24,8 @@
          │     └── 返回 Claims：user_id、user_type=admin、dept_id、admin_roles、name
          │
          ├── 生成 JWT（包含上述 Claims 与 scope；需改密时应用层再追加 pwd_change_required）
-         ├── 缓存用户权限到 Redis
          └── 返回 { access_token, refresh_token, must_change_password }
+             （登录不预热权限缓存；取权限在 /auth/info，经 UserCache 读穿透回源，见下）
 ```
 
 ### 2. 带 Token 的请求到达 Controller
@@ -72,6 +72,7 @@
          │     │                             JOIN admin.t_sys_role r ON r.id = rm.role_id AND r.status = 0
          │     │                             JOIN admin.t_sys_menu m ON m.id = rm.menu_id AND m.status = 0
          │     │                             WHERE r.role_key = ANY(@roleKeys)
+                               AND rm.permission_string IS NOT NULL AND rm.permission_string != ''
          │     │                             → 写回 Redis（key: admin.role.perm.{roleKey}）→ 返回
          │     │
          │     └── PermissionMatcher.Matches(userPermissions, requiredPermission)

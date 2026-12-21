@@ -2736,7 +2736,7 @@ export class ParkScene {
     }
   }
 
-  /** 构造地下材质束（按 profile.building 分支：flat / pbr / emissive；与楼上同纪律）。 */
+  /** 构造地下材质束（按 profile.building 分支：emissive / pbr / pbr-night；与楼上同纪律）。 */
   private undergroundMaterials(
     ug: Record<string, unknown>,
     str: (k: string, fb: string) => string,

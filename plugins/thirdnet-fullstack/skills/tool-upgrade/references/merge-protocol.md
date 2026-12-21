@@ -6,7 +6,7 @@
 
 ## 工作目录布局（只读素材）
 
-`export-merge` 产出，**供 AI 读**。前后端格式完全一致：
+`export-merge` 产出，**供 AI 读**。前后端格式一致，只有一处不同：后端多实例项目（Admin + Service 共享根）在每个实例下多一层目录，`<workdir>/<实例 slug>/units/…`；单实例与前端都是 `<workdir>/units/…`：
 
 ```
 <workdir>/                         # 默认 ./.thirdnet-merge-work
@@ -42,7 +42,7 @@
 | 字段 | 说明 |
 |---|---|
 | `relativePath` | 文件相对项目根的路径 |
-| `role` | 语义角色：`config` / `framework` / `unknown`（后端按路径自动归类）；前端另有 `brand` |
+| `role` | 语义角色，按路径自动归类：后端 `config` / `framework` / `unknown`；前端 `framework` / `business`（`src/views/`、小程序 `src/pages/` 下）/ `unknown`，外加 `brand`（override 文件） |
 | `mode` | `3-way`（有 base）/ `2-way`（无 base，更保守） |
 | `mineHash` / `baseHash` / `theirsHash` | 三份内容哈希；`mineHash` 供 AI「改前重读」时比对参考（替代原 import 陈旧检查） |
 | `isBinary` | 二进制 → AI 不合并，判 `flag-human` |
@@ -64,8 +64,8 @@
 
 | role | 倾向 | 含义 |
 |---|---|---|
-| `framework` / `infra` / `config` | 信 **THEIRS** | 吸收模板的 bugfix 与结构调整 |
-| `business` | 信 **MINE** | 保留用户的业务逻辑、自定义、注释 |
+| `framework` / `config` | 信 **THEIRS** | 吸收模板的 bugfix 与结构调整 |
+| `business`（仅前端产出） | 信 **MINE** | 保留用户的业务逻辑、自定义、注释 |
 | `brand` | **结构/版本信 THEIRS，品牌字段信 MINE** | 见 brand-merge 规则 |
 | `unknown` | 当 `business`（保守） | 优先保留用户改动 |
 

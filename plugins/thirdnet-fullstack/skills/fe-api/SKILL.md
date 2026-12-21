@@ -6,7 +6,7 @@ description: >
   只管前端契约层：后端接口归 be-api，字典字段归 fe-dict，页面调用归 fe-admin/fe-miniapp，工程目录、env 在 framework-guide。
 license: MIT
 metadata:
-  version: "2.8.0"
+  version: "2.8.1"
   author: thirdnet
 ---
 
@@ -28,7 +28,7 @@ API 层采用**接口契约的策略工厂模式**——组合策略（`IXxxApi`
 
 来自后端架构和网关限制，不可违反：
 
-1. **仅 GET / POST**：网关限制，不使用 PUT/DELETE/PATCH。禁止在 request.ts 中导出 PUT/DELETE/PATCH 的便捷方法。adapter 接口中的 HttpMethod 类型应限定为 `'GET' | 'POST'`
+1. **仅 GET / POST**：网关限制，不使用 PUT/DELETE/PATCH。禁止在 request.ts 中导出 PUT/DELETE/PATCH 的便捷方法。adapter 的 `RequestConfig.method` 应限定为 `'GET' | 'POST'`
 2. **字段名强制 snake_case**：所有 API 入参、出参、Mock 数据的字段名必须使用 `snake_case`（如 `order_id`、`created_at`、`user_name`），与后端 DTO 保持一致，**禁止使用 camelCase**
 3. **响应无包装**：成功直接返回实体 JSON 或 `PaginatedResponse<T>`，不用 `{ code, message, data }` 包装
 4. **错误走 HTTP 状态码**：通过 401/403/404/500 等区分错误
@@ -105,8 +105,13 @@ interface RequestConfig<TData = unknown> {
   /** 请求 URL 路径（相对于 baseURL）。Admin 模板约定写完整前缀，如 /api/manager/user/list */
   url: string
   method: 'GET' | 'POST'
-  data?: TData
-  params?: Record<string, unknown>
+  /** 请求体：普通对象，或 FormData（文件上传，管理后台工程） */
+  data?: TData | FormData
+  /**
+   * URL 查询参数。管理后台工程用 object 而不是 Record<string, unknown>：各模块的 XxxQueryParams 多数是 interface，
+   * interface 没有隐式索引签名，赋给 Record<string, unknown> 会报 TS2322
+   */
+  params?: object
   /** 自定义请求头（如 Basic 认证头），与默认头合并 */
   headers?: Record<string, string>
   /**
@@ -114,14 +119,13 @@ interface RequestConfig<TData = unknown> {
    * 登录 / 刷新接口（凭据错误也是 401）必须设 true，否则会陷入「刷新 → 再 401 → 再刷新」死循环。
    */
   skipAuthRefresh?: boolean
+  /** 响应类型：缺省 / 'json' 解析为 JSON；'blob' 用于二进制下载（此时 <TResponse> 为 Blob） */
+  responseType?: 'json' | 'blob'
+  /** 静默失败：适配层不弹错误提示，由调用方自行处理（进页即调的辅助数据、轮询、已自行提示的场景） */
+  silent?: boolean
 }
 
-interface ApiError {
-  status: number
-  message: string
-  /** 后端错误码（响应体 error 字段，由适配器透传 WebApiException 的 error，如 captcha_required）；没有则缺省 */
-  code?: string
-}
+> 以上是管理后台工程（web）`common.ts` 的现行类型。小程序工程的 `RequestConfig` 是 `data?: TData`、`params?: Record<string, unknown>`、`silent?: boolean`，没有 `responseType`，另导出 `ApiError { status, message, code? }`（`code` 是后端 `WebApiException` 的 `error`，如 `captcha_required`，由 `adapter.uni.ts` 在 `statusCode >= 400` 时抛出）。web 没有 `ApiError` 类型：适配器抛的是原始 axios 错误，提示文案取自响应体的 `message` / `error_description`。
 ```
 
 > **日期时间是字符串**：框架输出进程本地时间 `yyyy-MM-dd HH:mm:ss`（不是 ISO 8601，没有时区后缀）。展示直接用字符串；要做时间运算或比较，先与后端约定时区口径，不要按 UTC 解析。
@@ -130,7 +134,7 @@ interface ApiError {
 
 ### 步骤 2：请求适配器
 
-适配器层实现双平台统一，业务代码只调用 `request<T>()`。Mock 拦截不在适配器层，由策略模式在 API 模块层面处理。`adapter.ts` 定义 `RequestAdapter { request<TResponse>(config): Promise<TResponse> }`，`adapter.web.ts` 用 Axios、`adapter.uni.ts` 用 uni.request 实现；401 触发 refreshToken 失败后 clearToken 跳登录；uniapp 需手动拼 GET query string。
+适配器层实现双平台统一，业务代码只调用 `request<T>()`。Mock 拦截不在适配器层，由策略模式在 API 模块层面处理。`adapter.ts` 定义 `RequestAdapter { request<TResponse>(config): Promise<TResponse> }`，`adapter.web.ts` 用 Axios、`adapter.uni.ts` 用 uni.request 实现；401 单飞刷新，刷新失败时只在凭据被服务端明确否定（刷新接口 4xx，408 / 429 除外）才清令牌回登录页，无响应 / 5xx / 408 / 429 这类临时故障保留令牌只提示（小程序端被否定时先尝试会话自动恢复）；uniapp 需手动拼 GET query string。
 
 小程序模板的完整实现见 `frontend/minigram/src/api/adapter.uni.ts`；要点与双平台 `request.ts` 导出方式见 [adapter-implementation.md](references/adapter-implementation.md)，当实现/修改适配器或排查双平台请求问题时再读。
 
@@ -379,7 +383,7 @@ export const MOCK_ENABLED: boolean = import.meta.env.VITE_MOCK_ENABLED === 'true
 
 #### 生产构建排除机制
 
-生产构建（`vite build`）**且 Mock 关闭**时，自定义 Vite 插件 `mockDataStripPlugin()` 拦截 `/mock/data/` 导入，按原导出的形状替换为空桩（数组 → `[]`、对象 → `{}`、函数 / 类 → 空壳、`Map` / `Set` → 空容器；管理后台工程的实现是 `vite-plugins/` 下的两个文件，脚手架模板自 `create-thirdnet-admin` 0.0.49 起，0.0.48 及更早一律 `{}`；小程序工程目前仍一律 `{}`），配合 `MOCK_ENABLED` 静态为 `false` 让 `new MockXxxApi()` 分支成为死代码被 Rollup tree-shaking 移除；开发模式与 Mock 开启的生产构建（原型/演示）插件不启用。
+生产构建（`vite build`）**且 Mock 关闭**时，自定义 Vite 插件 `mockDataStripPlugin()` 拦截 `/mock/data/` 导入，按原导出的形状替换为空桩（数组 → `[]`、对象 → `{}`、函数 / 类 → 空壳、`Map` / `Set` → 空容器；管理后台工程的实现是 `vite-plugins/` 下的两个文件，脚手架模板自 `create-thirdnet-admin` 0.0.49 起，0.0.44 ~ 0.0.48 一律 `{}`、0.0.43 及更早一律 `[]`；小程序工程目前仍一律 `{}`），配合 `MOCK_ENABLED` 静态为 `false` 让 `new MockXxxApi()` 分支成为死代码被 Rollup tree-shaking 移除；开发模式与 Mock 开启的生产构建（原型/演示）插件不启用。
 
 插件源码、桩的形状规则、tree-shaking 原理与开发辅助文案剥离示例见 [mock-stripping.md](references/mock-stripping.md)，当修改 `vite.config.ts` 或排查 tree-shaking 问题时再读。
 
@@ -429,7 +433,7 @@ async function loadOrders() {
 - [ ] 五个文件齐（类型、接口契约、Real 实现 + 工厂 + 单例、Mock 实现、Mock 数据），落点照同工程邻近模块：web 收在 `manager/` 子目录、文件名 `{module}.ts`；小程序扁平、文件名带 `Api` 后缀；没有新造第三种命名
 - [ ] `I{Entity}Api` + `Real{Entity}Api` + `Mock{Entity}Api` + `create{Entity}Api` 工厂 + 模块单例都在；工厂返回接口类型，页面只看到 `IXxxApi`
 - [ ] 各文件职责干净：接口文件只有定义，模块文件只有 Real 类、工厂与单例，Mock 数据只有纯数据导出，Mock 实现不硬编码数据
-- [ ] 只用 GET / POST：`request.ts` 没有导出 PUT / DELETE / PATCH 便捷方法，`HttpMethod` 限定 `'GET' | 'POST'`
+- [ ] 只用 GET / POST：`request.ts` 没有导出 PUT / DELETE / PATCH 便捷方法，`RequestConfig.method` 限定 `'GET' | 'POST'`
 - [ ] 字段名全部 snake_case（入参、出参、Mock 数据），没有 camelCase；响应无包装，错误走 HTTP 状态码
 - [ ] URL 写完整前缀并在 Real 实现里写死（web `/api/manager/...`、小程序 `/api/app/...`）；管理后台按 `/list`、`/{id}`、`/create`、`/update`、`/delete/{id}`，小程序业务端点一律 POST + JSON body
 - [ ] `API_BASE_URL` 默认空串，没有设成 `/api` 造成 `/api/api/...` 双前缀

@@ -101,7 +101,7 @@
 
 - **整体布局**：[单栏/双栏/三栏/网格]
 - **响应式策略**：[移动优先/桌面优先]
-- **断点**：移动端 <768px | 平板 768-1024px | 桌面 ≥1024px
+- **断点**（模板 `styles/variables.css` 的 `--breakpoint-*`）：`sm` 480px、`md` 768px、`lg` 1024px、`xl` 1200px；管理后台按 ≥1200px（桌面）设计，768–1199px（平板）保证可用
 
 ---
 
@@ -155,7 +155,7 @@ frontend/[子系统名]/
 │   ├── utils/                 # 工具函数
 │   │   └── token.ts          # Token 存取（web 用 sessionStorage；小程序用 uni.*StorageSync，各工程一份）
 │   ├── styles/                # 全局样式
-│   └── assets/                # 静态资源
+│   └── assets/                # 静态资源（按需新建；两个模板的 src/ 都不带）
 └── ...
 ```
 

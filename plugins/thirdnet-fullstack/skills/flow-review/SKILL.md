@@ -7,7 +7,7 @@ description: >
   默认只报告不改码（修复回 flow-backend / flow-frontend 后重审），不补用例跑回归（flow-test），不生成交付文档（flow-deliver）。
 license: MIT
 metadata:
-  version: "1.10.0"
+  version: "1.10.1"
   author: thirdnet
 ---
 
@@ -82,7 +82,7 @@ metadata:
 | 维度 | 检查重点（举要） | 权威来源技能 |
 |------|------------------|-------------|
 | **A 后端规范遵守** | 命名（`Model`/`Map`/`*Controller`/`*Service`/`*Cache`）、API（GET/POST only、`AdminControllerBase`、`Map` DTO、`ProducesResponseType`、`WebApiException`、`ToPageListAsync`）、EF Core（Fluent API、`long id`、无外键、`timestamptz`+`DateTime.UtcNow`、`dept_id` 索引、批量后删缓存）、Auth、Cache、结构、字典、后台任务 | `be-api`、`be-data`、`be-auth`、`be-cache`、`be-job`、`be-dict`、`framework-guide`、`flow-backend` |
-| **B 前端规范遵守** | 5 文件契约结构、策略工厂（`I{Entity}Api`+`Real/Mock`+工厂+单例）、CRUD 页（`useCrudTable`/`PaginationBar`/`useDialogFocus`/`validators`）、`v-permission` 数组、`MOCK_ENABLED` 守卫、按钮防重复点击（API 按钮 Loading + disabled；其他防抖 / 节流）、字典 `useDict`/`getDictDataByType` 不混、TS 强制、注释、Pinia/Router 陷阱 | `fe-api`、`vue-best-practices`、`fe-admin`、`vue-pinia-best-practices`、`vue-router-best-practices`、`fe-style`、`fe-dict`、`flow-frontend` |
+| **B 前端规范遵守** | 5 文件契约结构、策略工厂（`I{Entity}Api`+`Real/Mock`+工厂+单例）、CRUD 页（`useCrudTable`/`PaginationBar`/`useDialogFocus`/`validators`）、`v-permission` 数组、`MOCK_ENABLED` 守卫、按钮防重复点击（API 按钮 Loading + disabled；其他防抖 / 节流）、字典 `useDict`/`getDictDataByType` 不混、TS 强制、注释、Pinia/Router 陷阱 | `fe-api`、`vue-best-practices`、`fe-admin`、`fe-miniapp`、`vue-pinia-best-practices`、`vue-router-best-practices`、`fe-style`、`fe-dict`、`fe-miniapp`、`flow-frontend` |
 | **C 跨端契约一致性** | 类型映射逐字段对照（`{Entity}Item`↔`{Entity}ItemMap`、`{Entity}Detail`↔`{Entity}DetailMap`）、`v-permission`↔`[PermissionAuthorize]` 串逐字比对、URL action≠权限 action、snake_case 全链路、`约定同步检查清单` 9 项 | `thirdnet-fullstack`（类型映射/RBAC 桥接/约定同步） |
 | **D 业务功能正确性** | 逻辑与 `spec.md`/`specs/{page}.md` 一致、边界/空值/并发、每个变更端点都有权限覆盖、事务完整、软删语义 | spec 文档 + 通用工程准则 |
 | **E 性能** | 接口调用与加载（首页 / 仪表盘单一汇聚接口、请求瀑布、重复请求 store 数据、轮询未停）、查询与缓存（N+1、`AsNoTracking`、先投影再分页、缺索引、缓存决策、聚合结果缓存、缓存穿透、拉明细后内存聚合）、请求路径（批量 vs 循环 `SaveChanges`、CTE 单语句、请求内大批量处理 / 逐条写日志、统计现算） | `flow-frontend`、`fe-miniapp`、`be-data`、`be-cache`、`be-api`、`be-job` + 通用准则 |
@@ -155,7 +155,7 @@ metadata:
 | 用途 | 技能 |
 |------|------|
 | 后端规范权威源（API/EF Core/Auth/Cache/后台/字典/微服务/工作流） | `thirdnet-fullstack:be-api`、`be-data`、`be-auth`、`be-cache`、`be-job`、`be-dict`、`flow-scaffold`（微服务创建）、`framework-guide`（模板结构与配置）、`flow-backend` |
-| 前端规范权威源（契约/Vue/Admin 模板/Pinia/Router/设计/字典/工作流） | `thirdnet-fullstack:fe-api`、`vue-best-practices`、`fe-admin`、`vue-pinia-best-practices`、`vue-router-best-practices`、`fe-style`、`fe-dict`、`flow-frontend` |
+| 前端规范权威源（契约/Vue/Admin 模板/Pinia/Router/设计/字典/工作流） | `thirdnet-fullstack:fe-api`、`vue-best-practices`、`fe-admin`、`vue-pinia-best-practices`、`vue-router-best-practices`、`fe-style`、`fe-dict`、`fe-miniapp`、`flow-frontend` |
 | 跨端类型映射 / RBAC 桥接 / 约定同步 | `thirdnet-fullstack:thirdnet-fullstack`（三节规则在它的 `references/cross-side-contracts.md`） |
 | 测试结论的来源（带测试底座的项目：本次改动的用例、报告与交付说明里的测试结论三者一致） | `thirdnet-fullstack:flow-test` |
 | 修复时回到的开发工作流 | `thirdnet-fullstack:flow-backend`、`flow-frontend` |

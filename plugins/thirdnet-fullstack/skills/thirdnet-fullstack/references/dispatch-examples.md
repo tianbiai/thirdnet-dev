@@ -65,7 +65,7 @@ Task(
   prompt: """
     阶段：页面。模块：通知管理（notice），权限前缀 sys:notice。布局：frontend/web/。
     契约已冻结，不要改：src/api/types/notice.ts、src/api/interfaces/notice.ts(INoticeApi)、
-      src/api/modules/manager/notice.ts、src/mock/api/manager/notice.ts、src/mock/data/manager/notice.ts；页面规格 specs/通知管理.md
+      src/api/modules/manager/notice.ts、src/mock/api/manager/notice.ts、src/mock/data/manager/notice.ts；页面规格 specs/notice.md（模板的页面规格用模块名命名，不用中文页名）
     要求：1) 按 thirdnet-fullstack:fe-admin + vue-best-practices 产出 src/views/notice/index.vue(复用 useCrudTable/PaginationBar/validators)
           2) 用 Mock 验证页面可独立运行；契约对不上页面需要就停下回报，不自己改契约
           3) 返回文件清单 + 可测清单(页面按钮 / aria-label / 权限串 / 表单校验)

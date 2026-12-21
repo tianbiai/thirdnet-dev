@@ -18,7 +18,7 @@
 |---|---|---|
 | `check` | 查询模板是否有更新版本，报告当前清单状态 | ✅ 主用 |
 | `diff` | 预览用户项目与最新模板的差异（按 6 态分组 + 每文件建议），不改动文件 | ✅ 主用（AI 判定主输入） |
-| `export-merge` | 把 Conflict 文件导出为对比素材（3-way：base/mine/theirs + meta），供 AI 读 | ✅ 主用（取 3-way 素材） |
+| `export-merge` | 把 Conflict 文件导出为对比素材（3-way：base/mine/theirs + meta），供 AI 读。没有待合并的冲突文件时退出码为 2——不是失败，其余直接依据 `diff` 结果改文件 | ✅ 主用（取 3-way 素材） |
 | `init-manifest` | 以目标模板（默认最新，`-v` 指定）为基线生成/重建 `.template-manifest.json`（不动业务文件，也不改 `.template-version.json`） | ✅ 仅升级收尾：文件全部落地后重算清单；`diff` 与合并之间禁止跑 |
 | `init-config` | 按自动识别结果写出 `.thirdnet-migrate.json` 配置模板（多实例项目） | ✅ 按需 |
 
@@ -31,8 +31,8 @@
 | `-p, --project <path>` | 当前目录 | 用户项目路径 |
 | `-s, --source <url>` | 包内默认值（内网地址，见 registries.md） | NuGet 源；内网不通换外网地址 |
 | `-v, --version <ver>` | 查询最新 | 目标模板版本号 |
-| `--nupkg <path>` | — | 用本地模板 nupkg（离线模式，跳过查询/下载） |
-| `--base-nupkg <path>` | — | 用本地旧模板基线 nupkg（离线 3-way 基线；缺则降级 2-way） |
+| `--nupkg <path>` | — | 用本地模板 nupkg（离线模式，跳过查询/下载）。**仅单实例模式生效**：多实例（Admin + Service 共享根）下被忽略，工具照常联网 |
+| `--base-nupkg <path>` | — | 用本地旧模板基线 nupkg（离线 3-way 基线；缺则降级 2-way）。同样仅单实例模式生效 |
 | `-o, --output <dir>` | `./.thirdnet-merge-work` | export-merge 工作目录 |
 
 **多实例选项**（共享根：1 个 Admin + N 个 Service + 共享 Tools）：
@@ -57,7 +57,7 @@
 |---|---|---|
 | `check` | 检查是否有模板更新 | ✅ 主用 |
 | `diff` | 预览模板变更（不改文件） | ✅ 主用 |
-| `export-merge` | 导出冲突文件为对比素材（3-way），供 AI 读 | ✅ 主用 |
+| `export-merge` | 导出冲突文件为对比素材（3-way），供 AI 读。没有待合并的文件时退出码为 2——不是失败，其余差异依据 `diff` 结果直接改项目文件 | ✅ 主用 |
 
 当前 CLI 只有这三个子命令；旧文档里的 `apply` / `import-merge` / `merge-workdir` 已移除——升级由 AI 直接改文件。
 
@@ -68,7 +68,7 @@
 | `--registry <url>` | 包内默认值（内网地址，见 registries.md） | npm registry；**写在子命令之后**（如 `diff --registry <url>`），内网不通换外网地址；包名之前的 `--registry` 归 npx，不会传给 CLI |
 | `--version <ver>` | 最新 | 指定目标版本 |
 | `-o, --output <dir>` | `./.thirdnet-merge-work` | export-merge 工作目录 |
-| `--include-override` | — | export-merge 纳入品牌 override 文件（`index.html`、`package.json`、`vite.config.ts`、`src/config/brand.ts`）；默认跳过。**推荐默认带上**——配合 brand-merge 规则，brand 文件由 AI 合并而非交人工 |
+| `--include-override` | — | export-merge 纳入品牌 override 文件（`index.html`、`package.json`、`vite.config.ts`、`.env`、`src/config/brand.ts`）；默认跳过。**推荐默认带上**——配合 brand-merge 规则，brand 文件由 AI 合并而非交人工 |
 | `-h, --help` | — | 显示帮助 |
 
 ---
@@ -133,4 +133,4 @@ thirdnet-migrate diff   --nupkg ./New.nupkg --base-nupkg ./Old.nupkg   # 离线 
 thirdnet-migrate export-merge --nupkg ./New.nupkg --base-nupkg ./Old.nupkg -o ./.tw
 ```
 
-`--base-nupkg` 提供"旧模板基线"以启用 3-way；缺它则相关 unit 降级为 2-way（AI 仍尽力合并，结果在报告里至少标 🟡 提示 review）。前端 CLI（`create-thirdnet-admin` / `create-thirdnet-uniapp`）没有离线模式：最新版与基线版模板都从 registry 下载，离线时无法对比。
+`--base-nupkg` 提供"旧模板基线"以启用 3-way；缺它则相关 unit 降级为 2-way（AI 仍尽力合并，结果在报告里至少标 🟡 提示 review）。前端 CLI（`create-thirdnet-admin` / `create-thirdnet-uniapp`）没有离线模式：最新版与基线版模板都从 registry 下载，离线时无法对比。多实例项目（解决方案根下有 Service 实例）也走不了离线模式：多实例分支不读这两个参数，照常查询 NuGet。

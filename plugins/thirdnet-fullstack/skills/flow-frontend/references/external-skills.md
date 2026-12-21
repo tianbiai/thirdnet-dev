@@ -35,5 +35,5 @@
 | `vue-pinia-best-practices` | Web 用 Pinia 3.x，小程序用 Pinia 2.x（不用 Pinia 3 专属用法）；Admin CRUD 页筛选由 `useCrudTable` 的 `defaultQuery` 内存管理，不入 URL | SKILL「技术栈与工程判定」；`fe-admin` |
 | `vue-router-best-practices` | 仅 Web 工程；小程序禁止 vue-router（`pages.json` + `uni.navigateTo` 等）；无 `src/router/` 时跳过 | SKILL「技术栈与工程判定」的小程序路由例外 |
 | `vue-jsx-best-practices` | 默认 SFC；仅模板语法无法表达的动态渲染才用 `.tsx`，且先加载 `vue-best-practices` | SKILL「用到的技能」 |
-| `create-adaptable-composable` | `MaybeRef` / `MaybeRefOrGetter` 直接从 `'vue'` 导入（Vue 3.3+ 内置），不自定义类型副本 | SKILL「用到的技能」 |
+| `create-adaptable-composable` | `MaybeRef` / `MaybeRefOrGetter` 直接从 `'vue'` 导入（Vue 3.3+ 内置），不自定义类型副本 | 本表 |
 | `frontend-design` | 非模板 C 端创意页面的设计方向主导（营销页、官网、海报）；模板 Admin / Web 页面不用它，落地视觉以 `fe-style` 为准，小程序以模板 `--tn-*` token 为准；偏离须记录在页面 spec 并经用户确认 | `fe-style`「何时使用」；`fe-miniapp` |

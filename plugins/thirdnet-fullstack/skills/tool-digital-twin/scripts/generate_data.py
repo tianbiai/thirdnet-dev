@@ -286,7 +286,7 @@ def render_scaffold(spec: dict) -> str:
         "export interface CameraTourSpec {",
         "  enabled?: boolean       // 首屏自动开启（默认 false——用户点 TourToggleButton 触发）",
         "  speed?: number          // OrbitControls autoRotateSpeed（默认 0.6 缓慢）",
-        "  elevation?: number      // 巡航俯角 rad（above-horizon；默认 1.0 鸟瞰；钳到 polar[0.5,π-0.1]）",
+        "  elevation?: number      // 巡航俯角 rad（above-horizon；默认 1.0 鸟瞰；钳到 polar[0.08,π-0.1]）",
         "  framingK?: number       // 巡航取景内容占比（默认 0.55 俯瞰全城）",
         "  pauseOnInteract?: boolean // 用户拖拽自动退出（默认 true）",
         "}",

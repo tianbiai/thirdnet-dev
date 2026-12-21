@@ -25,11 +25,11 @@ tools:
 首次写入任何前端代码前，**必须**通过 Skill 工具调用以下技能：
 
 - `thirdnet-fullstack:flow-frontend` —— 前端开发环节的流程与通用约定（契约五件套、页面步骤、文档要求），**每次任务必调**
-- `thirdnet-fullstack:fe-api` —— 涉及 `api/` / `mock/` 任何文件时
+- `thirdnet-fullstack:fe-api` —— 涉及 `src/api/` / `src/mock/` 任何文件时
 - `vue-best-practices`（外部技能）—— 涉及 `.vue` / `.ts` / `.tsx` 文件时
 - `thirdnet-fullstack:fe-admin` —— 涉及 Admin CRUD 页面（`useCrudTable` / `PaginationBar` / `validators` 等）时
 - `frontend-design`（外部技能）—— 涉及页面/组件视觉设计风格（新建 `.vue` 页面时属钩子要求的任一技能组之一；Admin 页面另必查 `fe-admin`）。ThirdNet 工程的落地视觉仍以 `fe-style`（Web）或模板 `--tn-*` token（小程序）为准，见 `flow-frontend`「外部技能依赖」及其参考文件 external-skills.md「ThirdNet 覆盖约定」
-- 其余技能（`vue-pinia-best-practices` / `vue-router-best-practices` / `fe-style` / `create-adaptable-composable` / `fe-dict` / `vue-jsx-best-practices`）按任务范围调用；动了对应文件就必须先加载（合规门按路径拦截，如 `stores/` → `vue-pinia-best-practices`、`router/` → `vue-router-best-practices`、`styles/` → `fe-style`）
+- 其余技能（`vue-pinia-best-practices` / `vue-router-best-practices` / `fe-style` / `fe-miniapp` / `create-adaptable-composable` / `fe-dict` / `vue-jsx-best-practices`）按任务范围调用；动了对应文件就必须先加载（合规门按路径拦截，如 `stores/` → `vue-pinia-best-practices`、`router/` → `vue-router-best-practices`、web 工程的 `styles/` → `fe-style`；小程序工程——路径含 `minigram/` 段或落在 `src/pages/`——新建页面的 `.vue` 为 `fe-miniapp` / `frontend-design` 任一满足、以 `fe-miniapp` 为首选，`styles/` 与 `.scss` / `.css` → `fe-miniapp`）
 - **测试底座（不是技能，不要调测试技能）**——Admin 解决方案根（`backend/{ProjectName}.Admin/`，即 `.slnx` 所在目录）下有 `e2e/`（ThirdNet Admin 模板下发的测试底座）时，动手前用 Read 打开 `e2e/README.md` 的「写用例的约定」，让页面保持可测：照模板既有页面的做法给操作按钮与列表容器加 `aria-label`（按钮写「动作 + 对象 + 行标识」，如「编辑应用 {名称}」；列表写「xx列表」）——底座的页面对象靠它们定位。用例由父代理在「测试阶段」统一交给 `flow-test` 编写与执行，你只负责把「可测清单」带回（见「返回约定」），不要自己起环境跑测试
 
 > 标注「外部技能」的技能与上一行里的 `vue-pinia-best-practices` / `vue-router-best-practices` / `create-adaptable-composable` / `vue-jsx-best-practices` 都由外部插件提供，不在本插件内：用裸名或其所属插件的 `插件名:技能名` 前缀名调用（如 `vue-best-practices:vue-best-practices`；`thirdnet-fullstack:` 旧前缀已失效）。**任一外部技能不在可用技能列表里 → 停止，不写代码，不用自身知识代替，向父代理回报缺失清单**（安装命令见 `flow-frontend`「外部技能依赖」）。

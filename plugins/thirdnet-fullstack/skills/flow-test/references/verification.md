@@ -36,7 +36,7 @@ python lib/calibrate.py
 - **菜单导航**：对 `WEB_MENU` 每个模块，验目录名 + 菜单名在侧边栏能点到、点完落到对的页面（验页面标题或某个已知元素出现）。
 - **新增弹窗**：对每个模块，点 `BTN_ADD` → 验 `EL_DIALOG_VISIBLE` 出现 → 逐个验实体表单 label 在 `.el-form-item__label` 里文本命中 → 关闭。
 - **列表表头**：读 `EL_TABLE` 的 `EL_TABLE_HEADER_CELL` 文本，验期望的列名都在。
-- **移动端**（如配置）：验 `MOBILE_ROUTES`、移动端字段/toast/dialog class、tabbar label。
+- **移动端**（如配置）：`calibrate.py` 骨架不含移动端校验（只导入 `sessions` / `web_login` / `web_crud`）；要验 `MOBILE_ROUTES`、移动端字段 / toast / 弹窗 class、tabbar 标签，自行追加。
 
 产出 `reports/calibration.md`：每条 ✅命中 / ❌未命中；**对每条未命中，附 DOM 里实际找到的最近似文本**（如期望 label「工单号」未命中，但表头里有个「工单编号」——探针把它列出来），让你一眼知道该把生成代码改成什么。退出码：全命中 0，有未命中 1。
 

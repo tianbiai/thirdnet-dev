@@ -22,8 +22,8 @@
 
 开发遵循文档先行：
 
-- **后端**：需求分析 → plan.md → changelog.md → spec.md → 编码 → 校验
-- **前端**：需求分析 → changelog.md → spec.md → specs/{页面名}.md → 编码 → 校验
+- **后端**：需求分析 → spec.md → plan.md → changelog.md → 编码 → 校验
+- **前端**：需求分析 → spec.md → specs/{页面名}.md → changelog.md → 编码 → 校验
 
 ### 两侧文档位置
 
@@ -34,7 +34,7 @@
 | `spec.md` | `backend/{ProjectName}.Admin/spec.md`（项目级：API 端点、数据模型、架构） | `frontend/{子系统}/spec.md`（子项目级：功能架构、技术栈、设计系统） |
 | 页面规格 | —（后端没有） | `frontend/{子系统}/specs/{页面名}.md`，与 `.vue` 文件一一对应 |
 
-模板创建的项目首次进入功能开发时，这些文档尚未生成（模板创建例外不产出它们），先在 ② 规划补建。文档模板（`plan.md`、两侧 `spec.md`、页面规格、`changelog.md`）见 `flow-plan`。
+模板创建的项目首次进入功能开发时，后端的 `plan.md`、`changelog.md`、`spec.md` 尚未生成（建项不产出），先在 ② 规划补建；前端的 `spec.md`、`specs/` 与 changelog 三件套**模板自带**，在其基础上增补，不要用空模板重建。文档模板（`plan.md`、两侧 `spec.md`、页面规格、`changelog.md`）见 `flow-plan`。
 
 ### 强制规则
 

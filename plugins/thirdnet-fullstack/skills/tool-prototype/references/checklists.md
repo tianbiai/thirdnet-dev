@@ -22,7 +22,7 @@
 **门 F 前（.Proto → 功能分支）：**
 - [ ] `.Proto` 已先经门 B 把最新 main 同步进来（基线要先新鲜，门 F 才能把含已落地功能的基线喂给功能分支）
 - [ ] 功能分支工作副本 `{wcProtoFeat}` `svn status` 无输出（已全部提交）
-- [ ] 已预警共享脚手架冲突热点：`src/router/index.ts` 路由表、`src/api/modules/index.ts` 工厂注册——多功能都改过，门 F 高发冲突
+- [ ] 已预警共享脚手架冲突热点：`src/router/index.ts` 路由表、`src/api/modules/index.ts` 工厂注册（后者是带汇总注册文件的工程的布局，模板工程没有这个文件、工厂在各模块文件里）——多功能都改过，门 F 高发冲突
 
 **门 E 前（功能分支 → main）：**
 - [ ] 该功能分支已先经门 F 把最新 `.Proto`（含已落地功能）同步进来、共享脚手架冲突已解决（**跳过则门 E 必撞冲突**）
@@ -38,7 +38,7 @@
 
 - [ ] 记录所有冲突标记 `C` 文件
 - [ ] 重点检查工厂文件 `src/api/modules/**/*.ts`（双向高发冲突点）
-- [ ] **门 F 额外重点**：共享脚手架 `src/router/index.ts`（路由表）、`src/api/modules/index.ts`（工厂注册）——多功能并行时这些文件被各功能分支同时改动，门 F 必查
+- [ ] **门 F 额外重点**：共享脚手架 `src/router/index.ts`（路由表）、`src/api/modules/index.ts`（工厂注册；仅带汇总注册文件的工程有）——多功能并行时这些文件被各功能分支同时改动，门 F 必查
 - [ ] 逐个冲突文件人工解决（本技能不自动改业务代码）
 - [ ] 解决后 `svn status` 确认无残留 `C` 标记
 - [ ] 提交由**用户手动执行**（技能给出建议命令、不自动提交）：门 B 后 `svn commit -m "sync: 合并 main 进 {Project}.Proto"`；门 C 后 `svn commit -m "merge: 合并 {Project}.Proto 回 main"`；门 E 后 `svn commit -m "merge: 合并 {Project}.Proto.{Feature} 回 main"`；门 F 后 `svn commit -m "sync: 合并 {Project}.Proto 进 {Project}.Proto.{Feature}"`

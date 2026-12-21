@@ -8,7 +8,7 @@ description: >
   只产出文档，不写可执行的测试、不起环境、不改代码，要补用例跑回归走 flow-test；表结构文档需要 dbhub 已连接，未连接走 tool-mcp。
 license: MIT
 metadata:
-  version: "1.8.0"
+  version: "1.8.1"
   author: thirdnet
 ---
 
@@ -138,7 +138,7 @@ metadata:
 ### Step 5　输出（Markdown，可选 Word）
 
 - **落点**：默认写入项目**根目录的 `docs/` 文件夹**下，命名规范 `docs/{文档类型}-{YYYYMMDD}.md`（如 `docs/系统设计文档-20260707.md`）。批量路径产出 N 个文件（每类一个）。若根 `docs/` 不存在则创建。用户另有指定路径时从其要求。用户手册的截图随 `docs/images/user-manual/` 一并产出（与 `.md` 同 `docs/` 根，相对路径 `images/user-manual/xxx.png`）。
-- **Word 转换**（用户在 Step 1 要求时）：调用本插件内置的 `tool-md-to-word` 技能（`skills/tool-md-to-word/`，命名空间 `thirdnet-fullstack:tool-md-to-word`），由其 `scripts/md_to_docx.py`（python-docx，无 pandoc 依赖）将 Markdown 转为同名 `.docx`。批量路径对产出的每个 `.md` 逐个转换。本技能与 tool-md-to-word 同属一个插件，无需额外安装。转换前提示用户确认依赖（`pip install python-docx markdown Pillow`）。
+- **Word 转换**（用户在 Step 1 要求时）：调用本插件内置的 `tool-md-to-word` 技能（`skills/tool-md-to-word/`，命名空间 `thirdnet-fullstack:tool-md-to-word`），由其 `scripts/md_to_docx.py`（python-docx，无 pandoc 依赖）将 Markdown 转为同名 `.docx`。批量路径对产出的每个 `.md` 逐个转换。本技能与 tool-md-to-word 同属一个插件，无需额外安装。转换前提示用户确认依赖（`pip install python-docx Pillow`）。
 - **完成后**：告知用户**全部产物路径**（批量时列清 N 份 `.md` 及对应 `.docx`），并提示「文档与代码同源，后续代码变更后可重新生成以保持同步」。
 
 ## 产出文档

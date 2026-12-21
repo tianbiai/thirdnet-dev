@@ -29,12 +29,18 @@ frontend/web/
 ├── tsconfig.node.json
 ├── eslint.config.js      # ESLint flat config（注意：不是 .eslintrc.cjs）
 ├── .prettierrc
+├── .prettierignore
+├── .nvmrc
+├── .gitignore
+├── README.md                # 模板自带的使用说明
+├── spec.md  specs/          # 参考工程的规格与页面级规格（随模板下发）
 ├── auto-imports.d.ts     # unplugin-auto-import 生成（注意：不是 env.d.ts）
 ├── components.d.ts       # unplugin-vue-components 生成
 ├── public/
 │   ├── changelog.md        # 版本变更日志
-│   ├── viewer.html         # Markdown 查看器
-│   └── marked.min.js       # Markdown 渲染引擎
+│   ├── favicon.svg
+│   ├── viewer.html         # Markdown 查看器（需带 ?file= 指定文件，没有默认文件）
+│   └── marked.min.js       # Markdown 渲染引擎（v15.0.12）
 └── src/
 ```
 
@@ -66,7 +72,6 @@ src/
 │   ├── login/              # 登录页（粒子动画背景）
 │   ├── welcome/            # 首页/欢迎页
 │   ├── error/              # 404 错误页
-│   ├── redirect/           # 路由重定向辅助
 │   ├── system/             # 系统管理页面
 │   ├── api/                # API 管理页面
 │   └── app/                # 应用接入页面（application / user / tag / appitem / announcement / analytics / track）
@@ -231,7 +236,7 @@ src/
 |------|------|------|
 | 应用管理 | `api/application/` | API 应用注册管理 |
 | 服务管理 | `api/service/` | API 服务配置 |
-| 动作列表 | `api/action-list/` | API 动作权限管理 |
+| 接口列表 | `api/action-list/` | 系统接口注册表（ActionList）的查询展示，数据由后端启动时自动同步 |
 | IP 黑名单 | `api/blacklist/` | IP 黑名单管理 |
 | IP 白名单 | `api/whitelist/` | IP 白名单管理 |
 | 角色权限 | `api/role/` | API 角色权限分配 |
@@ -380,7 +385,7 @@ mock/data/manager/{module}.ts       → 纯数据导出
 
 > Admin 模板属管理后台工程，URL 前缀固定为 `/api/manager/...`（由工程所属端决定）。契约层照模板既有布局：Real + 工厂、Mock 实现、Mock 数据都收在 `manager/` 子目录，接口契约与类型在 `api/interfaces/`、`api/types/`——新建模块照邻近模块的落点与命名，不要在 `api/modules/` 下直接放文件。
 
-通过 `VITE_MOCK_ENABLED` 环境变量切换 Real/Mock 实现。生产构建时由 `vite.config.ts` 的 `mockDataStripPlugin()`（实现在 `vite-plugins/` 下，与参考工程同一份）拦截 `/mock/data/**` 导入，按原导出的形状生成空桩（数组 → `[]`、对象 → `{}`、函数 / 类 → 空壳、`Map` / `Set` → 空容器；`create-thirdnet-admin` 0.0.49 起，0.0.48 及更早一律 `{}`），配合 `VITE_MOCK_ENABLED=false` + tree-shaking 彻底移除 Mock 代码；同一文件还配有 `stripMockPublicFilesPlugin`（Mock 关闭的构建删除 `dist/` 中来自 `public/` 的演示文件）与 `viteCompression`（详见 `fe-api` 技能「生产构建排除机制」与 [mock-stripping.md](../../fe-api/references/mock-stripping.md)）。
+通过 `VITE_MOCK_ENABLED` 环境变量切换 Real/Mock 实现。生产构建时由 `vite.config.ts` 的 `mockDataStripPlugin()`（实现在 `vite-plugins/` 下，与参考工程同一份）拦截 `/mock/data/**` 导入，按原导出的形状生成空桩（数组 → `[]`、对象 → `{}`、函数 / 类 → 空壳、`Map` / `Set` → 空容器；`create-thirdnet-admin` 0.0.49 起，0.0.44 ~ 0.0.48 一律 `{}`、0.0.43 及更早一律 `[]`），配合 `VITE_MOCK_ENABLED=false` + tree-shaking 彻底移除 Mock 代码；同一文件还配有 `stripMockPublicFilesPlugin`（Mock 关闭的构建删除 `dist/` 中来自 `public/` 的演示文件）与 `viteCompression`（详见 `fe-api` 技能「生产构建排除机制」与 [mock-stripping.md](../../fe-api/references/mock-stripping.md)）。
 
 ### 动态路由
 

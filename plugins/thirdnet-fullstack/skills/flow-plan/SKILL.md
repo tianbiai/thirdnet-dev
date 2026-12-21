@@ -7,7 +7,7 @@ description: >
   本环节只产出文档不动代码，编码在 flow-frontend / flow-backend。
 license: MIT
 metadata:
-  version: "1.0.1"
+  version: "1.0.2"
   author: thirdnet
 ---
 

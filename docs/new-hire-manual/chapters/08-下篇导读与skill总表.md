@@ -76,7 +76,7 @@
 | `tool-mcp` | 给项目装 Postgres 数据库 MCP（让 AI 能直接查库） | 9.3 |
 | `tool-md-to-word` | Markdown 转 Word（.docx） | 13.4 |
 
-> 另外还有 6 个外部通用 skill（装插件时一起装的 vue-best-practices 等），AI 写 Vue 代码时会自己参考，不用你点名。
+> 另外还有 6 个外部通用 skill（vue-best-practices 等）——不随 thirdnet-fullstack 一起装，要按 1.3 第 4 步单独安装；装好后 AI 写 Vue 代码时会自己参考，不用你点名。
 
 ## 8.3 让 skill 干活的三种方式
 

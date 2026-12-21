@@ -245,9 +245,8 @@ test('后端路由：模板真实文件——原先不命中任何关键字（�
   // 每条新增关键字一个正例
   assert.deepEqual(be('Library/ThirdNet.Vibe.WebAPI/Filters/CustomExceptionFilter.cs'), ['be-api']) // filters/
   assert.deepEqual(be(ADMIN_API + 'Hosting/DisplayTimeZoneValidator.cs'), ['be-api']) // hosting/
-  assert.deepEqual(be(ADMIN_API + 'Filters/AppAuthGateAttribute.cs'), ['be-api', 'be-auth']) // appauthgate
+  assert.deepEqual(be(ADMIN_API + 'Filters/AppAuthGateAttribute.cs'), ['be-api', 'be-auth']) // appauth
   assert.deepEqual(be(ADMIN_API + 'Filters/AppUserActiveAttribute.cs'), ['be-api', 'be-auth']) // appuseractive
-  assert.deepEqual(be(ADMIN_API + 'Filters/ManagerUserTypeGuardAttribute.cs'), ['be-api', 'be-auth']) // usertypeguard
   assert.deepEqual(be(ADMIN_API + 'Data/MenuSync.cs'), ['be-auth']) // menusync
   assert.deepEqual(be('src/Service/ThirdNetVibe.Service.API/Data/ServiceMenuSync.cs'), ['be-auth'])
   assert.deepEqual(be('Template/ThirdNet.Service.Template/src/ThirdNetVibe.Service.API/Data/ServiceMenuSync.cs'), ['be-auth'])
@@ -256,25 +255,53 @@ test('后端路由：模板真实文件——原先不命中任何关键字（�
   assert.deepEqual(be('src/Admin/ThirdNetVibe.Admin.Database/SeedData.cs'), ['be-data']) // seeddata
   assert.deepEqual(be(ADMIN_API + 'Data/ConfigSync.cs'), ['be-data']) // configsync
   assert.deepEqual(be(ADMIN_API + 'Data/DeptNameUniquenessGuard.cs'), ['be-data']) // deptnameuniquenessguard
+  assert.deepEqual(be(ADMIN_API + 'Data/DeptNameConflict.cs'), ['be-data']) // deptnameconflict（守卫的冲突行结果项）
+  assert.deepEqual(be(ADMIN_API + 'Data/AppWeChatAppIdBackfill.cs'), ['be-data']) // appwechatappidbackfill（Admin 启动段的回填任务）
   assert.deepEqual(be(ADMIN_API + 'Data/SystemEnumDictSync.cs'), ['be-dict']) // systemenumdict（原 systemdict 关键字覆盖不到）
+  // 核心认证文件：原先只要求 be-api / be-data，不加载 be-auth 也能改
+  assert.deepEqual(be(ADMIN_API + 'Services/AuthService.cs'), ['be-api', 'be-auth']) // authservice
+  assert.deepEqual(be(ADMIN_API + 'Controllers/Manager/AuthManagerController.cs'), ['be-api', 'be-auth']) // authmanager
+  assert.deepEqual(be(ADMIN_API + 'Controllers/App/AppAuthController.cs'), ['be-api', 'be-auth']) // appauth（含 AppAuthGate 过滤器）
+  assert.deepEqual(be(ADMIN_API + 'Services/ApiKeyService.cs'), ['be-api', 'be-auth']) // apikey
+  assert.deepEqual(be(ADMIN_API + 'DTOs/ApiKeyCreateMap.cs'), ['be-api', 'be-auth']) // apikey
+  assert.deepEqual(be('src/Admin/ThirdNetVibe.Admin.Database/Models/SysRoleModel.cs'), ['be-data', 'be-auth']) // sysrole
+  assert.deepEqual(be('src/Admin/ThirdNetVibe.Admin.Database/Models/SysUserModel.cs'), ['be-data', 'be-auth']) // sysuser
+  assert.deepEqual(be('src/Admin/ThirdNetVibe.Admin.Database/Models/SysMenuModel.cs'), ['be-data', 'be-auth']) // sysmenu
+  // 自定义字典的管理文件：原先不要求 be-dict（规则只覆盖枚举字典）
+  assert.deepEqual(be(ADMIN_API + 'Services/SysDictService.cs'), ['be-api', 'be-dict']) // sysdict
+  assert.deepEqual(be('src/Admin/ThirdNetVibe.Admin.Database/Models/SysDictTypeModel.cs'), ['be-data', 'be-dict']) // sysdict
+  assert.deepEqual(be(ADMIN_API + 'Controllers/Manager/DictManagerController.cs'), ['be-api', 'be-dict']) // dictmanager
+  assert.deepEqual(be(ADMIN_API + 'DTOs/System/DictDataCreateMap.cs'), ['be-api', 'be-dict']) // dictdata
+  assert.deepEqual(be('src/Tools/ThirdNetVibe.Cache/Domain/ApiKeyCache.cs'), ['be-auth', 'be-cache']) // apikey 与缓存域叠加
   // 反斜杠路径与正斜杠路径同路由
   assert.deepEqual(requiredBackendSkills('E:\\x\\backend\\src\\Admin\\ThirdNetVibe.Admin.APIService\\Data\\MenuSync.cs'), ['be-auth'])
 })
 
+test('后端路由：已删除的终端守卫文件（老项目仍在）仍路由到 be-auth——不属于「模板真实文件」', () => {
+  // ManagerUserTypeGuardAttribute.cs 已随 WebAPI 0.0.40 删除（框架仓 e3dd07d，Admin 模板 0.0.80 的 Filters/ 下只有 AppAuthGate 与 AppUserActive）；
+  // 用 WebAPI 0.0.39 及更早模板建的老项目里还有它，关键字保留，改它照样要求先加载 be-auth
+  assert.deepEqual(be(ADMIN_API + 'Filters/ManagerUserTypeGuardAttribute.cs'), ['be-api', 'be-auth']) // usertypeguard
+})
+
 test('后端路由：新增关键字不改变既有路由（控制器 / DTO / Service / 迁移 / DbContext / Program.cs / 枚举字典 / 缓存）', () => {
   assert.deepEqual(be(ADMIN_API + 'Controllers/Manager/MenuManagerController.cs'), ['be-api'])
-  assert.deepEqual(be(ADMIN_API + 'Controllers/App/AppAuthController.cs'), ['be-api']) // appauthgate 不误伤 AppAuth* 控制器
   assert.deepEqual(be(ADMIN_API + 'DTOs/Manager/AppAuth/AppQueryManagerMap.cs'), ['be-api', 'be-auth'])
   assert.deepEqual(be(ADMIN_API + 'Services/AppAuth/AppAuthService.cs'), ['be-api', 'be-auth'])
+  // apikey / authservice 不误伤「API 管理」的 Service 与 DTO（apiservice、applicationkey 都不含这两个子串）
+  assert.deepEqual(be(ADMIN_API + 'Services/ApiServiceService.cs'), ['be-api'])
+  assert.deepEqual(be(ADMIN_API + 'DTOs/ApiServiceCreateMap.cs'), ['be-api'])
+  assert.deepEqual(be(ADMIN_API + 'DTOs/Framework/ApplicationKeyMap.cs'), ['be-api'])
   assert.deepEqual(be(ADMIN_API + 'Startup.cs'), ['be-api'])
-  assert.deepEqual(be('src/Admin/ThirdNetVibe.Admin.Database/Migrations/Admin/20261120054059_AddAppAuthTables.cs'), ['be-data'])
+  assert.deepEqual(be(ADMIN_API + 'Data/Migrations/ThirdNetDb/20260608015218_InitialThirdNetDbMigration.cs'), ['be-data'])
+  // 迁移名里带 AppAuth 的（给 App 认证体系建表）同时要求 be-auth：appauth 是子串匹配，这类迁移改的正是认证表
+  assert.deepEqual(be('src/Admin/ThirdNetVibe.Admin.Database/Migrations/Admin/20261120054059_AddAppAuthTables.cs'), ['be-data', 'be-auth'])
   assert.deepEqual(be('src/Admin/ThirdNetVibe.Admin.Database/DbContext/AdminDbContext.cs'), ['be-data'])
   assert.deepEqual(be('src/Tools/ThirdNetVibe.Common/Enums/SystemDictAttribute.cs'), ['be-dict'])
   assert.deepEqual(be('src/Tools/ThirdNetVibe.Cache/View/RoleMenuIdsView.cs'), ['be-auth', 'be-cache'])
   assert.deepEqual(be(ADMIN_API + 'Program.cs'), ['flow-scaffold'])
 })
 
-test('--pre 端到端：模板真实后端文件（菜单对账 / 迁移助手 / 认证过滤器）未加载对应技能时阻断，加载后放行', (t) => {
+test('--pre 端到端：模板真实后端文件（菜单对账 / 迁移助手 / 认证过滤器 / 登录服务）未加载对应技能时阻断，加载后放行', (t) => {
   const dir = slash(tempDir(t, 'gate-pre-be-'))
   const transcript = path.join(dir, 'transcript.jsonl')
   t.after(() => fs.rmSync(cacheFile(transcript), { force: true }))
@@ -282,6 +309,7 @@ test('--pre 端到端：模板真实后端文件（菜单对账 / 迁移助手 /
     ['backend/src/Admin/ThirdNetVibe.Admin.APIService/Data/MenuSync.cs', ['be-auth']],
     ['backend/src/Admin/ThirdNetVibe.Admin.APIService/MigrateHelper.cs', ['be-data']],
     ['backend/src/Admin/ThirdNetVibe.Admin.APIService/Filters/AppAuthGateAttribute.cs', ['be-api', 'be-auth']],
+    ['backend/src/Admin/ThirdNetVibe.Admin.APIService/Services/AuthService.cs', ['be-api', 'be-auth']],
   ]
   for (const [file, skills] of cases) {
     // transcript 可核验且没有任何 Skill 调用 → 阻断，原因点名全部必需技能
@@ -442,6 +470,21 @@ test('routing 规则：路径、write 与工程条件与现行一致', () => {
   assert.deepEqual(requiredFrontendSkills('frontend/web/src/styles/a.scss', true), ['fe-style'])
 })
 
+test('前端路由：fe-api 只认 src/api/ 与 src/mock/——「API 管理」页面（views/api/）不再被当成契约层', () => {
+  // Admin 模板的 API 管理页面：路径里带 api/ 但不是契约层，照旧只按页面 / 样式规则路由
+  const page = requiredFrontendSkills('x/frontend/web/src/views/api/application/index.vue', true)
+  assert.equal(page.includes('fe-api'), false)
+  assert.ok(page.includes('vue-best-practices'))
+  assert.ok(page.some(s => typeof s === 'object' && s.anyOf[0] === 'fe-admin'))
+  assert.deepEqual(requiredFrontendSkills('x/frontend/web/src/views/api/application/formOptions.ts', true), ['vue-best-practices'])
+  assert.deepEqual(requiredFrontendSkills('x/frontend/web/src/views/api/application/index.scss', false), ['fe-style'])
+  // 契约层本身照常要求 fe-api（web 的 manager/ 布局与小程序的 {entity}Api.ts 布局，Mock 两侧同理）
+  assert.deepEqual(requiredFrontendSkills('x/frontend/web/src/api/modules/manager/api-key.ts', true), ['vue-best-practices', 'fe-api'])
+  assert.deepEqual(requiredFrontendSkills('x/frontend/web/src/mock/api/manager/api-key.ts', true), ['vue-best-practices', 'fe-api'])
+  assert.deepEqual(requiredFrontendSkills('x/frontend/minigram/src/api/modules/userApi.ts', true), ['vue-best-practices', 'fe-api'])
+  assert.deepEqual(requiredFrontendSkills('x/frontend/minigram/src/mock/data/user.ts', true), ['vue-best-practices', 'fe-api'])
+})
+
 test('routing 规则：字符串技能的提示文案来自清单的 hint，阻断原因里照常带出（行为不变）', (t) => {
   const dir = slash(tempDir(t, 'gate-hint-routing-'))
   const transcript = path.join(dir, 'transcript.jsonl')
@@ -450,6 +493,8 @@ test('routing 规则：字符串技能的提示文案来自清单的 hint，阻�
     ['backend/src/Admin/X.Admin.APIService/Data/MenuSync.cs', '认证授权必须'],
     ['x/frontend/web/src/stores/a.ts', 'Store 开发必须'],
     ['x/frontend/web/src/views/a/index.vue', '新建页面/组件必须先加载其一'],
+    // 小程序样式规则的提示只说样式（页面开发由上面「新建页面」一组负责，规则本身不命中 pages/ 与契约模块）
+    ['x/frontend/minigram/src/styles/themes.scss', '小程序样式开发必须'],
   ]
   for (const [file, hint] of cases) {
     fs.writeFileSync(transcript, userLine('改文件'))

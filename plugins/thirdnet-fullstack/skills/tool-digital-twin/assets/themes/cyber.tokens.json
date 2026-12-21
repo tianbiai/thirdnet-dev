@@ -168,7 +168,7 @@
     "stars":      { "enabled": false },
     "water":      { "enabled": false },
     "fog":        { "enabled": false },
-    "scanlines":  { "enabled": true,  "color": "#1de9ff", "opacity": 0.06, "periodMs": 4 },
+    "scanlines":  { "enabled": true,  "color": "#1de9ff", "opacity": 0.06, "periodMs": 4000 },
     "gridPulse":  { "enabled": true,  "speed": 0.6, "wavelength": 24 }
   },
   "realism": {

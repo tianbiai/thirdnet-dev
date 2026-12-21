@@ -142,7 +142,7 @@ Task CopyToServerWithoutUniqueKey<T>(DbConnection connection, List<string> where
 - `where_keys`: 用于判断是否存在的字段列表（如主键或业务唯一键）
 - `targetTable`: 目标表名
 - `list`: 待添加的数据列表
-- `tempTable`: 临时表名（可选，默认为 `targetTable + "_temp"`）
+- `tempTable`: 临时表名（可选，默认为去掉 schema 的表名 + `"_temp"`，如 `admin.t_sys_user` → `t_sys_user_temp`）
 - `insertmapping`: 指定要插入的字段（可选，默认使用所有映射字段）
 - `where_extend_sql`: 扩展 WHERE 条件（可选）
 
@@ -220,7 +220,7 @@ Task MergeToServer<T>(DbConnection connection, List<string> keys, string targetT
 - `keys`: 用于匹配的字段列表（需要是主键或唯一约束字段）
 - `targetTable`: 目标表名
 - `list`: 待导入的数据列表
-- `tempTable`: 临时表名（可选，默认为 `targetTable + "_temp"`）
+- `tempTable`: 临时表名（可选，默认为去掉 schema 的表名 + `"_temp"`，如 `admin.t_sys_user` → `t_sys_user_temp`）
 - `insertmapping`: 指定插入的字段（可选，用于避免插入自增列）
 - `updatemapping`: 指定更新的字段（可选，默认使用所有映射字段）
 - `update_extend_sql`: 自定义更新语句（可选，如 `"count=count+EXCLUDED.count"`）
@@ -296,7 +296,7 @@ Task UpdateToServer<T>(DbConnection connection, List<string> where_name,
 - `update_name`: 需要更新的字段列表
 - `targetTable`: 目标表名
 - `list`: 待导入的数据列表
-- `tempTable`: 临时表名（可选，默认为 `targetTable + "_temp"`）
+- `tempTable`: 临时表名（可选，默认为去掉 schema 的表名 + `"_temp"`，如 `admin.t_sys_user` → `t_sys_user_temp`）
 - `createtemp`: 是否创建临时表（仅方法2，默认为 true）
 - `update_extend_sql`: 扩展 SET 语句（可选）
 - `where_extend_sql`: 扩展 WHERE 语句（可选）
@@ -345,12 +345,17 @@ await bulkCopy.UpdateToServer(
     where_extend_sql: "status = 'active'"
 );
 
-// 复用临时表进行多次更新
-await bulkCopy.CopyToServer(connection, "t_sys_user_temp", users);
-await bulkCopy.UpdateToServer(connection, new List<string> { "id" },
-    new List<string> { "name" }, "admin.t_sys_user", users, "t_sys_user_temp", createtemp: false);
-await bulkCopy.UpdateToServer(connection, new List<string> { "id" },
-    new List<string> { "age" }, "admin.t_sys_user", users, "t_sys_user_temp", createtemp: false);
+// 复用临时表进行多次更新（同一个 connection 上；CopyToServer 只往现成的表里 COPY，临时表要先建）
+using (var connection = new NpgsqlConnection(connectionString))
+{
+    await connection.OpenAsync();
+    await bulkCopy.CreateTempTable("t_sys_user_temp", "admin.t_sys_user", connection);
+    await bulkCopy.CopyToServer(connection, "t_sys_user_temp", users);
+    await bulkCopy.UpdateToServer(connection, new List<string> { "id" },
+        new List<string> { "name" }, "admin.t_sys_user", users, "t_sys_user_temp", createtemp: false);
+    await bulkCopy.UpdateToServer(connection, new List<string> { "id" },
+        new List<string> { "age" }, "admin.t_sys_user", users, "t_sys_user_temp", createtemp: false);
+}
 ```
 
 ---
@@ -490,7 +495,7 @@ using (var connection = new NpgsqlConnection(connectionString))
 |-----|------|------|
 | `Ignore` | `bool` | 是否忽略该字段。true 则不参与批量操作 |
 | `ColumnName` | `string` | 数据库列名。不设置则默认为属性名小写 |
-| `Type` | `NpgsqlDbType` | 数据库字段类型。默认为 `NpgsqlDbType.Text` |
+| `Type` | `NpgsqlDbType` | 数据库字段类型。默认为 `NpgsqlDbType.Text`；标了 `[DbBulk]` 又没有 `Ignore = true` 的属性必须显式设置——带特性的属性不做类型推断，直接按 `Type` 写入 |
 | `UnknownType` | `string` | 未知类型名称，设置则使用该类型对应的值 |
 
 ### 使用示例
@@ -513,7 +518,7 @@ public class UserModel
     [DbBulk(UnknownType = "jsonb")]
     public string metadata { get; set; }
 
-    [DbBulk]
+    [DbBulk(Type = NpgsqlDbType.Integer)]   // 标了 [DbBulk] 又不 Ignore 就必须写 Type：带特性的属性不做类型推断，直接按 Type 写入（不写默认是 Text）
     public int age { get; set; }
 }
 

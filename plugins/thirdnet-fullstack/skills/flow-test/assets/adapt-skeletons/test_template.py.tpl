@@ -40,9 +40,9 @@ def run(h):
 
     # ---- 2. 跨端可见性（若有移动端；原则 #3）----
     # cpage = sessions.new_mobile(h, "consumer")
-    # mobile_login.wx_login(h, cpage)
-    # mobile_ui.goto(cpage, "list")
-    # mobile_ui.assert_card(h, cpage, title)
+    # minigram_login.wx_login(h, cpage)
+    # minigram_ui.goto(cpage, "list")
+    # minigram_ui.assert_card(h, cpage, title)
 
     # ---- 3. 多角色 + 数据范围 + 负向（原则 #4）----
     scoped = sessions.get_web(h, "scope_role_a")     # {{ADAPT}} persona

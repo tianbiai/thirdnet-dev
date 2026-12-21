@@ -1,6 +1,6 @@
 # 需求收集（Intake）—— 把用户输入转成 Park Spec
 
-每一次任务都从对输入分类、把它转换成一份 **Park Spec 草稿**（`references/park-spec.md`）开始，然后与用户确认。四种输入模式需要不同的工具。在下文挑选匹配的章节。
+每一次任务都从对输入分类、把它转换成一份 **Park Spec 草稿**（`references/park-spec.md`）开始，然后与用户确认。五种输入模式（下文模式 A–E）需要不同的工具。在下文挑选匹配的章节。
 
 无论哪种模式，需求收集的目标都一样：结束时拿到一份完整且通过校验的 spec（`python scripts/validate_spec.py <spec.json>` 返回 `OK`）。用 `AskUserQuestion` 来填补缺口而不是瞎猜——尤其位置和尺寸应由用户决定。
 
@@ -9,7 +9,7 @@
 这些字段无法从任何输入中推断，必须确认：
 - **标题** —— 「{园区名}」（页面/文档标题）。
 - **视觉风格** —— 赛博（默认）/ 写实日景 / 写实夜景，3 选 1（写入 `spec.style`；细则见 `references/styles.md`）。
-- **位置/尺寸** —— 每栋楼的占地与坐标应由用户决定（你只能给默认排布）。地下车库只需确认入口位置与朝向（`facing`，默认朝南），**不再问车位数**（车库不显示占用）。
+- **位置/尺寸** —— 每栋楼的占地与坐标应由用户决定（你只能给默认排布）。地下车库只需确认入口位置与朝向（`facing`，默认朝南），**不再问车位数**（地面车库入口标记不显示占用；地下坑体 `garages[]` 的 parking 用途仍要车位参数，见 `park-spec.md`）。
 
 ## 园区类型（通用化——不假设办公楼）
 
@@ -28,20 +28,20 @@
 | 办公园区 | `building`（默认 cyan `#27a8ff`） | 不必覆盖 | 缺省走 cyber 主题 |
 | 工业园区 | `factory`/`warehouse`/`office` | `category: { factory: "#5b8def", warehouse: "#f0a040", office: "" }` | 参考 `evals/files/generality/industrial.json` |
 | 政务/事业单位园区 | `building` 或自定义 `government` | `category: { government: "#c8102e" }`（中国红），或保留 cyan 走现代政务风 | 综治中心/党群服务中心见 `government-complex.json` |
-| 商业/医院/学校 | 自定义 | 用户自由 | 可在 spec.tokens 覆盖任何路径 |
+| 商业/医院/学校 | 自定义 | 用户自由 | 仅可在 spec.tokens 覆盖白名单路径（见 `park-spec.md`「`spec.tokens` 覆盖」），越界 validate_spec.py 出 WARN |
 
-**注入位置**：`spec.tokens` 顶层覆盖（详见 `park-spec.md`「设计 token」+ `SKILL.md`「Park Spec 速查」）。**不要**改 `assets/themes/*.tokens.json`——后者是固化的主题事实来源。
+**注入位置**：`spec.tokens` **嵌套对象**覆盖，如 `{ "category": { "factory": "#5b8def" } }`——不要写成扁平的 `"category.factory"` 键或顶层色名（形状与白名单见 `park-spec.md`「`spec.tokens` 覆盖」；主题文件的角色见 `SKILL.md`「设计 token（唯一事实来源）」）。**不要**改 `assets/themes/*.tokens.json`——后者是固化的主题事实来源。
 
 ## 环境与氛围（智能默认 + 询问）
 
-场景生成园区内部道路、地面车位、绿化、周边市政道路、路灯等环境元素（见 `references/scene-recipe.md §10`）。**这组问题不是必答**：用户不答就用智能默认产出一张完整全景；但主动询问能更贴近真实园区。用 `AskUserQuestion` 分批问（每次 ≤4 个）：
+场景生成园区内部道路、绿化、周边市政道路、路灯等环境元素，地面车位按需追加（见 `references/scene-recipe.md §10`）。**这组问题不是必答**：用户不答就用智能默认产出一张完整全景（**不含地面车位**——见下）；但主动询问能更贴近真实园区。用 `AskUserQuestion` 分批问（每次 ≤4 个）：
 
-- **地面车位** —— 园区有没有地面车位？大概多少个？（默认：按楼栋规模推算）。写入 `spec.environment.surfaceParking = { stalls }`；可选问「大概停了几成车？」写入 `occupied`（不问默认 ~30%）。
+- **地面车位** —— 园区有没有地面车位？大概多少个？（**无默认**：不答即不建——地面车位只在 `surfaceParking` 显式给出时才生成，引擎不按楼栋规模推算）。用户要就写入 `spec.environment.surfaceParking = { stalls }`；可选问「大概停了几成车？」写入 `occupied`（不问默认 ~30%）。
 - **绿化密度** —— 稀疏 / 普通 / 茫密？要中央广场吗？有水景吗？（默认：普通 + 中央广场、无水景）。写入 `spec.environment.greenery`。
 - **周边道路** —— 园区四面是否临市政道路？有主出入口闸机吗？（默认：四面临路 + 主闸机）。写入 `spec.environment.surrounding`。
-- **氛围细节** —— 要路灯吗？地面发光标线开吗（仅赛博）？周边要放车辆/行人吗？（默认：开路灯；发光标线仅赛博；放车辆）。写入 `spec.environment.ambiance`。
+- **氛围细节** —— 要路灯吗？地面发光标线开吗（仅赛博）？周边要放车辆/行人吗？（默认：开路灯；发光标线仅赛博；`vehicles` 为预留字段、当前不生效——周边道路上不会出现车辆/行人）。写入 `spec.environment.ambiance`。
 
-只要用户答了任一项，就把整组写进 `spec.environment`；完全没提时**省略 `environment` 字段**（走智能默认），不要塞空对象。
+只要用户答了任一项，就把整组写进 `spec.environment`；完全没提时**省略 `environment` 字段**（走智能默认，不含地面车位），不要塞空对象。
 
 ## 兴趣点 POI（智能默认 + 询问）
 

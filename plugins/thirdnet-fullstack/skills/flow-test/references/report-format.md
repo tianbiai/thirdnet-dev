@@ -42,7 +42,7 @@
 - **跑了什么**：全量还是子集（原样抄 `start` 的参数）；涉及哪些模块；框架用例与业务用例各多少条。标准全量之外另有专用跑法的
   （自定义 `--config` 用 `testIgnore` 排掉的 spec、要 `--workers=1` 串行的、要任务档环境的）**逐档写**：档位名、轮次、条数——
   别把一轮 `start` 默认当成跑完了所有用例，先看包装配置与 `e2e/README.md`、`e2e/business/README.md` 登记的跑法。
-- **被测什么**：模板生成的项目（带模板版本）还是参考实现；底座版本（`e2e/package.json`）。
+- **被测什么**：模板生成的项目（带模板版本）还是参考实现；底座随哪个 Admin 模板版本下发（解决方案根 `.template-version.json` 的 `templateVersion`；`e2e/package.json` 的 `version` 恒为 `0.0.0`，不能当版本号用）。
 - **小程序运行时**（必填）：`wechat` / `h5` / 无小程序，取自 `e2e/.e2e-runtime/meta/meta.json` 的 `mpRuntime`；底座在 `auto` 下退到 H5 的两行提示原样带上。
 - **没纳入本轮的**，逐项写原因：`target.json` 的 `exclude`、`90-env-specific`（限流等，走独立跑法）、没有小程序前端（只跑
   `admin` 与 `admin-config`）、子集之外的用例、被包装配置过滤而归专用档的 spec（指向那一档的轮次）、没带 `--with-service` 时的

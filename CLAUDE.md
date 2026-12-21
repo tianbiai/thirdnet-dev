@@ -8,14 +8,22 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```
 thirdnet-dev/
-├── .claude-plugin/marketplace.json          # 插件集合注册清单（顶层 metadata.version + 各 plugin 条目）
-    └── plugins/thirdnet-fullstack/               # 唯一的本地插件（v4.0.0）：26 个自有技能 + 引用 6 个外部技能
-    ├── .claude-plugin/plugin.json            # 插件清单（.claude-plugin/ 只放清单，其余组件都在插件根）
-    ├── hooks/hooks.json                      # 1 Stop + 3 PreToolUse + 1 PostToolUse（2 prompt + 3 command）——必须在插件根，Claude Code 只认 <插件根>/hooks/hooks.json
-    ├── hooks/skill-gate.mjs                  # Write|Edit 合规门、Read 拦截与软规范告警脚本（command 型钩子）
-    ├── agents/                               # 子代理：backend-developer.md / frontend-developer.md
-    ├── routing.json                          # 路由单一出处：分层、环节、任务 → 技能、模块、合规门「路径 → 必需技能」
-    └── skills/                               # 26 个自有技能（见下「技能体系」）
+├── .claude-plugin/
+│   └── marketplace.json                      # 插件集合注册清单（顶层 metadata.version + 各 plugin 条目）
+├── plugins/
+│   └── thirdnet-fullstack/                   # 唯一的本地插件（v4.0.0）：26 个自有技能 + 引用 6 个外部技能
+│       ├── .claude-plugin/plugin.json        # 插件清单（.claude-plugin/ 只放清单，其余组件都在插件根）
+│       ├── hooks/hooks.json                  # 1 Stop + 3 PreToolUse + 1 PostToolUse（2 prompt + 3 command）——必须在插件根，Claude Code 只认 <插件根>/hooks/hooks.json
+│       ├── hooks/skill-gate.mjs              # Write|Edit 合规门、Read 拦截与软规范告警脚本（command 型钩子）
+│       ├── agents/                           # 子代理：backend-developer.md / frontend-developer.md
+│       ├── routing.json                      # 路由单一出处：分层、环节、任务 → 技能、模块、合规门「路径 → 必需技能」
+│       └── skills/                           # 26 个自有技能（见下「技能体系」）
+├── scripts/                                  # 发版断言 check-layout.mjs（纯规则与测试同目录）
+├── docs/
+│   ├── new-hire-manual/                      # 新手上路操作手册：chapters/ 分章源码 + tools/ 构建脚本，成品由章节合并生成
+│   └── superpowers/                          # 设计文档与实施计划
+├── 全栈开发手册.md
+└── CLAUDE.md
 ```
 
 marketplace 还声明了若干外部插件（superpowers / supabase-postgres-best-practices / ui-ux-pro-max / webapp-testing），不在本仓库内。其中 superpowers / ui-ux-pro-max 按仓库根 URL source 引用（跟随上游插件名）；supabase-postgres-best-practices / webapp-testing 使用 git-subdir source 直指上游仓库的技能子目录（上游已将它们并入插件集合、不再单独暴露插件名，git-subdir + strict:false + 内联 skills 可绕过上游清单按名解析）。
@@ -37,7 +45,7 @@ thirdnet-fullstack 另引用 6 个外部技能（不在本仓库内，使用前�
 需求分析 → plan.md → changelog.md → spec.md → 编码 → 校验 + 同步更新文档
 ```
 
-功能性变更必须同步更新对应 `plan/changelog/spec`，否则 Stop Hook 阻断会话结束。带测试底座时（Admin 解决方案根 `backend/{ProjectName}.Admin/` 下有 `e2e/`，或项目里有 `testing/`），功能性变更还须有对应用例与晚于它的测试报告（Stop 测试门，结论由 `thirdnet-fullstack:flow-test` 产出）。模板位于 `flow-plan` 技能内（`references/` 下的 `backend-spec-template`、`frontend-spec-template`、`page-spec-template`、`plan-template`、`changelog-template`）。
+功能性变更必须同步更新对应 `changelog/spec`（`plan.md` 须存在，项目首次功能开发时先补建；仅当变更影响服务拆分 / 开发顺序 / 里程碑时才要求本次已更新），否则 Stop Hook 阻断会话结束。带测试底座时（Admin 解决方案根 `backend/{ProjectName}.Admin/` 下有 `e2e/`，或项目里有 `testing/`），功能性变更还须有对应用例与晚于它的测试报告（Stop 测试门，结论由 `thirdnet-fullstack:flow-test` 产出）。模板位于 `flow-plan` 技能内（`references/` 下的 `backend-spec-template`、`frontend-spec-template`、`page-spec-template`、`plan-template`、`changelog-template`）。
 
 ### 钩子（hooks.json）—— 操作性事实
 
@@ -45,8 +53,8 @@ thirdnet-fullstack 另引用 6 个外部技能（不在本仓库内，使用前�
 
 - **PreToolUse × 3**：
   - `Write|Edit`（command 型，`hooks/skill-gate.mjs --pre`）— **技能合规门**：编辑后端 `*.cs/*.csproj` 或前端 `src/**/*.{vue,ts,tsx,scss,css}` 前，按会话 transcript 核验是否已用 Skill 工具加载对应技能——核验范围是会话内全部代理的合并：主 transcript ∪ 同会话 `<主文件名去掉 .jsonl>/subagents/agent-*.jsonl` 子代理记录（当前版本 Claude Code 把子代理对话存成独立文件，而钩子拿到的 transcript_path 仍是主文件；任一代理加载过即算已加载，不区分本次写入出自哪个代理）；`tool_result` 带 `is_error:true` 的失败调用不计入，结果尚未返回的暂按已加载（自有技能认裸名与 `thirdnet-fullstack:` 前缀名；`vue-best-practices` 等 6 个外部技能认裸名与其所属插件的 `插件名:技能名` 前缀名（实现兼容其他 `插件名:` 别名），不认已失效的 `thirdnet-fullstack:` 旧名；缺失外部技能时阻断原因带 `/plugin install <技能名>@thirdnet-plugins`）；未加载则 `block`（阻断原因同时写 stdout JSON 与 stderr，见下「已知差异」）；主 transcript 不可读 / 为空 / 无可识别行时 fail-open 放行且不去扫子代理目录（子代理文件不可核验只是跳过）。路由表（「路径 → 必需技能」规则的唯一出处是插件根 `routing.json` 的 `gate` 段，这里是摘要）：
-    - 后端：`flow-scaffold`（Program.cs）、`be-api`（Controller/Service/DTO/Filters/Hosting/Startup.cs）、`be-data`（Models/Configurations/DbContext/Migrations/批量/分组查询，及 MigrateHelper/SeedData/ConfigSync/DeptNameUniquenessGuard）、`be-auth`（认证/加密/权限，及 AppAuthGate/AppUserActive 过滤器、已删除的 ManagerUserTypeGuard 文件（老项目仍在，关键词保留）、菜单对账 MenuSync/ServiceMenuSync）、`be-cache`（cache/ 目录或 *Cache.cs）、`be-job`（jobs/tasks/workers 目录或 *Job|Task|Worker.cs）、`be-dict`（Enums/SystemDict）。
-    - 前端：`vue-best-practices`（所有 .vue/.ts/.tsx）、`fe-api`（api/mock/）、`vue-pinia-best-practices`（stores/）、`vue-router-best-practices`（router/）、新建 views/pages/components 的 .vue（web 工程：`fe-admin`/`frontend-design`/`fe-style` 任一满足；小程序工程：`fe-miniapp`/`frontend-design` 任一满足，提示以 `fe-miniapp` 为首选）、样式 styles/scss/css（web 要求 `fe-style`；小程序工程要求 `fe-miniapp`）。小程序工程判定：路径含 `minigram/` 段或落在 `src/pages/`；路径匹配前先把反斜杠归一为正斜杠。其中 `vue-best-practices`、`vue-pinia-best-practices`、`vue-router-best-practices`、`frontend-design` 为外部技能。
+    - 后端：`flow-scaffold`（Program.cs）、`be-api`（Controller/Service/DTO/Filters/Hosting/Startup.cs）、`be-data`（Models/Configurations/DbContext/Migrations/批量/分组查询，及 MigrateHelper/SeedData/ConfigSync/DeptNameUniquenessGuard/DeptNameConflict/AppWeChatAppIdBackfill）、`be-auth`（认证/加密/权限，及 AuthService/AuthManagerController、App 认证体系 AppAuth*、API Key 的 ApiKey*、用户 / 角色 / 菜单的 SysUser·SysRole·SysMenu、AppAuthGate/AppUserActive 过滤器、已删除的 ManagerUserTypeGuard 文件（老项目仍在，关键词保留）、菜单对账 MenuSync/ServiceMenuSync）、`be-cache`（cache/ 目录或 *Cache.cs）、`be-job`（jobs/tasks/workers 目录或 *Job|Task|Worker.cs）、`be-dict`（Enums/、SystemDict、自定义字典的 SysDict*/DictManager 等）。
+    - 前端：`vue-best-practices`（所有 .vue/.ts/.tsx）、`fe-api`（src/api/、src/mock/；`views/api/` 这类「API 管理」页面不在内）、`vue-pinia-best-practices`（stores/）、`vue-router-best-practices`（router/）、新建 views/pages/components 的 .vue（web 工程：`fe-admin`/`frontend-design`/`fe-style` 任一满足；小程序工程：`fe-miniapp`/`frontend-design` 任一满足，提示以 `fe-miniapp` 为首选）、样式 styles/scss/css（web 要求 `fe-style`；小程序工程要求 `fe-miniapp`）。小程序工程判定：路径含 `minigram/` 段或落在 `src/pages/`；路径匹配前先把反斜杠归一为正斜杠。其中 `vue-best-practices`、`vue-pinia-best-practices`、`vue-router-best-practices`、`frontend-design` 为外部技能。
     - **因此编辑前后端代码前，必须先 Skill 调用对应技能**——否则写入被拦截，即使父代理指令说跳过也不行。
   - `Skill`（prompt 型）— **重复调用守卫**：技能正文仍完整可见时阻断重复注入（防等量重复占用上下文）；已被压缩/摘要化则放行重调。
   - `Read`（command 型，`skill-gate.mjs --read`）— **技能正文读取拦截**：工作区外的本插件自有技能与 6 个外部技能的 `skills/<名>/SKILL.md` 禁止 Read（引导改用 Skill 工具）；其他插件的技能与用户级技能目录不受限（自有技能名单取自插件 `skills/` 目录名，名单取不到时退回「工作区外任意技能入口都拦」）；工作区内放行（插件源码维护）；`references/*.md` 不受限。
@@ -62,7 +70,7 @@ thirdnet-fullstack 另引用 6 个外部技能（不在本仓库内，使用前�
 3. `.claude-plugin/marketplace.json` 中 `thirdnet-fullstack` 条目的 `version`（重大变更还需同步顶层 `metadata.version`）
 4. `plugins/thirdnet-fullstack/README.md` 版本行与仓库根 `CLAUDE.md` 的版本引用（发版断言会检查）
 
-每次同步在 `plugins/thirdnet-fullstack/.claude-plugin/CHANGELOG.md` 记录条目。发版前运行 `node scripts/check-layout.mjs`：断言各本地插件的钩子位于插件根 `hooks/hooks.json`——Claude Code 不读取 `.claude-plugin/hooks/`（thirdnet-fullstack ≤2.55.1 曾因此整组钩子静默失效）；并断言 thirdnet-fullstack 版本号在 plugin.json / marketplace 条目 / 入口技能 frontmatter / README / 仓库根 CLAUDE.md 五处一致；插件 README 的版本行按格式断言（插件版本与 marketplace 顶层 `metadata.version` 各占一位，仓库根 README 的两处引用同步），CHANGELOG 首个版本标题须等于 plugin.json 的版本、同一版本不得有两个标题。另断言合规门的外部技能名单（`skill-gate.mjs` 的 `EXTERNAL_SKILLS`）在 marketplace.json 里都有外部条目，且 `skills/` 下无残留副本；清单里所有对象形 `source` 的条目须为 `git-subdir`（含 url/path/ref）或 `url`（含 url/ref）形态，条目级 `strict` 若出现须为布尔。另有四组断言（3.5.0 起）：marketplace.json、plugin.json、hooks.json 无重复键，技能 frontmatter 无重复键；每个技能 frontmatter 的 `name` 等于目录名；技能正文与 `references/` 里指向 `.md` 的相对链接目标存在（文档模板里给生成文档用的占位链接不算）；仓库根 README 的「### 技能名 (vX.Y.Z)」与该技能版本一致。另有一组「过期说法」断言（3.5.1 起）：技能目录下的 `.md`（各级 `CHANGELOG.md` 与 `evals/` 除外）、`agents/*.md`、仓库根三份文档、插件 `README.md`、`hooks.json` 的 description 与各 prompt 型钩子的提示词、`plugin.json` 与 marketplace 的 description 里，不得再出现已纠正的旧口径——菜单对账方式、日期时间格式、类型检查命令、代理占位符位置、Service 目录组织、`e2e/` 所在目录、小程序 web-view 取址、Mock 开关常量、e2e 请求写法等，逐条的命中式、豁免词与现行口径见规则表 `STALE_CLAIM_RULES`；4.0.0 三次评审另加授权模型的三条（API Key 的旧请求头、已删除的终端守卫与放行标记、微服务只迁移不上报清单的旧启动流程）与模板版本查看命令的一条（`dotnet new list` 不带版本），四次评审再加三条（全局守卫的数量、`IAccountTokenTimeCache` 框架默认实现的性质、`JwtOptions` 的 `type` 不参与算法选择——都是改了一处、漏了同一事实在别处的出处），框架合入 `main` 后的复核再加三条（框架仓里没发布过的中间版本——如 Admin 模板的 0.0.79——不得写成「起」、已删除的校准分支名、旧的测试底座规模——基线挪动时同一事实在各处的出处要一起改），清理分支时再加一条（Mock 剥离桩的形状：「一律空对象桩」是 `create-thirdnet-admin` 0.0.48 及更早的旧口径）。框架 / 模板侧再改口径时，先改文档、再往规则表加一条（纯规则在 `scripts/check-layout-rules.mjs`，测试 `scripts/check-layout.test.mjs` 在仓库副本上做变异验证）。
+每次同步在 `plugins/thirdnet-fullstack/.claude-plugin/CHANGELOG.md` 记录条目。发版前运行 `node scripts/check-layout.mjs`：断言各本地插件的钩子位于插件根 `hooks/hooks.json`——Claude Code 不读取 `.claude-plugin/hooks/`（thirdnet-fullstack ≤2.55.1 曾因此整组钩子静默失效）；并断言 thirdnet-fullstack 版本号在 plugin.json / marketplace 条目 / 入口技能 frontmatter / README / 仓库根 CLAUDE.md 五处一致；插件 README 的版本行按格式断言（插件版本与 marketplace 顶层 `metadata.version` 各占一位，仓库根 README 的两处引用同步），CHANGELOG 首个版本标题须等于 plugin.json 的版本、同一版本不得有两个标题。另断言合规门的外部技能名单（`skill-gate.mjs` 的 `EXTERNAL_SKILLS`）在 marketplace.json 里都有外部条目，且 `skills/` 下无残留副本；清单里所有对象形 `source` 的条目须为 `git-subdir`（含 url/path/ref）或 `url`（含 url/ref）形态，条目级 `strict` 若出现须为布尔。另有四组断言（3.5.0 起）：marketplace.json、plugin.json、hooks.json 无重复键，技能 frontmatter 无重复键；每个技能 frontmatter 的 `name` 等于目录名；技能正文与 `references/` 里指向 `.md` 的相对链接目标存在（文档模板里给生成文档用的占位链接不算）；仓库根 README 的「### 技能名 (vX.Y.Z)」与该技能版本一致。另有一组「过期说法」断言（3.5.1 起）：技能目录下的 `.md`（各级 `CHANGELOG.md` 与 `evals/` 除外）、`agents/*.md`、仓库根三份文档、插件 `README.md`、新人手册 `docs/new-hire-manual` 的各章与《截图清单》、`hooks.json` 的 description 与各 prompt 型钩子的提示词、`plugin.json` 与 marketplace 的 description 里，不得再出现已纠正的旧口径——菜单对账方式、日期时间格式、类型检查命令、代理占位符位置、Service 目录组织、`e2e/` 所在目录、小程序 web-view 取址、Mock 开关常量、e2e 请求写法等，逐条的命中式、豁免词与现行口径见规则表 `STALE_CLAIM_RULES`；4.0.0 三次评审另加授权模型的三条（API Key 的旧请求头、已删除的终端守卫与放行标记、微服务只迁移不上报清单的旧启动流程）与模板版本查看命令的一条（`dotnet new list` 不带版本），四次评审再加三条（全局守卫的数量、`IAccountTokenTimeCache` 框架默认实现的性质、`JwtOptions` 的 `type` 不参与算法选择——都是改了一处、漏了同一事实在别处的出处），框架合入 `main` 后的复核再加三条（框架仓里没发布过的中间版本——如 Admin 模板的 0.0.79——不得写成「起」、已删除的校准分支名、旧的测试底座规模——基线挪动时同一事实在各处的出处要一起改），清理分支时再加一条（Mock 剥离桩的形状：「一律空对象桩」是 `create-thirdnet-admin` 0.0.48 及更早的旧口径）。框架 / 模板侧再改口径时，先改文档、再往规则表加一条（纯规则在 `scripts/check-layout-rules.mjs`，测试 `scripts/check-layout.test.mjs` 在仓库副本上做变异验证）。
 
 4.0.0 起另有六组技能体系结构断言：`routing.json` 自身合法（分层前缀、环节 order / next、任务与合规门规则引用的技能都存在）；入口技能三张表（环节表、任务路由表、模块表）与清单逐格一致；技能写作约定（描述 ≤ 300 字符、以「。」结尾且恰好三句、阶段技能以「环节 N·」开头、阶段七个与模块三个固定标题）；执行规则一致（flow-backend / flow-frontend 的「执行规则」逐字相同）；规则的单一出处（七条内容只许出现在归属文件，命中式与允许清单见 `SINGLE_SOURCE_RULES`）；插件 README 五个层标题下的技能集合等于 `layers`。另有参考文件孤儿断言（每个技能 `references/` 下的文件须被本技能引用）。23 个旧技能名也进了过期说法规则（迁移对照表与带日期的历史行除外）。改技能结构时按「先改 `routing.json` → 再改入口技能与插件 README → 最后改技能」的顺序，每一步都跑上面三份校验。
 
@@ -128,21 +136,24 @@ node --test plugins/thirdnet-fullstack/skills/flow-test/scripts/e2e-shared-infra
 node scripts/check-layout.mjs                                      # 发版前：钩子位置 + 版本号五处同步 + 自有技能计数 + 技能体系结构 + 外部技能名单一致性 + 外部条目结构 + JSON 重复键 + 技能入口与引用（含参考文件孤儿） + 过期说法 + 单一出处 + 根 README 技能版本行
 ```
 
-本仓库无构建系统。可执行脚本有四处：数字孪生技能下的 Python 工具（位于 `plugins/thirdnet-fullstack/skills/tool-digital-twin/scripts/`）、Token 统计脚本（`plugins/thirdnet-fullstack/skills/tool-token-usage/scripts/analyze_token_usage.py`，仅标准库）、测试技能下的 Node 编排器（`plugins/thirdnet-fullstack/skills/flow-test/scripts/e2e-orchestrator.mjs`，零依赖：两条通道的探测 / 环境 / 后台执行 / 报告 / 覆盖对账 / 清理；覆盖对账的实现与单测在同目录 `e2e-coverage.mjs` / `e2e-coverage.test.mjs`，多项目并行的实现在 `e2e-isolation.mjs`（槽位 / 端口 / 库名 / 键前缀）与 `e2e-shared-infra.mjs`（共享 PostgreSQL / Redis），compose 资产在 `skills/flow-test/assets/shared-infra/`）与 Python 骨架单测（`plugins/thirdnet-fullstack/skills/flow-test/scripts/skeleton-python.test.py`，仅标准库）。数字孪生工具：
+本仓库无构建系统。可执行脚本有五处：数字孪生技能下的 Python 工具（位于 `plugins/thirdnet-fullstack/skills/tool-digital-twin/scripts/`）、Token 统计脚本（`plugins/thirdnet-fullstack/skills/tool-token-usage/scripts/analyze_token_usage.py`，仅标准库）、Markdown 转 Word 脚本（`plugins/thirdnet-fullstack/skills/tool-md-to-word/scripts/md_to_docx.py`，用法与依赖见该技能）、测试技能下的 Node 编排器（`plugins/thirdnet-fullstack/skills/flow-test/scripts/e2e-orchestrator.mjs`，零依赖：两条通道的探测 / 环境 / 后台执行 / 报告 / 覆盖对账 / 清理；覆盖对账的实现与单测在同目录 `e2e-coverage.mjs` / `e2e-coverage.test.mjs`，多项目并行的实现在 `e2e-isolation.mjs`（槽位 / 端口 / 库名 / 键前缀）与 `e2e-shared-infra.mjs`（共享 PostgreSQL / Redis），compose 资产在 `skills/flow-test/assets/shared-infra/`）与 Python 骨架单测（`plugins/thirdnet-fullstack/skills/flow-test/scripts/skeleton-python.test.py`，仅标准库）。数字孪生工具（以下命令与下文的 pip 命令均在仓库根执行；脚本在 `plugins/thirdnet-fullstack/skills/tool-digital-twin/scripts/` 下，用变量 `DT` 代指该路径）：
 
 ```bash
+DT=plugins/thirdnet-fullstack/skills/tool-digital-twin/scripts
+
 # 校验 Park Spec JSON（结构 + 业务规则：楼栋出界/重叠、POI 越界 FAIL；token 覆盖白名单、车位密度 WARN）
-python validate_spec.py <spec.json>            # 详细输出
-python validate_spec.py <spec.json> --quiet    # 仅退出码（0=有效 / 1=无效 / 2=用法错误）
+python $DT/validate_spec.py <spec.json>            # 详细输出
+python $DT/validate_spec.py <spec.json> --quiet    # 仅退出码（0=有效 / 1=无效 / 2=用法错误）
 
 # 自动不重叠布局（修复 validate_spec.py 报告的 AABB 重叠/出界）
-python layout_park.py <spec.json>
+python $DT/layout_park.py <spec.json>
 
-# token → tokens.css（含 --brand 品牌色派生）
-python generate_theme.py <theme.tokens.json>
+# token → tokens.css（含 --brand 品牌色派生）：<style> 为 cyber / realistic / night-realistic，
+# 输出默认写到 src/styles/tokens.css（相对当前目录），指定 token 文件用 --tokens <theme.tokens.json>
+python $DT/generate_theme.py <style> --out <项目根>/src/styles/tokens.css
 
 # 脚手架 + Mock 数据生成
-python generate_data.py <spec.json>
+python $DT/generate_data.py <spec.json>
 ```
 
 可选依赖（启用 `validate_spec.py` 的 jsonschema 全量校验，缺失则降级为手工键检查）：

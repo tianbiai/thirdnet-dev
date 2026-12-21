@@ -15,7 +15,7 @@
 **所有风格共用** `references/scene-recipe.md` 中的：文件布局（§1）、按类别上色（§4）、车库入口标记（§5）、地面车位（§10）、POI 标记 + tooltip（§11）、Legend（§6）、交互/选中（§8）、生命周期（§9）。**只有**「渲染器/灯光/材质/地面/后处理」按风格分支——这就是本文件的内容。`scene-recipe.md` 的 §2–§3 是**赛博**风格的详细配方，其它风格按下文构建。
 
 **跨风格纪律**（实现细节见 `scene-recipe.md §2` 与 `park-scene-impl.md`）：
-- **灯光色走 token**：每风格 token 顶层 `lights` 块（`sun`/`hemiSky`/`hemiGround`/`ambient`/`ambientFloor` + intensity）。`ambientFloor` 是防黑屏的环境光下限——**v2.20 起 cyber/night-realistic 抬至 ~1.2**（根治夜景立面/地面黑屏，旧值 ~0.2 在 ACES + 弱光下被压成近黑）；realistic ~0.08–0.2。具体值以各风格 token 为准。
+- **灯光色走 token**：每风格 token 顶层 `lights` 块（`sun`/`hemiSky`/`hemiGround`/`ambient`/`ambientFloor` + intensity）。`ambientFloor` 是防黑屏的环境光下限——**v2.20 起 cyber/night-realistic 抬至 ~1.2**（根治夜景立面/地面黑屏，旧值 ~0.2 在 ACES + 弱光下被压成近黑）；realistic 0.25。具体值以各风格 token 为准。
 - **`outputColorSpace = SRGB` 统一**：所有走 ACES toneMapping 的风格（cyber/realistic/night-realistic）必须显式设。
 - **`devicePixelRatio` 上限 2** + **材质能降则降**（`roughness ≥ 0.9 && metalness == 0` 用 `MeshLambertMaterial`）。
 - **程序化天空（token `scene.sky`）**：night-realistic 开星空+月亮；cyber 开稀疏暗星（须低于 bloom 阈值）；realistic 无天空元素。
@@ -51,7 +51,7 @@
 - **发光窗**：走 2 深色风格通用程序化流水线（见 cyber 段 + `scene-recipe.md §15`），`windows.emissiveIntensity=1.6`、暖冷双辉光 70/30、开关灯动画。
 - **楼幢轮廓**：`building.edgeColor #d8e6f8`（淡冷月光色 `EdgesGeometry`，暗天空下 silhouette 多角度可辨，替代旧极暗 `dividerColor`）。
 - **环境光**：`ambientFloor=1.2`（v2.20 大幅抬升根治立面黑屏）+ 冷月光 `DirectionalLight`（`sunIntensity=1.0`）+ `HemisphereLight`（`hemiIntensity=0.9`）。
-- **后处理**：`UnrealBloomPass`（threshold 0.8 / strength 0.18）+ `SMAAPass`（v2.19）+ `GTAOPass`（intensity 0.55）+ 线性雾（`fog near 1500 / far 3200`，v2.20 推远避免园区内被暗雾染）+ 2048² `PCFSoftShadowMap`。`realism.reflection` opacity 0.2 / mixStrength 0.35（v2.18 的 0.85×0.6 过强，已克制）。
+- **后处理**：`UnrealBloomPass`（threshold 0.8 / strength 0.32，读 night-realistic token 的 `realism.bloom`）+ `SMAAPass`（v2.19）+ `GTAOPass`（intensity 0.55）+ 线性雾（`fog near 1500 / far 3200`，v2.20 推远避免园区内被暗雾染）+ 2048² `PCFSoftShadowMap`。`realism.reflection` opacity 0.2 / mixStrength 0.35（v2.18 的 0.85×0.6 过强，已克制）。
 
 ---
 
@@ -85,23 +85,23 @@
 |---|---|---|
 | **cyber** | particles + scanlines（v2.28.1.b 删 dataFlow + pillars） | particles.count=120/size=1.8、scanlines.opacity=0.06 |
 | **realistic** | particles + water | particles.color=#ffffff/count=70、water.normalScale=1.2 |
-| **night-realistic** | lampCones + particles + stars + water（v2.28.1.b 删 pillars） | lampCones.height=60/radius=3.5/opacity=0.18、stars.count=150（alpha<0.45）、particles.color=#ffe49a |
+| **night-realistic** | lampCones + particles + stars + water（v2.28.1.b 删 pillars） | lampCones（高 60×scale / 半径 3.5×scale / 基础 opacity 0.18 是代码常量，token 只调 intensity / scale / breatheMs）、stars.count=150（alpha<0.45）、particles.color=#ffe49a |
 
-**Lamp cones 标准参数**（v2.28 调过）：高 60 / 半径 3.5 / 基础 opacity 0.18 + 呼吸 (0.85..1.15) = 实际 opacity 0.15..0.21——既要「路灯下方小光斑」的存在感，又不能抢戏。原 v2.28 初版 (height=110/opacity=0.4) 用户反馈「太亮」，已下调。
+**Lamp cones 标准参数**（v2.28 调过；高 / 半径 / 基础 opacity 是代码常量，token 只暴露 `intensity` / `scale` / `breatheMs`）：高 60×scale / 半径 3.5×scale / 基础 opacity 0.18 + 呼吸 (0.85..1.15) = 实际 opacity 0.15..0.21——既要「路灯下方小光斑」的存在感，又不能抢戏。原 v2.28 初版 (height=110/opacity=0.4) 用户反馈「太亮」，已下调。
 
-**首屏电影入场 `realism.intro`**：默认 `enabled=true / durationMs=1800 / fromDistanceFactor=1.6 / fromElevOffset=10-12 / staggerMs=150`。`GlobalTwin` 在 `await Promise.allSettled([loadBuildings(), loadPois()])` 完成之后调 `scene.playIntro()` 推 1.8s 入场（从拉远位 + 抬高俯角 → 默认取景位），期间 `OrbitControls.enabled=false`；用户点击/拖拽立即 `skipIntro()` 还原（防「慢动作拖拽」）。仅触发一次，风格切换不重播。
+**首屏电影入场 `realism.intro`**：token 的 `realism.intro` 没有这一块、或 `enabled` 不为 true 就不播（realistic 即如此）；开了之后各参数缺省值为 `durationMs=1800 / fromDistanceFactor=1.6 / fromElevOffset=10 / staggerMs=150`（代码兜底）。`GlobalTwin` 在 `await Promise.allSettled([loadBuildings(), loadPois()])` 完成之后调 `scene.playIntro()` 推 1.8s 入场（从拉远位 + 抬高俯角 → 默认取景位），期间 `OrbitControls.enabled=false`；用户点击/拖拽立即 `skipIntro()` 还原（防「慢动作拖拽」）。仅触发一次，风格切换不重播。
 
 **Per-style intro 调校**：
 - cyber: `fromElevOffset: 12`（俯视更明显，强调科技感）
-- realistic: `durationMs: 2000, fromElevOffset: 8`（更长的电影感，俯视更小）
+- realistic：token 没有 `intro` 块，不播入场动画
 - night-realistic: `durationMs: 2200, fromElevOffset: 8, staggerMs: 220`（夜景最长，stagger 最慢）
 
 **`reduced-motion` 全程守护**：构造期仍建 mesh（静态可视图保留），`updateFx()` 整段 no-op；CSS 动画 `@media (prefers-reduced-motion: reduce) { animation: none }`。`scene.playIntro()` 也直接 `introSkipped=true` 跳过。
 
-**Per-style 旋钮（Standard 强度参考值，token 改之即调）**：
-- cyber: pillars.count=10 / particles.count=120 / gridPulse.speed=0.6 / scanlines.opacity=0.06
+**Per-style 旋钮（Standard 强度参考值，token 改之即调；`pillars` 自 v2.28.1.b 起只剩 `enabled: false`，不再是旋钮）**：
+- cyber: particles.count=120 / gridPulse.speed=0.6 / scanlines.opacity=0.06
 - realistic: particles.count=70 / water.normalScale=1.2
-- night-realistic: lampCones.height=60 / pillars.count=12 / stars.count=150 / particles.count=110
+- night-realistic: lampCones.intensity=0.85 / scale=1.0 / breatheMs=2400 / stars.count=150 / particles.count=110
 
 **已知遗留**（后续 follow-up）：
 - god ray（realistic）因 `SpriteMaterial + depthTest:false` 透明区 WebGL 黑底 bug 暂禁（`effects.godRays.enabled=false`），改用 Plane+Shader 重写后再启

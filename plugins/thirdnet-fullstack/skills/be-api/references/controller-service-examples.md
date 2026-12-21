@@ -33,14 +33,14 @@ namespace {ProjectName}.Admin.APIService.Controllers.Manager
     public class UserManagerController : AdminControllerBase
     {
         private readonly SysUserService _sysUserService;
-        private readonly OnlineUserService _onlineUserManagerService;
+        private readonly OnlineUserService _onlineUserService;
 
         public UserManagerController(
             SysUserService sysUserService,
-            OnlineUserService onlineUserManagerService)
+            OnlineUserService onlineUserService)
         {
             _sysUserService = sysUserService;
-            _onlineUserManagerService = onlineUserManagerService;
+            _onlineUserService = onlineUserService;
         }
 
         // ====== GET: 列表查询（分页 + 条件筛选） ======
@@ -167,6 +167,8 @@ public class SysUserService
     private readonly IPasswordHasher _passwordHasher;
     private readonly OnlineCache _onlineCache;
     private readonly OperatorContext _operatorContext;
+    private readonly IFileUrlResolver _fileUrlResolver;
+    private readonly ConfigCache _configCache;
 
     public SysUserService(
         IDbContextFactory<AdminDbContext> dbFactory,
@@ -176,7 +178,9 @@ public class SysUserService
         TokenCache tokenCache,
         IPasswordHasher passwordHasher,
         OnlineCache onlineCache,
-        OperatorContext operatorContext)
+        OperatorContext operatorContext,
+        IFileUrlResolver fileUrlResolver,
+        ConfigCache configCache)
     {
         _dbFactory = dbFactory;
         _userCache = userCache;
@@ -186,6 +190,8 @@ public class SysUserService
         _passwordHasher = passwordHasher;
         _onlineCache = onlineCache;
         _operatorContext = operatorContext;
+        _fileUrlResolver = fileUrlResolver;
+        _configCache = configCache;
     }
 }
 ```
@@ -268,30 +274,33 @@ public async Task<IdResult> Add(UserCreateMap dto, long operatorId, string opera
 
     // 1. 安全校验
     await ValidateRoleAssignmentScope(db, roleIds);
-    await ValidateDeptScope(dto.dept_id);
+    await ValidateDeptScope(db, dto.dept_id);
 
     // 2. 唯一性检查
     var exists = await db.SysUsers.AnyAsync(u => u.user_name == dto.user_name);
     if (exists)
         throw new WebApiException(HttpStatusCode.BadRequest, "用户名已存在");
 
-    // 3. 创建实体
-    var user = new SysUserModel
-    {
-        user_name = dto.user_name,
-        password_hash = _passwordHasher.Hash(dto.password),
-        nick_name = dto.nick_name,
-        dept_id = dto.dept_id,
-        status = (StatusEnum)dto.status,
-        created_by = operatorName,
-        // created_time 由 DB 默认值 now() 自动填充
-    };
-    db.SysUsers.Add(user);
+    // 3. 密码哈希在事务外算好：哈希只是字符串，重跑直接复用，也不占事务时间
+    var passwordHash = _passwordHasher.Hash(dto.password);
 
-    // 4. 用户行与角色关联在同一事务内写入：任一步失败整体回滚，不残留
-    // 「有账号无角色」的半成品（半成品占用用户名，无法通过同名重建自愈）
-    await db.Database.ExecuteInTransactionAsync(System.Data.IsolationLevel.Serializable, async () =>
+    // 4. 用户行与角色关联在同一可重跑的 SERIALIZABLE 事务内写入：任一步失败整体回滚，不残留
+    // 「有账号无角色」的半成品（半成品占用用户名，无法通过同名重建自愈）；
+    // 事务被并发写入中止（40001 / 40P01）时框架自动重跑——所以实体在委托内构造，重跑时是一个干净的新实体
+    var user = await db.Database.ExecuteInSerializableTransactionAsync(async () =>
     {
+        var user = new SysUserModel
+        {
+            user_name = dto.user_name,
+            password_hash = passwordHash,
+            nick_name = dto.nick_name,
+            dept_id = dto.dept_id,
+            status = (StatusEnum)dto.status,
+            created_by = operatorName,
+            // created_time 由 DB 默认值 now() 自动填充
+        };
+        db.SysUsers.Add(user);
+
         // TOCTOU 兜底：捕获唯一冲突转译为 WebApiException（code/message 须与第 2 步一致；语义见 SKILL #4）。
         await db.SaveChangesWithUniqueGuardAsync(HttpStatusCode.BadRequest, "用户名已存在");
 
@@ -305,6 +314,8 @@ public async Task<IdResult> Add(UserCreateMap dto, long operatorId, string opera
             });
         }
         await db.SaveChangesWithUniqueGuardAsync(HttpStatusCode.BadRequest, "角色关联重复");
+
+        return user;
     });
 
     // 5. 缓存失效（事务提交后）
@@ -339,12 +350,11 @@ public async Task<IdResult> Update(UserUpdateMap dto, long operatorId, string op
     await using var db = await _dbFactory.CreateDbContextAsync();
 
     // 范围校验（事务外）
-    await ValidateDeptScope(dto.dept_id);
+    await ValidateDeptScope(db, dto.dept_id);
 
-    // 事务保护（Serializable 隔离级别）
-    await using var tx = await db.Database.BeginTransactionAsync(
-        System.Data.IsolationLevel.Serializable);
-    try
+    // 可重跑的 SERIALIZABLE 事务：查询、校验、写入都在委托内（事务被并发写入中止时，框架清空变更跟踪器后重跑整个委托），
+    // 结果用返回值带出；缓存失效放在事务提交之后（不可重放的副作用不进委托）
+    var result = await db.Database.ExecuteInSerializableTransactionAsync(async () =>
     {
         var user = await db.SysUsers.FirstOrDefaultAsync(u => u.id == dto.id);
         if (user == null)
@@ -387,10 +397,12 @@ public async Task<IdResult> Update(UserUpdateMap dto, long operatorId, string op
 
         // 兜底角色关联复合唯一索引 (user_id, role_id) 的冲突：转译为 400，而非裸 DbUpdateException 冒泡成 500
         await db.SaveChangesWithUniqueGuardAsync(HttpStatusCode.BadRequest, "角色关联重复");
-        await tx.CommitAsync();
 
-        // 缓存失效
-        await _userCache.RemoveUserDic();
+        return new IdResult { id = user.id };
+    });
+
+    // 缓存失效（事务提交后）
+    await _userCache.RemoveUserDic();
         await _userCache.RemoveUser(dto.id);
         if (dto.status != (int)StatusEnum.Normal)
             await UserCacheInvalidation.InvalidateUserAuthAsync(_userCache, _tokenCache, dto.id);
@@ -400,13 +412,7 @@ public async Task<IdResult> Update(UserUpdateMap dto, long operatorId, string op
             await _userCache.RemoveUserRoleIds(dto.id);
         }
 
-        return new IdResult { id = user.id };
-    }
-    catch
-    {
-        await tx.RollbackAsync();
-        throw;
-    }
+    return result;
 }
 ```
 
@@ -420,7 +426,7 @@ public async Task<IdResult> Update(UserUpdateMap dto, long operatorId, string op
 | 分页 | `.ToPageListAsync(pageIndex, pageSize)` |
 | 错误 | `throw new WebApiException(HttpStatusCode.xxx, "msg");` |
 | 缓存失效 | `await _cache.RemoveXxx();` (在 SaveChanges 后) |
-| 事务 | `BeginTransactionAsync(IsolationLevel.Serializable)` + try/catch/rollback |
+| 事务 | `db.Database.ExecuteInSerializableTransactionAsync(async () => { … })`——SERIALIZABLE，40001 / 40P01 自动重跑；委托自包含（实体在委托内构造、结果用返回值带出、不做缓存 / Redis / HTTP），缓存失效放在事务之后 |
 | 部门过滤 | `DeptFilterHelper.GetVisibleDeptIds(deptId, includeSubs, childrenFunc)` |
 | 汇聚接口 | `Task.WhenAll` 并行取互不依赖的数据源（各任务自建 DbContext）；结果经 `*Cache` 短 TTL 缓存、key 按数据范围隔离 |
 | 非关键写入 | 请求内只调用批量写入器的入队方法；落库由 `BackgroundRunner` 定时整批 `CopyToServer`（见 be-job） |
@@ -712,7 +718,7 @@ public const string DashboardStatsPrefix = "admin.dashboard.stats.";
 // Tools/{ProjectName}.Cache/Extensions/CacheServiceExtensions.cs —— AddAdminCacheServices()
 services.AddSingleton<DashboardCache>();
 
-// Admin/{ProjectName}.Admin.APIService/Startup.cs —— 第 9 步
+// Admin/{ProjectName}.Admin.APIService/Startup.cs —— 「业务服务层」注释块（手册 10 步编号的第 9 步）
 services.AddScoped<DashboardManagerService>();
 ```
 

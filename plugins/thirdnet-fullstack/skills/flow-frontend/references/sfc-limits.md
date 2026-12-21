@@ -11,11 +11,13 @@
 | 指标 | 警告值 | 必须重构 |
 |------|--------|----------|
 | 单个 `.vue` 文件总行数 | > 200 行 | > **300 行** |
-| `<script setup>` 行数 | > 100 行 | > **200 行** |
+| `<script>` 块行数（含 `<script setup>`） | > 100 行 | > **200 行** |
 | `<template>` 行数 | > 80 行 | > **150 行** |
-| `<style scoped>` 行数 | > 60 行 | > **100 行** |
+| `<style>` 块行数（含 `<style scoped>`） | > 60 行 | > **100 行** |
 
 当任何指标达到"必须重构"列时，禁止继续在该文件中添加新功能，必须先完成拆分。
+
+**数行口径**（与守护测试 `countSfc` 一致）：总行数 = 文件按换行切分后的行数，空行、注释、块的首尾标签行都算，文件以换行结尾时再多算 1 行；块行数从任意 `<script>` / `<template>` / `<style>` 起始标签开始计，同类多块累加（不是只数 `<script setup>` / `<style scoped>`）；恰好等于上限不算超，超出才算。守护测试在框架仓参考工程的 `src/__tests__/sfcLineLimits.test.ts`（Web 与小程序各一份，`npm test` 跑，vitest），**不随脚手架包分发**——生成的项目里没有这道自动检查，按本口径自查。
 
 ### 诊断 — 为什么文件这么大？
 
@@ -49,7 +51,9 @@
 
 ### feature folder 目录结构
 
-任何需要 2+ 组件的功能使用 feature folder 布局：
+**Admin 模板工程**（`frontend/web`）：页面留在 `src/views/{模块路径}/index.vue`——菜单的 `component` 字段只按 `src/views/**` 解析，页面放到别处路由不到；拆出去的子组件与 composable 放同目录的 `components/`、`composables/`（如 `views/app/analytics/` 下两者都有）。`src/components/` 只放跨模块共享的组件（如 `PaginationBar`、`HelpBubble`）。
+
+**非模板工程**需要 2+ 组件的功能使用 feature folder 布局：
 
 ```
 src/

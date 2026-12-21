@@ -22,13 +22,13 @@ interface RequestAdapter {
 | 认证端点不刷新 | `skipAuthRefresh: true` 的请求与 AppBasic 签名端点的 401 是凭据 / 应用认证错误，直接抛出，不进刷新链 |
 | Basic 端点识别 | `isBasicEndpoint(url)` 命中 `/auth/login`、`/auth/refresh`、`/auth/methods`、`/api/app/config/info`：适配器自动加 `Authorization: Basic base64(appkey:Base64(HMAC-SM3(path+query)))` 与秒级 `timestamp`（appkey / 密钥取 `@/env` 的 `APP_KEY` / `APP_SECRET`）；新增此类端点要同步该函数 |
 | `ApiError.code` | 把后端 `{ message, error }` 转成 `ApiError { status, message, code }`，`code` 即后端 `WebApiException` 的 `error`（如 `captcha_required`），供页面按错误码分支 |
-| 失败后 `reLaunch` | 刷新失败 `clearToken()` + `uni.reLaunch` 回登录页（清空页面栈；小程序端无 window / router，不能用 `router.push`） |
+| 刷新失败按原因分流 | 只有凭据被服务端明确否定（`isCredentialRejection`：刷新接口 4xx，408 / 429 除外；无 refresh token 视同否定）才登出——先尝试会话自动恢复（`utils/sessionRecoveryRegistry` 取回调，未注册时与恢复上线前一致），不可恢复才 `clearToken()` + `uni.reLaunch` 回登录页（清空页面栈；小程序端无 window / router，不能用 `router.push`）；网络层失败 / 5xx / 408 / 429 属临时故障，保留凭据只提示，下一个请求重新触发刷新 |
 | 需改密 403 | 响应 403 且 `code === 'password_change_required'`（需改密令牌访问了非白名单端点）→ `uni.reLaunch` 到强制改密页 `pages/password/index`（页面栈仅本页、无返回路径，不弹 toast，错误继续抛出）；冷启动 `authBootstrap` 按 `store.mustChangePassword` 同样分流到该页。改密走 `userApi.changePassword`（白名单端点），成功后覆盖本地令牌 |
 | 平台差异 | `uni.request` 不自动处理 query string，GET 需手动拼接；错误用 `statusCode >= 400` 判断 |
 
-**`adapter.web.ts`（管理后台模板）要点**：`AxiosAdapter` 请求拦截加 `Authorization: bearer {token}`；401 同样单飞刷新（`isRefreshing` 标志，走 `public-refresh`）；凭据端点不注入本地令牌、其 401 不进刷新链：显式 `skipAuthRefresh: true`，或 URL 命中兜底正则 `/\/auth\/(public-)?(login|refresh)(\?|$)/`（`isAuthEndpoint`）——同时覆盖 Basic 版与 Web 实际使用的 `public-login` / `public-refresh`。只匹配旧名会让兜底对现行端点失效（v0.3.19 回归的成因：去 Basic 化后登录请求带上本地旧令牌）。刷新失败 `clearToken` + `router.push('/login')`。登录走 `public-login`，**不做 Basic 签名**。
+**`adapter.web.ts`（管理后台模板）要点**：`AxiosAdapter` 请求拦截加 `Authorization: bearer {token}`；401 同样单飞刷新（`isRefreshing` 标志，走 `public-refresh`）；凭据端点不注入本地令牌、其 401 不进刷新链：显式 `skipAuthRefresh: true`，或 URL 命中兜底正则 `/\/auth\/(public-)?(login|refresh)(\?|$)/`（`isAuthEndpoint`）——同时覆盖 Basic 版与 Web 实际使用的 `public-login` / `public-refresh`。只匹配旧名会让兜底对现行端点失效（v0.3.19 回归的成因：去 Basic 化后登录请求带上本地旧令牌）。刷新失败按原因分流：凭据被服务端明确否定（`isCredentialRejection`：刷新接口 4xx，408 / 429 除外）才 `clearToken` + 重置 auth store + `router.push('/login')`；无响应 / 5xx / 408 / 429 属临时故障，保留令牌、提示「登录状态刷新失败，请稍后重试」，下一个请求重新触发刷新。登录走 `public-login`，**不做 Basic 签名**。
 
-**统一导出** — `request.ts`（两个工程各一份，只差适配器类）：
+**统一导出** — `request.ts`（两个工程各一份，只差适配器类；小程序版末尾另有 `export { adapter }`，导出模块级单例）：
 ```typescript
 import { UniAdapter } from './adapter.uni'   // 管理后台模板：import { AxiosAdapter } from './adapter.web'
 import type { RequestConfig } from './types/common'
@@ -40,4 +40,4 @@ export function request<TResponse>(config: RequestConfig): Promise<TResponse> {
 }
 ```
 
-小程序工程的 H5 与小程序两个平台都走 `UniAdapter`，不需要条件编译选择适配器。Token 存取同理——web 的 `utils/token.ts` 用 `sessionStorage`，小程序的 `utils/token.ts` 用 `uni.getStorageSync`，各工程一份。
+小程序工程的 H5 与小程序两个平台都走 `UniAdapter`，不需要条件编译选择适配器。Token 存取同理，各工程一份 `utils/token.ts`：web 用 `sessionStorage`；小程序按运行平台分支——微信端 `uni.getStorageSync` 等，H5 端 `localStorage`（`utils/platform.ts` 的 `isWeixinMp()` 运行时判定）。

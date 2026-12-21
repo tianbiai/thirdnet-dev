@@ -218,7 +218,7 @@ Apple 标志性的行内 CTA——透明底、蓝色文字、药丸形容器。
 
 ## Element Plus 主题覆盖（Admin 模板真实实现）
 
-Admin 模板的 `styles/variables.css` **直接**用 Apple Blue 覆盖 Element Plus 主色（不经过中间变量），并覆写完整的 `--el-*` 派生色：
+Admin 模板的 `styles/variables.css` **直接**用 Apple Blue 覆盖 Element Plus 主色（不经过中间变量），。静态只覆写主色与 bg / text / border / fill 几组 `--el-*` 变量；主色阶 `--el-color-primary-light-3/5/7/8/9`、`--el-color-primary-dark-2` 在浅色模式由运行时 `applyColorPreset` 写入（`html.dark` 下另有一套静态深色覆写）：
 
 ```css
 :root {
@@ -241,7 +241,7 @@ Admin 模板的 `styles/variables.css` **直接**用 Apple Blue 覆盖 Element P
 | `red` | `#ef4444` | `linear-gradient(135deg,#ef4444,#f87171)` |
 | `cyan` | `#06b6d4` | `linear-gradient(135deg,#06b6d4,#22d3ee)` |
 
-切换由 `stores/theme.ts` 的 `applyColorPreset(presetKey)` 完成——它经 `document.documentElement.style.setProperty` 动态写入 `--color-primary`/`--color-primary-light`/`--color-primary-gradient`/`--color-avatar-gradient`，**并同步覆写整套 `--el-color-primary` 与 `--el-color-primary-light-3/5/7/8/9`、`--el-color-primary-dark-2`**（经 `mixColor` 计算色阶），保证 Element Plus 所有派生色（按钮、链接、focus 环、禁用态）随之变化。改默认色须同时改 `themes.ts` 的 `blue.primary`。
+切换由 `stores/theme.ts` 的 `applyColorPreset(presetKey)` 完成——它经 `document.documentElement.style.setProperty` 动态写入 `--color-primary`/`--color-primary-light`/`--color-primary-gradient`，**并同步覆写整套 `--el-color-primary` 与 `--el-color-primary-light-3/5/7/8/9`、`--el-color-primary-dark-2`**（经 `mixColor` 计算色阶），保证 Element Plus 所有派生色（按钮、链接、focus 环、禁用态）随之变化。改默认色须同时改 `themes.ts` 的 `blue.primary`。
 
 ### 其它尺寸 token（CRUD 页面应复用，勿硬编码）
 

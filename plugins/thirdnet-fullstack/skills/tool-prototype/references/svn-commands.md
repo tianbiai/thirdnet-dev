@@ -117,7 +117,7 @@ svn merge {repoPrefix}{Project}.Proto
 ```
 
 - **门 F 前应先经门 B** 让 `.Proto` 把最新 main（含已落地功能的原型 + 真实实现）同步进来——基线要先新鲜，门 F 才能把新鲜基线喂给功能分支。
-- **门 F 高发共享脚手架冲突**：`src/router/index.ts` 路由表、`src/api/modules/index.ts` 工厂注册等被多功能同时改动的文件，逐个文件人工解决（本技能不自动改业务代码）。
+- **门 F 高发共享脚手架冲突**：`src/router/index.ts` 路由表、`src/api/modules/index.ts` 工厂注册（后者仅带汇总注册文件的工程有，模板工程的工厂在各模块文件里）等被多功能同时改动的文件，逐个文件人工解决（本技能不自动改业务代码）。
 - 合并后查冲突（见下）。
 - **不自动提交**——提示用户手动执行：`svn commit -m "sync: 合并 {Project}.Proto 进 {Project}.Proto.{Feature}"`。
 

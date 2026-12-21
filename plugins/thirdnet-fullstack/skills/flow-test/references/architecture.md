@@ -15,8 +15,8 @@
 | `lib/selectors.py` | 集中选择器/路由登记表 | **适配** | `adapt-skeletons/selectors.py.tpl` |
 | `lib/web_crud.py` | web UI 原子（fill_*、read_cell、find_row、open_module、submit_dialog……） | **适配**（按框架） | `adapt-skeletons/web_crud.py.tpl` + 变体参考 |
 | `lib/web_login.py` | web 登录驱动 | **适配** | `adapt-skeletons/web_login.py.tpl` |
-| `lib/mobile_ui.py` | 移动端 UI 原子（字段、chip、toast、弹窗、原生 picker、卡片） | **适配**（如有移动端） | `adapt-skeletons/minigram_ui.py.tpl` + 变体参考 |
-| `lib/mobile_login.py` | 移动端登录 + 绑定驱动 | **适配**（如有移动端） | `adapt-skeletons/minigram_login.py.tpl` |
+| `lib/minigram_ui.py` | 移动端 UI 原子（字段、chip、toast、弹窗、原生 picker、卡片） | **适配**（如有移动端） | `adapt-skeletons/minigram_ui.py.tpl` + 变体参考 |
+| `lib/minigram_login.py` | 移动端登录 + 绑定驱动 | **适配**（如有移动端） | `adapt-skeletons/minigram_login.py.tpl` |
 | `lib/web_entities.py` | 实体构造器：开→填→提交→断言→返回 | **适配**（按实体） | `adapt-skeletons/web_entities.py.tpl` |
 | `lib/role_builder.py` | 角色/用户的 UI 准备（菜单树勾选、用户弹窗） | **适配**（如多角色） | `adapt-skeletons/web_entities.py.tpl` 模式 |
 | `lib/verify.py` | 大屏/驾驶舱 DOM 文本校验器 | **适配**（如有大屏） | 探索驱动 |
@@ -59,7 +59,7 @@ STAGES = [
 - `crud.open_module(h, page, key)`——按侧边栏菜单导航（key 来自 `selectors.WEB_MENU`）。
 - `crud.fill_text/fill_radio/fill_select/fill_tree_select(page, label, value)`——按 label 填一个表单项。
 - `crud.read_cell(page, keyword, column_label)`——按行关键字 + 列头读一个表格单元格。
-- `crud.find_row/row_exists/assert_row_exists/assert_row_gone(page, keyword)`。
+- `crud.find_row/row_exists/assert_row_exists/assert_row_gone(page, keyword)`（后两个可另带 `msg`）。
 - `crud.submit_dialog(page)` / `crud.confirm_msgbox(page)` / `crud.expect_success(page)`。
 - `sessions.get_web(h, persona)`——缓存的 web 登录；`sessions.new_mobile(h, tag)`——全新的访客上下文。
 - 实体构造器：`ensure_<entity>(h, page, ..., idx) -> (name, ...ids)`，幂等（搜索 → 不存在才建 → 断言 → 返回）。

@@ -273,7 +273,8 @@ onBeforeUnmount(() => {
   );
   opacity: var(--twin-effects-scanlines-opacity, 0.06);
   mix-blend-mode: screen;
-  animation: twin-scanlines-move var(--twin-effects-scanlines-period-ms, 4000ms) linear infinite;
+  /* token 的 periodMs 是毫秒数值，展平后不带单位——直接当 CSS 时长用整条声明会失效，这里乘 1ms */
+  animation: twin-scanlines-move calc(var(--twin-effects-scanlines-period-ms, 4000) * 1ms) linear infinite;
 }
 @keyframes twin-scanlines-move {
   from { background-position-y: 0; }

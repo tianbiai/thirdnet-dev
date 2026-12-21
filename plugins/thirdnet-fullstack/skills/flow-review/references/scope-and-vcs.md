@@ -14,7 +14,7 @@ elif 存在 .git 目录 → git 模式
 else → 无 VCS，全项目扫描 backend/ + frontend/*/src/
 ```
 
-- **SVN**：检查 `.svn/`（工作副本根有，子目录也有）；或运行 `svn info` 看是否返回仓库信息。
+- **SVN**：检查工作副本根的 `.svn/`（SVN 1.7 起只有根目录有这一份）；或运行 `svn info` 看是否返回仓库信息。
 - **git**：检查 `.git/`。
 - 若 `svn`/`git` 不在 PATH，降级为「全项目扫描」并在报告中注明「未做 VCS 范围识别，按全项目扫描」。
 
@@ -49,7 +49,7 @@ else → 无 VCS，全项目扫描 backend/ + frontend/*/src/
 **git**：
 - `git log --oneline -N` —— 最近 N 次提交
 - `git diff branch...HEAD` —— 某分支至今
-- `git diff --since="YYYY-MM-DD"` 或 `git log --since=...`
+- `git log --since=YYYY-MM-DD ...` 列出该日期之后的提交（`git diff` 不接受按日期过滤：写 `--since` 会被忽略，静默返回未提交的工作区 diff）；要某日期至今的累计改动：`git diff $(git rev-list -1 --before="YYYY-MM-DD" HEAD)`
 
 > 用户说「最近一周的改动」→ SVN `svn diff -r {一周前日期}:HEAD`；说「最近 5 次提交」→ `svn log -l 5 --verbose`。
 

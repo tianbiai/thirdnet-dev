@@ -11,8 +11,8 @@
 // 另断言自有技能计数：skills/ 目录数 ↔ 六处文档里的「N 个自有技能」（新增技能时漏改此前不会报错）。
 // 另断言 JSON 无重复键（marketplace.json、plugin.json、hooks.json）、技能入口 frontmatter 的 name 等于目录名、
 // 技能正文与 references/ 里指向 .md 的相对链接目标存在、仓库根 README 的技能版本行与技能版本一致。
-// 另断言过期说法：技能 / 子代理 / 仓库级文档、清单与钩子的 description、prompt 型钩子的提示词里不得再出现
-// 已纠正的旧口径（框架改了、插件没跟上的那几类，规则见 check-layout-rules.mjs 的 STALE_CLAIM_RULES）。
+// 另断言过期说法：技能 / 子代理 / 仓库级文档（含新人手册 docs/new-hire-manual 的各章与《截图清单》）、清单与钩子的 description、
+// prompt 型钩子的提示词里不得再出现已纠正的旧口径（框架改了、插件没跟上的那几类，规则见 check-layout-rules.mjs 的 STALE_CLAIM_RULES）。
 // 另断言路由清单：带合规门钩子的本地插件须有可读取的合法 routing.json（合规门的规则与外部技能名单由它派生）。
 // 另断言技能体系结构（4.0.0）：routing.json 自身合法（分层、环节、任务、模块、合规门规则引用），入口技能三张表与清单一致，
 // 技能写作约定（描述 ≤ 300 字符、以「。」结尾且恰好三句、阶段技能以「环节 N·」开头、阶段七个与模块三个固定标题），
@@ -220,6 +220,13 @@ if (tf) {
     }
     for (const file of ['CLAUDE.md', 'README.md', '全栈开发手册.md', `${tf.source}/README.md`]) {
       if (fs.existsSync(path.join(repoRoot, file))) sources[relPosix(path.join(repoRoot, file))] = fs.readFileSync(path.join(repoRoot, file), 'utf8');
+    }
+    // 新人手册的分章源码与《截图清单》同样在范围内：成品 新手上路操作手册.md 由章节合并生成，不重复扫
+    const manualDir = path.join(repoRoot, 'docs/new-hire-manual');
+    if (fs.existsSync(path.join(manualDir, 'chapters'))) {
+      for (const file of [...mdFilesUnder(path.join(manualDir, 'chapters')), path.join(manualDir, '截图清单.md')]) {
+        if (fs.existsSync(file)) sources[relPosix(file)] = fs.readFileSync(file, 'utf8');
+      }
     }
     // hooks.json 的 description 与各 prompt 型钩子的提示词、plugin.json 与 marketplace 条目 / 顶层的 description
     // 都是对外口径，同样逐行查（JSON 字符串的换行是转义的，按解码后的文本查）；hooks.json 不是合法 JSON 时已由钩子位置断言报过，这里跳过

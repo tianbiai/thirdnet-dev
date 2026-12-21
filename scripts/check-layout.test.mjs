@@ -391,13 +391,15 @@ test('过期说法：「两个守卫」、令牌失效缓存的默认实现「�
 })
 
 test('过期说法：把 Admin 模板 0.0.79 写成「起」、按已删除的分支名校准、旧的底座规模（500 / 506 条、6 ~ 8 分钟）命中即报；基线迁移的历史行与现行口径不报', () => {
+  // 新人手册 05-测试.md 的真实行（原先写「约 500 条」）：章节改了口径就同步这里，末尾的同步断言会在它不再是章节原文时报错
+  const manualLine = '先跑新功能的子集，绿了再跑全量回归（Admin 模板 0.0.80 起全量 666 条，含小程序用例）'
   const errors = staleClaimErrors({
     'a.md': 'ThirdNet Admin 模板 0.0.79 起内置 29 个 Manager 控制器（26 个业务 + 3 个范例）',
     'b.md': '（Admin 模板 0.0.79 起；Admin 模板 0.0.78 及更早，对应 WebAPI 0.0.39）',
     'c.md': '> 基线：授权口径按框架仓 `feature/rbac-e2e-coverage` 分支校准（WebAPI 0.0.40 / Admin 模板 0.0.80 起）',
     'd.md': '一轮全量约 6 ~ 8 分钟（TS 500 条上下），超过执行环境单条命令的时限',
     'e.md': '点名配置项目、或过滤条件碰到它们，都会变成 506 条全量',
-    'f.md': '先跑新功能的子集，绿了再跑全量回归（约 500 条，含小程序用例）',
+    'f.md': manualLine,
     'g.md': '只改到 Admin 模板 0.0.79 为止，之后的版本不再提',
     'h.md': '（产品代码没有再变，只变了版本号：Admin 模板 0.0.79 → 0.0.80）',
     'i.md': '**2026-12-20 按框架仓 `feature/rbac-e2e-coverage` 分支源码做了第二次整体校准；2026-12-21 该分支合入 `main` 后按 `main` 复核了一遍**',
@@ -407,11 +409,16 @@ test('过期说法：把 Admin 模板 0.0.79 写成「起」、按已删除的�
     // 豁免词跟在命中后面：多半只是同一行的另一个事实，现行口径照样写错了
     'm.md': '一轮全量约 6 ~ 8 分钟（Admin 模板 0.0.78 起支持多项目并行）',
     'n.md': 'Admin 模板 0.0.79 起内置四个范例接口（版本号 Admin 模板 0.0.79 → 0.0.80）',
+    // 波浪号两侧不带空格、或用全角波浪号的「6~8 分钟」同样是旧口径（全栈开发手册与新人手册的写法，只认带空格的半角写法时漏网）
+    'o.md': '全量一轮 6~8 分钟',
+    'p.md': '说好 6～8 分钟，跑了一轮全量却要 20 多分钟',
   })
-  assert.deepEqual(errors.map(e => e.split(' ')[0]), ['a.md:1', 'b.md:1', 'c.md:1', 'd.md:1', 'e.md:1', 'f.md:1', 'g.md:1', 'm.md:1', 'n.md:1'])
+  assert.deepEqual(errors.map(e => e.split(' ')[0]), ['a.md:1', 'b.md:1', 'c.md:1', 'd.md:1', 'e.md:1', 'g.md:1', 'm.md:1', 'n.md:1', 'o.md:1', 'p.md:1'])
   assert.match(errors[0], /没有发布/)
   assert.match(errors[2], /合入并删除/)
   assert.match(errors[3], /666 条/)
+  assert.ok(fs.readFileSync(path.join(repoRoot, 'docs/new-hire-manual/chapters/05-测试.md'), 'utf8').includes(manualLine),
+    '回归组里的 f.md 已不是新人手册 05-测试.md 的原文，改完章节要同步这里')
 })
 
 test('过期说法：Mock 剥离「一律空对象桩」「桩值不影响正确性」命中即报；按形状生成的现行口径与带版本限定的历史说法不报', () => {
@@ -889,10 +896,10 @@ test('执行规则一致：只改 flow-frontend 的执行规则 → FAIL 执行�
 test('根 README 的技能版本行写错 → FAIL 且退出码 1', (t) => {
   const dir = copyRepo(t)
   const file = path.join(dir, 'README.md')
-  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('### tool-md-to-word (v0.1.3)', '### tool-md-to-word (v0.1.0)'))
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('### tool-md-to-word (v0.1.4)', '### tool-md-to-word (v0.1.0)'))
   const r = run(dir)
   assert.equal(r.status, 1, r.out + r.err)
-  assert.match(r.err, /FAIL 仓库根 README 技能版本行: 仓库根 README\.md: 「### tool-md-to-word \(v0\.1\.0\)」与技能 tool-md-to-word 的版本 0\.1\.3 不一致/)
+  assert.match(r.err, /FAIL 仓库根 README 技能版本行: 仓库根 README\.md: 「### tool-md-to-word \(v0\.1\.0\)」与技能 tool-md-to-word 的版本 0\.1\.4 不一致/)
   assert.equal(r.out.includes('OK   仓库根 README 技能版本行'), false)
 })
 
@@ -922,7 +929,7 @@ test('过期说法：往技能文档写回「小程序用例只跑 H5」 → FAI
   assert.equal(r2.status, 0, r2.out + r2.err)
 })
 
-test('过期说法：Stop 提示词写回「项目根下有 e2e/」 → FAIL；子代理与仓库级文档同样在扫描范围内', (t) => {
+test('过期说法：Stop 提示词写回「项目根下有 e2e/」 → FAIL；子代理、仓库级文档与新人手册各章同样在扫描范围内', (t) => {
   // ① hooks.json 的 Stop 提示词（JSON 字符串，按解码后的段落逐行查）
   const dir = copyRepo(t)
   const hooksFile = path.join(dir, 'plugins/thirdnet-fullstack/hooks/hooks.json')
@@ -950,6 +957,18 @@ test('过期说法：Stop 提示词写回「项目根下有 e2e/」 → FAIL；�
   r = run(dir3)
   assert.equal(r.status, 1, r.out + r.err)
   assert.match(r.err, /FAIL 过期说法: CLAUDE\.md:\d+ 测试底座 e2e\/ 在 Admin 解决方案根/)
+
+  // ④ 新人手册的分章源码（成品 新手上路操作手册.md 由章节合并生成，不重复扫）与《截图清单》
+  const dir4 = copyRepo(t)
+  fs.appendFileSync(path.join(dir4, 'docs/new-hire-manual/chapters/12-测试阶段.md'), '\n小程序用例只跑 H5。\n')
+  r = run(dir4)
+  assert.equal(r.status, 1, r.out + r.err)
+  assert.match(r.err, /FAIL 过期说法: docs\/new-hire-manual\/chapters\/12-测试阶段\.md:\d+ 小程序用例的运行时/)
+  const dir5 = copyRepo(t)
+  fs.appendFileSync(path.join(dir5, 'docs/new-hire-manual/截图清单.md'), '\n| T19 | 5.2 | 跑全量时 | 一轮全量约 6~8 分钟 | images/tool/T19.png | ☐ |\n')
+  r = run(dir5)
+  assert.equal(r.status, 1, r.out + r.err)
+  assert.match(r.err, /FAIL 过期说法: docs\/new-hire-manual\/截图清单\.md:\d+ 测试底座的规模已变/)
 })
 
 test('过期说法：清单 description 与钩子的 description / 提示词写回旧口径 → FAIL 且报出来源（此前只扫 Stop 提示词）', (t) => {

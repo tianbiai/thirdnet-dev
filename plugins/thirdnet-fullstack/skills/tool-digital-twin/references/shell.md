@@ -61,7 +61,7 @@ python scripts/generate_theme.py <style> --out <项目根>/src/styles/tokens.css
 
 ## 响应式与降级
 
-- **最小支持视口**：1280×720。低于此 `useScaleBoard` 仍缩放（舞台等比缩小），UI 文字可读性下降——舞台角落给一行「建议 1920×1080 及以上分辨率查看」提示（token 驱动、可关闭）。
+- **最小支持视口**：1280×720。低于此 `useScaleBoard` 仍缩放（舞台等比缩小），UI 文字可读性下降——设计上舞台角落给一行「建议 1920×1080 及以上分辨率查看」提示（token 驱动、可关闭）。**预留，当前不生效**：`useScaleBoard` 已导出 `tooSmall`，但范式组件里没有消费者、也没有对应 token，提示行需由调用方自行接入。
 - **portrait / 超宽屏**：舞台永远保持 16:9 信箱化（上下或左右留黑），**不**为 portrait 重排。
 - **resize 防抖**：`useScaleBoard` 与 `frameCamera()` 的 resize 回调**必须防抖 150ms**。
 - **`devicePixelRatio` 上限 2**：`renderer.setPixelRatio(Math.min(dpr, 2))`。

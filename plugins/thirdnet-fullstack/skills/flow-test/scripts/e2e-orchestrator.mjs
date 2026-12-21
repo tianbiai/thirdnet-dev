@@ -1988,8 +1988,8 @@ async function checkBeforeStart(projectRoot, options) {
     if (options.project.length === 0 && options.grep.length === 0) {
       // 支持隔离的项目：别的项目可以并行（编排器隔离 + worker 分摊）；老底座仍是一台机器一轮
       hints.push(detected.isolation?.enabled
-        ? '这一轮是全量：框架用例 660 条上下，微信运行时下约 25 分钟（H5 下更短）。同一套件目录同一时间只跑一轮；其他项目的 E2E 可由编排器隔离后并行（worker 自动分摊）。跑的期间不要在本机跑构建、单测，否则界面用例会因等待超时而假失败。'
-        : '这一轮是全量：框架用例 660 条上下，微信运行时下约 25 分钟（H5 下更短）。跑的期间同一台机器上不要再跑构建、单测或另一轮 E2E，否则界面用例会因等待超时而假失败。')
+        ? '这一轮是全量：框架用例 666 条上下，微信运行时下约 25 分钟（H5 下更短）。同一套件目录同一时间只跑一轮；其他项目的 E2E 可由编排器隔离后并行（worker 自动分摊）。跑的期间不要在本机跑构建、单测，否则界面用例会因等待超时而假失败。'
+        : '这一轮是全量：框架用例 666 条上下，微信运行时下约 25 分钟（H5 下更短）。跑的期间同一台机器上不要再跑构建、单测或另一轮 E2E，否则界面用例会因等待超时而假失败。')
     }
   } else if (detected.channel === 'python') {
     if ((options.stage != null && options.stage > 1) || options.only) {
@@ -2279,11 +2279,20 @@ export async function startRun(projectRoot, options, deps = {}) {
       if (otherActive > 0 && runsMinigram && wechatRequested) {
         hints.push('微信开发者工具同一台机器同一时刻只能跑一个小程序项目：检测到其他项目有轮次在跑，本轮走微信运行时可能互相干扰；可错开运行，或本轮改用 --mp-runtime h5 / 只跑 --project=admin。')
       }
+      // 无人值守跑微信运行时必须开 E2E_MP_DEVTOOLS_RAISE（底座默认关）：项目窗口被收起 / 被盖住时开发者工具不渲染，
+      // 压栈路由探针不通过，界面用例会成片假失败。三层配置（isolated / local / 进程环境）都没写才由编排器补 1，
+      // 用户显式配过（含配成关）就尊重；只对这一轮真要跑微信运行时的子进程生效
+      const childEnv = { ...process.env }
+      if (runsMinigram && wechatRequested && !String(info.effectiveEnv.E2E_MP_DEVTOOLS_RAISE ?? '').trim()) {
+        childEnv.E2E_MP_DEVTOOLS_RAISE = '1'
+        hints.push('本轮无人值守跑微信运行时：没配 E2E_MP_DEVTOOLS_RAISE，编排器已按 1 注入（开发者工具项目窗口会被提到前台并置顶，整轮保持）。要关掉，在 e2e/.e2e-runtime/e2e.local.env 显式写 E2E_MP_DEVTOOLS_RAISE=0。')
+      }
       child = spawnImpl(process.execPath, [paths.entry, 'run-isolated', ...args], {
         cwd: paths.e2eDir,
         detached: true,
         stdio: ['ignore', output, output],
         windowsHide: true,
+        env: childEnv,
       })
       run = {
         runId,

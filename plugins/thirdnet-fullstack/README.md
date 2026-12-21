@@ -149,7 +149,7 @@ claude --plugin-dir /path/to/thirdnet-dev/plugins/thirdnet-fullstack
 
 - **后端**：.NET 10 SDK（`net10.0`）、EF Core CLI（`dotnet ef`）；Docker（`docker compose` 插件或独立版 `docker-compose`）——模板自带的本地环境（PostgreSQL 16 + Redis 7）靠它起；可访问内部 NuGet 源（地址见 `framework-guide/references/registries.md`，HTTP 源在 .NET 10 SDK 下添加时要带 `--allow-insecure-connections`）
 - **前端**：Node.js（Vite 8 / Vue 3.5）；可访问内部 npm 源（同上）
-- **tool-md-to-word**：Python 3 + `python-docx` / `markdown` / `Pillow`（`pip install python-docx markdown Pillow`）
+- **tool-md-to-word**：Python 3 + `python-docx` / `Pillow`（`pip install python-docx Pillow`）
 - **tool-token-usage**：Python 3（仅标准库，无需安装依赖）
 - **外部技能**：需可访问 GitHub 安装 6 个外部插件
 

@@ -6,7 +6,7 @@ description: >
   只管后端接口层：前端契约归 fe-api，实体归 be-data，权限认证归 be-auth，类清单在 framework-guide。
 license: MIT
 metadata:
-  version: "1.8.0"
+  version: "1.8.1"
   author: thirdnet
 ---
 
@@ -320,7 +320,7 @@ Controller 层**禁止直接返回 EF Core 实体**。Entity → DTO 转换必�
 | 详情响应 | `{Entity}Detail{Endpoint}Map` | `NoticeDetailManagerMap` | `NoticeDetailMap` |
 | 通用响应 | `{Entity}{Endpoint}Map` | `UserManagerMap`、`TokenManagerMap` | `UserMap`、`TokenMap` |
 
-> **注**：少量简单场景的响应 DTO 也使用 `Item` 或 `Detail` 后缀（如 `CacheKeyItem`、`OnlineUserItem`），但同样禁止 `Request/Response/Dto` 后缀。这些全局工具型 DTO（无明确端归属）不带端段，随所属模块放存量目录（模板里在 `DTOs/System/`，如 `CacheKeyItem.cs`）；新写的跨端共用 DTO 才放 `DTOs/Shared/`（按需新建）。
+> **注**：少量简单场景的响应 DTO 也使用 `Item` 或 `Detail` 后缀（如 `CacheKeyItem`、`OnlineUserItem`、`CacheKeyDetail`），或没有端段的 `Result` 后缀（如 `ApiKeySecretResult`），但同样禁止 `Request/Response/Dto` 后缀。这些全局工具型 DTO（无明确端归属）不带端段，随所属模块放存量目录（模板里在 `DTOs/System/`，如 `CacheKeyItem.cs`）；新写的跨端共用 DTO 才放 `DTOs/Shared/`（按需新建）。
 
 所有字段使用 snake_case，与前端 JSON 格式一致。每个 Map DTO 类独立一个 .cs 文件。文件按「端类型优先、模块次之」存放：`DTOs/Manager/{Module}/NoticeItemManagerMap.cs`。
 
@@ -388,7 +388,7 @@ public class XxxManagerService
 
 **4. 变更模式**：验证（`AnyAsync` 预检唯一性）→ 创建实体 → 保存 → 缓存失效。**写入唯一键字段的保存必须用模板扩展 `SaveChangesWithUniqueGuardAsync(db, code, message)`，而非裸 `SaveChangesAsync`**——它捕获唯一约束冲突并转译为与预检一致的 `WebApiException`，兜底 `AnyAsync` 与落库之间的 TOCTOU 竞态（否则裸 `DbUpdateException` 冒泡成 500）。`code`/`message` 与预检命中时保持一致。完整示例见 [controller-service-examples](references/controller-service-examples.md) 的 Add 方法，方法语义见 be-data「保存变更 / 唯一冲突兜底」。日志、埋点、审计等非关键数据的写入不走这里的同步保存：请求内只向后台批量写入器入队，由它定时整批落库（见 be-job「非关键写入：异步批量落库」）。
 
-**5. 事务（安全关键操作）**：使用 `Serializable` 隔离级别。
+**5. 事务（安全关键操作）**：用框架的 `db.Database.ExecuteInSerializableTransactionAsync(async () => { … })`（`ThirdNet.Vibe.WebAPI` 的 `DatabaseTransactionExtensions`）——SERIALIZABLE 隔离，事务被并发写入中止（40001 / 40P01）时自动重跑，最多 10 次。委托必须自包含：用到的实体在委托内加载或构造、结果用返回值带出、只做对 `db` 的读写与纯计算——缓存 / Redis / HTTP 这类不可重放的副作用（含缓存失效）放在事务之后。不要手写 `BeginTransactionAsync` + catch 里 `RollbackAsync()`：事务被数据库中止后回滚会抛「This NpgsqlTransaction has completed」，盖掉真正的 40001。完整示例见 [controller-service-examples](references/controller-service-examples.md)。
 
 **6. 汇聚接口（首页 / 仪表盘 / 概览）**：Manager 端 `GET /api/manager/{module}/init`（或 `overview`）+ `[PermissionAuthorize]`，返回一个 `{Module}{Action}ManagerMap`。Service 内互不依赖的数据用 `Task.WhenAll` 并行取，各任务自建 DbContext（**同一 DbContext 实例不得并行使用**）；能走缓存的先走缓存；返回结果按 be-cache「缓存决策」做短 TTL 缓存，key 按数据范围隔离。完整示例见 [controller-service-examples](references/controller-service-examples.md)「汇聚接口」。
 
@@ -409,7 +409,7 @@ queryable = queryable.Where(x => visibleDeptIds.Contains(x.dept_id));
 
 ## DI 注册
 
-在 Startup.cs 第 9 步添加各端 Service 的注册：`services.AddScoped<XxxManagerService>();`（App/Cockpit/Third 端同理，各自一个 `AddScoped`，Cockpit 按需；跨端共用 Service 注册 `XxxSharedService`）。
+在 Startup.cs 的「业务服务层」注释块里（`framework-guide` 手册 10 步编号的第 9 步；模板 `Startup.cs` 本身没有步骤号）添加各端 Service 的注册：`services.AddScoped<XxxManagerService>();`（App/Cockpit/Third 端同理，各自一个 `AddScoped`，Cockpit 按需；跨端共用 Service 注册 `XxxSharedService`）。
 
 ## 代码审查清单
 

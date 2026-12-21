@@ -21,7 +21,7 @@
 | View 模型 `View` 后缀（`UserView`），无 Fluent 配置 | `be-data` | `View/*.cs` 以 `View` 结尾，无对应 `IEntityTypeConfiguration<>` |
 | 缓存键 `const string` 于 `AdminCacheKeys`，格式 `admin.{module}.{id}` 全小写点分 | `be-cache` | 键常量匹配 `^admin\.[a-z_]+(\.[a-z_0-9]+)*$` |
 | 表名 `t_` + snake_case；索引名 `idx_xxx` | `be-data` | `ToTable("...")` 参数匹配 `^t_[a-z_]+$` |
-| 权限串格式 `module:entity:action`（module 常见 `sys`/`api`/`app`（框架域）+ 业务模块自定义前缀（如 `biz`），以项目实际 `[PermissionAuthorize]` / `MenuSync.Definitions` 为准） | `be-auth` | `[PermissionAuthorize("...")]` 参数匹配 `^[a-z_]+:[a-z_]+:[a-z_]+$` |
+| 权限串格式 `module:entity:action`（module 常见 `sys`/`api`/`app`（框架域）+ 业务模块自定义前缀（如 `biz`），以项目实际 `[PermissionAuthorize]` / `MenuSync.Definitions` 为准） | `be-auth` | `[PermissionAuthorize("...")]` 参数匹配 `^[a-z_]+:[a-z_]+:[a-z_-]+$`（第三段可含连字符，如框架自带的 `api:application:view-key`） |
 | 枚举单文件，`[SystemDict("snake_type","中文名")]` + 成员 `[EnumMeta("中文")]` 显式值从 0 | `be-dict` | `Common/Enums/` 一文件一枚举；`[SystemDict]` 首参匹配 `^[a-z_]+$` |
 | 一文件一类型（class/enum/interface） | `flow-backend` | 单 `.cs` 顶级类型声明数 ≤ 1（排除 Designer/ModelSnapshot） |
 
@@ -153,8 +153,8 @@
 | 布局类结构：`page-container`→`page-header`(`page-title`+`HelpBubble`)→`search-bar`→`toolbar`→`el-table`(v-loading/border/stripe/`#empty`)→`PaginationBar`→`el-dialog` | `fe-admin` | 页面结构匹配 |
 | 列表页**必须**用 `useCrudTable`，**禁**手写 `usePagination+useActionLoading` 样板 | `fe-admin` / `thirdnet-fullstack` | 用 `useCrudTable` |
 | **禁**直接用 `el-pagination`，必须 `PaginationBar` | `fe-admin` | grep `<el-pagination` → 命中即违例 |
-| 编辑弹窗**必须**用 `useDialogFocus` | `flow-frontend` | 弹窗用 `useDialogFocus` |
-| 表单校验**必须**用 `@/utils/validators` 工厂（`requiredRule`/`requiredSelectRule` 等） | `flow-frontend` | 用 validators 工厂 |
+| 编辑弹窗**必须**用 `useDialogFocus` | `fe-admin` | 弹窗用 `useDialogFocus` |
+| 表单校验**必须**用 `@/utils/validators` 工厂（`requiredRule`/`requiredSelectRule` 等） | `fe-admin` | 用 validators 工厂 |
 | 弹窗/表单宽度用 CSS 变量（`var(--dialog-md)` 等），非硬编码 | `fe-admin` | 无硬编码 px 宽度 |
 | 删除用 `confirmAction`（`useCrudTable.remove` 内置，勿重复调） | `fe-admin` | 无重复 confirmAction |
 | Admin 模板 CRUD 页采用单文件模式（`index.vue` + `useCrudTable`），**不因未拆分组件报问题**（外部技能 `vue-best-practices` 的拆分建议不适用于模板 CRUD 页）；SFC 行数硬上限仍然适用 | `fe-admin` | 未把「CRUD 页未拆组件」列为缺陷 |

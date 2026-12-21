@@ -113,7 +113,7 @@ python scripts/generate_data.py spec.json --out-dir <项目根> --mock-only
 
 ## 7. Mock 实现（`mock/api/digital-twin.ts`）
 
-**逐字拷贝 `assets/api/mock/api/digital-twin.ts`**。`async` 方法直接返回派生数据；`getFloorDetail` 按 `building_id + floor_id` 查找、`getPoiDetail` 按 `poi_id` 查 `mockPoiDetails` 表，未命中抛 `ApiError(404)`，响应 `signal.aborted` 抛 `ApiError(0, 'aborted')`（Mock 也尊重取消，便于测试 race）。Mock 抛 `ApiError` 与 Real 一致——组件 `instanceof ApiError` 可判 status。
+**逐字拷贝 `assets/api/mock/api/digital-twin.ts`**。`async` 方法直接返回派生数据；`getFloorDetail` 按 `building_id + floor_id` 查找、`getPoiDetail` 按 `poi_id` 查 `mockPoiDetails` 表，未命中抛 `MockApiError(404)`，响应 `signal.aborted` 抛 `MockApiError(0, 'aborted')`（Mock 也尊重取消，便于测试 race）。`MockApiError` 是文件内自带的（带 `status` 字段、`name` 为 `'ApiError'`），不从 `@/api/request` 导入 `ApiError`——Admin 模板宿主的 `request` 不导出它。组件按 `status` 鸭子判定（见 §9）。
 
 ## 8. Real 实现 + 工厂（`api/modules/digital-twin.ts`）
 
@@ -121,10 +121,10 @@ python scripts/generate_data.py spec.json --out-dir <项目根> --mock-only
 
 ```ts
 class RealDigitalTwinApi implements IDigitalTwinApi {
-  getBuildings(params, opts) { return request<BuildingRuntimeItem[]>({ url: '/api/manager/park/buildings', method: 'GET', params, signal: opts?.signal }) }
-  getFloorDetail(params, opts) { return request<FloorDetail>({ url: '/api/manager/park/floor-detail', method: 'GET', params, signal: opts?.signal }) }
-  getPois(params, opts) { return request<PoiRuntimeItem[]>({ url: '/api/manager/park/pois', method: 'GET', params, signal: opts?.signal }) }
-  getPoiDetail(params, opts) { return request<PoiDetail>({ url: '/api/manager/park/poi-detail', method: 'GET', params, signal: opts?.signal }) }
+  getBuildings(params, opts) { return request<BuildingRuntimeItem[]>(withSignal({ url: '/api/manager/park/buildings', method: 'GET', params }, opts?.signal)) }
+  getFloorDetail(params, opts) { return request<FloorDetail>(withSignal({ url: '/api/manager/park/floor-detail', method: 'GET', params }, opts?.signal)) }
+  getPois(params, opts) { return request<PoiRuntimeItem[]>(withSignal({ url: '/api/manager/park/pois', method: 'GET', params }, opts?.signal)) }
+  getPoiDetail(params, opts) { return request<PoiDetail>(withSignal({ url: '/api/manager/park/poi-detail', method: 'GET', params }, opts?.signal)) }
 }
 export function createDigitalTwinApi(): IDigitalTwinApi {
   return MOCK_ENABLED ? new MockDigitalTwinApi() : new RealDigitalTwinApi()
@@ -142,7 +142,7 @@ export const digitalTwinApi = createDigitalTwinApi()   // 模块级单例
 - 成功 → `scene.hydrateBuildings(items)` / `scene.hydratePois(items)`；失败 → 分方法错误态（楼栋失败显降级 + 重试，POI 失败显轻提示且楼栋仍可交互）。
 - 点击楼层 → `watch([focusedBuildingId, floorIndex], …, onCleanup)` + `AbortController` 取消旧请求（防快速切换 race）；错误驱动 UnitDetail 面板内联报错 + 重试。
 - 点击 POI → `watch(openPoiId, …, onCleanup)` + `AbortController` 取 `getPoiDetail({poi_id})`（v2.15，同款防 race）；详情按 `poi_id === openPoiId` 防串显；失败时 `PoiOverlay` 降级读列表 inline tooltip，不阻断。
-- 统一用 `ApiError`（§10），Mock 与 Real 抛同型错误，组件 `instanceof ApiError` 可区分 401/404/5xx/0。
+- 错误按 `status` 鸭子判定（`useTwinData.ts` 的 `errMsg`：`err.status ?? err.response?.status`），**不要** `instanceof ApiError`——独立最小项目里 Real 抛 §10b 的 `ApiError`，Admin 模板宿主里 Real 抛的是 axios 错误（状态在 `err.response.status`），Mock 抛自带的 `MockApiError`；三种形状按 status 都能区分 401/404/5xx/0。
 
 **调用约定**（对齐 `fe-api`）：从 `@/api/modules/manager/digital-twin`（Admin 模板宿主）或 `@/api/modules/digital-twin`（独立最小项目）导入 `digitalTwinApi` 单例；类型/枚举从 `@/api/types/digital-twin` 导入；不在页面里引用 `IDigitalTwinApi`（实现细节）。`BuildingSwitcher` 标签与 `UnitDetail` 数据源来自 `getBuildings()` / `getFloorDetail()`（详见 `references/shell.md`）。
 
@@ -154,9 +154,11 @@ export const digitalTwinApi = createDigitalTwinApi()   // 模块级单例
 
 **全部复用**：`request<T>()` 复用 `@/api/request`（Axios 封装，含 token 刷新、401 处理）；`MOCK_ENABLED` 复用 `@/config`；Mock 剥离复用 `mockDataStripPlugin`；`.env` 设 `VITE_MOCK_ENABLED=true`（开发/演示）、生产前改 `false`。接口契约文件 ①–⑤ 照宿主既有布局落点：类型与契约 `src/api/types/digital-twin.ts`、`src/api/interfaces/digital-twin.ts`；Real + 工厂、Mock 实现、Mock 数据收在 `manager/` 子目录——`src/api/modules/manager/digital-twin.ts`、`src/mock/api/manager/digital-twin.ts`、`src/mock/data/manager/digital-twin.ts`（管理后台工程的模块都在 `manager/` 下，见 `fe-api`「前端按工程分端」）。只新增这 5 个数字孪生模块文件。**拷贝时对齐 3 处 import**：① `assets/api/modules/digital-twin.ts` 里的 `@/mock/api/digital-twin` → `@/mock/api/manager/digital-twin`；② `assets/api/mock/api/digital-twin.ts` 里的 `@/mock/data/digital-twin` → `@/mock/data/manager/digital-twin`；③ 组件范式（如 `assets/components/GlobalTwin.vue`）里的 `@/api/modules/digital-twin` → `@/api/modules/manager/digital-twin`。Mock 数据用 `generate_data.py … --mock-subdir manager` 直接生成到 `manager/` 下。
 
+**宿主的 `request` 与独立最小项目有三处不同**：① `RequestConfig` 没有 `signal` / `timeoutMs`——模板里的 `withSignal()` 只在调用方给了 `signal` 时才把它挂到配置对象上（直接写进对象字面量会报多余属性），所以宿主下请求**不会被取消**，防串显只靠调用方的 `ctrl.signal.aborted` 判断；② 失败时抛原始 axios 错误而不是 `ApiError`，按 `status` 鸭子判定（§9）；③ 模板没有传 `silent`，宿主下每次失败会先弹一次全局 toast、再由组件显示错误态——要去掉重复提示，在四个 `request()` 调用里加 `silent: true`。
+
 ### 10b. 宿主是独立最小项目
 
-契约层 5 个文件放扁平路径（`src/api/modules/digital-twin.ts`、`src/mock/api/digital-twin.ts`、`src/mock/data/digital-twin.ts` 等），资源模板里的 import 路径原样可用。生成最小内联基础设施（**逐字拷贝 `assets/api/request.ts` + `assets/api/config/index.ts`**，基于 `fetch`、无 axios、GET/POST-only、JSON、HTTP 错误码透传）。`request<T>()` 支持 `signal`（取消）与 `timeoutMs`（超时 15s），网络/超时错误包装为 `ApiError(0, ...)`——组件用 `e instanceof ApiError` + `e.status` 区分 401/404/5xx/0。`ApiError` 从 `@/api/request` 导出。
+契约层 5 个文件放扁平路径（`src/api/modules/digital-twin.ts`、`src/mock/api/digital-twin.ts`、`src/mock/data/digital-twin.ts` 等），资源模板里的 import 路径原样可用。生成最小内联基础设施（**逐字拷贝 `assets/api/request.ts` + `assets/api/config/index.ts`**，基于 `fetch`、无 axios、GET/POST-only、JSON、HTTP 错误码透传）。`request<T>()` 支持 `signal`（取消）与 `timeoutMs`（超时 15s），网络/超时错误包装为 `ApiError(0, ...)`——组件按 `e.status` 区分 401/404/5xx/0（写成 `status` 鸭子判定，两种宿主通用，见 §9）。`ApiError` 从 `@/api/request` 导出。
 
 ```bash
 # .env（开发/演示）          # .env.production（正式）
@@ -192,6 +194,7 @@ POI `status` 需要颜色映射。在所选风格 `assets/themes/<style>.tokens.
 ```jsonc
 "poi": {
   "status": { "online": "#3df0c8", "offline": "#8a93a6", "alarm": "#ff5a5a", "idle": "#ffb24a" }
+  // 色值是示意；实际取所用风格 token 的 poi.status（三套主题各不相同）
 }
 ```
 

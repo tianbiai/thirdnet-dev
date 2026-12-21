@@ -42,8 +42,8 @@ metadata:
 | new-service | 给已有解决方案加 Service 微服务 | `flow-scaffold` | 同样走建项环节的创建流程 |
 | new-module | 新增完整模块 / 跨端改造 / 需求变更 | `flow-plan`、`flow-frontend`、`flow-backend`、`flow-test`、`flow-review`、`flow-deliver` | 完整走 ②–⑦；多个模块逐个走 |
 | small-change | 既有模块小改（轻量路径） | `flow-frontend`、`flow-backend`、`flow-test`、`flow-review` | 不进 ②：契约和页面一起改、后端跟着改，仍先更新对应 spec 与 changelog |
-| frontend-only | 仅前端（页面 / 组件 / 路由 / 类型） | `flow-frontend` | 单侧任务里的新模块仍要先过 ② 规划 |
-| backend-only | 仅后端（实体 / 接口 / 权限 / 缓存 / 任务） | `flow-backend` | 单侧任务里的新模块仍要先过 ② 规划 |
+| frontend-only | 仅前端（页面 / 组件 / 路由 / 类型） | `flow-frontend`、`flow-test`、`flow-review` | 改完同样走 ⑥ 测试、⑦ 审查；单侧任务里的新模块仍要先过 ② 规划 |
+| backend-only | 仅后端（实体 / 接口 / 权限 / 缓存 / 任务） | `flow-backend`、`flow-test`、`flow-review` | 改完同样走 ⑥ 测试、⑦ 审查；单侧任务里的新模块仍要先过 ② 规划 |
 | miniapp | 新建小程序门户 / 在小程序里加业务模块 | `flow-scaffold`、`flow-frontend` | 页面规则在 `fe-miniapp`；在小程序里加业务模块属于单侧任务里的新模块，仍要先过 ② 规划；要同时改后端 App 端（/api/app/*）时按 new-module 走 |
 | test-only | 跑 E2E / 回归 / 起测试环境 / 补用例 / 出测试报告 | `flow-test` | 只在带测试底座或 Python 套件时；不带时说明，不要为此引入底座 |
 | review-only | 审查 / 上线前检查 / 排查前后端数据、格式、权限不一致 | `flow-review` | 排查不一致也可以直接对照 [cross-side-contracts](references/cross-side-contracts.md) |

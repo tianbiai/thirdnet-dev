@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://thirdnet/skills/tool-digital-twin/spec.schema.json",
   "title": "Park Spec",
-  "description": "v2.7 — 园区数字孪生规格说明 schema。与 references/park-spec.md 对齐；scripts/validate_spec.py 在 jsonschema 结构校验之上再叠加业务规则（楼栋出界/重叠/POI 越界 FAIL、spec.tokens 覆盖白名单 WARN 等）。各 assets/themes/*.tokens.json 是配色/主题的事实来源（spec.tokens 仅支持标量覆盖）。IDE 可用 '$schema' 指向本文件做自动补全。",
+  "description": "v2.7 — 园区数字孪生规格说明 schema。与 references/park-spec.md 对齐；scripts/validate_spec.py 在 jsonschema 结构校验之上再叠加业务规则（楼栋出界/重叠/POI 越界 FAIL、spec.tokens 覆盖白名单 WARN 等）。各 assets/themes/*.tokens.json 是配色/主题的事实来源（spec.tokens 是嵌套对象覆盖，镜像主题 token 树的子集）。IDE 可用 '$schema' 指向本文件做自动补全。",
   "type": "object",
   "required": ["title", "buildings"],
   "additionalProperties": false,
@@ -14,6 +14,7 @@
     },
     "stage": {
       "type": "object",
+      "description": "预留，当前不生效：舞台尺寸写死在 useScaleBoard（1920×1080），generate_data.py 不输出、引擎不读。",
       "additionalProperties": false,
       "properties": {
         "width": { "type": "number", "exclusiveMinimum": 0 },
@@ -22,8 +23,8 @@
     },
     "tokens": {
       "type": "object",
-      "description": "颜色覆盖（键名须命中所选 style 的 *.tokens.json 键，否则 validate_spec.py WARN 拼写错误）。",
-      "additionalProperties": { "type": ["string", "number", "null"] }
+      "description": "嵌套对象覆盖：镜像所选 style 的 *.tokens.json 树的子集，如 { \"category\": { \"factory\": \"#5b8def\" } }、{ \"palette\": { \"cyan\": \"#1de9ff\" } }。运行时 theme.ts applyCssVars 只递归嵌套对象并按键路径展平为 --twin-<块>-<键>，扁平键（如顶层 \"cyan\"）会生成无人消费的变量；3D 侧只读 tokens.category.<cat> 与 tokens.buildingType.<type>。可覆盖路径受 validate_spec.py 白名单约束（category./buildingType./windows. 前缀 + palette.cyan 族 + ui.glow*/panelOpacity + scene.bgTop/bgBottom），越界 WARN；顶层块名须命中所选 style 的 token 文件，否则 WARN 拼写错误。形状与白名单详见 references/park-spec.md「spec.tokens 覆盖」。",
+      "additionalProperties": { "$ref": "#/$defs/tokenValue" }
     },
     "shaders": {
       "type": "object",
@@ -102,6 +103,11 @@
     }
   },
   "$defs": {
+    "tokenValue": {
+      "description": "token 覆盖值：标量（字符串 / 数字 / 布尔 / null）或嵌套对象（递归，与主题 token 树同形）。不接受数组。",
+      "type": ["string", "number", "boolean", "null", "object"],
+      "additionalProperties": { "$ref": "#/$defs/tokenValue" }
+    },
     "category": { "type": "string", "minLength": 1, "description": "楼栋类别（驱动图例色 + 渲染语义）。building=挤出楼栋（需 floors）；garage=地面入口三角门标记（免 floors）；任意自定义串（factory/warehouse/residential/office…）按挤出楼栋渲染，配色取 tokens.category.<cat>（缺省回退 category.building，可用 spec.tokens 的 category.<cat> 或 legend.color 定色）。" },
     "garage": {
       "type": "object",
@@ -172,7 +178,7 @@
         "label": { "type": "string", "minLength": 1 },
         "category": { "$ref": "#/$defs/category" },
         "color": { "type": "string" },
-        "type": { "type": "string", "enum": ["office", "residential", "commercial"], "description": "v2.30 可选。条目对应楼栋类型时给出——color 留空则色块回退 var(--twin-buildingtype-<type>)（再回退 category 链）。generate_data.py 缺省 legend 会为 spec 中实际用到的 type 自动补条目。" }
+        "type": { "type": "string", "enum": ["office", "residential", "commercial"], "description": "v2.30 可选。条目对应楼栋类型时给出——color 留空则色块回退 var(--twin-building-type-<type>)（再回退 category 链）。generate_data.py 缺省 legend 会为 spec 中实际用到的 type 自动补条目。" }
       }
     },
     "poi": {
@@ -217,6 +223,7 @@
       "properties": {
         "internalRoads": { "type": "string", "enum": ["loop", "cross", "grid", "none"] },
         "surfaceParking": {
+          "description": "地面车位。仅显式给出时才建——省略 environment、省略本字段或给 null 都不建（引擎没有按楼栋规模推算的兜底）。stalls 必填；occupied 可选（缺省 ~30%）。",
           "oneOf": [
             { "type": "null" },
             {
@@ -244,7 +251,7 @@
           "additionalProperties": false,
           "properties": {
             "roads": { "type": "boolean" },
-            "sidewalk": { "type": "boolean" },
+            "sidewalk": { "type": "boolean", "description": "预留，当前不生效（引擎 buildSurrounding 只读 surrounding.roads / gate）。" },
             "gate": { "type": "boolean" }
           }
         },
@@ -254,7 +261,7 @@
           "properties": {
             "streetLamps": { "type": "boolean" },
             "groundGlow": { "type": "boolean" },
-            "vehicles": { "type": "boolean" }
+            "vehicles": { "type": "boolean", "description": "预留，当前不生效（引擎 buildAmbiance 只读 streetLamps / groundGlow；车辆只出现在地面车位与地下车库坑体内，周边道路上没有）。" }
           }
         }
       }
@@ -266,7 +273,7 @@
       "properties": {
         "enabled": { "type": "boolean", "description": "首屏自动开启巡航（默认 false——用户点 TourToggleButton 触发）" },
         "speed": { "type": "number", "exclusiveMinimum": 0, "description": "OrbitControls autoRotateSpeed（度/帧），默认 0.6 缓慢" },
-        "elevation": { "type": "number", "minimum": 0, "maximum": 1.5708, "description": "巡航相机俯角（弧度，above-horizon；默认 1.0≈57° 鸟瞰；运行时钳到 OrbitControls polar[0.5,π-0.1] 内）" },
+        "elevation": { "type": "number", "minimum": 0, "maximum": 1.5708, "description": "巡航相机俯角（弧度，above-horizon；默认 1.0≈57° 鸟瞰；运行时钳到 OrbitControls polar[0.08,π-0.1] 内）" },
         "framingK": { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1, "description": "巡航取景内容占比（默认 0.55 俯瞰全城；默认取景 K=0.66）" },
         "pauseOnInteract": { "type": "boolean", "description": "用户拖拽自动退出巡航、把控制权还给用户（默认 true）" }
       }

@@ -49,7 +49,7 @@
 
 > 默认值的事实源是 `ConfigSync.Defaults`（Admin 模板 `Data/ConfigSync.cs`）：启动时缺则插、不覆盖已有值、从不删除。布尔键种子为 `"true"` / `"false"` 字面量、`config_type=2`，经 `ConfigCache.GetConfigBool(key, defaultValue)` 读取——仅值为 null 才回退默认值，其余只有 `"true"` 为真（服务端不做写入校验，配置页开关只产生这两个值）。
 >
-> **键名不得以敏感后缀结尾**：`OperLogRedactor.IsSensitiveKey` 把键名去 `_` / `-` 转小写后按后缀匹配 `token` / `password` / `passwd` / `secret` / `privatekey` / `salt` / `credential` / `pepper` / `key`（`key` 有白名单 `configkey` / `rolekey` / `dictkey` / `appkey`；复数形式同样命中，`phone` / `configvalue` 为精确匹配的敏感键）。命中的键在系统配置页会被后端掩码成 `******`（`is_sensitive=true`，敏感行优先渲染为掩码串），布尔开关随之失效——所以同密码口径的两个键刻意命名为 `password_allow_reuse` / `app_password_allow_reuse`，而不是以 `password` 结尾。
+> **键名不得以敏感后缀结尾**：`OperLogRedactor.IsSensitiveKey` 把键名去 `_` / `-` 转小写后按后缀匹配 `token` / `password` / `passwd` / `secret` / `privatekey` / `salt` / `credential` / `pepper` / `key`（`key` 有白名单 `configkey` / `rolekey` / `dictkey` / `appkey` / `haskey` / `hasadminkey` / `cachekey`；复数形式同样命中，`phone` / `configvalue` 为精确匹配的敏感键）。命中的键在系统配置页会被后端掩码成 `******`（`is_sensitive=true`，敏感行优先渲染为掩码串），布尔开关随之失效——所以同密码口径的两个键刻意命名为 `password_allow_reuse` / `app_password_allow_reuse`，而不是以 `password` 结尾。
 
 ### 操作日志（OperLog/）
 
@@ -59,7 +59,7 @@
 | `OperLogFilter` | 同上 | `IAsyncActionFilter`，拦截 `[OperLog]` 采集请求/响应。 |
 | `IOperLogLogger` / `OperLogEntry` | 同上 | 日志接口 / 日志 POCO。 |
 | `DatabaseOperLogLogger` | 同上 | `BackgroundRunner` + `IOperLogLogger`，每 30s 经 `IDbAsyncBulk` 批量写 `admin.t_sys_oper_log`。 |
-| `OperLogRedactor` | 同上 | 请求 / 响应载荷脱敏：`Redact(json)`、`IsSensitiveKey`、`AddSensitiveKeys`（项目追加业务密钥键）、`Truncate`。口径：签发令牌 / 密钥或返回敏感信息的端点 `RecordResponse = false`，需失败审计的登录类端点 `RecordFailure = true`——见模板 `docs/oper-log-security.md` 与 be-api「权限 + 操作日志组合」。同一套 `IsSensitiveKey` 也用于系统配置页的敏感键掩码——后缀清单与配置键命名约束见上文「分页 / 常量」。 |
+| `OperLogRedactor` | 同上 | 请求 / 响应载荷脱敏：`Redact(json)`、`IsSensitiveKey`、`AddSensitiveKeys`（项目追加业务密钥键）、`Truncate`。口径：签发令牌 / 密钥或返回敏感信息的端点 `RecordResponse = false`，需失败审计的登录类端点 `RecordFailure = true`——见框架仓 `docs/oper-log-security.md`（在框架仓根目录，不随模板下发）与 be-api「权限 + 操作日志组合」。同一套 `IsSensitiveKey` 也用于系统配置页的敏感键掩码——后缀清单与配置键命名约束见上文「分页 / 常量」。 |
 
 ### 枚举字典（Enums/）
 
@@ -145,7 +145,7 @@
 
 ### DI 扩展（{ProjectName}.Common 与 .Cache）
 
-`AdminServiceCollectionExtensions`（`Extensions/AdminServiceCollectionExtensions.cs`）：`AddAdminCommonInfrastructure(config, assemblyName)`（框架 DB+JWT+Redis+限流+加密+MVC）、`AddAdminCacheServices()`（所有缓存域 Singleton）、`AddAdminCommonHelpPage(config)`、`AddAdminCommonControllers(...)`。`AdminApplicationBuilderExtensions`（`Extensions/AdminApplicationBuilderExtensions.cs`）：`UseAdminCommonMiddleware(IApplicationBuilder, ILoggerFactory, IApiVersionDescriptionProvider, HelpPageOptions)` —— 依次 `UseResponseCompression` → `UseThirdNetVersioningHelpPage` → `UseThirdNetMvc`（最内层即框架层 `UseThirdNetMvc()` 的管线顺序；不存在 `UseAdminCommonMvc()` 方法）。`AdminHostBuilder`（`Hosting/AdminHostBuilder.cs`，命名空间 `{ProjectName}.Common.Hosting`）：`BuildAdminWebHost<TStartup>(args) → IHost`（名字含"Admin"但为通用构建方法）。
+`AdminServiceCollectionExtensions`（`Extensions/AdminServiceCollectionExtensions.cs`）：`AddAdminCommonInfrastructure(config, assemblyName)`（框架 DB+JWT+Redis+限流+加密+MVC）、`AddAdminCommonHelpPage(config)`、`AddAdminCommonControllers(...)`。缓存域的注册在 Cache 工程：`CacheServiceExtensions`（`Tools/{ProjectName}.Cache/Extensions/CacheServiceExtensions.cs`）的 `AddAdminCacheServices()`（所有缓存域 Singleton）。`AdminApplicationBuilderExtensions`（`Extensions/AdminApplicationBuilderExtensions.cs`）：`UseAdminCommonMiddleware(IApplicationBuilder, ILoggerFactory, IApiVersionDescriptionProvider, HelpPageOptions)` —— 依次 `UseResponseCompression` → `UseThirdNetVersioningHelpPage` → `UseThirdNetMvc`（最内层即框架层 `UseThirdNetMvc()` 的管线顺序；不存在 `UseAdminCommonMvc()` 方法）。`AdminHostBuilder`（`Hosting/AdminHostBuilder.cs`，命名空间 `{ProjectName}.Common.Hosting`）：`BuildAdminWebHost<TStartup>(args) → IHost`（名字含"Admin"但为通用构建方法）。
 
 ## 命名约定与生成项目结构
 
@@ -162,7 +162,7 @@
 │   ├── {ProjectName}.Admin.APIService/   # Controllers/Services/DTOs/Auth/Data/Jobs, Program.cs, Startup.cs, MigrateHelper.cs
 │   └── {ProjectName}.Admin.Database/     # AdminDbContext + Models + EntityConfigurations + SeedData
 └── Tools/
-    ├── {ProjectName}.Common/       # Constants/Enums/Controllers/DTOs/Extensions/Hosting/Interfaces/OperLog/Validation
+    ├── {ProjectName}.Common/       # Auth/Constants/Data/Enums/Controllers/DTOs/Extensions/Hosting/Interfaces/OperLog/Storage/Validation
     └── {ProjectName}.Cache/        # Auth/Context/DbContext/Domain/Extensions/View
 ```
 
@@ -187,7 +187,7 @@
 | `PublicAuth` | `DefaultClientId` | `public-login` 请求未传 `client_id` 时用的默认应用标识（模板值 `swkj_web`）；置空则登录请求必须显式传 |
 | `AppAuth` | `Enabled` / `access_ttl_minutes` / `refresh_ttl_days` | App 用户认证模块总开关（关闭时所有 `/api/app/*` 返回 503 `app_auth_disabled`）与两种令牌有效期（模板值 120 分钟 / 7 天） |
 | `CryptoOptions` | `sm4_key` / `sm3_pepper` | SM4 数据加密密钥（手机号密文与渠道凭据共用）与 SM3 查重哈希 pepper；占位串未替换时启动守卫拒绝启动 |
-| `Storage` | `Provider` / `Local` / `Ftp` | 文件存储引擎（`AddThirdNetStorage`，实现在 `Tools/{ProjectName}.Common`）：`local`（`RootPath` 留空为项目内 `ContentRoot/uploads`，`BaseUrl` 留空为同源 `/uploads/...`）或 `ftp`（`Host` / `Port` / `User` / `Password` / `BasePath` / `BaseUrl`，模板里整段注释掉） |
+| `Storage` | `Provider` / `Local` / `Ftp` | 文件存储引擎（`AddThirdNetStorage`，实现在 `Tools/{ProjectName}.Common`）：`local`（`RootPath` 留空为项目内 `ContentRoot/uploads`，`BaseUrl` 留空为同源 `/uploads/...`；模板 `appsettings.json` 里 `RootPath` 的模板值是开发机路径 `e:\test\pic`，上线前改成实际路径或清空）或 `ftp`（`Host` / `Port` / `User` / `Password` / `BasePath` / `BaseUrl`，模板里整段注释掉） |
 
 - **代码还读、模板文件里没写的键**：`AppAuth:WeChatApiBase`（微信网关基址，缺省 `https://api.weixin.qq.com`；Production 环境配了非默认值时启动即失败，非生产环境可指向 E2E 的微信接口桩）；`ThirdNetGuard` 节（可选，只剩 `EnablePasswordChangeGuard` / `PasswordChangeRequiredErrorCode` / `PasswordChangeRequiredMessage` 三项，未配置的取默认值，见 [backend-framework.md](backend-framework.md)「过滤器」）。
 - 随包的 `appsettings.Development.json` 指向解决方案根 `docker-compose.yml` 的本地库与 Redis；占位串怎么替换、开发配置怎么改的约定见 `flow-scaffold`「配置口径」与 `flow-backend`「配置文件约定」，这里不重复。

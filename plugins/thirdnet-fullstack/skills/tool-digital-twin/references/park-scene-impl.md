@@ -41,10 +41,10 @@ v2.2 以前选中楼层只有一圈亮金描边（`selectionOverlay` 线框）�
 
 ## 怎么用（生成器工作流）
 
-1. **拷贝两个文件**：`cp assets/park-scene.impl.ts <目标项目>/src/scene/ParkScene.ts` **和** `cp assets/building-geometry.ts <目标项目>/src/scene/building-geometry.ts`（缺一不可——后者是楼栋几何装配的单一事实来源）。
+1. **拷贝三个文件**：`cp assets/park-scene.impl.ts <目标项目>/src/scene/ParkScene.ts`、`cp assets/building-geometry.ts <目标项目>/src/scene/building-geometry.ts`（楼栋几何装配的单一事实来源）**和** `cp assets/gridGround.glsl <目标项目>/src/scene/shaders/gridGround.glsl`（缺一不可——`ParkScene.ts` 以 `import gridFrag from './shaders/gridGround.glsl?raw'` 静态引入，缺第三个文件直接构建失败）。
 2. **改数据源**：把脚手架类型（`ParkScaffold`、`ScaffoldBuilding`、`BuildingRuntimeItem`、`PoiRuntimeItem`）对齐到本项目的 `src/data/<park>.ts` 与 `src/api/types/digital-twin.ts`（见 `dynamic-data-api.md`）。这些是结构契约，字段名不要改。v2.1 起 `src/data/<park>.ts` 由 `scripts/generate_data.py` 生成（含 `ParkScaffold` 接口定义），通常无需再改。
 3. **选风格**：`spec.style` 决定 `PROFILES` 的取值——**不要手改 profile 表**；要调某个风格的观感，改 `assets/themes/<style>.tokens.json` 的 `realism` 块（见下）。
-4. **校验**：`npm run typecheck` 干净 + `python scripts/validate_spec.py spec.json` OK（v2.0 起含 token schema 校验，v2.1 起含布局重叠/出界检测）。
+4. **校验**：类型检查干净（Admin 模板宿主 `npm run type-check`，即 `vue-tsc -b`；独立最小工程 `npm run typecheck`）+ `python scripts/validate_spec.py spec.json` OK（v2.0 起含 token schema 校验，v2.1 起含布局重叠/出界检测）。
 
 ## 楼栋几何装配 = `building-geometry.ts`（不要手写）
 
@@ -88,13 +88,13 @@ for (const s of slabs) this.pickables.push(s)
 
 ## 渲染管线一览（按风格分支开关）
 
-| 风格 | toneMapping | 阴影 | 环境贴图 (RoomEnvironment PMREM) | Bloom (UnrealBloomPass) | GTAO | 地面反射 (Reflector) | 渐变背景 | 环境光下限 | 程序化地面纹理 |
-|---|---|---|---|---|---|---|---|---|---|
-| cyber | ACES 1.0 | ✗ | ✗ | ✅ 0.25 | ✗ | ✗ | ✅+暗星 | ✅ | grid shader |
+| 风格 | toneMapping | 阴影 | 环境贴图 (PMREM；v2.19 起用 sky.hdr HDRI，首帧 RoomEnvironment 兜底) | Bloom (UnrealBloomPass) | GTAO | 地面反射 (Reflector) | 渐变背景 | 环境光下限 | 程序化地面纹理 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| cyber | ACES 1.0 | ✗ | ✗ | ✅ 0.4 | ✗ | ✗ | ✅+暗星 | ✅ | grid shader |
 | realistic | ACES 1.0 | ✅ | ✅ | ✅（弱） | ✅ | ✗ | ✅+白云日空 | ✅ | pbr 地面（真实窗户立面） |
-| night-realistic | ACES 1.0 | ✅ | ✅ | ✅（强） | ✅ | ✅ Reflector | ✅+星空月色 | ✅ | 湿润反射地面（夜间发光窗） |
+| night-realistic | ACES 3.0（token `realism.exposure`） | ✅ | ✅ | ✅（强） | ✅ | ✅ Reflector | ✅+星空月色 | ✅ | 湿润反射地面（夜间发光窗） |
 
-环境贴图 / GTAO / 地面反射是 **v2.0 写实增强层保留的引擎能力**（接受 ~15–25% 帧率成本）。**v2.5 起 `realistic`/`night-realistic` 两风格已激活**（RoomEnvironment 环境贴图 + GTAO + 2048² 软阴影；night-realistic 额外开 Reflector 湿润反射 + 雾 + 强 bloom + 夜间发光窗）——以提交的 `assets/themes/realistic|night-realistic.tokens.json` 驱动。**cyber 风格仍守纪律**：无环境贴图、无 AO、PointLight≤8、transmission 禁用、DPR≤2。天空元素开关在各风格 token 的 `scene.sky`（v2.1）。
+环境贴图 / GTAO / 地面反射是 **v2.0 写实增强层保留的引擎能力**（接受 ~15–25% 帧率成本）。**v2.5 起 `realistic`/`night-realistic` 两风格已激活**（环境贴图 + GTAO + 2048² 软阴影——环境贴图 v2.19 起改用 `public/sky.hdr` HDRI，`RoomEnvironment` 仅作首帧兜底；night-realistic 额外开 Reflector 湿润反射 + 雾 + 强 bloom + 夜间发光窗）——以提交的 `assets/themes/realistic|night-realistic.tokens.json` 驱动。**cyber 风格仍守纪律**：无环境贴图、无 AO、PointLight≤8、transmission 禁用、DPR≤2。天空元素开关在各风格 token 的 `scene.sky`（v2.1）。
 
 ## token.realism 旋钮（调参表面）
 
@@ -115,7 +115,7 @@ for (const s of slabs) this.pickables.push(s)
 - **玻璃太像镜子/发白**：降 `material.metalness`、提 `roughness`、降 `material.envMapIntensity`。v2.20 night-realistic 实测基线：`envMapIntensity 2.0→0.3` + `roughness 0.3→0.65` + `metalness 0.15→0.05`（偏哑光混凝土，用户反馈「玻璃反光太强」的解）。
 - **整体过曝**：v2.19 起曝光优先走 `realism.exposure` token（`applyProfile` 优先读、缺省回退 `PROFILES.toneExposure`）——降该 token，或提 `bloom.threshold`。**不要直接改 `PROFILES.toneExposure`**（已被 token 覆盖、是死值）。
 - **夜景太暗看不清楼/地面**：v2.20 实测 `ambientFloor` 须到 ~1.2（cyber/night-realistic；旧值 ~0.2 在 ACES + 弱光下把受光物体压成近黑）；地面暗另查路灯 PointLight（提 `pointIntensity`/`pointDistance` 扩亮斑）+ reflBack `emissive`（俯视中央不黑）。
-- **夜景 bloom 太冲**：v2.20 night-realistic 基线 `bloom.strength 0.18` / `threshold 0.8`（旧 0.45/0.6 已大幅调低）；仍冲就继续降 strength 或提 threshold。
+- **夜景 bloom 太冲**：night-realistic 当前基线（token `realism.bloom`）`strength 0.32` / `threshold 0.8`（旧 0.45/0.6 已大幅调低）；仍冲就继续降 strength 或提 threshold。
 - **星星被 bloom 晕成雪片**（v2.1）：星星 alpha 必须低于 bloom 阈值——已经写死在 `makeBackgroundTexture`（≤0.45），不要调高。
 - **地面反射掉帧**：关 `reflection.enabled`（降级为普通深色地面，视觉等价于预烘焙反射纹理）。
 
@@ -175,7 +175,6 @@ interface StyleProfile {
 5. `buildLampCones` — ConeGeometry(r=3.5, h=60, openEnded) × 5 根（4 角 + 中段），自写 ShaderMaterial 顶亮底暗梯度（`vY` 局部 y 渐变）；振幅 0.4 → 0.18 + 高 110 → 60 让用户可调
 6. `buildGodRay` — Sprite（柔光斑 CanvasTexture `makeSunGlowTexture` 256×256 + 4 道射线）+ AdditiveBlending；⚠️ 因 `SpriteMaterial+depthTest:false` 透明区 WebGL 黑底 bug 暂禁（realistic.tokens.json `effects.godRays.enabled:false`），后续改用 Plane+Shader 重写
 7. `buildStarField` — 上半球 200-900 高度 N 颗 Points，**opacity 严格 ≤ 0.4**（防 bloom 阈值 0.8 误拾到「雪片」）
-8. `buildContactShadows` — 每楼底 CircleGeometry(max(w,d)*0.85) × 3 楼，半透明黑 MeshBasicMaterial
 
 ### updateFx() — 每帧推进 6 类动画
 
@@ -255,11 +254,13 @@ scene?.playIntro?.()
 ```
 
 ```css
-/* 扫描线（cyber/night 弱）：mix-blend-mode:screen + 4s 动画 */
+/* 扫描线（cyber/night 弱）：mix-blend-mode:screen + 4s / 6s 动画 */
 .twin-scanlines {
   background: repeating-linear-gradient(0deg, transparent 0 2px, var(--twin-effects-scanlines-color) 3px);
   opacity: var(--twin-effects-scanlines-opacity, 0.06);
-  animation: twin-scanlines-move var(--twin-effects-scanlines-period-ms, 4000ms) linear infinite;
+  /* 展平后的 --twin-effects-scanlines-period-ms 不带单位，必须乘 1ms 才是合法时长
+     （直接当时长用会让整条 animation 声明失效，扫描线静止） */
+  animation: twin-scanlines-move calc(var(--twin-effects-scanlines-period-ms, 4000) * 1ms) linear infinite;
 }
 ```
 
@@ -282,7 +283,7 @@ scene?.playIntro?.()
 
 ## v2.28.1 增量（2026-07-26）—— 已迁移至 v2.29.0 历史
 
-**赛博/夜景瘦身（解决「连线和竖线太多」）**。全部 token 驱动，代码侧只增不改；v2.29.0 删除 isometric 后，赛博/夜景瘦身条款随 `isometric` 整风格一并下线（isometric 唯一独占的「等距 toon outline」段已不适用，本节保留历史供追溯）。
+**赛博/夜景瘦身（解决「连线和竖线太多」）**。全部 token 驱动，代码侧只增不改；v2.29.0 删除 isometric 后，只有 isometric 唯一独占的「等距 toon outline」段不再适用——下列赛博/夜景瘦身条款（token 改动）**至今仍生效**，本节作为历史记录保留供追溯。
 
 ### A. 赛博/夜景瘦身
 

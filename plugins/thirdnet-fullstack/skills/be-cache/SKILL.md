@@ -7,7 +7,7 @@ description: >
   只管后端的缓存域写法：实体与查询在 be-data，接口调用在 be-api，定时刷新在 be-job，RedisCacheManager 等框架类清单在 framework-guide。
 license: MIT
 metadata:
-  version: "1.3.0"
+  version: "1.3.1"
   author: thirdnet
 ---
 
@@ -120,7 +120,7 @@ public class UserView
     public string user_name { get; set; }
     public string nick_name { get; set; }
     public long dept_id { get; set; }
-    public StatusEnum status { get; set; }
+    public int status { get; set; }
     // 注意：不含 password_hash 等敏感字段
 }
 ```
@@ -294,7 +294,7 @@ public class DashboardCache : RedisCacheManager
 
 ### 并行取数注意
 
-- 互不依赖的缓存读取可以并行（范本 `AuthService.GetUserInfo` 的两批 `Task.WhenAll`）；但 `DeptCache` 的祖先链解析按其源码注释不支持并发触发，涉及它的读取保持串行。
+- 互不依赖的缓存读取可以并行（范本 `AuthService.GetUserInfo` 的两批 `Task.WhenAll`）；但 `DeptCache` 的请求级缓存不支持并发触发（`UserCache` 源码注释写明，祖先链须逐部门顺序解析），涉及它的读取保持串行。
 - `Task.WhenAll` 里的各任务不得共用同一个 `DbContext` 实例（EF Core 的 DbContext 非线程安全），需要并行的查询各自 `CreateDbContextAsync()`。
 
 ## 分布式锁：RedisLock
@@ -302,7 +302,7 @@ public class DashboardCache : RedisCacheManager
 **命名空间**: `ThirdNet.Vibe.Common`。构造函数 `RedisLock(IDatabase database, ILogger<RedisLock>? log = null)`；`Lock(string key, TimeSpan? timespan = null)` 返回 `Task<bool>`（是否抢到，需 `await`），`UnLock()` 返回 `Task<bool>`，实现 `IAsyncDisposable`——用 `await using` 自动释放。`IDatabase` 由 `AddRedisExtensionService` 注册到 DI。
 
 ```csharp
-// 抢锁：StringSet When.NotExists；超时未抢到返回 false，需自行处理
+// 抢锁：StringSet When.NotExists；没抢到立即返回 false（不等待、不重试），需自行处理
 await using var redisLock = new RedisLock(_database);
 if (await redisLock.Lock("order.123", TimeSpan.FromSeconds(30)))
 {

@@ -8,7 +8,7 @@ description: >
   小程序以模板 --tn-* token 为准，不套用本技能。
 license: MIT
 metadata:
-  version: "1.2.0"
+  version: "1.2.1"
   author: thirdnet
 ---
 

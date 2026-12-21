@@ -166,7 +166,7 @@ HTTP 请求内只做当次请求必须立刻返回的事。下列工作不在请
 
 **框架**：BackgroundRunner
 
-**注册方式**：在 `Startup.ConfigureServices` 中 `services.AddHostedService<[TaskName]>()`；需要把接口暴露给 Service 注入的任务（如批量写入器）用三行注册（`AddSingleton` + 接口转发 + `AddHostedService`），见 `be-job`
+**注册方式**：在 `Startup.ConfigureServices` 中两行注册——`services.AddSingleton<[TaskName]>()` 加 `services.AddHostedService(sp => sp.GetRequiredService<[TaskName]>())`；需要把接口暴露给 Service 注入的任务（如批量写入器）用三行注册（`AddSingleton` + 接口转发 + `AddHostedService`），见 `be-job`
 
 ---
 

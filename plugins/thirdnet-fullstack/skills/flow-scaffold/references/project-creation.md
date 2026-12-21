@@ -61,10 +61,11 @@ dotnet run --project Admin/{ProjectName}.Admin.APIService
 
 ### 配置口径
 
-`Admin/{ProjectName}.Admin.APIService/appsettings.json`（入库）里仍然只有说明性占位串：`DefaultConnectionString` / `ConnectionString` 是中文描述串，`RedisExtension.Connection` 为 `"Redis连接地址（host:port,password=xxx）"`，`JwtOptions` 的 `public_key` / `private_key` 为 `"JWT公钥（SM2）"` / `"JWT私钥（SM2）"`，`AdminSecret` 为空串，`CryptoOptions` 的 `sm4_key` / `sm3_pepper` 为占位串。**本地开发不用改它**：随包下发的 `appsettings.Development.json` 已指向根目录 `docker-compose.yml` 的端口与口令，连开发用的 JWT 密钥对、`sm4_key` / `sm3_pepper` 都是填好的，`dotnet run` 走的就是 Development 环境。
+`Admin/{ProjectName}.Admin.APIService/appsettings.json`（入库）里仍然只有说明性占位串：`DefaultConnectionString` / `ConnectionString` 是中文描述串，`RedisExtension.Connection` 为 `"Redis连接地址（host:port,password=xxx）"`，`JwtOptions` 的 `public_key` / `private_key` 为 `"JWT公钥（SM2）"` / `"JWT私钥（SM2）"`，`AdminSecret` 为空串，`CryptoOptions` 的 `sm4_key` / `sm3_pepper` 为占位串。**本地开发基本不用改它**（一处例外见下）：随包下发的 `appsettings.Development.json` 已指向根目录 `docker-compose.yml` 的端口与口令，连开发用的 JWT 密钥对、`sm4_key` / `sm3_pepper` 都是填好的，`dotnet run` 走的就是 Development 环境。
 
-需要动配置的只有两种情况：
+需要动配置的只有三种情况：
 
+- **本机没有模板里写死的上传目录**：入库的 `appsettings.json` 里 `Storage:Local:RootPath` 的模板值是 `e:\test\pic`（模板作者机器上的路径，随包原样下发）；`Startup.cs` 的 `Configure` 读到非空值就无条件 `Directory.CreateDirectory`（不看环境）——目录所在盘不存在或无权写入时在这一步抛异常、启动失败。处理：不动入库的 `appsettings.json`，在同目录**不入库**的 `appsettings.Development.json` 里加 `"Storage": { "Local": { "RootPath": "" } }`——留空即回退到项目内 `uploads/`（目录不存在会自动创建）。
 - **连自己的数据库**：改 `appsettings.Development.json` 的两个连接串。换 API 端口也改这个文件里的 `Urls`（它的优先级高于 `launchSettings.json` 的 `applicationUrl`）；开发环境只绑定本机回环地址，局域网访问不到。
 - **生产部署**：用真实值覆盖 `appsettings.json` 或用环境变量。占位串没替换时启动会被拒绝——`Startup.ConfigureServices` 里的 `PhoneCipher.Configure` 读到空值或占位串直接抛异常，`HelpPage.Url` 的占位串不是合法 URI。`sm4_key` 与 `sm3_pepper` 的要求：前者建议 16 字符以上随机串（手机号密文与渠道凭据共用），后者建议 32 字符以上随机串（`phone_hash` 查重哈希的库外秘密）。
 

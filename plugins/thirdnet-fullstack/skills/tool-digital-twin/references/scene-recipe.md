@@ -56,7 +56,7 @@ src/
 
 - **渲染器**：`WebGLRenderer({ canvas, alpha: true, antialias: true, preserveDrawingBuffer: true })`，`setPixelRatio(Math.min(dpr, 2))`（硬性上限 2），`outputColorSpace = SRGBColorSpace`（防换肤色调漂移），`ACESFilmicToneMapping`（**v2.19：曝光优先走 `realism.exposure`，缺省回退 `PROFILES.toneExposure`**）。`EffectComposer` 可选（仅当要用 bloom 时）。**v2.19：一旦启用 composer，必须挂 `SMAAPass`（bloom 之后、`OutputPass` 之前）——composer 渲染到 WebGLRenderTarget 绕过了渲染器 MSAA，否则边缘锯齿；写实两风格的 `scene.environment` 用 `public/sky.hdr`（CC0 HDRI，`RGBELoader`+`PMREM`，首帧 `RoomEnvironment` 兜底）。**
 - **场景背景（防黑屏关键）**：渲染器虽 `alpha:true`，但**必须显式设 `scene.background`**——否则画布透明、透出深色页面底、整屏发黑。背景取 token 的 `scene` 块，画成**顶→底纵向渐变** `CanvasTexture`（`bgTop → bgBottom`）。why 渐变而非纯色：暗色风格给地平线上方空气感、纵深，远比纯黑读起来像「数字孪生空腔」。
-- **相机（取景必须从 spec 几何推导，不能写死）**：`OrthographicCamera`（写实两风格用 `PerspectiveCamera`，见 `park-scene-impl.md`），等轴姿态（`elevation = atan(1/√2)`、方位角 π/4）。采用「**测量后取景**」：算出内容包围盒在相机视图空间的范围，据此设**非对称视锥**，把地面最近端钉到距舞台底边 ~6%。算法封装在范式实现 `frameCamera()`：
+- **相机（取景必须从 spec 几何推导，不能写死）**：`OrthographicCamera`（写实两风格用 `PerspectiveCamera`，见 `park-scene-impl.md`），等轴姿态（`elevation = atan(1/√2)`、方位角 π/4）。采用「**测量后取景**」：算出内容包围盒在相机视图空间的范围，据此设**非对称视锥**，把地面最近端钉到距舞台底边 ~17%。算法封装在范式实现 `frameCamera()`：
 
 ```ts
 // (a) 从 spec 派生内容几何
@@ -105,7 +105,7 @@ ground.rotation.x = -Math.PI / 2
 
 ### §3.1 程序化地面纹理 `makeGroundTexture`（非 cyber 风格主地面 + cyber 降级）
 
-非 cyber 风格的园区地面叠一层**程序化 `CanvasTexture`**（与 `makeFacadeTexture` 同套画布思路，不引入外部图片），形态由 token `ground.texture.type` 决定：`tiles`（引擎保留分支）、`none`（纯色回退）。`wrapS/wrapT = RepeatWrapping`、`repeat.set(8,8)` 平铺。
+非 cyber 风格的园区地面叠一层**程序化 `CanvasTexture`**（与 `makeFacadeTexture` 同套画布思路，不引入外部图片），形态由 token `ground.texture.type` 决定：`tiles`（网格线 + 颗粒洒点）/ `grid`（细线网格）/ `dots`（点阵）；token 缺 `ground.texture` 块时不出纹理（纯色回退）。`wrapS/wrapT = RepeatWrapping`、`repeat.set(4, 4)` 平铺。
 
 接线规则：
 - **非 cyber**：`makeGroundTexture(token)` 作为园区地面材质的 `map`。不替换两层地面结构，只给园区地面加纹理。
@@ -143,7 +143,7 @@ for (const b of spec.buildings) {
 楼栋可读性 = 能数出层数 + 能看出每层贴砖拼花。两件事都在立面层面解决，不增加 spec 字段：
 
 - **`addFloorDividers(mesh, b)`**：在每个楼层边界（`y = i * floorHeight`）画**贯穿四立面的横向虚线**（`LineSegments` + `LineDashedMaterial`，`computeLineDistances()`）。颜色取 token `building.dividerColor`。why：仅靠盒体边缘环线远看融成一片实心体；显式横向虚线在等轴视角下被楼面挂住，立刻读出层级。虚线（而非实线）与 `addRoofOutline` 的实线轮廓区分层级。
-- **`makeFacadeTexture` 内的贴砖划分**：对每一层：① `roomCount = 1 + floor(seededRand(hash(b.id, floorIndex)) * 5)`（1–5 块，确定性伪随机）；② 把该层水平条带按 `roomCount` 等分，**相邻贴砖按序号 `i%2` 在 light/dark 两色间交替取色**（`category.building` 色 HSL 派生 `light = L + roomShade`、`dark = L − roomShade`，token `building.roomShade` cyber ~0.16）。why 两色交替而非线性梯度：线性梯度让相邻两块只差一个步长，远观糊成一片；**相邻两块永远一明一暗**才是「贴砖」应有的强对比拼花。③ 每两块贴砖之间画**高对比深色竖实线**分隔（token `building.dividerColor`，1–2px 实线，非虚线）。楼层边界留出与 `addFloorDividers` 重合的横向虚线带。why 用纹理而非 3D 子盒体：跨 4 风格统一、一栋楼一个材质性能可控、与既有幕墙画布天然吻合。
+- **`makeFacadeTexture` 内的贴砖划分**：对每一层：① `roomCount = 1 + floor(seededRand(hash(b.id, floorIndex)) * 5)`（1–5 块，确定性伪随机）；② 把该层水平条带按 `roomCount` 等分，**相邻贴砖按序号 `i%2` 在 light/dark 两色间交替取色**（`category.building` 色 HSL 派生 `light = L + roomShade`、`dark = L − roomShade`，token `building.roomShade` cyber ~0.16）。why 两色交替而非线性梯度：线性梯度让相邻两块只差一个步长，远观糊成一片；**相邻两块永远一明一暗**才是「贴砖」应有的强对比拼花。③ 每两块贴砖之间画**高对比深色竖实线**分隔（token `building.dividerColor`，1–2px 实线，非虚线）。楼层边界留出与 `addFloorDividers` 重合的横向虚线带。why 用纹理而非 3D 子盒体：跨 3 风格统一、一栋楼一个材质性能可控、与既有幕墙画布天然吻合。
 
 ### 楼顶常驻名称标签
 
@@ -152,7 +152,7 @@ for (const b of spec.buildings) {
 要点：
 - **Sprite 而非 HTML**：楼名要随相机旋转/缩放保持在楼顶——Sprite 天然面向相机且跟随楼栋，比每帧 `project()` 的 HTML 叠加层便宜得多（几十栋楼每帧投影会卡）。
 - **始终可见、不受选中影响**：选中高亮由**独立的选中层**（描边 + 4 立面半透明填充，配色按风格 token，按 buildingId + 楼层定位，见 §8.2 `setSelection`）表达，楼名标签独立。
-- **对比度（§4.2）**：楼名标签配色固化为 token `ui.labelBg`/`ui.labelText`（4 风格各自校验过的高对比对）。旧式 `(void-bg, cyan-bright)` 在浅色风格两字色都偏亮、标签糊成黑块。
+- **对比度（§4.2）**：楼名标签配色固化为 token `ui.labelBg`/`ui.labelText`（3 风格各自校验过的高对比对）。旧式 `(void-bg, cyan-bright)` 在浅色风格两字色都偏亮、标签糊成黑块。
 - **位置**：楼名标签 Sprite 的 y 必须是 **`h + 22`（屋顶上方）**——旧式 `h/2 + 22` 会把标签埋进塔体内部，高楼（h > 44）完全不可见。该 y 坐标只在 `building-geometry.ts` 定义（铁律）。
 - **标签可见性总表**：
 
@@ -283,15 +283,15 @@ watch(() => [sel.effBuildingId.value, sel.effFloorIndex.value] as const,
 
 ## 10. 园区环境（道路 / 地面车位 / 绿化 / 周边道路 / 氛围）—— 所有风格共用
 
-一份完整的数字孪生全景应当嵌在城市环境里。所有元素**完全由 `spec.environment` 驱动**，字段缺失时用**智能默认**生成一套合理园区——绝不硬编码具体内容。
+一份完整的数字孪生全景应当嵌在城市环境里。所有元素**完全由 `spec.environment` 驱动**，字段缺失时用**智能默认**生成一套合理园区——绝不硬编码具体内容。**例外是地面车位**：`surfaceParking` 不显式给出就不建，引擎没有按楼栋规模推算的兜底。
 
-调用顺序：先建外圈城市地面（§3 末尾），再依次 `buildInternalRoads → buildSurfaceParking → buildGreenery → buildSurrounding → buildAmbiance → buildPOIs`（§11），全部挂到同一个 `sceneGroup`。所有颜色取所选风格 token 的 `environment`/`poi` 子对象，不散落 hex。
+调用顺序（范式实现 `buildEnvironment()`）：先建外圈城市地面（§3 末尾），再依次 `buildInternalRoads → buildRoadMarkings → buildSurfaceParking`（仅 `env.surfaceParking` 显式给出时）`→ buildGreenery → buildSurrounding → buildAmbiance`，全部挂到同一个 `sceneGroup`。POI 不在这条链上——水合阶段由 `hydratePois()` 调 `buildPOIs()`（§11）。所有颜色取所选风格 token 的 `environment`/`poi` 子对象，不散落 hex。
 
 ### buildInternalRoads(env)
 在 `boundary` 内、楼栋间隙画园区内部道路。形状由 `env.internalRoads` 决定（默认 `'loop'` 环形）：`loop`（沿 boundary 内侧绕一圈）、`cross`（十字主干）、`grid`（井字网格）、`none`（跳过）。材质：沥青色 `MeshBasicMaterial`，`rotation.x=-π/2`、Y 略高于地面。车道虚线用 `Line2`/`LineSegments`。**不进 `pickables[]`**。
 
 ### buildSurfaceParking(env)
-若 `env.surfaceParking` 非 null，在内部道路某一侧铺一片**长方形地面车位**（真实车位语义）。`stalls` 缺省时按楼栋规模推算（如 `sum(floors) * 6`）。每个车位表达为「**长方形铺装 + 描边 + 中央印 P**」：
+仅当 `env.surfaceParking` 显式给出（非缺省、非 `null`）时，在内部道路某一侧铺一片**长方形地面车位**（真实车位语义）。`stalls` 必填（schema `required`）；引擎**没有**按楼栋规模推算的兜底——不写 `surfaceParking` 就没有地面车位。每个车位表达为「**长方形铺装 + 描边 + 中央印 P**」：
 - **车位几何**：贴地长方形（~14×26 世界单位），底=扁平 `PlaneGeometry`（`surfaceParking.stallFill`），外框=`EdgesGeometry`（`stallLine`）。
 - **二维网格布局（v2.17，修复旧版「一条直线 + 溢出边界」）**：由 `boundary` 反推容量——`cols=floor(2*(bz−70)/stallD)`、`rows=floor(2*(bx−70)/(stallW+laneGap))`（`stallW14/stallD26/laneGap8/margin70`），`cols` 先取 `ceil(sqrt(stalls))` 尽量方阵、再被容量封顶；`actualStalls=min(stalls, rows*cols)`（超出自动截断）。X 排锚在边界 +X 内侧向内延展、Z 关于中心对称——**必不溢出边界**（思路同 `building-geometry.ts` 地下车位 `w/cols、d/rows`）。`validate_spec.py` 对超容车位出 WARN。
 - **逐位印 P**：每个车位中心放小 `Sprite`，走 §4.2 的 `makeContrastLabelTexture('P', { bg: pMarkBg ?? stallFill, fg: pMark })`。
@@ -309,10 +309,10 @@ watch(() => [sel.effBuildingId.value, sel.effFloorIndex.value] as const,
 内部道路标线（色取 `environment.roadMarking`）：中央虚线（环路 + 主路，两个 `InstancedMesh` 横/纵合批）、大门引道（连接主出入口与环路）、斑马线（引道上 6 条白杠）、引导箭头（`ShapeGeometry` 直行箭头）。`surrounding.gate===false` 时引道/斑马线/箭头跳过；`internalRoads==='none'` 时整段跳过。
 
 ### buildSurrounding(env)
-把园区嵌进城市路网（默认 `roads/sidewalk/gate` 全 true）：市政道路（boundary 外侧四面双向道路，中央黄线 `Line2`）、人行道（园区边沿窄铺装带）、主出入口闸机（朝南正中开口 + 两侧闸机柱）。**不进 `pickables[]`**。
+把园区嵌进城市路网（默认 `roads/gate` 全 true）：市政道路（boundary 外侧四面各一块路面，不画车道线）、主出入口闸机（朝南正中开口 + 两侧闸机柱）。`surrounding.sidewalk` 为**预留字段，当前不生效**——引擎 `buildSurrounding` 只读 `roads` / `gate`，没有独立的人行道 mesh。**不进 `pickables[]`**。
 
 ### buildAmbiance(env)
-氛围细节（默认 `streetLamps/vehicles` true；`groundGlow` 仅 cyber 默认 true）：街灯（杆 `CylinderGeometry` + 灯头 `SphereGeometry`，**`night-realistic` 挂暖琥珀 `PointLight`（`pointIntensity≈1530` candela、`pointDistance≈2800`、≤8 盏 `decay=1`，v2.18 预览→v2.20 固化；亮斑有效半径 ∝ intensity，调面积只动这两个 token）、其余风格仅自发光灯头**）、地面发光标线（仅 cyber，`Line2` 自发光勾边）、车辆/行人代理体（周边道路与地面车位零星几辆低多边形车）。**不进 `pickables[]`**。
+氛围细节（默认 `streetLamps` true；`groundGlow` 仅 cyber 默认 true）：街灯（杆 `CylinderGeometry` + 灯头 `SphereGeometry`，**`night-realistic` 挂暖琥珀 `PointLight`（`pointIntensity≈1530` candela、`pointDistance≈2800`、≤8 盏 `decay=1`，v2.18 预览→v2.20 固化；亮斑有效半径 ∝ intensity，调面积只动这两个 token）、其余风格仅自发光灯头**）、地面发光标线（仅 cyber，`Line2` 自发光勾边）。`ambiance.vehicles` 为**预留字段，当前不生效**——引擎 `buildAmbiance` 只读 `streetLamps` / `groundGlow`；车辆只出现在地面车位与地下车库坑体内，周边道路上没有车辆/行人代理体。**不进 `pickables[]`**。
 
 ### 性能预算（硬约束）
 环境网格（树/车/灯/草块）**总数建议 ≤ 460**，超出时优先降密度，其次把同类元素改用 `THREE.InstancedMesh` 合批。**InstancedMesh 为强制**（同类几何 ≥ ~10 个时）：行道树（树干 + 球形/锥形树冠三个 InstancedMesh 承载数百棵）、灌木球丛、地面标线虚线、楼顶设备（每园 ≤5 栋 ≈ +20）、车辆代理体（所有车共用一个车身 InstancedMesh）。所有环境元素**不参与 floor raycast pick**（不要 push 进 `pickables[]`）。
@@ -358,7 +358,7 @@ class ParkScene {
 }
 ```
 
-`ParkScaffold`（构造参数）= 从 spec 派生的**静态**数据：`buildings[].id/w/d/x/z/category/facing`、`environment`、`tokens`、`boundary`、`floorHeight`、`stage`、`cameraTour`、`corridor`、`garages`。**不含** name/floors/pois。
+`ParkScaffold`（构造参数）= 从 spec 派生的**静态**数据：`buildings[].id/w/d/x/z/category/facing`、`environment`、`tokens`、`boundary`、`floorHeight`、`stage`（预留，当前不生效：`generate_data.py` 不输出、引擎不读，舞台尺寸写死在 `useScaleBoard` 1920×1080）、`cameraTour`、`corridor`、`garages`。**不含** name/floors/pois。
 
 加载时序见 `dynamic-data-api.md §2`。关键约束：
 - **相机取景只用静态几何**：`Hmax` 用 spec 最高楼估算，**不等** `getBuildings()`——否则水合前白屏。
@@ -406,7 +406,7 @@ class ParkScene {
 - **层标牌** `Sprite`，`y = deckY + 28`，`depthTest:true`（地上视角被地面遮挡不穿地乱显，地下坑内可读）。
 - **不可见拾取盒** `BoxGeometry(w, ceilY-deckY, d)` `visible:false`，`userData={kind:'garage',garageId}`，push 进 `garagePickables`。
 
-材质由 `ParkScene.undergroundMaterials()` 按 `profile.building` 分支构造（flat / pbr / emissive）。颜色全走 `underground` token 块（4 风格各配），禁手写 hex。
+材质由 `ParkScene.undergroundMaterials()` 按 `profile.building` 分支构造（emissive / pbr / pbr-night）。颜色全走 `underground` token 块（3 风格各配），禁手写 hex。
 
 ### §14.2 地下视角相机（`ParkScene.setBelowView`）
 
@@ -455,13 +455,13 @@ class ParkScene {
 
 ## 验证
 
-生成后，`npm run dev`（端口 3000）并确认（条件子清单见 SKILL.md「验证」段 + `shell.md`）：
+生成后，`npm run dev`（端口 3000）并逐项确认下面的场景侧检查项（基础必查项见 SKILL.md「验证」段）：
 
 - [ ] **场景不死黑**：3 种风格首屏都有可辨识的 `scene.background`（暗色风格为顶→底渐变、非纯黑）；未受光区域不再是纯黑（`ambientFloor` 生效）。
 - [ ] **写实增强层**：`realistic`/`night-realistic` 启用 env/AO（night-realistic 另开反射/雾），cyber 守纪律不启用；`EffectComposer`+`UnrealBloomPass` 已实例化（cyber 亮部有溢光）。
 - [ ] **夜间发光窗流水线（v2.15，night-realistic）**：立面纵向渐变墙；顶层比中层少亮窗、**底层零亮窗**；亮窗两色（暖黄/冷蓝）≈70/30；等 5–15s 约 20% 窗 800ms 渐隐渐显、无全屏闪烁；切后台回来不爆发；开 OS reduced-motion 重载→零动画、静态点亮图仍在；cyber→night-realistic→cyber 切换无报错、切走后 `facadeAnims` 清空。其余 1 风格立面与改动前像素一致。
 - [ ] **轮廓对齐**：楼栋几何装配走 `building-geometry.ts` 的 `buildBuilding()`（不在 ParkScene 里手写 `position.y`）；金色楼层高亮对齐楼层 slab、不偏移。
-- [ ] **地面有纹理**：cyber 显示着色器网格；其余 2 风格按 token 决定（tiles/grid/none）——没有一种风格是「纯色色片」。破坏 cyber shader 引用后地面降级为带网格纹理的纯色平面（不消失）。
+- [ ] **地面有纹理**：cyber 显示着色器网格；其余 2 风格按 token 决定（`ground.texture.type`：tiles / grid / dots，内置两主题均配 `tiles`）——没有一种风格是「纯色色片」。破坏 cyber shader 引用后地面降级为带网格纹理的纯色平面（不消失）。
 - [ ] 楼栋按类别上色，与 Legend 一致；每栋楼顶常驻名称标签；立面有楼层虚线分隔 + 贴砖（相邻两块深浅交替）；同一 spec 重复生成一致。
 - [ ] 所有标签（楼名/车库 P/车位 P/POI 图标）高对比可读。
 - [ ] 车库渲染为半金字塔三角门入口 + P 牌，**无**占用标牌/进度条/车位数。
@@ -471,10 +471,10 @@ class ParkScene {
 - [ ] 楼层选中闭环：悬停金边、点击锁定（鼠标移开保留）、点空白取消回全局。
 - [ ] 滚轮可缩放、右键平移、左键旋转，松手后视角保持；聚焦为有限时长过渡、结束后不抢占滚轮。
 - [ ] resize 后场景保持正确缩放；取景贴合（K=0.66，四周可见周边环境，下方无大片空白）。
-- [ ] 园区环境完整（内部道路、地面车位带、行道树/绿地、四向市政道路、出入口、路灯）。
+- [ ] 园区环境完整（内部道路、行道树/绿地、四向市政道路、出入口、路灯；spec 给了 `surfaceParking` 时另含地面车位带）。
 - [ ] 动态数据水合：`VITE_MOCK_ENABLED=true` 首屏先出脚手架再水合；切 `false` 后请求落到 `/api/manager/park/*`；失败时脚手架仍可交互。
 - [ ] 航拍巡航（`spec.cameraTour` 提供时）：点按钮相机过渡到鸟瞰并自动环绕；巡航中滚轮可缩放、拖拽即退出；`enabled:true` 首屏自动开；reducedMotion 下禁用。
-- [ ] `npm run typecheck` 干净通过。
+- [ ] 类型检查干净通过：Admin 模板宿主 `npm run type-check`（`vue-tsc -b`），独立最小工程 `npm run typecheck`。
 
 ---
 
@@ -515,7 +515,7 @@ private buildFxLayer() {
 | `buildGodRay` | Sprite（柔光斑 CanvasTexture + 4 道射线） | SpriteMaterial depthTest:false + AdditiveBlending | godRays.scale / color / intensity |
 | `buildStarField` | 上半球 200-900 高度 N 颗 Points | PointsMaterial opacity=0.4（严格 < 0.45 防 bloom 雪片）+ AdditiveBlending | stars.count / color / size / twinkleMs |
 
-### updateFx() — 每帧推进 5 类动画
+### updateFx() — 每帧推进 6 类动画
 
 ```ts
 protected updateFx(now: number): void {
@@ -606,8 +606,7 @@ this.introTween = null
 - ❌ 不要让 stars `opacity > 0.45`——会触发 bloom 阈值 0.8 误拾到「雪片」（v2.1 memory 踩坑）。
 - ❌ 不要让 `SpriteMaterial` + `depthTest:false` 透明区用 `AdditiveBlending` + premultiplied RGB=white（god ray 当前 bug 根因）——后续改用 `Plane+Shader` 重写。
 - ❌ 不要忘了在 effect 完成后把 `controls.enabled` 还原（intro 结束、用户主动取消）——防「入场后 OrbitControls 卡死」。
-- ❌ 不要给非 cyber 风格接入 `gridGround.glsl`——保留 `grid` 字段给赛博专用（v2.5 起赛博独占写实引擎）。
-- ❌ 不要忘了在 effect 完成后把 `controls.enabled` 还原（intro 结束、用户主动取消）——防「入场后 OrbitControls 卡死」。
+- ❌ 不要给非 cyber 风格接入 `gridGround.glsl`——`gridGround.glsl` 为赛博专用（v2.5 起写实引擎只走 `realistic` / `night-realistic`，两风格的 `shaders.grid` 留 `null`）。
 
 ### Playwright 验收清单
 

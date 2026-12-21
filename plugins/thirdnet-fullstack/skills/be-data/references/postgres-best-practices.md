@@ -35,7 +35,7 @@ builder.HasIndex("brand_expr")
     // EF Core 不直接支持表达式索引，迁移中手写：
     ;
 // 对应原生 SQL（放在迁移文件里）：
-// CREATE INDEX idx_product_brand ON order_.t_product ((extra_info->>'brand'));
+// CREATE INDEX idx_product_brand ON product.t_product ((extra_info->>'brand'));
 ```
 
 ### 1.2 覆盖索引（INCLUDE）
@@ -112,13 +112,15 @@ var order = await db.Orders
 
 **原则**：Controller 不返回实体（已由 `be-api` 强制），故优先 `Select` 投影到 Map；只有需要完整聚合根时才 `Include`，且多集合 `Include` 必加 `AsSplitQuery()`。
 
+> **模板项目的前提**：ThirdNet 模板的实体不建导航属性（be-data「中间关联表」：多对多用独立关联实体，`EntityConfigurations/` 里没有任何 `HasOne` / `WithMany`），所以没有 EF 层面的 N+1，也没有 `Include` 可用。模板项目消除 N+1 的做法是「列表补充字段按当页 id 批量取」：先查当页主表，再用 `Contains(ids)` 一次取齐关联数据，在内存里拼装。上面的 `Include` / `AsSplitQuery` 只适用于带导航属性的既有工程。
+
 ---
 
 ## 三、分页：常规 OFFSET 与 Keyset（data-pagination）
 
 ### 插件现状
 
-框架 `IQueryable<T>.ToPageListAsync(page_index, page_size)` 为 OFFSET 分页，`page_size ≤ 1000`。OFFSET 在大偏移下会扫描并丢弃所有跳过的行，深翻页性能塌陷。
+框架 `IQueryable<T>.ToPageListAsync(page_index, page_size)` 为 OFFSET 分页，本身只兜底下限（`page_index < 1` 按 1、`page_size < 1` 按 10），没有上限；每页最多 1000 条来自模板 `PageQueryDto` 的 `[Range(1, 1000)]` 校验。OFFSET 在大偏移下会扫描并丢弃所有跳过的行，深翻页性能塌陷。
 
 ### 模式
 
@@ -154,9 +156,9 @@ var rows = await db.Records
 
 ### 4.2 池化下 prepared statement 冲突
 
-Npgsql 默认开启 prepared statement，**在 transaction-mode 池化（如 PgBouncer 6543 端口）下会因 prepared statement 绑定到特定后端连接而报「prepared statement 不存在」**。两种解法择一：
+Npgsql 的自动预处理（prepared statement）是选开项，默认关闭；连接串设了 `Max Auto Prepare` 之后，**在 transaction-mode 池化（如 PgBouncer 6543 端口）下会因 prepared statement 绑定到特定后端连接而报「prepared statement 不存在」**。两种解法择一：
 
-- 连接字符串禁用：`Pooling=true;Max Auto Prepare=0`（牺牲 prepared 优化）。
+- 连接字符串不开自动预处理：`Max Auto Prepare=0`（默认值；牺牲 prepared 优化）。
 - 或使用 session-mode / 直连（5432 端口，保留 prepared，但失去多路复用）。
 
 EF 的 `EnableRetryOnFailure()` 与 prepared statement 也有交互，启用重试时需测试上述组合。
@@ -167,7 +169,7 @@ EF 的 `EnableRetryOnFailure()` 与 prepared statement 也有交互，启用重�
 
 ### 插件现状
 
-xmin 乐观并发（自动注册）+ 安全写操作用 `Serializable` 隔离 + 原子递增 + TOCTOU 唯一约束兜底。**未覆盖**：队列认领、advisory lock、短事务原则、死锁检测。
+xmin 乐观并发（Admin 的 `AdminDbContext` 自动注册；Service 的 `ServiceDbContext` 不注册）+ 安全写操作用框架的 `ExecuteInSerializableTransactionAsync`（SERIALIZABLE，40001 / 40P01 自动重跑）+ 原子递增 + TOCTOU 唯一约束兜底。**未覆盖**：队列认领、advisory lock、短事务原则、死锁检测。
 
 ### 5.1 队列原子认领（FOR UPDATE SKIP LOCKED）
 
@@ -264,7 +266,7 @@ ALTER TABLE admin.t_sys_oper_log SET (
 
 ### 插件现状
 
-给出 `dotnet ef migrations add/update/rollback` 命令，未给生产迁移的安全模式。
+给出 `dotnet ef migrations add` / `database update` 命令，未给生产迁移的安全模式。
 
 ### 7.1 Expand / Contract（零停机）
 

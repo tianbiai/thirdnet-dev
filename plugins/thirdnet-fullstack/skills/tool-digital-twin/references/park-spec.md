@@ -31,19 +31,21 @@ type Category = string  // 开放：'building'（挤出楼栋）/ 'garage'（地
 interface ParkSpec {
   title: string                       // "XX园区" —— 页面/文档标题
   style?: Style                       // 视觉风格；默认 'cyber'
-  stage?: { width: number; height: number }  // 默认 1920×1080
-  tokens?: Record<string, string>     // 颜色覆盖；省略则按 style 用 assets/themes/<style>.tokens.json
+  stage?: { width: number; height: number }  // 预留，当前不生效：舞台尺寸写死在 useScaleBoard（1920×1080），generate_data.py 不输出、引擎不读
+  tokens?: Record<string, unknown>     // 嵌套对象覆盖（镜像主题 token 树的子集，如 { category: { factory: "#5b8def" } }）；省略则整体按 style 用 assets/themes/<style>.tokens.json。形状与白名单见下文「spec.tokens 覆盖」
   shaders?: { grid?: { u_gridColor: string; u_cell: number; u_strength: number } }  // 仅 cyber 消费
   floorHeight?: number                // 默认 40
   boundary?: { x: number; z: number } // 默认 {360, 220}
   buildings: BuildingSpec[]
   legend?: LegendEntry[]              // 默认 = 楼幢 + 实际用到的楼栋类型（v2.30）+ 地下车库
   switcher?: (string | { id: string; label?: string })[]  // 标签页骨架（推荐对象形式，id 对齐 buildings[].id）
-  environment?: ParkEnvironment       // 园区环境；缺省 = 智能默认
+  environment?: ParkEnvironment       // 园区环境；缺省 = 智能默认（不含地面车位——见「园区环境」）
   pois?: PoiSpec[]                    // 兴趣点；缺省 = []（不生成 POI）
   garages?: GarageSpec[]              // 地下场景；缺省 = []（无地下层）
   cameraTour?: CameraTourSpec         // 航拍巡航；缺省 = 智能默认（按钮触发）
   corridor?: CorridorSpec            // 空中连廊；缺省 = 不画连廊
+  previewStyles?: Style[]            // 多风格预览清单（StyleSwitcher 实时切换）；缺省 = 仅 style 一套
+  unitTemplate?: UnitTemplate        // 楼层单位详情字段模板 + 租户池；缺省 = 办公园区默认（见「楼层单位模板」）
 }
 
 type Style = 'cyber' | 'realistic' | 'night-realistic'
@@ -106,6 +108,12 @@ interface FloorSpec { index: number; label: string; tenant: string; units?: Unit
 
 `UnitDetail`（用于 `FloorSpec.units`）镜像运行时契约层的 `UnitDetail` —— 参见 `references/dynamic-data-api.md §4`。
 
+## `spec.tokens` 覆盖（形状与白名单）
+
+- **形状 = 嵌套对象**，镜像所选主题 `*.tokens.json` 树的子集：`{ "category": { "factory": "#5b8def" } }`、`{ "palette": { "cyan": "#1de9ff" } }`。运行时 `theme.ts` 的 `applyCssVars` 只递归嵌套对象、按键路径展平成 `--twin-<块>-<键>`；扁平键（如顶层 `"cyan"`）会生成无人消费的 `--twin-cyan`。3D 侧只读两个嵌套块：`tokens.category.<cat>`（类别色）与 `tokens.buildingType.<type>`（类型基色，可选覆盖）。
+- **可覆盖路径受 `validate_spec.py` 白名单约束**，越界出 `WARN`：`category.` / `buildingType.` / `windows.` 前缀，以及 `palette.cyan` / `cyan-bright` / `cyan-dim` / `magenta` / `magenta-bright` / `mint`、`ui.glowColor` / `glowStrength` / `panelOpacity`、`scene.bgTop` / `bgBottom`。其余换肤改 `spec.style`、主题文件，或给 `generate_theme.py --brand` 一个品牌色。
+- `windows.` 前缀虽在白名单内，但窗参四级合并只读主题文件的 `tokens.windows`——`spec.tokens.windows.*` 当前只会被展平成无人消费的 CSS 变量、不改 3D；要调窗参请改主题文件的 `windows` 块。
+
 ## POI tooltip 标准键名约定
 
 `PoiSpec.tooltip.meta` 跨项目可比性靠这套约定（不强校验）：
@@ -118,12 +126,12 @@ interface FloorSpec { index: number; label: string; tenant: string; units?: Unit
 
 ## 园区环境（ParkEnvironment）
 
-`spec.environment` 可选。提供则按值生成园区地面、道路、地面车位、绿化、周边市政道路、路灯；**省略则用智能默认**（环形内部道路 + 按楼栋规模推算的地面车位 + 普通密度绿化 + 四向市政道路 + 主闸机 + 路灯）——保证「不问也能产出一张完整的全景图」。生成细则见 `references/scene-recipe.md §10`。
+`spec.environment` 可选。提供则按值生成园区地面、道路、地面车位、绿化、周边市政道路、路灯；**省略则用智能默认**（环形内部道路 + 普通密度绿化 + 四向市政道路 + 主闸机 + 路灯）——保证「不问也能产出一张完整的全景图」。**地面车位是例外：只在 `environment.surfaceParking` 显式给出时才建**——省略 `environment`、省略 `surfaceParking` 或给 `null` 都不建，引擎没有按楼栋规模推算的兜底。生成细则见 `references/scene-recipe.md §10`。
 
 ```ts
 interface ParkEnvironment {
   internalRoads?: 'loop' | 'cross' | 'grid' | 'none'        // 默认 'loop'
-  surfaceParking?: { stalls: number; occupied?: number } | null  // stalls=长方形车位数；occupied=示意停放车辆数（缺省 ~30%）；null=无
+  surfaceParking?: { stalls: number; occupied?: number } | null  // stalls=长方形车位数（必填）；occupied=示意停放车辆数（缺省 ~30%）；null/省略=不建地面车位（无按楼栋规模推算的兜底）
   greenery?: {
     treeDensity?: 'sparse' | 'normal' | 'lush'               // 默认 'normal'
     centralPlaza?: boolean                                   // 默认 true
@@ -131,13 +139,13 @@ interface ParkEnvironment {
   }
   surrounding?: {
     roads?: boolean        // 四向市政道路；默认 true
-    sidewalk?: boolean     // 园区边沿人行道；默认 true
+    sidewalk?: boolean     // 园区边沿人行道；预留，当前不生效（引擎 buildSurrounding 只读 surrounding.roads / gate）
     gate?: boolean         // 主出入口闸机；默认 true
   }
   ambiance?: {
     streetLamps?: boolean  // 街灯（night-realistic 挂暖色实光源，其余仅自发光灯头）；默认 true
     groundGlow?: boolean   // 地面发光标线；cyber 默认 true，其余 false
-    vehicles?: boolean     // 周边道路与车位的车辆/行人代理体；默认 true
+    vehicles?: boolean     // 周边道路与车位的车辆/行人代理体；预留，当前不生效（buildAmbiance 只读 streetLamps / groundGlow；车辆只出现在地面车位（按 occupied，缺省 ~30%）与地下车库坑体内（确定性随机 ~45%），周边道路上没有）
   }
 }
 ```

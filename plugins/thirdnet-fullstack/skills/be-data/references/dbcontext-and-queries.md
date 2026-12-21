@@ -35,7 +35,7 @@ namespace {ProjectName}.Admin.Database.DbContext
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             modelBuilder.HasDefaultSchema("admin");
-            // 自动扫描程序集中所有 IConfiguration<T> 实现类
+            // 自动扫描程序集中所有 IEntityTypeConfiguration<T> 实现类
             modelBuilder.ApplyConfigurationsFromAssembly(typeof(AdminDbContext).Assembly);
 
             // xmin 并发令牌 — 自动对所有实体注册
@@ -49,34 +49,33 @@ namespace {ProjectName}.Admin.Database.DbContext
 
 ## ServiceDbContext 模板
 
-微服务项目使用自定义 schema（如 `contract`、`product`），在 `OnModelCreating` 中调用 `HasDefaultSchema("...")` 后，各 EntityConfiguration 的 `ToTable("t_xxx")` 无需逐个重复写 schema：
+微服务模板自带的 `ServiceDbContext` 与 Admin 的差别有两点：默认 schema 是 `service`（`HasDefaultSchema` 自动作用于所有 `ToTable("t_xxx")`，各 EntityConfiguration 无需逐个重复写 schema），且**没有** AdminDbContext 那段对全部实体自动注册 `xmin` 并发令牌的循环：
 
 ```csharp
 using Microsoft.EntityFrameworkCore;
-using ContractService.Database.Models;
+using System.Reflection;
 
-namespace ContractService.Database.DbContext
+namespace {ServiceName}.Database.Context
 {
-    /// <summary>
-    /// 合同服务数据库上下文。
-    /// <para>自定义 schema: contract。HasDefaultSchema 自动作用于所有 ToTable。</para>
-    /// </summary>
-    public class ContractDbContext : DbContext
+    public class ServiceDbContext : DbContext
     {
-        public ContractDbContext(DbContextOptions<ContractDbContext> options) : base(options) { }
+        public ServiceDbContext(DbContextOptions<ServiceDbContext> options) : base(options) { }
 
-        public DbSet<ContractModel> Contracts { get; set; }
+        // DbSet 属性：业务实体在这里声明
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
-            modelBuilder.HasDefaultSchema("contract");
-            modelBuilder.ApplyConfigurationsFromAssembly(typeof(ContractDbContext).Assembly);
+            modelBuilder.HasDefaultSchema("service");
+            modelBuilder.ApplyConfigurationsFromAssembly(Assembly.GetExecutingAssembly());
+            base.OnModelCreating(modelBuilder);
         }
     }
 }
 ```
 
-> **Admin vs Service 的 schema 区别**：Admin 项目使用 `HasDefaultSchema("admin")` 后，EntityConfiguration 的 `ToTable("t_xxx")` 无需再写 schema 名称；Service 项目在 `OnModelCreating` 中设置 `HasDefaultSchema("<业务 schema>")` 后同样无需在每个配置中重复。仅在需要跨 schema 访问时才在 `ToTable` 中显式指定第二个参数。
+> 需要乐观并发的实体，在自己的 `EntityConfiguration` 里写 `builder.Property<uint>("xmin").IsRowVersion().ValueGeneratedOnAddOrUpdate();`（或把 Admin 的那段循环原样抄进 `OnModelCreating`）。
+
+> **Admin vs Service 的 schema 区别**：Admin 项目使用 `HasDefaultSchema("admin")` 后，EntityConfiguration 的 `ToTable("t_xxx")` 无需再写 schema 名称；Service 项目同理（模板值 `service`）。仅在需要跨 schema 访问时才在 `ToTable` 中显式指定第二个参数。
 
 ## DbContext 注册
 

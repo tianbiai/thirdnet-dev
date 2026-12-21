@@ -8,9 +8,19 @@ import type {
   PoiQueryParams, PoiRuntimeItem,
   PoiDetail, PoiDetailQueryParams,
 } from '@/api/types/digital-twin'
-import { ApiError } from '@/api/request'   // v1.8: Mock 也抛 ApiError，与 Real 错误类型一致
 import { mockBuildings, mockFloorDetails, mockPois, mockPoiDetails } from '@/mock/data/digital-twin'
 
+/**
+ * Mock 抛出的错误：带 HTTP 语义的 status（404 数据不存在、0 调用方取消）。
+ * 不从 `@/api/request` 导入 ApiError——Admin 模板宿主的 request 不导出它。组件侧一律按 status 鸭子判定
+ * （useTwinData.ts 的 errMsg）：独立最小项目里 Real 抛 ApiError、Admin 宿主里 Real 抛 axios 错误，status 都读得到。
+ */
+class MockApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message)
+    this.name = 'ApiError'
+  }
+}
 export class MockDigitalTwinApi implements IDigitalTwinApi {
   async getBuildings(_params?: BuildingQueryParams, _opts?: DigitalTwinRequestOptions): Promise<BuildingRuntimeItem[]> {
     return mockBuildings
@@ -21,10 +31,10 @@ export class MockDigitalTwinApi implements IDigitalTwinApi {
     const detail = mockFloorDetails.find(
       (d) => d.building_id === params.building_id && d.floor_id === params.floor_id,
     )
-    // v1.8: 抛 ApiError(404) 而非裸 Error——与 Real 一致，组件 instanceof ApiError 可判 status
-    if (!detail) throw new ApiError(404, `Floor ${params.building_id}:${params.floor_id} not found`)
+    // v1.8: 抛带 status 的错误而非裸 Error——与 Real 一致，组件按 status 判定（见文件头）
+    if (!detail) throw new MockApiError(404, `Floor ${params.building_id}:${params.floor_id} not found`)
     // v1.8: 响应调用方取消（Mock 也尊重 signal，便于测试 race）
-    if (opts?.signal?.aborted) throw new ApiError(0, 'aborted')
+    if (opts?.signal?.aborted) throw new MockApiError(0, 'aborted')
     return detail
   }
 
@@ -38,8 +48,8 @@ export class MockDigitalTwinApi implements IDigitalTwinApi {
   async getPoiDetail(params: PoiDetailQueryParams, opts?: DigitalTwinRequestOptions): Promise<PoiDetail> {
     // v2.15: mockPoiDetails 按 poi_id 索引（generate_data.py 产物），缺失抛 404——与 getFloorDetail 同款
     const detail = mockPoiDetails[params.poi_id]
-    if (!detail) throw new ApiError(404, `POI ${params.poi_id} 的业务详情不存在`)
-    if (opts?.signal?.aborted) throw new ApiError(0, 'aborted')
+    if (!detail) throw new MockApiError(404, `POI ${params.poi_id} 的业务详情不存在`)
+    if (opts?.signal?.aborted) throw new MockApiError(0, 'aborted')
     return detail
   }
 }

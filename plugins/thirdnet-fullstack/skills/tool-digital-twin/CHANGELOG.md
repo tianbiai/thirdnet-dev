@@ -4,6 +4,18 @@
 
 ---
 
+## v2.33.5（2026-12-21）
+
+随插件 4.0.0 的技能改名，`SKILL.md` 里钩子提示点名的技能换成新名（`thirdnet-fullstack:fe-api` / `fe-admin` / `fe-style`）。同日对照框架仓 `main`（Admin 模板 0.0.80）把 SKILL / references / assets 逐篇核了一遍，订正如下：
+
+- **契约模板在 Admin 模板宿主下的三处不兼容**（`assets/api/`、`assets/components/useTwinData.ts`、`references/dynamic-data-api.md`）：宿主的 `request` 不导出 `ApiError`、`RequestConfig` 没有 `signal`、失败抛 axios 错误。Mock 自带 `MockApiError`；Real 用 `withSignal()` 只在调用方给了 `signal` 时才挂上去（宿主下请求不会被取消，防串显靠调用方的 `ctrl.signal.aborted`）；组件一律按 `status` 鸭子判定（`errMsg` 兼容 `err.response.status`）。§10a 写明宿主差异（含用 `silent` 避免重复提示）。
+- **类型检查命令按宿主分写**：Admin 宿主 `npm run type-check`，独立最小工程 `npm run typecheck`（SKILL.md、scene-recipe.md、park-scene-impl.md）。
+- **`spec.tokens` 的形状**：`spec.schema.json` 的 `tokens` 改为允许递归对象（标量 / 布尔 / 嵌套对象），与运行时 `theme.ts` 只认嵌套一致；park-spec.md 的类型、intake.md 的「可覆盖任何路径」改为「仅白名单路径」，并新增小节「`spec.tokens` 覆盖（形状与白名单）」；evals 示例改成嵌套且全在白名单内（`example-spec.json` 现在零 WARN）。白名单本身不动。
+- **地面车位**：实现里没有「省略 `environment` 就按楼栋规模推算地面车位」的兜底，四处说法与 `validate_spec.py` 的 WARN 文案都改成「只在 `environment.surfaceParking` 显式给出时才建」。
+- **扫描线动画**：token 的 `effects.scanlines.periodMs` 是毫秒数值，展平后不带单位，直接当 CSS 时长用时整条声明自始失效。`GlobalTwin.vue` 改为 `calc(var(…) * 1ms)`；cyber 4 → 4000、night-realistic 6 → 6000（保留 4s / 6s 的相对意图）。浏览器实测 4000 / 6000 / 0 → 4s / 6s / 0s。**已生成的项目要重跑 `generate_theme.py` 才会恢复。**
+- **按 token 与实现订正的说法**：窗参合并顺序（DEFAULT → 本块外层 → KIND 预设 → `types`）、夜景 bloom 0.18 → 0.32、realistic 没有 `intro` 块所以不播入场动画（兜底 1800 / 1.6 / 10 / 150）、Rajdhani 只有 cyber 在用、realistic `ambientFloor` 0.25、楼幢材质三种是 `emissive` / `pbr` / `pbr-night`（3 风格而非 4）、动画 6 类、网格 `repeat.set(4, 4)` 与 tiles / grid / dots、极角下限 0.08、舞台比例 ~17%、`buildRoadMarkings` 与 POI 在水合阶段、`--twin-building-type-` 拼写、`lampCones` 的高 / 半径 / 基础 opacity 是代码常量、`pillars` 已不是旋钮、市政道路不画车道线、验证清单的规模与指向（SKILL.md 18 条 + scene-recipe.md 18 条，`shell.md` 没有）、车库占用的适用范围、`layout_park.py` 默认产出 `spec.layout.json`、五种输入模式、ParkSpec 接口补 `previewStyles` / `unitTemplate`；文档里有而实现里没有消费者的项（`surrounding.sidewalk`、`ambiance.vehicles`、`spec.stage`、1920×1080 提示等）标注「预留，当前不生效」；拷贝文件补第三个 `gridGround.glsl` 与落点 `src/scene/shaders/`；`generate_theme.py` 的帮助文字与 `extract_pen.py` 的注释清理。
+- **已知未处理**：`extract_pen.py` 输出的仍是扁平 tokens（超出白名单，运行时也无人消费）；`spec.tokens.windows.*` 在白名单内但 `windowsTokens()` 只读主题文件，该覆盖不改 3D（已在文档里如实写明）。
+
 ## v2.33.4（2026-12-15）
 
 frontmatter 收敛：`author` 改为 thirdnet，删除 `compatibility`（适用环境并入 description），description 去掉 Markdown 粗体；`SKILL.md` 的钩子提示补 `admin-template-setup` / `design-apple`、删去不存在的 `dataviz`；`references/scene-recipe.md` / `references/park-scene-impl.md` 的视觉风格数由 6 种 / 4 种更正为 3 种（赛博 / 写实日景 / 写实夜景），与 SKILL.md 对齐。生成逻辑不变。

@@ -559,9 +559,11 @@ def validate(spec):
     if env is None:
         warnings.append(
             "environment: missing — the generator will use smart defaults "
-            "(internal loop road + surface parking by building scale + normal greenery + "
-            "surrounding roads/gate + street lamps). Ask the user about parking/greenery/"
-            "surrounding roads to capture real conditions; see references/intake.md."
+            "(internal loop road + normal greenery + surrounding roads/gate + street lamps; "
+            "NO surface parking: stalls are only built when environment.surfaceParking is "
+            "given explicitly, there is no by-building-scale fallback). Ask the user about "
+            "parking/greenery/surrounding roads to capture real conditions; see "
+            "references/intake.md."
         )
     elif isinstance(env, dict):
         # all sub-fields are optional; validate only those present

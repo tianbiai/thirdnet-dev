@@ -12,18 +12,28 @@ import type {
 } from '@/api/types/digital-twin'
 import { MockDigitalTwinApi } from '@/mock/api/digital-twin'
 
+/**
+ * 自适应宿主：Admin 模板宿主的 request 不支持取消（RequestConfig 没有 signal，直接写进对象字面量会报多余属性），
+ * 独立最小项目的 request 支持。signal 只在调用方给了时才挂到配置对象上——Admin 宿主下请求不会被取消，
+ * 防串显只靠调用方的 ctrl.signal.aborted（见 references/dynamic-data-api.md §10a）。
+ */
+function withSignal<T extends { url: string; method: 'GET' | 'POST'; params?: unknown }>(cfg: T, signal?: AbortSignal): T {
+  if (signal) (cfg as T & { signal?: AbortSignal }).signal = signal
+  return cfg
+}
+
 class RealDigitalTwinApi implements IDigitalTwinApi {
   async getBuildings(params?: BuildingQueryParams, opts?: DigitalTwinRequestOptions): Promise<BuildingRuntimeItem[]> {
-    return request<BuildingRuntimeItem[]>({ url: '/api/manager/park/buildings', method: 'GET', params, signal: opts?.signal })
+    return request<BuildingRuntimeItem[]>(withSignal({ url: '/api/manager/park/buildings', method: 'GET', params }, opts?.signal))
   }
   async getFloorDetail(params: FloorDetailQueryParams, opts?: DigitalTwinRequestOptions): Promise<FloorDetail> {
-    return request<FloorDetail>({ url: '/api/manager/park/floor-detail', method: 'GET', params, signal: opts?.signal })
+    return request<FloorDetail>(withSignal({ url: '/api/manager/park/floor-detail', method: 'GET', params }, opts?.signal))
   }
   async getPois(params?: PoiQueryParams, opts?: DigitalTwinRequestOptions): Promise<PoiRuntimeItem[]> {
-    return request<PoiRuntimeItem[]>({ url: '/api/manager/park/pois', method: 'GET', params, signal: opts?.signal })
+    return request<PoiRuntimeItem[]>(withSignal({ url: '/api/manager/park/pois', method: 'GET', params }, opts?.signal))
   }
   async getPoiDetail(params: PoiDetailQueryParams, opts?: DigitalTwinRequestOptions): Promise<PoiDetail> {
-    return request<PoiDetail>({ url: '/api/manager/park/poi-detail', method: 'GET', params, signal: opts?.signal })
+    return request<PoiDetail>(withSignal({ url: '/api/manager/park/poi-detail', method: 'GET', params }, opts?.signal))
   }
 }
 

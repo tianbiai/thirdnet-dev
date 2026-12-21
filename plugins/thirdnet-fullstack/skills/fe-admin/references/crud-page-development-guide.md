@@ -3,9 +3,9 @@
 本指南描述在 Admin 管理后台模板中开发新 CRUD 页面的标准模式和代码模板。
 所有新的管理页面**必须遵循此指南**，复用模板内置的 Composable 和组件，禁止重复造轮子。
 
-**标准参考实现**：`src/views/api/blacklist/index.vue` — 展示了 useCrudTable + PaginationBar + useDialogFocus + validators + confirmAction 的完整组合。开发新页面时，参考此文件的代码结构。
+**标准参考实现**：`src/views/api/blacklist/index.vue` — 展示了 useCrudTable + PaginationBar + useDialogFocus + validators 的完整组合（删除确认走 `remove()` 内置的 `confirmAction`）。开发新页面时，参考此文件的代码结构。
 
-> **目录结构**：Admin 模板属管理后台工程，契约层照模板既有布局——Real + 工厂在 `api/modules/manager/`、Mock 在 `mock/api/manager/` 与 `mock/data/manager/`，接口契约与类型在 `api/interfaces/`、`api/types/`（对齐 `fe-api`「前端按工程分端」）。下文示例里的 `@/api/interfaces/blacklist`、`@/api/modules/manager/blacklist`、`@/api/types/blacklist`、`@/mock/data/manager/blacklist` 即此落点；URL 前缀固定 `/api/manager/...`（由工程所属端决定）。
+> **目录结构**：Admin 模板属管理后台工程，契约层照模板既有布局——Real + 工厂在 `api/modules/manager/`、Mock 在 `mock/api/manager/` 与 `mock/data/manager/`，接口契约与类型在 `api/interfaces/`、`api/types/`（对齐 `fe-api`「前端按工程分端」）。下文以模板自带的 IP 黑名单模块为例，它的五个文件即此落点：`api/interfaces/api-blacklist.ts`、`api/modules/manager/api-blacklist.ts`、`api/types/api-blacklist.ts`、`mock/api/manager/api-blacklist.ts`、`mock/data/manager/api-blacklist.ts`；URL 前缀固定 `/api/manager/...`（由工程所属端决定）。
 >
 > 富文本字段（运营文案、公告正文等 HTML）用 `RichTextEditor` 组件（参考 `src/views/app/application/index.vue`）；图表用 `useECharts`（参考 `src/views/app/analytics/index.vue`）。依赖随脚手架一起装好（模板 `package.json` 已含 `@wangeditor-next/editor` / `editor-for-vue` 与 `echarts`），版本以生成项目的 `package.json` 为准；只有在旧版本模板生成的项目里确实缺包时才补装。
 
@@ -21,6 +21,7 @@
     <div class="page-header">
       <h2 class="page-title">页面标题</h2>
       <HelpBubble :content="helpContent" />
+      <ModuleHelp v-bind="moduleHelp" />
     </div>
     <div class="search-bar">
       <!-- el-form inline 搜索表单 -->
@@ -51,7 +52,7 @@
 
 布局类说明：
 - `.page-container` — 白色圆角卡片容器，带边框和阴影
-- `.page-header` — flex 行，标题左对齐、帮助气泡右对齐
+- `.page-header` — flex 行，标题左对齐、帮助气泡右对齐；`HelpBubble`（Mock 模式的开发帮助）与 `ModuleHelp`（非 Mock 模式的使用者帮助）并排挂在这里，按模式互斥显示
 - `.page-title` — 18px 加粗标题
 - `.search-bar` — 搜索区域，底部 8px 间距
 - `.toolbar` — 操作按钮区域，底部 8px 间距
@@ -65,14 +66,14 @@
 
 CRUD 列表页核心 Composable，组合 `usePagination` + `useActionLoading`，消除手写分页/搜索/删除样板。在 12+ 视图中使用。
 
-**配置项（UseCrudTableOptions\<T, Q\>）**：
+**配置项（UseCrudTableOptions<T, Q, TRaw>；`TRaw` 是接口返回的原始行类型，不传时等于 `T`，配合 `transform` 把它加工成表格行 `T`）**：
 
 | 参数 | 类型 | 说明 |
 |------|------|------|
-| `fetch` | `(params: PaginationParams & Q) => Promise<{ list: T[]; total: number }>` | 列表查询 API |
+| `fetch` | `(params: PaginationParams & Q) => Promise<{ list: TRaw[]; total: number }>` | 列表查询 API |
 | `defaultQuery` | `Q` | 搜索参数默认值（用于 reset） |
 | `pageSize?` | `number` | 默认每页大小（默认 20） |
-| `transform?` | `(list: T[]) => T[] \| Promise<T[]>` | 拉取后的数据转换钩子 |
+| `transform?` | `(list: TRaw[]) => T[] \| Promise<T[]>` | 拉取后的数据转换钩子（如 blacklist 的 `is_active` 计算），在 `setTotal` 之前调用 |
 | `autoLoad?` | `boolean` | 是否在 onMounted 自动加载（默认 true） |
 | `searchDebounceMs?` | `number` | 搜索防抖毫秒（默认 300，子组件搜索栏场景设 0） |
 
@@ -111,25 +112,29 @@ CRUD 列表页核心 Composable，组合 `usePagination` + `useActionLoading`，
 
 ```typescript
 import { useCrudTable } from '@/composables/useCrudTable'
-import type { BlacklistItem } from '@/api/types/blacklist'
-import { blacklistApi } from '@/api/modules/manager/blacklist'
+import { apiBlacklistApi } from '@/api/modules/manager/api-blacklist'
+import type { BlacklistItem } from '@/api/interfaces/api-blacklist'
+
+/** 行数据：在接口返回的 BlacklistItem 基础上附加一个拉取时就算好的「是否封禁中」标记 */
+type BlacklistRow = BlacklistItem & { is_active: boolean }
 
 const {
   loading, tableData, queryParams, pagination,
   handleCurrentChange, handleSizeChange,
   isLoading, isAnyLoading, withLoading,
   loadTable, search, reset, remove,
-} = useCrudTable<BlacklistItem, { ip_address: string; is_active: number | undefined }>({
-  fetch: (p) => blacklistApi.getList(p),
-  defaultQuery: { ip_address: '', is_active: undefined },
-  searchDebounceMs: 0,
+} = useCrudTable<BlacklistRow, { ip: string }, BlacklistItem>({
+  fetch: (p) => apiBlacklistApi.getList(p),
+  defaultQuery: { ip: '' },
+  transform: (list) => list.map((row) => ({ ...row, is_active: computeIsActive(row) })),
 })
 
-async function handleDelete(row: BlacklistItem) {
+async function handleDelete(row: BlacklistRow) {
   await remove(row, {
-    id: row.id,
-    confirmMessage: `确认删除 IP「${row.ip_address}」？`,
-    api: blacklistApi.remove,
+    id: row.ip,
+    confirmMessage: `确认解封 IP「${row.ip}」？`,
+    api: apiBlacklistApi.remove,
+    successMessage: '解封成功',
   })
 }
 ```
@@ -223,6 +228,24 @@ Props：
 ```vue
 <HelpBubble :content="MOCK_ENABLED ? '功能说明文字' : ''" />
 ```
+
+### ModuleHelp（`src/components/ModuleHelp.vue`）
+
+使用者版模块帮助，仅在**非 Mock 模式**渲染，与 `HelpBubble` 按模式互斥——任一模式下页头只有一个问号。模板的 24 个菜单页都同时接入两者（参考工程 `__tests__/components/moduleHelp.test.ts` 的覆盖守护会检查），新增菜单页照做：
+
+```typescript
+/** 模块帮助（使用者版，非 Mock 模式显示）：用途 + 适用场景，与 Mock 开发帮助相互独立 */
+const moduleHelp = {
+  purpose: '……（1-3 句：这个模块是干什么的）',
+  scenarios: ['什么时候来、在这里做什么', '……', '……'],
+}
+```
+
+```vue
+<ModuleHelp v-bind="moduleHelp" />
+```
+
+Props：`purpose: string`（必填）、`scenarios: string[]`（必填，至少 3 条，每条写「什么时候来、在这里做什么」）、`placement?`（默认 `'bottom-end'`）。
 
 ### TableEmpty（`src/components/TableEmpty.vue`）
 
@@ -333,18 +356,26 @@ formatDateTime(null)                          // "—"
 CRUD 页面中编辑弹窗的标准写法：
 
 ```typescript
+/**
+ * 表单数据类型：含可选 id（有 id 为编辑模式）。
+ * 只用于回显、不随创建载荷上送的可选字段（如 menu_ids）并在这一层——
+ * 创建接口的入参 RoleCreateParams 不含 menu_ids（必填 dept_id），菜单在创建成功后经 roleApi.assignMenus 单独分配
+ */
+type RoleFormData = RoleCreateParams & { id?: number; menu_ids?: number[] }
+
 const dialogVisible = ref(false)
 const dialogTitle = ref('')
-const formData = ref<RoleCreateParams & { id?: number }>({
+const formData = ref<RoleFormData>({
   role_name: '',
   role_key: '',
+  dept_id: 0,
   status: StatusEnum.Normal,
   remark: '',
-  menu_ids: [],
 })
 const formRules: FormRules = {
   role_name: [requiredRule('角色名称'), maxLengthRule(50, '角色名称')],
   role_key: [requiredRule('角色标识')],
+  dept_id: [requiredSelectRule('所属部门')],
   status: [requiredSelectRule('状态')],
 }
 const formRef = ref<FormInstance>()
@@ -352,7 +383,7 @@ const { onDialogOpened, onDialogClosed, saveTriggerEl } = useDialogFocus()
 
 function handleAdd() {
   dialogTitle.value = '新增角色'
-  formData.value = { role_name: '', role_key: '', status: StatusEnum.Normal, remark: '', menu_ids: [] }
+  formData.value = { role_name: '', role_key: '', dept_id: 0, status: StatusEnum.Normal, remark: '' }
   dialogVisible.value = true
 }
 

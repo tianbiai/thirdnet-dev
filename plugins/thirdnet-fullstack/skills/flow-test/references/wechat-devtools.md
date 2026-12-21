@@ -23,13 +23,16 @@
 拒绝，等用户确认才用 `--mp-runtime h5`。报告里必须如实写明本轮实际用的运行时（见 report-format.md「范围与
 环境」）；底座退过 H5 的轮次，报告要原样带上那两行提示。
 
-## 2. 一次性准备三步
+## 2. 一次性准备四步
 
 | 步 | 做什么 | 说明 |
 |---|---|---|
 | 1 | 下载安装微信开发者工具 | 官方下载页：`https://developers.weixin.qq.com/miniprogram/dev/devtools/download.html`（稳定版即可） |
 | 2 | 打开工具，用微信扫码登录 | 首次打开会完成初始化并生成 CLI；登录态会过期，过期后底座预检报 `not-logged-in`，重新扫码即可 |
 | 3 | 设置 → 安全设置 → 开启「服务端口」 | 命令行自动化（`cli open` / `cli auto`）依赖这个端口；不开时完整检测报 `port-closed` |
+| 4 | 配小程序测试号的 AppID | 在 `e2e/.e2e-runtime/e2e.local.env` 写 `E2E_MP_APPID=<测试号 AppID>`。**要跑微信运行时必须配**：模板产物 `manifest.json` 里的 AppID 是空的，底座按游客模式（touristappid）打开，而开发者工具的自动化用不了游客模式，`cli auto` 报 AppID 无效（`APPID_ERROR`）、本轮起不来。测试号在开发者工具里点「测试号」即可获得（免费、即时） |
+
+**无人值守跑微信运行时必须开 `E2E_MP_DEVTOOLS_RAISE`**：底座默认关；开发者工具项目窗口被收起或被盖住时不渲染，压栈路由探针不通过，界面用例成片假失败。开了之后 worker 一启动就把项目窗口还原、提到前台并置顶（整轮保持），连不上实例或探针不通过时自愈。编排器 `start` 在本轮走微信运行时、且三层配置（`e2e.isolated.env` / `e2e.local.env` / 进程环境变量）都没写这个变量时自动按 `1` 注入，并在提示里说明；要关就在 `e2e/.e2e-runtime/e2e.local.env` 显式写 `E2E_MP_DEVTOOLS_RAISE=0`（值只能是 `1` / `true` 或 `0` / `false`，写错报中文错误）。锁屏、熄屏下开了也无效，底座不支持。
 
 **自定义安装路径**：通常不用配——`detect` 会依次看标准路径、Windows 卸载注册表项（`InstallLocation`，实测也
 可能要从 `DisplayIcon` / `UninstallString` 派生）和正在运行的开发者工具进程路径。仍找不到或需要强制指定时，把
@@ -65,7 +68,7 @@
 
 ```
 detect → 按 state 分流
-  ├─ not-installed：提示安装三步（唯一给下载页/安装选项）→ 用户说装好了
+  ├─ not-installed：提示安装四步（唯一给下载页/安装选项）→ 用户说装好了
   │                → 重新 detect 确认 state=installed
   ├─ installed-cli-missing / port-closed：给分步引导 → 用户处理后重新 detect
   ├─ custom / installed：继续
@@ -100,8 +103,8 @@ detect → 按 state 分流
 
 并且说明：**环境保持运行、没有执行任何用例**——一键部署不是跑测试，是给人测的准备动作。
 
-**要人工测微信登录时**：在管理后台「API 应用管理」给「E2E 测试小程序」填渠道凭据（AppID / 密钥）并启用微信
-登录方式；把同一个 AppID 写进 `e2e/.e2e-runtime/e2e.local.env` 的 `E2E_MP_APPID` 后重新跑 `deploy`，模拟器里
+**要人工测微信登录时**：在管理后台「API 管理 → 应用管理」给「E2E 测试小程序」填渠道凭据（AppID / 密钥）并启用微信
+登录方式（跑微信运行时用的 `E2E_MP_APPID` 就是这个测试号，见准备第 4 步）；填好后重新跑 `deploy`，模拟器里
 打开的就是测试号的真包。
 
 ## 6. 耗时与并发预期

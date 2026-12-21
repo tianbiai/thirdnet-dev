@@ -10,9 +10,13 @@
 import { ref, computed } from 'vue'
 import type { BuildingRuntimeItem, FloorDetail, PoiRuntimeItem, PoiDetail } from '@/api/types/digital-twin'
 
-/** ApiError.status → 用户可读文案（shell.md 契约）。 */
+/**
+ * 错误 → 用户可读文案（shell.md 契约）。status 兼容三种形状：独立最小项目的 ApiError.status、
+ * Mock 的 status、Admin 模板宿主 axios 错误的 e.response.status。
+ */
 export function errMsg(e: unknown): string {
-  const status = (e as { status?: number })?.status
+  const err = e as { status?: number; response?: { status?: number } } | undefined
+  const status = err?.status ?? err?.response?.status
   if (status === 401) return '未授权，请重新登录'
   if (status === 404) return '数据不存在'
   if (status && status >= 500) return '服务端异常，请稍后重试'

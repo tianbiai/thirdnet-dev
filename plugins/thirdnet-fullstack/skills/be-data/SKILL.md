@@ -6,7 +6,7 @@ description: >
   只管后端数据访问：接口层在 be-api，缓存域在 be-cache，批量落库任务在 be-job，框架类清单在 framework-guide。
 license: MIT
 metadata:
-  version: "1.4.1"
+  version: "1.4.2"
   author: thirdnet
 ---
 
@@ -159,7 +159,7 @@ await using var db = await _dbFactory.CreateDbContextAsync();
 
 ### ServiceDbContext
 
-自定义微服务使用 `ServiceDbContext`，与 AdminDbContext 模式相同但使用自定义 schema。详见 `framework-guide` 手册的 [service-template.md](../framework-guide/references/service-template.md)。
+微服务模板自带 `ServiceDbContext`（`{ServiceName}.Database/DbContext/ServiceDbContext.cs`）：和 AdminDbContext 一样靠 `ApplyConfigurationsFromAssembly` 收配置、靠 `HasDefaultSchema` 定 schema（模板值 `service`），但**没有** AdminDbContext 那段给全部实体自动注册 `xmin` 并发令牌的循环——微服务里需要乐观并发的实体，在自己的配置里写 `builder.Property<uint>("xmin").IsRowVersion().ValueGeneratedOnAddOrUpdate();`。示例见 [dbcontext-and-queries.md](references/dbcontext-and-queries.md)「ServiceDbContext 模板」，工程结构与配置见 `framework-guide` 手册的 [service-template.md](../framework-guide/references/service-template.md)。
 
 ## 保存变更 / 唯一冲突兜底
 
@@ -168,7 +168,7 @@ await using var db = await _dbFactory.CreateDbContextAsync();
 ```csharp
 // Admin 模板层扩展（不在框架 NuGet 包里）：
 //   Admin/{ProjectName}.Admin.APIService/Services/DbConcurrencyExtensions.cs
-//   命名空间 {ProjectName}.Admin.APIService.Services；配套 IsUniqueViolation(this DbUpdateException) 判定 SQLSTATE 23505
+//   命名空间 {ProjectName}.Admin.APIService.Services；配套 IsUniqueViolation(this Exception) 判定 SQLSTATE 23505
 // code/message 应与该接口查重命中时一致
 public static async Task SaveChangesWithUniqueGuardAsync(
     this DbContext db, HttpStatusCode code, string message);
@@ -225,7 +225,7 @@ namespace {ProjectName}.Admin.Database.Models
 
 大部分实体实现 `IAuditableEntity` 接口，提供 5 个标准审计字段：`created_by`（`string?`）、`created_time`（`DateTime`）、`updated_by`（`string?`）、`updated_time`（`DateTime?`）、`remark`（`string?`）。
 
-> **可空性**：`created_by`/`updated_by`/`remark` 均为 `string?`（可空）。框架的 `IAuditableEntity` 已统一迁空，实体模板里这几个字段务必写 `string?`，否则会触发 CS8618「非空属性未初始化」警告——这与真实模板（`SysUserModel` 等）保持一致。
+> **可空性**：`created_by`/`updated_by`/`remark` 均为 `string?`（可空）。模板层 `Tools/{ProjectName}.Common/Interfaces/IAuditableEntity.cs`（不在框架 NuGet 包里）的这几个字段就是可空的，实体模板里这几个字段务必写 `string?`，否则会触发 CS8618「非空属性未初始化」警告——这与真实模板（`SysUserModel` 等）保持一致。
 
 **不适用 IAuditableEntity 的实体**：日志表（本身就是审计记录）、中间关联表。
 
@@ -269,8 +269,8 @@ public class XxxConfiguration : IEntityTypeConfiguration<XxxModel>
 | 默认时间 | 仅 `created_time` 在 ConfigureAuditFields 中包含 `HasDefaultValueSql("now()")`；`updated_time` 无默认值，更新时由 Service 层手动赋值 |
 | 时间列类型 | 全局映射为 `timestamptz`（详见「核心规则 · 时间字段类型」） |
 | 索引命名 | 新索引一律显式 `HasDatabaseName("idx_{短表名}_{列}")`（如 `idx_app_user_login_name`）；唯一与普通索引同用 `idx_` 前缀，唯一性靠 `IsUnique()` 表达。存量 `IX_*` 默认名保留不动（以模板实际为准） |
-| 唯一索引 | `HasIndex(x => x.field).IsUnique()` |
-| 复合唯一索引 | `HasIndex(x => new { x.a, x.b }).IsUnique()` |
+| 唯一索引 | `HasIndex(x => x.field).IsUnique().HasDatabaseName("idx_{短表名}_{列}")` |
+| 复合唯一索引 | `HasIndex(x => new { x.a, x.b }).IsUnique().HasDatabaseName("idx_{短表名}_{列}_{列}")` |
 
 > 声明唯一/复合唯一索引后，写入该实体的保存须用 `SaveChangesWithUniqueGuardAsync` 兜底冲突，见上文「保存变更 / 唯一冲突兜底」。
 
@@ -446,7 +446,7 @@ await _bulkCopy.CopyToServer(_connectionString, "admin.t_sys_user", users);
 
 > **批量操作后必须手动删缓存**：BulkCopy 直接改库、绕过 Service 层的缓存失效逻辑，操作完成后必须手动调用对应缓存域的 `Remove` 方法（如 `await _xxxCache.RemoveXxxDic();`），详见 be-cache。
 >
-> **注意**：`MergeToServer`/`MergeAndDeleteToServer` 的 `keys` 参数必须是主键或唯一约束字段；使用连接字符串的方法自动包含事务；大批量（>10 万条）建议分批处理。
+> **注意**：`MergeToServer`/`MergeAndDeleteToServer` 的 `keys` 参数必须是主键或唯一约束字段；只有 `MergeAndDeleteToServer` 的连接字符串重载自带事务（把临时表导入与合并删除包在一个事务里），其余方法都是「建临时表 + COPY + 单条 DML」各自自动提交，需要原子性时用连接重载自己包事务；大批量（>10 万条）建议分批处理。
 
 ## 分组查询构建器（query 框架）
 
