@@ -7,12 +7,12 @@
 | 词 | 大白话 |
 |----|--------|
 | 插件 | 给 AI 装的一整套「工作手册 + 检查员」。装了 thirdnet-fullstack 插件，AI 就知道这个团队的项目该怎么建、代码该怎么写、测试该怎么跑。 |
-| skill（技能） | 插件里的一本本「操作手册」。每一本管一类活：建项目、写页面、跑测试、做审查……AI 遇到对应的活就会翻开照着做。插件里有 26 个自有 skill，按「入口、阶段、模块、手册」四层加上一组工具来分，另外装了 6 个外部通用 skill。 |
+| skill（技能） | 插件里的一本本「操作手册」。每一本管一类活：建项目、写页面、跑测试、做审查……AI 遇到对应的活就会翻开照着做。插件里有 27 个自有 skill，按「入口、阶段、模块、手册」四层加上一组工具来分，另外装了 6 个外部通用 skill。 |
 | 提示词 | 你在对话框里对 AI 说的话。不用背命令，用平常的话说清楚要做什么就行；想更稳，可以直接叫 skill 的名字（见 8.3）。 |
 
 ## 8.2 一张地图：每个阶段谁在干活
 
-插件 4.0.0 起，skill 按项目开发的流程分层：**入口**只有 1 个（`thirdnet-fullstack`），**阶段** skill 一个环节一本（建项、规划、前端开发、后端开发、测试、审查、交付），**模块** skill 讲某一类代码的具体规矩，**手册**只有 1 个（查框架和模板里有什么），另外有 6 个**工具** skill。平时从入口进，AI 会按环节自己翻开对应的 skill；想跳过入口直接做某一环，就点名那个环节的阶段 skill。
+插件 4.0.0 起，skill 按项目开发的流程分层：**入口**只有 1 个（`thirdnet-fullstack`），**阶段** skill 一个环节一本（建项、规划、前端开发、后端开发、测试、审查、交付），**模块** skill 讲某一类代码的具体规矩，**手册**只有 1 个（查框架和模板里有什么），另外有 7 个**工具** skill。平时从入口进，AI 会按环节自己翻开对应的 skill；想跳过入口直接做某一环，就点名那个环节的阶段 skill。
 
 | 阶段 | 你可以直接点名的 skill | 背后自动用上的 skill | 去哪章细看 |
 |------|----------------------|----------------------|-----------|
@@ -20,10 +20,10 @@
 | 需求 | thirdnet-fullstack、flow-plan | — | 第 10 章 |
 | 开发 | thirdnet-fullstack、flow-frontend、flow-backend | 模块 skill：fe-api、fe-admin、fe-miniapp、fe-dict、fe-style、be-api、be-data、be-auth、be-cache、be-job、be-dict；6 个外部通用 skill；你要求并行时还会派子代理 frontend-developer / backend-developer | 第 11 章 |
 | 测试 | flow-test | — | 第 12 章 |
-| 审查与交付 | flow-review、flow-deliver | tool-md-to-word（要 Word 时）；收尾检查（四道门） | 第 13 章 |
-| 进阶与专项 | tool-prototype、tool-upgrade、tool-token-usage、tool-digital-twin | — | 第 14 章 |
+| 审查与交付 | flow-review、flow-deliver | tool-md-to-word（要 Word 时）；tool-env-config-extract（本次改了配置项时，交付前刷新部署配置清单）；收尾检查（四道门） | 第 13 章 |
+| 进阶与专项 | tool-prototype、tool-upgrade、tool-token-usage、tool-digital-twin、tool-env-config-extract | — | 第 14 章 |
 
-**26 个 skill 总表**
+**27 个 skill 总表**
 
 **入口（1 个）**
 
@@ -65,7 +65,7 @@
 |------|-------------|-----------|
 | `framework-guide` | 框架与模板说明书：框架里有哪些能力、各模板的目录结构和自带模块在哪。只讲「有什么、在哪」，怎么写代码归模块 skill | 11.4 末尾 |
 
-**工具（6 个，互不依赖、按需用）**
+**工具（7 个，互不依赖、按需用）**
 
 | skill | 它是干什么的 | 去哪章细看 |
 |------|-------------|-----------|
@@ -73,6 +73,7 @@
 | `tool-upgrade` | 把旧项目升级到最新模板 | 14.2 |
 | `tool-token-usage` | 分析当前会话的 Token 消耗 | 14.3 |
 | `tool-digital-twin` | 生成园区数字孪生 3D 大屏 | 14.4 |
+| `tool-env-config-extract` | 部署配置提取：找出服务器上要填哪些配置，生成 `.env` 清单和配置说明；换服务器时对比旧配置 | 14.5 |
 | `tool-mcp` | 给项目装 Postgres 数据库 MCP（让 AI 能直接查库） | 9.3 |
 | `tool-md-to-word` | Markdown 转 Word（.docx） | 13.4 |
 

@@ -157,17 +157,17 @@ test('routing.json 缺失或不是合法 JSON → FAIL routing 且退出码 1', 
 test('自有技能计数有一处漏改 → FAIL 且退出码 1；删掉一个技能目录而文档不改同样 FAIL', (t) => {
   const dir = copyRepo(t)
   const readme = path.join(dir, 'plugins/thirdnet-fullstack/README.md')
-  fs.writeFileSync(readme, fs.readFileSync(readme, 'utf8').replace('技能清单（26 个自有', '技能清单（27 个自有'))
+  fs.writeFileSync(readme, fs.readFileSync(readme, 'utf8').replace('技能清单（27 个自有', '技能清单（28 个自有'))
   const r = run(dir)
   assert.equal(r.status, 1, r.out + r.err)
-  assert.match(r.err, /FAIL 自有技能计数: 插件 README\.md: 应含「技能清单（26 个自有」.*共 26 个/)
+  assert.match(r.err, /FAIL 自有技能计数: 插件 README\.md: 应含「技能清单（27 个自有」.*共 27 个/)
   assert.equal(r.out.includes('OK   自有技能计数'), false)
 
   const dir2 = copyRepo(t)
   fs.rmSync(path.join(dir2, 'plugins/thirdnet-fullstack/skills/fe-admin'), { recursive: true, force: true })
   const r2 = run(dir2)
   assert.equal(r2.status, 1, r2.out + r2.err)
-  assert.match(r2.err, /FAIL 自有技能计数: plugin\.json description: 应含「等 25 个自有技能」.*共 25 个/)
+  assert.match(r2.err, /FAIL 自有技能计数: plugin\.json description: 应含「等 26 个自有技能」.*共 26 个/)
 })
 
 // ---- 纯规则：JSON 重复键 ----
@@ -444,6 +444,35 @@ test('过期说法：Mock 剥离「一律空对象桩」「桩值不影响正确
   assert.match(errors[1], /白屏/)
 })
 
+test('过期说法：把「CI/CD 直接替换 JSON 属性值」「用真实值覆盖 appsettings.json」写成现行注入方式命中即报；写明「只作兼容方式」的现行口径、否定句与历史说法不报', () => {
+  const errors = staleClaimErrors({
+    // 4.1.0 之前两处技能文档与「配置口径」的原文
+    'a.md': '生产配置由 CI/CD 直接替换 JSON 属性值',
+    'b.md': '部署时用真实值覆盖 appsettings.json 或用环境变量',
+    'c.md': 'CI/CD 替换 appsettings.json 中的占位符后再构建镜像',
+    'd.md': '流水线直接替换 appsettings.json 属性值',
+    // 主次写反：豁免词跟在命中后面、说的是另一种方式，照样报
+    'e.md': 'CI/CD 直接替换 JSON 属性值，环境变量只作兼容',
+    'f.md': '用真实值覆盖 appsettings.json，环境变量只作兼容',
+    // 现行口径（flow-backend「配置文件约定」的写法，带逗号 / 带括号 / 带破折号的变体都认）
+    'g.md': '由 CI/CD 直接替换 JSON 属性值只作为兼容方式保留（改了文件要与镜像一起发布，容易把真实值带进构建产物）',
+    'h.md': '直接替换 JSON 属性值只作兼容方式',
+    'i.md': 'CI/CD 直接替换 JSON 属性值，只作兼容方式',
+    'j.md': '由 CI/CD 直接替换 JSON 属性值（兼容旧部署）',
+    'k.md': '用真实值覆盖 appsettings.json 只作兼容方式',
+    // 否定句与历史说法
+    'l.md': '不要再用 CI/CD 直接替换 JSON 属性值',
+    'm.md': '「CI/CD 直接替换 JSON 属性值」改为以环境变量覆盖为主',
+    'n.md': '升级工具不直接替换 appsettings.json，而是逐项提示合并',
+    // 不相干的「替换」「真实值」
+    'o.md': '换 HDRI 直接替换该文件（同文件名即可）',
+    'p.md': '`appsettings.Development.json`（本地开发真实值，覆盖模板对应项，不入库）',
+  })
+  assert.deepEqual(errors.map(e => e.split(' ')[0]), ['a.md:1', 'b.md:1', 'c.md:1', 'd.md:1', 'e.md:1', 'f.md:1'])
+  assert.match(errors[0], /以环境变量覆盖为主/)
+  assert.match(errors[1], /只是兼容方式/)
+})
+
 test('过期说法：修后的真实技能文档行不误报（与技能正文同步）', () => {
   // 取自技能正文、含受控关键词（X-API-Key / 终端守卫与放行标记 / JwtOptions.type / DefaultAccountTokenTimeCache / 两个守卫）的整行。
   // 正文改了这些行时同步这里；末尾的同步断言会在它们不再是正文整行时报错
@@ -468,6 +497,9 @@ test('过期说法：修后的真实技能文档行不误报（与技能正文�
     "- 内置 `[ApiController]` 和 `[Authorize(Policy = ThirdNetPolicies.ManagerUser)]`（WebAPI 0.0.40 / Admin 模板 0.0.80 起；WebAPI 0.0.39 / Admin 模板 0.0.78 及更早是不带策略的 `[Authorize]`）——`ManagerUser` 只收管理端登录令牌，小程序令牌、API Key、管理端应用签名在授权层就被拒，这是终端隔离的落点",
     "// （只迁移 ServiceDbContext，再由 ServiceMenuSync 对账本服务菜单）；0.0.65 及更早只有第一项",
     "**scope 目录**（WebAPI 0.0.40 / Admin 模板 0.0.80 起）：`[ProviderAuthorize]` 声明的 scope 不用手工登记——各服务启动时 `InitializeScopeCatalogTableAsync()` 反射收集本服务的 `[ProviderAuthorize]`，按服务域（进程名小写）同步进框架库的 `t_scope_catalog(domain, scope)`（只增删本域的行；表结构与升级顺序见 framework-guide [backend-framework.md](../framework-guide/references/backend-framework.md)「scope 目录」）。候选接口 `GET /api/manager/api-key/scopes`（`api:key:list` / `api:key:add` / `api:key:edit` 任一权限）返回按 scope 去重的候选与所属服务域，按 scope 升序、不缓存；前端的 API Key 管理与应用管理两个弹窗的候选下拉读它，未声明的值可手填、保存前确认（见 framework-guide [web-template.md](../framework-guide/references/web-template.md)）。",
+    // 4.1.0：生产配置的注入方式（flow-backend「配置文件约定」、flow-plan 的 backend-spec-template）
+    "- **CI/CD**：构建使用 `appsettings.json` 模板；生产配置以环境变量（服务器 `.env` 经 Docker Compose `env_file` 注入）覆盖为主，变量名把配置键的 `:` 换成 `__`，优先级 `appsettings.json` < `appsettings.{Environment}.json` < 环境变量。由 CI/CD 直接替换 JSON 属性值只作为兼容方式保留（改了文件要与镜像一起发布，容易把真实值带进构建产物），部署后检查启动日志确认配置已注入。清单与配置说明由 `tool-env-config-extract` 生成。",
+    "- **生产注入**：以环境变量覆盖为主——服务器 `deploy/.env` 经 Docker Compose `env_file` 注入，变量名把配置键的 `:` 换成 `__`，优先级 `appsettings.json` < `appsettings.{Environment}.json` < 环境变量；直接替换 JSON 属性值只作兼容方式",
   ].join('\n')
   assert.deepEqual(staleClaimErrors({ 'x.md': ok }), [])
 
@@ -681,9 +713,9 @@ test('大脑一致：模块表的技能不对、表缺失、任务技能集合�
   assert.equal(brainTableErrors('', r).length, 3)
 })
 
-test('写作约定：现行 26 个技能无错；描述超 300 字符（折叠块、单行两种写法）、阶段描述缺「环节 N·」、模块缺固定标题各自报出', () => {
+test('写作约定：现行 27 个技能无错；描述超 300 字符（折叠块、单行两种写法）、阶段描述缺「环节 N·」、模块缺固定标题各自报出', () => {
   const r = realRouting(), texts = skillTexts()
-  assert.equal(Object.keys(texts).length, 26)
+  assert.equal(Object.keys(texts).length, 27)
   assert.deepEqual(writingConventionErrors(texts, r), [])
   const longDesc = { ...texts, 'be-api': texts['be-api'].replace(/description: >\r?\n/, m => m + '  ' + '长'.repeat(301) + '\n') }
   assert.ok(writingConventionErrors(longDesc, r).some(e => e.includes('be-api') && e.includes('300')))
@@ -807,7 +839,7 @@ test('参考文件孤儿：本技能内被引用不报；未被引用报出；�
 test('插件 README 分层：五个层标题下的技能集合与 layers 一致才通过；缺标题、技能名不对各自报出', () => {
   const r = realRouting(), readme = readPlugin('README.md')
   assert.deepEqual(pluginReadmeLayerErrors(readme, r.layers), [])
-  for (const [heading, label] of [['### 入口（1 个）', '入口'], ['### 阶段（7 个）', '阶段'], ['### 模块（11 个）', '模块'], ['### 手册（1 个）', '手册'], ['### 工具（6 个）', '工具']]) {
+  for (const [heading, label] of [['### 入口（1 个）', '入口'], ['### 阶段（7 个）', '阶段'], ['### 模块（11 个）', '模块'], ['### 手册（1 个）', '手册'], ['### 工具（7 个）', '工具']]) {
     assert.ok(readme.includes(heading), `插件 README 应有「${heading}」`)
     assert.deepEqual(pluginReadmeLayerErrors(readme.replace(heading, `### 其它（${label}）`), r.layers), [`插件 README.md: 找不到「### ${label}」层标题`])
   }
@@ -864,13 +896,14 @@ test('删掉一个被链接的参考文件 → 引用它的链接全部报 FAIL 
   assert.equal(r.status, 1, r.out + r.err)
   const lines = r.err.split(/\r?\n/).filter(l => l.startsWith('FAIL 技能引用:'))
   // 同技能内的引用与跨技能的引用（../… 与 ../../… 两种深度）都要报出来
-  // 条数 = 当前全仓指向 project-creation.md 的链接数（flow-scaffold/SKILL.md 2 条 + tool-mcp/SKILL.md 1 条 + framework-guide/references/service-template.md 1 条 + flow-backend/SKILL.md 1 条）；增删链接时同步改这里
-  assert.equal(lines.length, 5, r.err)
+  // 条数 = 当前全仓指向 project-creation.md 的链接数（flow-scaffold/SKILL.md 2 条 + tool-mcp/SKILL.md 1 条 + framework-guide/references/service-template.md 1 条 + flow-backend/SKILL.md 1 条 + tool-env-config-extract/SKILL.md 2 条）；增删链接时同步改这里
+  assert.equal(lines.length, 7, r.err)
   assert.ok(lines.every(l => /的链接（[^）]*project-creation\.md）目标不存在$/.test(l)), r.err)
   assert.ok(lines.some(l => l.includes('flow-scaffold/SKILL.md 的链接（references/project-creation.md）')), r.err)
   assert.ok(lines.some(l => l.includes('tool-mcp/SKILL.md 的链接（../flow-scaffold/references/project-creation.md）')), r.err)
   assert.ok(lines.some(l => l.includes('framework-guide/references/service-template.md 的链接（../../flow-scaffold/references/project-creation.md）')), r.err)
   assert.ok(lines.some(l => l.includes('flow-backend/SKILL.md 的链接（../flow-scaffold/references/project-creation.md）')), r.err)
+  assert.ok(lines.some(l => l.includes('tool-env-config-extract/SKILL.md 的链接（../flow-scaffold/references/project-creation.md）')), r.err)
   assert.equal(r.out.includes('OK   自有技能入口与引用'), false)
 })
 
@@ -1028,6 +1061,15 @@ test('过期说法：往 flow-backend 写回「SVN 提交会按 .gitignore 自�
   const r = run(dir)
   assert.equal(r.status, 1, r.out + r.err)
   assert.match(r.err, /FAIL 过期说法: plugins\/thirdnet-fullstack\/skills\/flow-backend\/SKILL\.md:\d+ SVN 不读 \.gitignore/)
+})
+
+test('过期说法：往 flow-backend 写回「CI/CD 直接替换 JSON 属性值」→ FAIL 且退出码 1；现行口径整份仓库不报', (t) => {
+  const dir = copyRepo(t)
+  fs.appendFileSync(path.join(dir, 'plugins/thirdnet-fullstack/skills/flow-backend/SKILL.md'), '\n生产配置由 CI/CD 直接替换 JSON 属性值。\n')
+  const r = run(dir)
+  assert.equal(r.status, 1, r.out + r.err)
+  assert.match(r.err, /FAIL 过期说法: plugins\/thirdnet-fullstack\/skills\/flow-backend\/SKILL\.md:\d+ 生产配置以环境变量覆盖为主/)
+  assert.equal(r.out.includes('OK   过期说法'), false)
 })
 
 test('CHANGELOG 版本标题重复 → FAIL 且退出码 1；首个版本与 plugin.json 不一致同样 FAIL', (t) => {

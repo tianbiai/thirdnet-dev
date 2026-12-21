@@ -4,17 +4,17 @@ Claude Code 全栈开发插件集合，为 .NET 后端和 Vue 前端提供专业
 
 ## 插件列表
 
-### thirdnet-fullstack (v4.0.0)
+### thirdnet-fullstack (v4.1.0)
 
 ThirdNet 全栈 Admin 开发插件，是 ThirdNet 自有前后端开发技能的**唯一来源**——后端 .NET 10 微服务、前端 Vue 3 工程规范与全栈协调技能一体，统一 `thirdnet-fullstack:` 命名空间；通用 Vue 规范与设计方向技能（`vue-best-practices` 等 6 个）不内置，经插件市场引用外部插件，须另行安装。
 
-**技能体系（四层加一组工具，共 26 个自有技能）**——按项目开发流程组织：
+**技能体系（四层加一组工具，共 27 个自有技能）**——按项目开发流程组织：
 
 - **入口（1）** `thirdnet-fullstack`：流程总图（建项 → 规划 → 前端开发 → 后端开发 → 测试 → 审查验证 → 文档与交付）、任务路由、任务分解
 - **阶段（7）** `flow-scaffold` 建项 · `flow-plan` 规划 · `flow-frontend` 前端开发 · `flow-backend` 后端开发 · `flow-test` 测试 · `flow-review` 审查验证 · `flow-deliver` 文档与交付
 - **模块（11）** 后端 `be-api`（接口）、`be-data`（实体与查询）、`be-auth`（认证与授权）、`be-cache`（缓存域）、`be-job`（后台任务）、`be-dict`（字典）；前端 `fe-api`（契约层）、`fe-admin`（管理后台页面）、`fe-miniapp`（小程序页面）、`fe-dict`（字典使用）、`fe-style`（样式）
 - **手册（1）** `framework-guide`：框架类库与各模板「提供了什么、结构在哪」
-- **工具（6）** `tool-upgrade` 模板升级 · `tool-prototype` 原型分支同步 · `tool-mcp` Postgres MCP 装配 · `tool-token-usage` Token 消耗分析 · `tool-md-to-word` Markdown 转 Word · `tool-digital-twin` 园区数字孪生
+- **工具（7）** `tool-upgrade` 模板升级 · `tool-prototype` 原型分支同步 · `tool-mcp` Postgres MCP 装配 · `tool-token-usage` Token 消耗分析 · `tool-md-to-word` Markdown 转 Word · `tool-digital-twin` 园区数字孪生 · `tool-env-config-extract` 部署配置提取
 
 **文档驱动：** 所有功能变更必须同步更新对应的 `changelog.md` 与 `spec.md`（`plan.md` 须存在，只在变更影响服务拆分 / 开发顺序 / 里程碑时才要求本次已更新），Stop Hook 在文档未更新时阻断完成；PreToolUse 钩子按编辑文件类型核验对应技能是否已加载，未加载则拦截写入并提示调用（钩子不自动加载技能）；Admin 解决方案根（`backend/{ProjectName}.Admin/`）带测试底座 `e2e/` 时，Stop Hook 还要求功能变更有对应用例与测试报告（测试门）。
 
@@ -45,14 +45,14 @@ git clone https://github.com/tianbiai/thirdnet-dev.git
 ```
 thirdnet-dev/
 ├── .claude-plugin/
-│   └── marketplace.json              # 插件集合注册清单 (v0.110.0)
+│   └── marketplace.json              # 插件集合注册清单 (v0.111.0)
 ├── plugins/
-│   └── thirdnet-fullstack/           # 全栈开发插件（v4.0.0）
+│   └── thirdnet-fullstack/           # 全栈开发插件（v4.1.0）
 │       ├── .claude-plugin/           # 只放清单与变更记录：plugin.json、CHANGELOG.md
 │       ├── hooks/                    # 钩子注册与脚本（5 个：2 prompt + 3 command），必须在插件根
 │       ├── agents/                   # 子代理：backend-developer / frontend-developer
 │       ├── routing.json              # 路由单一出处：分层、环节、任务、模块与合规门「路径 → 必需技能」
-│       ├── skills/                   # 自有技能 26 个：1 入口 + 7 阶段 + 11 模块 + 1 手册 + 6 工具
+│       ├── skills/                   # 自有技能 27 个：1 入口 + 7 阶段 + 11 模块 + 1 手册 + 7 工具
 │       └── README.md
 ├── scripts/                          # 发版断言 check-layout.mjs（纯规则与测试同目录）
 ├── docs/

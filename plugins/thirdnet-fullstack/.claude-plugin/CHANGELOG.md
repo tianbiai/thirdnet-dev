@@ -1,5 +1,92 @@
 # Changelog
 
+## 4.1.0 - 2026-12-21
+
+**新增部署配置提取技能 `tool-env-config-extract`**——运维部署 ThirdNet 项目时没有一份「哪些配置要填、哪些必须沿用旧值」的清单：配置键散在各宿主的 `appsettings.json`、代码读取点和前端 `.env` 里，靠人翻；换服务器时哪些值换了会出事（加密密钥、JWT 密钥对）只有老同事知道。文档里还有三处把生产配置写成「在流水线里替换 JSON 属性值」或「用真实值覆盖 appsettings.json」。本次新增工具层技能，从项目代码里扫出配置来源，产出 `deploy/.env.example` 与配置说明，并把「生产配置以环境变量覆盖为主」的口径接进交付、审查、后端三个环节。自有技能 26 → 27 个（工具 6 → 7 个）。
+
+### Added
+
+- **`skills/tool-env-config-extract/`（0.1.0）**：八步——定范围与接线 → 跑扫描 → AI 复核补全 → 生成 `deploy/.env.example` → 前端单独处理 → 旧配置对比 → 写 `docs/deployment-config.md` → 校验与安全。Admin 主工程与每个 Service 微服务各是一份清单（`deploy/.env.example`、`deploy/<Service>.env.example`，文件头列各宿主必须一致的键）。项目已有 `.env.example` 时以它为基础合并，先备份、不整份覆盖；项目现有 compose 是「`${VAR}` 插值 + `environment:` 映射」风格时不改 compose，把插值变量列进「Compose 部署变量」组并在配置说明里写明哪个服务要加 `env_file:`。
+- **清单格式**（`references/env-example-format.md`）：按模块分组（生产必填 → 按现场可选 → Compose 部署变量），每个变量上方固定六项注释——用途、必填 / 可选（括号里写不填的后果 / 默认行为）、对应 appsettings 键、来源位置、是否敏感、是否必须沿用旧值。**敏感值只用 `<CHANGE_ME>` / `<DB_PASSWORD>` 这类占位符**；没单独列出的键在文件末尾一段注释里逐行写「`Xxx:Yyy` 用默认值」。必填键写成普通赋值行，可选键才写成注释掉的赋值。参考文件里的字面示例只有占位值。
+- **已知键的部署属性**（`references/known-keys.md`，对照 Admin 模板 0.0.80 / Service 模板 0.0.66 源码，以项目代码为准）：生产必填（连接串、Redis、JWT、`CryptoOptions`、`HelpPage:Url`、`Storage:Local:RootPath`）；必须沿用旧值（`CryptoOptions:sm4_key` / `sm3_pepper`——sm4_key 同时加密手机号密文与 `t_app.channel_config`，换了微信登录报 `channel_not_configured`；`JwtOptions` 密钥对）；交叉校验（容器 `TZ` 与 `DisplayTimeZone` 不一致拒绝启动、Production 下 `AppAuth:WeChatApiBase`、网关与应用不同机时的 `KnownProxies`、Admin 与各 Service 的 JWT 密钥对与 `RedisExtension:KeyPrefix` / `DefaultDatabase`）；安全提示（`SwaggerAuth` 任一为空则不启用、`AdminSecret` 为空管理接口全拒）；项目自定义键怎么判别。只补部署属性，「键是什么」仍指向 `framework-guide`，不硬编码某个项目的键。
+- **环境变量映射与注入**（`references/dotnet-env-mapping.md`）：变量名 `:` → `__`、数组 `__0`、优先级 `appsettings.json` < `appsettings.{Env}.json` < 环境变量 < 命令行；`.env` 本身 ASP.NET 不读，由宿主转成环境变量（Compose `env_file`、systemd `EnvironmentFile`、Windows 服务注册表）。**Compose `env_file` 的取值语义已核实**（compose-spec `container_spec.md` 原文 + 本机 Compose v2.40.0 `docker compose config` 实测）：未加引号与双引号的值做变量插值、单引号按字面量；双引号支持 `\n` `\r` `\t` `\\` 转义；行内注释须与值隔空格；`environment:` 优先于 `env_file`（空值也覆盖）；`format: raw`（v2.30.0 起）不插值。所以文件头写明「含 `$` 的值用单引号包起来」。
+- **扫描脚本** `scripts/scan-config-usage.mjs`（零依赖，Node 内置模块）：`scan <项目根>` 列出各宿主 `appsettings*.json`（带注释与尾逗号的 JSONC 也认）的键——值只给形态（placeholder / empty / default / real）与指纹、**一律不回显**；后端 `.cs` 的配置读取点（索引器、`GetSection`、`GetValue`、`GetConnectionString`、`GetEnvironmentVariable`、Options 绑定——`Configure<T>` / `Get<T>` / `Get(typeof)` / `Bind`，`Bind(lambda)` 记下所在的扩展方法名，节名写成 `SectionName` 常量的按常量解析）；宿主配置管道线索（`Host.CreateDefaultBuilder` / `CreateApplicationBuilder` / `WebApplication.CreateBuilder` / `Create`、显式 `AddEnvironmentVariables`、`Sources.Clear()`，带文件与行号；顺着 `ProjectReference` 找进 Tools 类库——宿主自己的 `Program.cs` 往往只有一行 `AdminHostBuilder.BuildAdminWebHost`）；前端 `.env*` 键名与 `import.meta.env` 用法；部署资产（compose 的 `${VAR}` 变量、`environment` 段里「应用键: `${VAR}`」的映射——映射式与列表式、键可带引号——、有没有 `env_file`）与 `.gitignore` 现状（按 gitignore 规则求值：注释、`!` 取反、末尾 `/` 目录规则、开头 `/` 锚定、`*` `?` `**` 通配；看每个 deploy 目录下的 `.env` 是否被盖住、`.env.example` 是否被误盖住）。`verify <项目根> [--env <清单>]` 查覆盖率（入库模板里的占位 / 空值键、代码读取键、环境变量读取键三类都要有着落；注释掉的可选赋值算已列出；不带凭据的 Redis 连接不算疑似真实值）、无 `VITE_*`、无疑似真实值、每个变量有注释块、必填键没有写成注释掉的赋值（`required-commented-out`）。`diff <项目根> --old <旧配置>` 逐键出 `keep` / `carry` / `review` / `drop` / `new`；旧文件是 compose 风格的 `.env` 时按 compose 映射把变量名对回应用键（`aliasOf`），对不上的才按字面名字比；必须沿用的键在新清单里缺失（或只写成注释掉的赋值，带 `commentedOut`）时退出码 1。退出码 0 / 1 / 2。选项叫 `--env` 而不是 `--env-file`：后者是 Node 内置选项，Node 24 在脚本路径之后也截获它，脚本根本收不到。脚本只做辅助，清单最终由 AI 结合代码与框架手册复核补全。
+- **路由**（`routing.json`）：`layers.tool` 加入新技能；`tasks` 新增 `deploy-config`（提取部署配置 / 生成 .env.example / 旧服务器配置迁移对比）。入口技能的任务路由表同步；`gate` 段没动（编辑清单文件不触发编码门禁）。
+- **钩子软提醒**（`hooks/skill-gate.mjs --post`，不阻断）：Write / Edit 了入库的 `appsettings*.json`（`appsettings.Development.json` 这类环境配置除外）、`Dockerfile`、compose 文件时，经现有的 systemMessage 通道提示「交付前用 `tool-env-config-extract` 刷新 `deploy/.env.example` 与配置说明」。合规门 `gate` 段与既有告警规则不变。
+- **发版断言**：`STALE_CLAIM_RULES` 新增一条——「CI/CD 直接替换 JSON 属性值」「用真实值覆盖 appsettings.json」写成现行注入方式即报；紧跟「只作 / 仅作兼容方式」的现行写法用前瞻直接排除在命中之外（整行豁免会把「直接替换 JSON 属性值，环境变量只作兼容」这种主次写反的句子一起放过），否定句与「改为 / 降为」的历史说法豁免。
+
+### Changed
+
+- **`flow-backend`** 1.10.2 → 1.11.0：「配置文件约定」的 CI/CD 一条改为生产配置以环境变量覆盖为主（服务器 `.env` 经 Docker Compose `env_file` 注入；直接替换 JSON 属性值只作为兼容方式保留）；「新增配置项」补第三步——把新键登记进 `deploy/.env.example`；「步骤」与「完成判据」同步；「用到的技能」加「部署配置」一行。
+- **`flow-deliver`** 1.8.1 → 1.9.0：新增 Step 3.8「刷新部署配置清单（仅当本次涉及配置项或部署方式变化）」；交付说明的「文档更新」项并入配置变更情况；完成判据与「用到的技能」各加一条。
+- **`flow-review`** 1.10.1 → 1.11.0：安全性维度 F 加 `deploy/.env.example` 检查项（覆盖全部配置键、无真实值）；`references/review-rules.md` 同步，漏生产必填键记 **Major**。
+- **`flow-plan`** 1.0.2 → 1.0.3：`references/backend-spec-template.md`「配置管理」改为环境变量口径，文件表补 `deploy/.env.example`（入库）/ `deploy/.env`（不入库）。
+- **`flow-scaffold`** 1.1.2 → 1.1.3：`SKILL.md` 与 `references/project-creation.md`「配置口径」的生产部署一条同改，并指向新技能。
+- **`framework-guide`** 1.2.1 → 1.2.2：`references/startup-pipeline.md` 补 `Host.CreateDefaultBuilder` 配置管道的事实；`references/service-template.md`「配置文件管理」补一行指向。
+- **文档**：仓库根 `README.md`、`CLAUDE.md`（工具列表、PostToolUse 说明、常用命令加新测试、「可执行脚本」五处 → 六处）、《全栈开发手册》（V2.16：更新日志、4.2 的 flow-backend / flow-deliver 两行、4.5 加行、6.4 加「服务器部署配置」一条）、新人手册（升到 1.3）、插件 `README.md` 同步。
+
+### 测试
+
+- `node --test …/tool-env-config-extract/scripts/scan-config-usage.test.mjs` 43 通过（初稿 31，验收中补 9，审核补 3）：JSONC 解析（注释、尾逗号、字符串里的 `//`）、值分类（占位 / 空 / 默认 / 疑似真实；含模板 `CryptoOptions` 的说明性占位串）、读取点六种写法与 `GetSection("A")["B"]` 的节名拼接、Options 绑定的七种形式（含 `Bind(lambda)` 的扩展方法名、`SectionName` 常量节名）、配置管道线索（文件与行号、`Sources.Clear()`、`Program.cs` → `AdminHostBuilder` 的入口调用对账、顺着 `ProjectReference` 找进 Tools 类库的端到端用例）、`__` 映射、覆盖率判定（三类键、按整行认的「用默认值」、注释掉的可选赋值算已列出）、清单校验（按文件去重、疑似真实值、缺注释块、必填键写成注释掉的赋值报 `required-commented-out`、无口令的 Redis 连接不误报）、忽略规则（通配 / 取反 / 目录规则 / 根锚定）、compose 变量与 `environment` 映射的解析（映射式、列表式、带引号的键）、新旧配置对比（`missingKeep` 才失败、缺失的必须沿用键 `advice` 仍是 `keep`、注释掉的必须沿用键同样 `missingKeep`、值不回显、旧 `.env` 里的注释行、compose 风格旧配置的别名对账）、端到端 scan / verify / diff 与 CLI 退出码。
+- `node --test plugins/thirdnet-fullstack/hooks/skill-gate.test.mjs` 74 → 79 通过：`configChangeReminder` 纯函数 4 条（入库 appsettings 命中、环境配置不命中、Dockerfile / compose 命中、别的文件不命中）+ 经 `runPost` 实跑 1 条（提醒进 systemMessage，不阻断）。
+- `node --test scripts/check-layout.test.mjs` 71 → 73 通过：过期说法新规则的命中与豁免；仓库副本变异用例（往 `flow-backend` 写回「CI/CD 直接替换 JSON 属性值」这句旧说法 → FAIL 且退出码 1，现行口径整份仓库不报）；指向 `project-creation.md` 的链接计数 5 → 7 并加新技能的链接断言；写死的技能计数改成 27 / 28 / 26。
+- **全量校验（2026-12-21，最终状态）**：`node scripts/check-layout.mjs` 11 项全过；七份 `node --test`——skill-gate 79、check-layout.test 73、scan-config-usage.test 43、e2e-orchestrator 96、e2e-coverage 19、e2e-isolation 17、e2e-shared-infra 7，合计 **334 通过、0 失败**；新人手册 `python tools/build.py` 重建后 `python -m unittest discover -s tools -p "test_*.py"` 17 条通过。
+
+### 验收：Harness 副本实跑（2026-12-21）
+
+按约定只在 `ThirdNet.AI.Harness` 的临时副本上跑，没有改示例仓库：复制 `backend/ThirdNet.Enterprise.Admin` 与 `frontend/admin`（876 个文件，8.5 MB，去掉 bin / obj / node_modules / dist）和仓库根 `.gitignore`；复制时把 `appsettings.Development.json`、`.env*` 里的值与部署资产里像密钥的赋值行都换成 `<REDACTED>`。照 `SKILL.md` 的八步手动走完：
+
+- **扫描与复核**：脚本给出管道线索 `Tools/ThirdNet.Enterprise.Common/Hosting/AdminHostBuilder.cs:12`（`Host.CreateDefaultBuilder`，从宿主 `Program.cs` 顺着 `ProjectReference` 找到的）、`RelayTunnel` 的 `Bind(lambda)`（扩展方法 `AddRelayTunnel`）、`Storage` 的常量节名、compose 的 3 个插值变量、`envFile: false`、`ignore.patterns.env: false`。AI 复核补上脚本给不了的：模板 41 个键的部署属性、`IOptions<T>` 的叶子键（`RelayOptions` 四个键都有代码默认值）；在两个 `ThirdNet.Vibe.*.dll` 里按名字搜 `CryptoOptions` / `AppAuth` / `DisplayTimeZone` / `ThirdNetGuard` 都没有命中，判定项目引用的 WebAPI 0.0.31 不读这些新键，清单里不列。
+- **`deploy/.env.example`（并入版）**：原件先备份为 `.env.example.orig`，原有 3 个 Compose 变量（`POSTGRES_PASSWORD`、`JWT_PUBLIC_KEY`、`JWT_PRIVATE_KEY`）原样保留。结果 15 个变量：生产必填 6（两个连接串、Redis 连接、`JwtOptions` 公私钥、`HelpPage:Url`）、按现场可选 6（`Storage:Local:RootPath`、`Storage:EnterpriseRoot` 直接列出，`Models:RootPath`、`AdminSecret`、`KnownProxies__0`、`Cors__AllowedOrigins__0` 写成注释掉的赋值）、Compose 部署变量 3；文件末尾一段「用默认值」列出 19 个键。敏感值全是占位符。现有 compose 是「`${VAR}` 插值 + `environment:` 映射」、没有 `env_file`，compose 没动，配置说明里写了哪个服务要加 `env_file:`。
+- **`docs/deployment-config.md`**：七节（配置分三层 / 启动加载顺序 / 配置项一览 / 必填项缺失时的行为 / 上线验证 / 运维交付步骤 / 待确认项）。前端 `VITE_*` 单独一节：7 个变量加 Vite 内置的 `BASE_URL`，写明构建时注入、会出现在浏览器里、不能当保密凭据；前端工程已有入库的 env 文件，没有另生成 `.env.example`。待确认 5 项。`deploy/README.md` 加了指向块。
+- **`verify`**：退出码 0。四处变异各自报出（每处都从并入版原件出发）——拿掉 `Storage:EnterpriseRoot` → `coverage-missing`；把 `AdminSecret` 从注释里放出来并填一个像真值的字符串 → `possible-secret`；加一行 `VITE_X=1` → `vite-in-backend`；删掉 `HelpPage:Url` 的注释块 → `no-comment`。
+- **`diff`**（两份假值旧配置）：旧 `.env` 是 compose 风格时，`JWT_PUBLIC_KEY` / `JWT_PRIVATE_KEY` 经 compose 映射对回 `JwtOptions:public_key` / `private_key`，结果是 `present` + `keep` + `aliasOf`，不再报成一删一增；旧 `appsettings.Production.json` 里已经迁进数据库的 `Llm:*` / `Embeddings:*` / `WeeklyReport:*` 报 `removed` + `drop`（代码没有读取点）；把私钥从清单里拿掉（两个名字都不留）→ `missingKeep`，退出码 1。
+- **验收中暴露并修掉的问题**（都在扫描脚本与格式规范里，已有单测）：① 管道线索只看宿主 `Program.cs`，找不到 `AdminHostBuilder` 里的 `CreateDefaultBuilder` → 顺着 `ProjectReference` 找并带出处；② `Bind(lambda)` 这种写法认不出节名 → 记下扩展方法名，交给 AI 去读；③ 节名写成 `SectionName` 常量的绑定没有键名 → 按常量解析；④ 注释掉的可选赋值被算成「清单里没有」→ 算已列出；⑤ 段末「用默认值」一行多个键只认出部分 → 按整行认；⑥ 无口令的 Redis 连接被报成疑似真实值 → 不带凭据的连接不算；⑦ 旧配置是 compose 风格 `.env` 时 `diff` 把 JWT 密钥报成一删一增、漏项拦不住 → 按 compose `environment` 映射对账。技能文档同步补了两处：`known-keys.md` 第 0 节「先判版本」（2026-11 之后才进框架的键在旧版本项目里不存在），以及管道线索的判读说明（线索为 false 不等于「环境变量不生效」，要读代码确认）。
+
+**顺带发现的项目问题（没有动，需要 Harness 仓库自己处理）**：
+
+1. **`deploy/.env` 没有任何忽略规则盖住**（`git check-ignore` 无输出；根 `.gitignore` 只忽略 `appsettings.Development.json`），而 `.env.example` 与 README 都写着「.env 已被 .gitignore 忽略」——照说明复制出 `.env` 填了真实值就会入库。建议在根 `.gitignore` 加 `deploy/.env`（保留 `.env.example`）。
+2. **`frontend/admin/.env` 与 `.env.production` 带值入库**，其中 `VITE_BASIC_AUTH_KEY` 是签名密钥、会打进浏览器 JS。需要确认它只用于签名且没有和别的密钥复用；`.env.local` 已被 `*.local` 盖住，没有问题。
+3. **`appsettings.json` 里 `Cors:AllowedOrigins` 的注释写「为空则允许所有来源」**，与 Admin 模板 0.0.80 的代码（空数组不放行任何来源）相反；项目引用的 WebAPI 0.0.31 以哪个为准没有实测，已记在配置说明的待确认项里。
+
+### 审核修订（2026-12-21）
+
+交付前通读技能正文、五份参考、脚本单测、钩子与工作流接入并逐条实测，确认并修掉的问题：
+
+- **`diff` 把缺失的必须沿用键标成 `drop`**：`CryptoOptions:*` / `JwtOptions:*` 在新清单里缺了时 `missingKeep: true`，但 `advice` 是 `drop`（「确认已废弃」），与「必须原样迁移」相反 → `advice` 恒为 `keep`，缺失只由 `missingKeep` 与退出码 1 表示。
+- **注释掉的必填键能通过 `verify`**：`#ConnectionString=…` 被算成「已列出」、`diff` 也算 `present`，可复制成 `.env` 后它就是没设置 → `verify` 新增 `required-commented-out`（注释标「必填」或模板里是占位串的键不能写成注释掉的赋值；可选键仍允许）；`diff` 对只以注释形式出现的必须沿用键照样 `missingKeep: true` 并带 `commentedOut`。
+- **模板里 `CryptoOptions` 的占位串被分到 `default`**：`SM4数据加密密钥（至少16字符）`、`SM3查重哈希pepper（建议32字符以上随机串）` 不含原先行里的占位词 → `PLACEHOLDER_HINTS` 补「密钥 / pepper / 随机串」。
+- **`.gitignore` 现状只认字面 `.env`**：`.env*`、`*.env`、`deploy/` 都报没盖住，取反也认不出 → 换成小型 gitignore 求值（注释、`!` 取反、末尾 `/` 目录规则、开头 `/` 锚定、`*` `?` `**` 通配；看每个 deploy 目录下的 `.env` 与真实存在的 `.env` / `.env.example` / 环境配置），`patterns.envExample` 用来发现 `.env*` 把示例一起盖住的情况（SKILL.md 第 8 步补了 `!.env.example` 的处理）。
+- **compose 列表式 / 带引号键的环境映射认不出**：`- JwtOptions__private_key=${JWT_PRIVATE_KEY}` 与 `"JwtOptions__public_key": "${JWT_PUBLIC_KEY}"` 不参与 `aliasOf` 对账 → `scanCompose` 两种写法都认。
+- **管道线索正则没有词边界**：`MyHost.CreateDefaultBuilder(` 也会命中 `Host.CreateDefaultBuilder` → 加 `\b`。
+- **文档口径**：SKILL.md 与 CHANGELOG 把注释项写成「七项（含示例 / 默认值）」，格式规范的固定块是六项（默认行为写在必填 / 可选的括号里）→ 统一成六项；`diff` 用法补多宿主 `--env`（不传只读 `deploy/.env.example`，Service 清单里的必须沿用键会被误报）；插件 README 钩子说明的「开发配置除外」改为「各环境配置文件除外」；钩子单测里一条恒真断言换成检查文档提醒在、配置提醒不在。
+
+改动后七份 `node --test` 全过（scan 43 条），并对真实 `ThirdNet.AI.Harness` 只读重扫了一遍：宿主 / 类库 / 入口对账 / 管道证据 / 忽略规则（`env: false`、`appsettingsDevelopment: true`）与验收时一致；验收用的临时副本已删，未重做八步全流程。
+
+### 未验证
+
+- **真实触发与钩子软提醒要更新插件、重启会话后才能验证**：本会话加载的仍是旧版插件缓存（技能列表里没有 `tool-env-config-extract`），下文「验收」是照工作区里的 `SKILL.md` 手动执行的，清单与配置说明由本次会话复核生成；技能自动触发后自己走完八步的产出质量，要到更新插件后的实际使用里才看得到。
+- **只在一个项目上验收**：按约定只在 `ThirdNet.AI.Harness` 的临时副本上跑，没有在第二个项目（尤其是带多个 Service 微服务的项目）上实跑；多宿主「每个宿主一份清单」与「各宿主必须一致的键」只有合成夹具的单测。
+- **整条注入链路没有在真实部署里验证**：`.env.example` → 服务器 `.env` → Compose `env_file` → .NET 环境变量提供程序，只实测了 Compose 对 `env_file` 的解析（`docker compose config`），没有起容器确认应用读到的值。
+- 扫描脚本基于正则：`IOptions<T>` 绑定的叶子键要 AI 读 Options 类源码补，框架在 NuGet 包里读的键靠 `known-keys.md`，两者都会漏掉项目自定义的、脚本没见过的写法。
+- **宿主配置管道线索只认四种写法**（`Host.CreateDefaultBuilder` / `CreateApplicationBuilder` / `WebApplication.CreateBuilder` / `Create`）和显式的 `AddEnvironmentVariables`。`CreateSlimBuilder` / `CreateEmptyBuilder` 这类其余构建方式自带哪些配置提供程序，没有查到权威说明（GitHub 上的源码连接被重置，微软文档没有逐项列出），技能里不下结论：脚本只把它们记成入口调用，这类项目要靠 AI 读代码确认环境变量提供程序在。线索为 false 或对不上入口调用文件，都不是「环境变量不生效」的结论。
+- **前端只覆盖 Vite 工程**（`.env*` 加 `import.meta.env`）。`frontend/desktop` 这类非 Vite 工程没有纳入，也没有在示例仓库里实跑。
+
+### 版本同步
+
+- `plugin.json` / marketplace 条目 / 入口技能 frontmatter / 插件 `README.md` / 仓库根 `README.md` / `CLAUDE.md`：4.0.0 → **4.1.0**；marketplace 顶层 `metadata.version`：0.110.0 → 0.111.0（插件 `README.md` 与仓库根 `README.md` 引用同步）。
+- 自有技能计数 26 → 27、工具 6 → 7：`plugin.json` 与 marketplace 条目的 description（另补「部署配置提取」，keywords 加 `deployment` / `env` / `dotnet`）、插件 `README.md`、仓库根 `README.md`、`CLAUDE.md`、《全栈开发手册》。
+
+### 升级指引
+
+1. **更新插件并重启会话**，做法见《全栈开发手册》2.4「插件更新」。
+2. **已有项目**：说「提取部署配置」「生成 .env 清单」「把配置交给运维」即可触发；给了旧服务器的 `appsettings.json` / `.env` 时会逐键出差异表。新增配置项后记得刷新——交付环节会提醒，改了 `appsettings.json` / `Dockerfile` / compose 文件时钩子也会提示。
+3. **项目现有 compose 没有 `env_file:`**：技能不会改 compose，按配置说明里写的那一行给对应服务加上，`.env.example` 里的键才会生效。
+
+### 待框架仓跟进
+
+- 模板随包下发的 `gitignore.txt`（`backend/Template/ThirdNet.Admin.Template/content-files/`）注释仍写「生产用真实值覆盖 appsettings.json 或环境变量」，忽略规则里也没有 `deploy/.env` / `.env`。建议改成环境变量口径并补上这两条（保留 `.env.example`）；本次没有改框架仓。
+
 ## 4.0.0 - 2026-12-19
 
 **技能体系按项目开发流程重构**——同事反馈插件「整体凌乱、规划与规则不够清晰、命名不统一」。根因在结构：没有总图，路由有四份且靠人工对齐，同一条规则在许多技能里复述，流程、编码规范、框架说明、模板安装四类内容混在一个目录里。本次把 24 个自有技能重排为四层加一组工具、共 26 个，路由收敛到一份 `routing.json`。

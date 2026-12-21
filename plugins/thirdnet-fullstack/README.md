@@ -4,7 +4,7 @@ ThirdNet 全栈 Admin 开发插件—— Claude Code 插件，为后端 .NET 10 
 
 是 ThirdNet 自有前后端开发技能的**唯一来源**：后端 .NET 微服务与 ThirdNet 前端工程规范收录于此，统一 `thirdnet-fullstack:` 命名空间；通用 Vue 规范与设计方向技能不内置，经插件市场引用 6 个外部技能（见下「外部技能（引用，6 个）」），安装本插件后需另行安装。
 
-- **版本**：4.0.0（目录清单 `thirdnet-plugins` v0.110.0）
+- **版本**：4.1.0（目录清单 `thirdnet-plugins` v0.111.0）
 - **许可**：MIT（仅指 ThirdNet 自有技能；外部技能沿用各自上游许可）
 
 ## 技术栈
@@ -13,7 +13,7 @@ ThirdNet 全栈 Admin 开发插件—— Claude Code 插件，为后端 .NET 10 
 - **前端**：Vue 3 + Element Plus + Vite（Web 端）；uni-app 小程序模板（H5 + 微信小程序 mp-weixin 双端，`create-thirdnet-uniapp`）
 - **全栈协调**：按「建项 → 规划 → 前端开发 → 后端开发 → 测试 → 审查验证 → 文档与交付」七个环节推进；前端先行、Admin CRUD 页面模式、前后端类型映射、RBAC 权限桥接、共享 API 约定同步；新增模块先冻结契约。默认在主会话顺序推进，用户要求并行时才用 `backend-developer` / `frontend-developer` 两个子代理同时做页面与后端
 
-## 技能清单（26 个自有 + 6 个外部引用）
+## 技能清单（27 个自有 + 6 个外部引用）
 
 自有技能分四层，另有工具技能：**入口**负责流程总图与路由，**阶段**一个环节一个技能，**模块**按端与领域讲编码规则，**手册**讲框架与模板「提供了什么、在哪」，**工具**互不依赖、按需加载。「做什么事 → 加载哪些技能」的唯一出处是插件根的 `routing.json`，下面各表的顺序照它排。
 
@@ -53,7 +53,7 @@ ThirdNet 全栈 Admin 开发插件—— Claude Code 插件，为后端 .NET 10 
 |------|------|
 | `framework-guide` | 框架与模板说明书：框架类库与各模板「提供了什么、结构在哪」——Admin 模板、Service 模板、框架类库、管理后台前端脚手架、小程序脚手架与升级工具的包名、目录结构、内置模块、配置节与启动流程；编码规则在模块技能与阶段技能的通用约定里，这里不讲 |
 
-### 工具（6 个）
+### 工具（7 个）
 | 技能 | 用途 |
 |------|------|
 | `tool-upgrade` | 前后端模板升级（`thirdnet-migrate` / `create-thirdnet-admin` / `create-thirdnet-uniapp`），工具出 diff、AI 全量判定并直接升级 |
@@ -62,6 +62,7 @@ ThirdNet 全栈 Admin 开发插件—— Claude Code 插件，为后端 .NET 10 
 | `tool-token-usage` | 当前会话 Token 消耗统计分析（解析 ZCode 会话日志 / Claude Code·WorkBuddy(CLI) 的 /context 与 transcript，先给消耗是否正常的体检总评与异常过大项识别，再给分类占比 + 子代理汇总 + 节省优化建议） |
 | `tool-md-to-word` | Markdown 转 Word（.docx）转换工具 |
 | `tool-digital-twin` | 园区 3D 数字孪生模块生成（Vue 3 + Three.js，1920×1080 舞台 + 楼栋切换器 + POI 打点 + 地下车库剖面，多视觉风格 token） |
+| `tool-env-config-extract` | 部署配置提取：扫描 Admin 主工程、各 Service 与前端的配置来源，生成带注释的 `deploy/.env.example`（敏感值全是占位符，标明必填 / 可选 / 必须沿用旧值）与 `docs/deployment-config.md`；前端 `VITE_*` 构建时变量单独列出；旧服务器配置可逐键对比迁移 |
 
 ### 外部技能（引用，6 个 · 不随插件内置）
 
@@ -132,7 +133,7 @@ ThirdNet 全栈 Admin 开发插件—— Claude Code 插件，为后端 .NET 10 
 ## 钩子（插件根 `hooks/hooks.json`，2 个 prompt 钩子 + 3 个 command 钩子）
 
 - **PreToolUse**：①`Write|Edit` 技能合规门（command 型 `hooks/skill-gate.mjs --pre`，零模型 token：按会话 transcript（主记录 ∪ 同会话 `subagents/` 子代理记录）核验必需技能的 Skill 调用记录，带错误结果的失败调用不计，自有技能认裸名与 `thirdnet-fullstack:` 前缀名；外部技能的调用名是裸名或其所属插件的 `插件名:技能名` 前缀名（实现兼容其他 `插件名:` 别名），不认已失效的 `thirdnet-fullstack:` 旧名，缺失则阻断（阻断原因同时写 stdout JSON 与 stderr：Claude Code 取前者，ZCode 在 exit 2 路径上只取后者）；「路径 → 必需技能」的规则取自插件根 `routing.json`，清单缺失或不是合法 JSON 时放行；小程序工程的新建页面要求 `fe-miniapp` / `frontend-design` 任一，样式要求 `fe-miniapp`；transcript 缺失、为空或无可识别行时放行（fail-open）——ZCode 传给钩子的是空的临时 transcript，合规门在 ZCode 上不拦截，技能调用靠执行者自觉）；②`Skill` 重复调用守卫（prompt 型：技能正文仍完整可见时阻断重复注入，防上下文等量重复占用；已被压缩/摘要化则放行重调）；③`Read` 拦截（command 型 `hooks/skill-gate.mjs --read`，零模型 token：工作区外的本插件自有技能与 6 个外部技能的 `skills/<名>/SKILL.md` 禁止 Read，改走 Skill 工具；其他插件的技能与用户级技能不受限；工作区内放行以支持插件源码维护；阻断原因同样走 stdout JSON + stderr 双通道）。
-- **PostToolUse**（command 型 `--post`，零模型 token）：编辑功能性代码后输出软规范告警（仅 GET/POST、匿名对象返回、路由格式、Fluent API、单文件单类型、契约层五件套配套检查、文档同步提醒），不阻断。检查范围按工具划分：片段内可直接判定的违规（禁用动词、匿名对象返回、不合规 `[Route(`、模型文件的定长 varchar 与数据注解）对 Write 与 Edit 都查，Edit 的 `new_string` 里出现即告警；「缺 `[ProducesResponseType]`、缺权限标注」这类属性存在性检查与「DbContext ApplyConfiguration 与 Fluent API 拆分、单文件单类型、前端 Real + 工厂」这类整文件完整性检查只对 Write 生效——Edit 传入的是片段，属性可能标在片段外，按片段判缺失是误报（数据注解的 `[DbBulk]` 例外按落盘后的整文件判断，读不到文件时只看片段）。
+- **PostToolUse**（command 型 `--post`，零模型 token）：编辑功能性代码后输出软规范告警（仅 GET/POST、匿名对象返回、路由格式、Fluent API、单文件单类型、契约层五件套配套检查、文档同步提醒），不阻断。改了入库的 `appsettings*.json`（开发 / 生产 / 预发 / 测试等各环境配置文件除外）、Dockerfile、compose 文件时另提示「交付前用 `tool-env-config-extract` 刷新 `deploy/.env.example`」。检查范围按工具划分：片段内可直接判定的违规（禁用动词、匿名对象返回、不合规 `[Route(`、模型文件的定长 varchar 与数据注解）对 Write 与 Edit 都查，Edit 的 `new_string` 里出现即告警；「缺 `[ProducesResponseType]`、缺权限标注」这类属性存在性检查与「DbContext ApplyConfiguration 与 Fluent API 拆分、单文件单类型、前端 Real + 工厂」这类整文件完整性检查只对 Write 生效——Edit 传入的是片段，属性可能标在片段外，按片段判缺失是误报（数据注解的 `[DbBulk]` 例外按落盘后的整文件判断，读不到文件时只看片段）。
 - **Stop**（1 个 prompt 型，四门合一）：文档门（功能性变更须同步前后端 spec/changelog，脚手架产物与纯 Bug 修复/重构豁免）+ 注释门（中文注释完整性）+ 审查门（功能性变更须通过 `flow-review` 且无 Critical/Major；用户明确要求跳过则豁免）+ 测试门（Admin 解决方案根有 `e2e/` 或项目里有 `testing/` 才查：以工作副本变更集为准，功能性变更须有对应用例（Admin 模板 0.0.80 起，新增 / 变更的端点还须登记在 `e2e/business/permission-matrix.mjs`）与晚于它的测试报告，且没有未归因的失败、没有本项目自己隔离的 Critical / Major 产品缺陷（底座自带的隔离不算）；用户明确要求跳过或延后则放行，经确认门选「只测不修」且失败都已归因时按延后修复放行；由 `flow-test` 产出）。
 
 ## 安装

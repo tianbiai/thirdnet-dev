@@ -3,7 +3,8 @@
 // 用法：
 //   skill-gate.mjs --pre   PreToolUse(Write|Edit)：必需技能未加载则 block
 //   skill-gate.mjs --post  PostToolUse(Write|Edit)：机械规范告警（systemMessage，不阻断）。
-//                       片段内可判定的违规对 Write / Edit 都查；「缺某个属性」与整文件完整性检查只对 Write 生效（见 --post 分支注释）
+//                       片段内可判定的违规对 Write / Edit 都查；「缺某个属性」与整文件完整性检查只对 Write 生效（见 --post 分支注释）。
+//                       另对 appsettings*.json（开发 / 生产环境文件除外）、Dockerfile*、compose 文件提醒交付前刷新 deploy/.env.example。
 //   skill-gate.mjs --read  PreToolUse(Read)：工作区外的本插件自有技能 / 外部技能的 skills/<名>/SKILL.md 禁止 Read，block
 // stdin：hook 输入 JSON {tool_name, tool_input:{file_path,...}, cwd, transcript_path}
 // 约定：任何异常静默放行（fail-open），与 prompt 版误判放行等价；裸名与 thirdnet-fullstack: 前缀名视为同一技能。外部技能（`EXTERNAL_SKILLS`）的指引口径是「裸名或其所属插件的 `插件名:技能名` 前缀名」；实现上为兼容不同市场名，任意 `插件名:` 前缀都算已加载（别名兼容），唯独不认已失效的 `thirdnet-fullstack:` 旧名。
@@ -424,6 +425,19 @@ function needsPermissionWarn(content) {
   return !/\[\s*(PermissionAuthorize|AllowAnonymous|Authorize\s*\(|AppAuthGate|AppUserActive)/.test(content);
 }
 
+// 部署配置清单提醒（4.1.0）：改了入库配置或部署资产时，提醒交付前用 tool-env-config-extract 刷新 deploy/.env.example。
+// 命中：appsettings*.json（不含不入库的开发 / 生产环境文件——它们不是清单的来源）、Dockerfile*、*compose*.yml|yaml。
+// 只提醒不阻断；与配置清单同步这件事靠 flow-backend / flow-deliver / flow-review 的清单兜底。
+const CONFIG_REMINDER = '改了配置或部署资产：交付前用 tool-env-config-extract 刷新 deploy/.env.example 与配置说明（新增的配置键要让运维看得到）。';
+function configChangeReminder(p) {
+  const s = norm(p);
+  const base = s.slice(s.lastIndexOf('/') + 1).toLowerCase();
+  const isAppsettings = /^appsettings(\.[^.]+)?\.json$/.test(base) && !/^appsettings\.(development|production|staging|test)\.json$/.test(base);
+  const isDockerfile = /^dockerfile/.test(base) || /\.dockerfile$/.test(base);
+  const isCompose = /compose[^/]*\.ya?ml$/.test(base) || /^compose\.ya?ml$/.test(base);
+  return isAppsettings || isDockerfile || isCompose ? CONFIG_REMINDER : '';
+}
+
 // 阻断输出（--pre / --read 共用）：原因走双通道，再 exit 2，三者各司其职——
 //   stdout JSON {decision:'block', reason}：Claude Code 在 exit 2 时若 stdout 是通过校验的阻断性 JSON 决定，取其 reason；
 //   stderr 文案：ZCode 在 exit 2 路径上给模型的 permissionDecisionReason 只取 stderr（只写 stdout 时模型只看到
@@ -539,6 +553,10 @@ function main() {
       }
     }
 
+    // 部署配置清单提醒：与文件类型（.cs / 前端 src）无关，单独判
+    const configReminder = configChangeReminder(p);
+    if (configReminder) msgs.push(configReminder);
+
     if (msgs.length) console.log(JSON.stringify({ decision: 'approve', systemMessage: msgs.join('\n') }));
   }
 }
@@ -583,6 +601,7 @@ export {
   companionPaths,
   isFunctionalFrontendPath,
   needsPermissionWarn,
+  configChangeReminder,
   skillEntryName,
   readBlockReason,
   ownSkillNames,

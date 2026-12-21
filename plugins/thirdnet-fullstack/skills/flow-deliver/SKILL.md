@@ -8,7 +8,7 @@ description: >
   只产出文档，不写可执行的测试、不起环境、不改代码，要补用例跑回归走 flow-test；表结构文档需要 dbhub 已连接，未连接走 tool-mcp。
 license: MIT
 metadata:
-  version: "1.8.1"
+  version: "1.9.0"
   author: thirdnet
 ---
 
@@ -110,6 +110,10 @@ metadata:
 
 > 全程只读，不执行任何 DML/DDL。表 / 列无 `COMMENT` 时填 `[未设置注释]`，可由命名推断并标「（推断）」，不臆造——所有推断项在文末「备注」汇总。
 
+### Step 3.8　刷新部署配置清单（仅当本次涉及配置项或部署方式变化）
+
+本次交付的功能**新增 / 改动了配置项**（`appsettings.json` 多了键、默认值变了、前端 `.env*` 多了 `VITE_*`），或**部署方式有变化**（新增 Service 宿主、改了 compose、加了网关）时，用 Skill 工具加载 `tool-env-config-extract`，按它的步骤刷新 `deploy/.env.example`（多宿主时每个宿主一份）与 `docs/deployment-config.md`——这两个文件是固定文件名，**不套交付套件的 `{类型}-{日期}` 命名**，已有就合并、不覆盖。用户给了旧服务器配置时顺带做逐键对比。没动配置就跳过本步，在交付说明里写「本次无配置变更」。产出的路径与「必填项数 / 必须沿用旧值的键 / 忽略规则现状」写进交付说明的「文档更新」项。
+
 ### Step 4　按模板填充
 
 读取对应 `references/*-template.md`，**逐节**用 Step 2/3（批量含 Step 3.6）的内容替换占位符（`[项目名称]`、`[模块名]`、表格行等）。填充须遵循：
@@ -172,7 +176,7 @@ metadata:
 | 项 | 写什么 |
 |---|---|
 | 改动范围 | 本次做了什么：涉及的模块 / 页面 / 端点，新增还是修改；没改代码（只出文档）就写「无代码改动」 |
-| 文档更新 | 更新了哪些文档：`plan.md`、`spec.md` / `specs/{页面}.md`、`changelog.md`，以及本环节产出的交付文档路径（批量时列清每一份与对应的 `.docx`） |
+| 文档更新 | 更新了哪些文档：`plan.md`、`spec.md` / `specs/{页面}.md`、`changelog.md`，以及本环节产出的交付文档路径（批量时列清每一份与对应的 `.docx`）；本次涉及配置项或部署方式变化时，写上 `tool-env-config-extract` 刷新的 `deploy/.env.example` / `docs/deployment-config.md` 路径、必填项数、必须沿用旧值的键、忽略规则现状；没动配置写「本次无配置变更」 |
 | 测试结论 | 原样取自 `flow-test`：执行模式、本轮范围、通过 / 失败 / 隔离数、风险级别、功能覆盖率；没走测试写「项目无测试底座，未补用例」或「未做」；只测不修注明「未修复」 |
 | 审查结论 | 原样取自 `flow-review`：各级别问题数与阻断结论（pass / fail）、报告路径；没审查写「未审查」 |
 | 未覆盖清单 | `flow-test` 的未覆盖项原样列出（测点 + 原因 + 手工测试建议）——这是用户接着手工测试的输入，不要只报一个百分比；没有测试底座时写明 |
@@ -185,6 +189,7 @@ metadata:
 - [ ] 模板里的填写说明已删、占位符已替换；用户手册的截图与页面一致，降级时列了「待补截图清单」
 - [ ] 全部产物路径已告知用户；要 Word 的已转成同名 `.docx`
 - [ ] 交付说明五项列齐（改动范围、文档更新、测试结论、审查结论、未覆盖清单）
+- [ ] 涉及配置项或部署方式变化时已刷新 `deploy/.env.example` 与配置说明（`verify` 通过、无真实密钥、无 `VITE_*`）；没动配置时交付说明写明「本次无配置变更」
 
 ## 用到的技能
 
@@ -194,6 +199,7 @@ metadata:
 | `thirdnet-fullstack:flow-test` | 交付说明里测试结论与未覆盖清单的来源（带测试底座的项目；没走测试环节就如实写明） |
 | `thirdnet-fullstack:flow-plan` | 其 `references/backend-spec-template.md` 是系统设计文档的数据 / 接口表结构参考来源；`references/page-spec-template.md` 是用户手册功能点梳理的参考 |
 | `thirdnet-fullstack:tool-md-to-word` | Step 5 Word 转换执行者（用 Skill 工具加载） |
+| `thirdnet-fullstack:tool-env-config-extract` | Step 3.8 部署配置清单的生成者：涉及配置项或部署方式变化时刷新 `deploy/.env.example` 与 `docs/deployment-config.md`（用 Skill 工具加载） |
 | Playwright MCP（`playwright@claude-plugins-official` 插件） | 用户手册 Step 3.5 截图执行者：`browser_navigate` / `browser_snapshot` / `browser_take_screenshot` 逐页截图 |
 | `thirdnet-fullstack:tool-mcp` | 数据库表结构文档 Step 3.7 的前置：装配 `@bytebase/dbhub` Postgres MCP，让本技能经 `execute_sql` / `search_objects` 直查实时库 |
 | `thirdnet-fullstack:thirdnet-fullstack` | 入口技能，全栈开发完成后可串联本技能做文档交付（用 Skill 工具加载） |

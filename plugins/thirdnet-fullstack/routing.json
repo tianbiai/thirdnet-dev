@@ -9,7 +9,7 @@
     "flow": ["flow-scaffold", "flow-plan", "flow-frontend", "flow-backend", "flow-test", "flow-review", "flow-deliver"],
     "module": ["be-api", "be-data", "be-auth", "be-cache", "be-job", "be-dict", "fe-api", "fe-admin", "fe-miniapp", "fe-dict", "fe-style"],
     "guide": ["framework-guide"],
-    "tool": ["tool-upgrade", "tool-prototype", "tool-mcp", "tool-token-usage", "tool-md-to-word", "tool-digital-twin"]
+    "tool": ["tool-upgrade", "tool-prototype", "tool-mcp", "tool-token-usage", "tool-md-to-word", "tool-digital-twin", "tool-env-config-extract"]
   },
   "stages": [
     { "order": 1, "skill": "flow-scaffold", "name": "建项", "produces": ["项目骨架", "README.md", ".mcp.json"], "next": [2] },
@@ -31,6 +31,7 @@
     { "id": "test-only", "task": "跑 E2E / 回归 / 起测试环境 / 补用例 / 出测试报告", "skills": ["flow-test"] },
     { "id": "review-only", "task": "审查 / 上线前检查 / 排查前后端数据、格式、权限不一致", "skills": ["flow-review"] },
     { "id": "deliver-docs", "task": "生成 / 导出交付文档", "skills": ["flow-deliver", "tool-md-to-word"] },
+    { "id": "deploy-config", "task": "提取部署配置 / 生成 .env.example / 旧服务器配置迁移对比", "skills": ["tool-env-config-extract"] },
     { "id": "framework-lookup", "task": "查框架与模板提供了什么、模板结构", "skills": ["framework-guide"] },
     { "id": "tools", "task": "模板升级 / 原型分支同步 / MCP 装配 / Token 分析 / 数字孪生 / md 转 Word", "skills": ["tool-upgrade", "tool-prototype", "tool-mcp", "tool-token-usage", "tool-digital-twin", "tool-md-to-word"] }
   ],

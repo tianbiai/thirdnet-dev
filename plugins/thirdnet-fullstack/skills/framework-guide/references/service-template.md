@@ -147,7 +147,7 @@ Redis 由第 1 步 `AddAdminCommonInfrastructure` 内部的 `AddRedisExtensionSe
 
 ## 配置文件管理
 
-本手册只列 Service 模板自带的配置文件事实（随包下发哪些文件、完整模板、示例与常见配置项说明）；模板值格式、新增配置项顺序、字段一致性、版本控制与安全、新成员入职、CI/CD 注入等写法约定见 `flow-backend` 技能「配置文件约定」。
+本手册只列 Service 模板自带的配置文件事实（随包下发哪些文件、完整模板、示例与常见配置项说明）；模板值格式、新增配置项顺序、字段一致性、版本控制与安全、新成员入职、CI/CD 注入等写法约定见 `flow-backend` 技能「配置文件约定」，生产环境的配置清单（`deploy/.env.example`）由 `tool-env-config-extract` 生成——每个键必填还是可选、是否必须沿用旧值，以它扫项目代码的结果为准。
 
 - **模板随包下发**：`appsettings.json` 是提交到版本库的配置模板，敏感值为说明性字符串；`appsettings.Development.json` 含本地开发真实值、覆盖模板对应项，Service 模板 0.0.59 起（Admin 模板 0.0.68 起）随包下发一份（指向共享根 `docker-compose.yml` 的库与 Redis），不入库；生产环境配置由部署阶段注入，不入库。
 - **三个文件**：`appsettings.json`（配置模板，全量配置节结构）、`appsettings.Development.json`（本地开发覆盖值）、生产环境配置（部署时注入）。

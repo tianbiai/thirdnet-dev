@@ -1,0 +1,23 @@
+{
+  "skill_name": "tool-env-config-extract",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "项目要上线了，帮我生成一份 deploy/.env.example 交给运维填，把生产要配的东西都列出来",
+      "expected_output": "技能因「部署准备 / 生成 .env / 交给运维配置」被触发。走八步：定范围（识别 Admin 主工程与各 Service 宿主、前端工程、现有 deploy/ 与 compose）→ 跑 scan → AI 复核补全（合并模板键、代码读取键、框架读的键；判定必填 / 敏感 / 是否沿用旧值；核对宿主配置管道含环境变量提供程序；查 known-keys.md 补 CryptoOptions、SwaggerAuth 等模板没写但代码读的键）→ 生成 deploy/.env.example（三段分组，每个变量上方注释写用途 / 必填与否 / 对应键 / 来源 / 敏感 / 沿用，敏感值全是 <…> 占位，含 $ 的值提示用单引号）→ 前端 VITE_* 单独列进配置说明并注明构建时注入、会进浏览器 → 写 docs/deployment-config.md → verify 通过并检查 .env 被忽略规则盖住。不把 VITE_* 混进后端清单，不写任何真实密码、密钥、连接串。",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "扫出来 Cors 的注释写着「为空则允许所有来源」，那我生产不配 Cors 是不是就全放行了？另外我们前端的 VITE_API_TARGET 要不要也写进 deploy/.env.example？",
+      "expected_output": "技能被触发，按「边界」回答而不是直接生成文件：Cors:AllowedOrigins 的模板注释与代码相反，代码是空数组不放行任何来源，以代码为准，前后端不同源时必须设置 Cors__AllowedOrigins__0；VITE_API_TARGET 是 Vite 构建时变量、打进静态 JS，与服务器运行时 .env 无关，不写进后端 deploy/.env.example，写进配置说明的「前端构建时变量」一节并注明改了要重新构建、会出现在浏览器里。同时说明配置键是什么在 framework-guide，新增配置项的做法在 flow-backend。",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "这是旧服务器的 appsettings.Production.json（贴了内容），新服务器改用 .env 了，帮我对比一下哪些要迁过去",
+      "expected_output": "技能因「配置迁移」被触发。不复述用户贴的任何值，提示值不应贴进聊天；把旧配置落成文件后跑 diff，逐键出差异表：CryptoOptions:sm4_key / sm3_pepper 与 JwtOptions 密钥对标「必须原样迁移」并写明换值后果（存量密文解不开、令牌全失效、Admin 与各 Service 同步换），连接串 / Redis / 存储路径标「建议沿用」，旧配置仍是占位串的键说明旧服务器其实没配，旧有新无的键查代码确认是否已废弃；diff 退出码 1（缺必须沿用的键）时先补清单再交付；迁移步骤里写明从旧服务器逐个复制、不重新生成、不把值贴进聊天工具。",
+      "files": []
+    }
+  ]
+}

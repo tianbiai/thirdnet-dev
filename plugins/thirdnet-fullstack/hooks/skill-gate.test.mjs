@@ -21,6 +21,7 @@ import {
   companionPaths,
   isFunctionalFrontendPath,
   needsPermissionWarn,
+  configChangeReminder,
   skillEntryName,
   readBlockReason,
   ownSkillNames,
@@ -595,6 +596,58 @@ test('--post 端到端：小程序 {entity}Api.ts 五件套齐全时不被告警
   for (const f of ['src/api/interfaces/orderApi.ts', 'src/mock/api/orderApi.ts', 'src/mock/data/order.ts']) put(dir, f)
   const out = runPost({ tool_name: 'Edit', cwd: dir, tool_input: { file_path: dir + '/' + module, old_string: 'a', new_string: 'b' }, transcript_path: '' })
   assert.equal(((out && out.systemMessage) || '').includes('API 策略工厂架构不完整'), false)
+})
+
+// ---- --post 部署配置清单提醒（4.1.0）：改了入库配置或部署资产时提醒刷新 deploy/.env.example，不阻断 ----
+
+test('configChangeReminder：入库的 appsettings*.json 命中；开发 / 生产 / 预发 / 测试环境文件不命中（它们不是清单的来源）', () => {
+  for (const f of ['appsettings.json', 'Admin/X.APIService/appsettings.json', 'appsettings.Custom.json']) {
+    assert.equal(configChangeReminder(f), configChangeReminder('appsettings.json'), f)
+    assert.ok(configChangeReminder(f).includes('tool-env-config-extract'), f)
+  }
+  for (const f of ['appsettings.Development.json', 'appsettings.Production.json', 'appsettings.Staging.json', 'appsettings.Test.json',
+    'Admin/X.APIService/appsettings.Development.json']) {
+    assert.equal(configChangeReminder(f), '', f)
+  }
+})
+
+test('configChangeReminder：Dockerfile 与 compose 文件命中（各种命名与扩展名，路径分隔符归一）', () => {
+  for (const f of ['Dockerfile', 'deploy/admin-api.Dockerfile', 'deploy/Dockerfile.prod', 'docker-compose.yml', 'docker-compose.yaml',
+    'compose.yml', 'compose.yaml', 'deploy\\docker-compose.yml', 'D:\\x\\deploy\\admin-api.Dockerfile']) {
+    assert.ok(configChangeReminder(f).includes('tool-env-config-extract'), f)
+  }
+})
+
+test('configChangeReminder：其它文件不命中——源码、前端 env、模板副本、Jenkinsfile', () => {
+  for (const f of ['Startup.cs', 'Program.cs', 'frontend/web/.env', 'frontend/web/.env.production', 'deploy/.env.example', 'deploy/.env',
+    'appsettings.json.bak', 'appsettings.json.example', 'docker-compose.yml.bak', 'Jenkinsfile', 'deploy/README.md', 'compose.md']) {
+    assert.equal(configChangeReminder(f), '', f)
+  }
+})
+
+test('configChangeReminder：文案指向新技能且点明为什么要刷新', () => {
+  const m = configChangeReminder('appsettings.json')
+  assert.ok(m.includes('deploy/.env.example'))
+  assert.ok(m.includes('新增的配置键'))
+})
+
+test('--post 端到端：改 appsettings.json 时提醒刷新部署清单；改 appsettings.Development.json 时不提醒；与其它告警并存', (t) => {
+  const dir = slash(tempDir(t, 'gate-post-config-'))
+  const rel = 'Admin/X.APIService/appsettings.json'
+  put(dir, rel, '{}')
+  const out = postMessages({ tool_name: 'Edit', cwd: dir, tool_input: { file_path: dir + '/' + rel, old_string: 'a', new_string: '"Cors": {}' }, transcript_path: '' })
+  assert.ok(out.includes('tool-env-config-extract'), out)
+  assert.ok(out.includes('deploy/.env.example'), out)
+  // 开发配置不是清单来源
+  const dev = 'Admin/X.APIService/appsettings.Development.json'
+  put(dir, dev, '{}')
+  assert.equal(postMessages({ tool_name: 'Edit', cwd: dir, tool_input: { file_path: dir + '/' + dev, old_string: 'a', new_string: 'b' }, transcript_path: '' }), '')
+  // 后端功能性文件的文档提醒照常出现，不带配置提醒（与文件类型无关的配置提醒不会误触发）
+  const cs = 'Admin/X.APIService/Controllers/Manager/NoticeManagerController.cs'
+  put(dir, cs, '[Route("api/manager/notice")][PermissionAuthorize("sys:notice:list")][ProducesResponseType(typeof(int), 200)]public class A { [HttpGet("list")] public int L() => 1; }')
+  const csMsg = postMessages({ tool_name: 'Edit', cwd: dir, tool_input: { file_path: dir + '/' + cs, old_string: 'a', new_string: 'b' }, transcript_path: '' })
+  assert.ok(csMsg.includes('spec.md'), csMsg)
+  assert.equal(csMsg.includes('tool-env-config-extract'), false, csMsg)
 })
 
 // ---- --post 后端规范告警：Write 与 Edit 的检查范围 ----

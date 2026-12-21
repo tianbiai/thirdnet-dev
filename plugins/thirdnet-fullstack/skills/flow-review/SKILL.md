@@ -7,7 +7,7 @@ description: >
   默认只报告不改码（修复回 flow-backend / flow-frontend 后重审），不补用例跑回归（flow-test），不生成交付文档（flow-deliver）。
 license: MIT
 metadata:
-  version: "1.10.1"
+  version: "1.11.0"
   author: thirdnet
 ---
 
@@ -86,7 +86,7 @@ metadata:
 | **C 跨端契约一致性** | 类型映射逐字段对照（`{Entity}Item`↔`{Entity}ItemMap`、`{Entity}Detail`↔`{Entity}DetailMap`）、`v-permission`↔`[PermissionAuthorize]` 串逐字比对、URL action≠权限 action、snake_case 全链路、`约定同步检查清单` 9 项 | `thirdnet-fullstack`（类型映射/RBAC 桥接/约定同步） |
 | **D 业务功能正确性** | 逻辑与 `spec.md`/`specs/{page}.md` 一致、边界/空值/并发、每个变更端点都有权限覆盖、事务完整、软删语义 | spec 文档 + 通用工程准则 |
 | **E 性能** | 接口调用与加载（首页 / 仪表盘单一汇聚接口、请求瀑布、重复请求 store 数据、轮询未停）、查询与缓存（N+1、`AsNoTracking`、先投影再分页、缺索引、缓存决策、聚合结果缓存、缓存穿透、拉明细后内存聚合）、请求路径（批量 vs 循环 `SaveChanges`、CTE 单语句、请求内大批量处理 / 逐条写日志、统计现算） | `flow-frontend`、`fe-miniapp`、`be-data`、`be-cache`、`be-api`、`be-job` + 通用准则 |
-| **F 安全性** | 禁自实现加密、`appsettings.json` 无真实密钥、`View`/缓存无敏感字段、SQL 必参数化、权限全覆盖、PII 不外泄、refresh_token 单次失效、需改密令牌只放行白名单端点、框架守卫在每个宿主生效、管理端业务控制器继承 `AdminControllerBase`（`ManagerUser` 终端隔离）、API Key 用 `Authorization: Bearer sk-…`、`[ProviderAuthorize]` 的 scope 名合法 | `be-auth`、`be-cache`、`flow-backend`「配置文件约定」 + 通用准则 |
+| **F 安全性** | 禁自实现加密、`appsettings.json` 无真实密钥、`deploy/.env.example` 覆盖全部配置键且无真实值、服务器 `.env` 被忽略规则盖住、`View`/缓存无敏感字段、SQL 必参数化、权限全覆盖、PII 不外泄、refresh_token 单次失效、需改密令牌只放行白名单端点、框架守卫在每个宿主生效、管理端业务控制器继承 `AdminControllerBase`（`ManagerUser` 终端隔离）、API Key 用 `Authorization: Bearer sk-…`、`[ProviderAuthorize]` 的 scope 名合法 | `be-auth`、`be-cache`、`flow-backend`「配置文件约定」、`tool-env-config-extract` + 通用准则 |
 | **G 文档与流程** | `plan/changelog/spec` 同步、`specs/{page}.md`、中文注释完整、`dotnet build` 0 警告、文档驱动流程合规 | `flow-backend` / `flow-frontend` 的「行为准则与文档驱动」与「完成判据」 |
 
 ### 跨端契约一致性（维度 C，重点）
@@ -137,6 +137,7 @@ metadata:
 - [ ] 运行校验做过：`dotnet build` 0 警告、前端类型检查与构建、相关单元测试；做不了的在报告里注明「未做运行时校验」并写明缺什么
 - [ ] 带测试底座的项目核对过：本次改动的用例、报告、测试结论三者一致，没有未归因的失败、没有已隔离的 Critical / Major
 - [ ] 外部技能齐全；缺失时报告开头写明哪些规则源无法核对并附安装命令
+- [ ] 本次新增 / 改动配置项时核对过：`deploy/.env.example` 覆盖了新键（`tool-env-config-extract` 的 `verify` 通过）、无真实密钥、无 `VITE_*`，服务器 `.env` 被忽略规则盖住；漏生产必填键记 Major
 - [ ] `review-report.md` 七段齐全、旧报告已归档；对话内给了摘要（范围、各级别数、最严重的 3-5 条、阻断结论、下一步建议）
 
 ### 严重级别与阻断规则
@@ -159,6 +160,7 @@ metadata:
 | 跨端类型映射 / RBAC 桥接 / 约定同步 | `thirdnet-fullstack:thirdnet-fullstack`（三节规则在它的 `references/cross-side-contracts.md`） |
 | 测试结论的来源（带测试底座的项目：本次改动的用例、报告与交付说明里的测试结论三者一致） | `thirdnet-fullstack:flow-test` |
 | 修复时回到的开发工作流 | `thirdnet-fullstack:flow-backend`、`flow-frontend` |
+| 部署配置清单的校验（本次动了配置项时跑它的 `verify`） | `thirdnet-fullstack:tool-env-config-extract` |
 
 ## 下一步
 

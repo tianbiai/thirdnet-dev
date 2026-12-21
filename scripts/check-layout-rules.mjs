@@ -365,6 +365,12 @@ const STALE_CLAIM_RULES = [
     exempt: /及更早|此前/,
     exemptBefore: true,
     why: '管理后台工程的 Mock 剥离按原导出的形状生成空桩（vite-plugins/mock-data-strip-plugin.ts + mock-data-stub.ts，create-thirdnet-admin 0.0.49 起）：「一律空对象桩」「桩值不影响正确性」是 0.0.48 及更早的旧口径（桩的形状对不上时页面 chunk 一加载就白屏）。小程序工程仍是一律 {}，写这个事实时说「每个具名导出的桩是 {}」并点明是小程序工程；写历史版本要写「0.0.48 及更早一律 {}」，不写「替换为空对象桩」' },
+  // ---- 4.1.0：生产配置以环境变量覆盖为主（tool-env-config-extract）。「CI/CD 直接替换 JSON 属性值」「用真实值覆盖 appsettings.json」
+  // 是 4.1.0 之前的口径：替换过的文件要随镜像一起发布，真实值容易进构建产物。现行写法「直接替换 JSON 属性值只作兼容方式」
+  // 用前瞻直接排除在命中之外，不靠整行豁免——整行豁免会把「CI/CD 直接替换 JSON 属性值，环境变量只作兼容」这种把主次写反的句子一起放过 ----
+  { hit: /(?:(?:直接替换|(?:CI\/CD|Jenkins|流水线)[^\n。；，]{0,16}替换)\s*`?(?:JSON|appsettings)|真实值[^\n。；，]{0,6}覆盖\s*`?appsettings)(?![^\n。；，]{0,8}\s*[，,]?\s*(?:(?:只|仅)[^\n。；，]{0,6})?兼容)/i,
+    exempt: /不要|不再|不直接|别再|禁止|不采用|废弃|已删|去掉|旧口径|历史口径|原口径|改为|已改|降为|CHANGELOG/,
+    why: '生产配置以环境变量覆盖为主（服务器 deploy/.env 经 Docker Compose env_file 注入；flow-backend「配置文件约定」、tool-env-config-extract）：CI/CD 直接替换 JSON 属性值、用真实值覆盖 appsettings.json 只是兼容方式，提它须写明「只作兼容方式」，现行做法按环境变量口径写' },
 ]
 for (const [oldName, newName] of Object.entries(OLD_SKILL_NAMES)) {
   STALE_CLAIM_RULES.push({

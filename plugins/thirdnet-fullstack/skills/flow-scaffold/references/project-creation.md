@@ -67,7 +67,7 @@ dotnet run --project Admin/{ProjectName}.Admin.APIService
 
 - **本机没有模板里写死的上传目录**：入库的 `appsettings.json` 里 `Storage:Local:RootPath` 的模板值是 `e:\test\pic`（模板作者机器上的路径，随包原样下发）；`Startup.cs` 的 `Configure` 读到非空值就无条件 `Directory.CreateDirectory`（不看环境）——目录所在盘不存在或无权写入时在这一步抛异常、启动失败。处理：不动入库的 `appsettings.json`，在同目录**不入库**的 `appsettings.Development.json` 里加 `"Storage": { "Local": { "RootPath": "" } }`——留空即回退到项目内 `uploads/`（目录不存在会自动创建）。
 - **连自己的数据库**：改 `appsettings.Development.json` 的两个连接串。换 API 端口也改这个文件里的 `Urls`（它的优先级高于 `launchSettings.json` 的 `applicationUrl`）；开发环境只绑定本机回环地址，局域网访问不到。
-- **生产部署**：用真实值覆盖 `appsettings.json` 或用环境变量。占位串没替换时启动会被拒绝——`Startup.ConfigureServices` 里的 `PhoneCipher.Configure` 读到空值或占位串直接抛异常，`HelpPage.Url` 的占位串不是合法 URI。`sm4_key` 与 `sm3_pepper` 的要求：前者建议 16 字符以上随机串（手机号密文与渠道凭据共用），后者建议 32 字符以上随机串（`phone_hash` 查重哈希的库外秘密）。
+- **生产部署**：以环境变量覆盖为主——服务器 `deploy/.env` 经 Docker Compose `env_file` 注入，变量名把配置键的 `:` 换成 `__`，优先级 `appsettings.json` < `appsettings.{Environment}.json` < 环境变量。占位串没替换时启动会被拒绝——`Startup.ConfigureServices` 里的 `PhoneCipher.Configure` 读到空值或占位串直接抛异常，`HelpPage.Url` 的占位串不是合法 URI。`sm4_key` 与 `sm3_pepper` 的要求：前者建议 16 字符以上随机串（手机号密文与渠道凭据共用），后者建议 32 字符以上随机串（`phone_hash` 查重哈希的库外秘密）。哪些键必须填、哪些必须沿用旧服务器的值，由 `tool-env-config-extract` 在交付前扫出来写进 `deploy/.env.example`，建项阶段不用管。
 
 已安装的模板版本（不带参数的 `dotnet new uninstall` 输出里 `ThirdNet.Admin.Template` 的「版本」）低于 0.0.68 时，模板不带 `docker-compose.yml` 与随包的开发配置：先按强制流程把模板升到最新，不要退回「手填连接串再手动迁移」的旧做法。
 

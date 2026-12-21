@@ -286,6 +286,7 @@
 |--------|------|----------|
 | **禁**自实现加密/哈希/随机，必须走框架 `AddCrypto` | `be-auth` | 无自研 crypto 代码 |
 | `appsettings.json` 无真实密钥/密码（用占位描述串）；`Development.json`/`Production.json` 被忽略规则盖住 | `flow-backend`「配置文件约定」 | 配置文件无真实秘密；忽略规则齐全（git / SVN 各自机制） |
+| 部署配置清单与代码同步：本次新增 / 改动的配置键都在 `deploy/.env.example` 里有对应项或注明用默认值；清单里无真实密钥、无 `VITE_*`；服务器 `.env` 被忽略规则盖住而 `.env.example` 可入库 | `tool-env-config-extract` | 跑它的 `verify`（coverage 无 missing、无 possible-secret）；`scan.ignore.patterns.env` 为 true；没动配置时跳过。漏生产必填键记 **Major**（上线即启动失败） |
 | `View`/缓存对象**不含**敏感字段（`password_hash`/token/PII） | `be-cache` | View/缓存类无敏感字段 |
 | SQL **必参数化**，**禁**字符串拼接（`$"{var}"` 拼进 SQL） | `be-data` | 用 `NpgsqlParameter` 或安全插值 |
 | 权限全覆盖：所有变更端点带 `[PermissionAuthorize]`；公开端点（登录/刷新）例外且有理由 | `be-auth` | 端点权限覆盖核查 |

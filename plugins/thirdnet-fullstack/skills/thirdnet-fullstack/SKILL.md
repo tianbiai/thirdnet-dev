@@ -6,7 +6,7 @@ description: >
   或需要查「这件事该走哪几步、加载哪些技能」时使用。各环节的做法与编码规则在对应技能里，本技能不复述。
 license: MIT
 metadata:
-  version: "4.0.0"
+  version: "4.1.0"
   author: thirdnet
 ---
 
@@ -14,7 +14,7 @@ metadata:
 
 本技能是 ThirdNet 项目的总调度：**流程总图**说明有哪七个环节、各产出什么；**任务路由**说明手上这件事该走哪几个环节；**任务分解**说明怎么把需求拆成可执行的任务清单。每个环节怎么做、每类代码怎么写，都在对应的阶段技能与模块技能里，这里不复述。
 
-自有技能分四层（入口 1、阶段 7、模块 11、手册 1），另有 6 个工具技能，共 26 个：入口（本技能）· 阶段（7 个 `flow-*`）· 模块（11 个 `be-*` / `fe-*`）· 手册（`framework-guide`，讲框架与模板「提供了什么、结构在哪」）· 工具（6 个 `tool-*`）。另有 6 个外部技能经插件市场引用（`vue-best-practices` 等），使用前须先安装——来源、安装命令与缺失时的处理见 `flow-frontend`「外部技能依赖」。完整的分层清单见插件 README；「做什么事 → 加载哪些技能」的唯一出处是插件根的 `routing.json`，下面三张表（环节表、任务路由表、模块表）照它抄成，发版断言核对一致。编辑前后端代码前，插件的合规门会按这份清单检查对应技能是否已加载。其他技能与文档称本技能为「入口技能」。
+自有技能分四层（入口 1、阶段 7、模块 11、手册 1），另有 7 个工具技能，共 27 个：入口（本技能）· 阶段（7 个 `flow-*`）· 模块（11 个 `be-*` / `fe-*`）· 手册（`framework-guide`，讲框架与模板「提供了什么、结构在哪」）· 工具（7 个 `tool-*`）。另有 6 个外部技能经插件市场引用（`vue-best-practices` 等），使用前须先安装——来源、安装命令与缺失时的处理见 `flow-frontend`「外部技能依赖」。完整的分层清单见插件 README；「做什么事 → 加载哪些技能」的唯一出处是插件根的 `routing.json`，下面三张表（环节表、任务路由表、模块表）照它抄成，发版断言核对一致。编辑前后端代码前，插件的合规门会按这份清单检查对应技能是否已加载。其他技能与文档称本技能为「入口技能」。
 
 ## 流程总图
 
@@ -31,6 +31,7 @@ metadata:
 - 环节顺序与产出文档以 `routing.json` 的 `stages` 为准，本表与它逐行一致；以后调整顺序只改清单与本表，技能名不带序号。
 - 模板版本导致的行为差异（如测试底座能识别哪些前端工程随 Admin 模板版本而变）只在 ① 写全，别处一行指向。
 - 任务没走完整流程时（轻量路径、单侧任务），收尾仍按 ⑦ 的交付说明要求给出结论。
+- 改了配置项（新增键、改默认值、加宿主）或部署方式时，交付前用 `tool-env-config-extract` 刷新 `deploy/.env.example` 与配置说明，轻量路径与单侧任务同样适用；没动配置就跳过。
 
 ## 任务路由
 
@@ -48,8 +49,9 @@ metadata:
 | test-only | 跑 E2E / 回归 / 起测试环境 / 补用例 / 出测试报告 | `flow-test` | 只在带测试底座或 Python 套件时；不带时说明，不要为此引入底座 |
 | review-only | 审查 / 上线前检查 / 排查前后端数据、格式、权限不一致 | `flow-review` | 排查不一致也可以直接对照 [cross-side-contracts](references/cross-side-contracts.md) |
 | deliver-docs | 生成 / 导出交付文档 | `flow-deliver`、`tool-md-to-word` | 要 Word 时用 md 转 Word 工具 |
+| deploy-config | 提取部署配置 / 生成 .env.example / 旧服务器配置迁移对比 | `tool-env-config-extract` | 改了配置项或部署方式时交付前跑；产出 `deploy/.env.example` 与配置说明，不写真实密钥 |
 | framework-lookup | 查框架与模板提供了什么、模板结构 | `framework-guide` | 只讲「提供了什么、在哪」；编码规则在 `be-*` / `fe-*` 与阶段技能的通用约定（如 flow-backend「配置文件约定」） |
-| tools | 模板升级 / 原型分支同步 / MCP 装配 / Token 分析 / 数字孪生 / md 转 Word | `tool-upgrade`、`tool-prototype`、`tool-mcp`、`tool-token-usage`、`tool-digital-twin`、`tool-md-to-word` | 六个工具技能互不依赖，按需加载 |
+| tools | 模板升级 / 原型分支同步 / MCP 装配 / Token 分析 / 数字孪生 / md 转 Word | `tool-upgrade`、`tool-prototype`、`tool-mcp`、`tool-token-usage`、`tool-digital-twin`、`tool-md-to-word` | 六个工具技能互不依赖，按需加载；部署配置提取单列为 deploy-config |
 
 模块技能什么时候加载（「改到什么 → 加载哪个模块」，与 `routing.json` 的 `modules` 一致；加载后按它的规则写）：
 

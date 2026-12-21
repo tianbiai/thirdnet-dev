@@ -183,14 +183,17 @@ HTTP 请求内只做当次请求必须立刻返回的事。下列工作不在请
 
 ### 配置管理
 
-- **配置源**：`appsettings.json`（模板）+ `appsettings.Development.json`（本地开发）
-- **模板格式**：`appsettings.json` 使用说明性字符串标识字段用途，CI/CD 直接替换属性值
+- **配置源**：`appsettings.json`（模板，入库）+ `appsettings.Development.json`（本地开发，不入库）+ 服务器 `.env`（生产，不入库）
+- **生产注入**：以环境变量覆盖为主——服务器 `deploy/.env` 经 Docker Compose `env_file` 注入，变量名把配置键的 `:` 换成 `__`，优先级 `appsettings.json` < `appsettings.{Environment}.json` < 环境变量；直接替换 JSON 属性值只作兼容方式
+- **部署清单**：`deploy/.env.example`（入库，敏感值全是占位符）由 `tool-env-config-extract` 生成，新增配置项时同步刷新
 - **详细规范**：参阅 `flow-backend` 技能「配置文件约定」
 
 | 文件 | 提交 Git | 用途 |
 |------|---------|------|
 | `appsettings.json` | ✅ | 配置模板，使用说明性字符串，定义所有配置节结构 |
 | `appsettings.Development.json` | ❌ | 本地开发真实值，覆盖模板中的对应项 |
+| `deploy/.env.example` | ✅ | 生产配置清单，带注释，敏感值用占位符 |
+| `deploy/.env` | ❌ | 服务器生产真实值，权限 600 |
 
 ### 日志策略
 
