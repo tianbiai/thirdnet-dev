@@ -1,0 +1,11 @@
+server {
+    listen 80 default_server;   # 盖过官方镜像自带的 default.conf，否则健康检查打到欢迎页
+    server_name _;
+    # 目标根目录由 compose 按 test / prod 注入；current 是框架原子切换的软链
+    root ${SITE_ROOT}/releases/site/current;
+    index index.html;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+}

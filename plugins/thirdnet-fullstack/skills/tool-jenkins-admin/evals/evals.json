@@ -1,0 +1,29 @@
+{
+  "skill_name": "tool-jenkins-admin",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "帮我把 Jenkins 侧项目发布需要的东西准备好，先看现在的状态",
+      "expected_output": "技能因「Jenkins 准备 / doctor / 巡检」被触发。运行 jenkins-admin.sh doctor（可选 --manifest），报告管理员认证、7 个必需插件、控制器执行器、节点、FRAMEWORK_ROOT 可写与已装框架版本、svn-readonly 凭据、Job 参数与清单；只读不改，缺项给出对应 ensure/install 命令并说明写操作先计划后确认。",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "新项目要建三个 Jenkins Job，用 ci/release-manifest.json 自动建",
+      "expected_output": "技能因「创建 Jenkins Job / jobs apply」被触发。先 doctor 查前置；运行 jobs apply --manifest ci/release-manifest.json --project-dir <dir> 展示将创建/更新哪些 Job（未加 --yes 只出计划），用户确认后 --yes 创建；job-config.mjs 按组件 appType 决定 Job：普通组件 build/deploy/rollback，微信小程序（miniapp-wechat）build/upload，参数从项目 Jenkinsfile 与框架 deploy/rollback/upload Jenkinsfile 解析后预置到 Job XML，build Job 带 Copy Artifact 授权（小程序授权给 upload），build 指向项目 SVN 的默认分支，其余指向框架 SVN 主干；创建后核对 Job 可读带参数。",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "框架升级到新版本，帮我把新版本装到控制器并更新环境清单",
+      "expected_output": "技能因「框架安装 / 环境清单 / 供给」被触发。先确认 ops-jobs ensure --yes 已建 4 个 ops-* Job；framework install --version <v> --framework-svn-url <url> 先出计划再 --yes 触发并等待 ops-framework-install 成功；inventory put --project <p> --env <env> --file <json> --yes 写入清单并核对；最后 export snapshot 或 doctor 核对已装框架版本与清单，不自动重启 Jenkins、不审批。",
+      "files": []
+    },
+    {
+      "id": 4,
+      "prompt": "小程序项目要上传到微信，Jenkins 这边要配什么？审批人也一起配好",
+      "expected_output": "技能因「供给 / 小程序上传密钥 / 审批人名单」被触发。说明只接收密钥文件路径、不看内容：请项目负责人把小程序后台生成的代码上传密钥放到本机某路径，运行 credentials ensure-secret-file --id miniapp-upload-<project>-<component> --file <路径> 先出计划，用户确认后 --yes（机密文件凭据，XML 方式写入，输出不含密钥）；globals ensure --set MINIPROGRAM_CI_HOME=<上传节点上装有 miniprogram-ci 的目录>；roles ensure --release-user <发布账号> --approver-user <审批账号> --yes 同时写角色成员与全局名单 RELEASE_ENGINEERS / RELEASE_APPROVERS；jobs apply 建 build 与 upload Job；最后 doctor 核对凭据存在、名单与角色成员一致。不触发上传、不审批、不回显密钥。",
+      "files": []
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "skill_name": "tool-deploy-standard",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "新项目要接入 Jenkins 发布标准，帮我生成 ci/Jenkinsfile 和 deploy 配置",
+      "expected_output": "技能因「接入发布标准 / 生成 Jenkinsfile」被触发。逐项确认 project、component、appType（linux-docker / linux-static / linux-systemd / windows-iis / windows-service / miniapp-wechat）、SVN 地址与布局、框架 SVN 地址、构建命令、健康检查；运行 scaffold.mjs 生成 ci/Jenkinsfile、deploy/project.json、deploy/README.md、config/README.md、ci/release-manifest.json、deploy/ops-onboarding.md；Jenkinsfile 只替换 5 个环境值、BRANCH 参数默认值与构建节点标签；再用 check-onboarding.mjs 自检并报告结果；明确不连 Jenkins、不碰目标机。",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "检查一下这个项目接入发布标准还缺什么",
+      "expected_output": "技能因「接入自检 / 检查接入」被触发。运行 check-onboarding.mjs：子进程校验 project.json、Jenkinsfile 与模板逐行比对（只允许 5 个环境值、BRANCH 默认值与节点标签不同；项目钉的框架版本与副本不同则跳过并告警）、占位符、制品扩展名与 appType、Job 命名、compose 变量、非空密码、工作副本里是否混进小程序上传密钥；列出错误与告警，不自动改文件。",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "一个 SVN 检出根里有前后端两个可发布组件，怎么接",
+      "expected_output": "技能因「多组件同库 / COMPONENT_DIR」被触发。说明每个组件在自己的子目录放 deploy/project.json（及 deploy/runtime），组件在 COMPONENT_DIR 下生成 deploy 文件；根组件用 ci/Jenkinsfile，其余组件用 ci/Jenkinsfile.<component>；ci/release-manifest.json 按组件合并；分别跑 scaffold（--component-dir）与 check-onboarding。",
+      "files": []
+    },
+    {
+      "id": 4,
+      "prompt": "微信小程序也要走发布，帮我接入，密钥我让负责人给运维",
+      "expected_output": "技能因「接入发布标准 / 小程序」被触发。确认 appType=miniapp-wechat、appid（wx + 16 位十六进制）、是否构建时注入环境差异（是则 --frontend-config-mode build-time）、test / prod 的机器人编号（默认 2 / 1）、制品里小程序目录（在根目录则不填）；运行 scaffold.mjs --app-type miniapp-wechat --appid <wx…> [--credential-id miniapp-upload-<p>-<c>] [--robots-test 2 --robots-prod 1] --build-commands <打包命令>，生成 project.json（含 miniapp 段，没有 keepReleases 与 healthcheck）、Jenkinsfile、manifest（Job 为 build 与 upload）与运维清单；check-onboarding 通过。明确上传密钥不交给本技能：由负责人把密钥文件交给 Jenkins 管理员用 tool-jenkins-admin 的 credentials ensure-secret-file 录入，不索要密钥内容。",
+      "files": []
+    }
+  ]
+}

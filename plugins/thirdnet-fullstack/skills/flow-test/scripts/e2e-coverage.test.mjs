@@ -862,6 +862,61 @@ test('buildCoverage：原因编码不认识、待对账不能当最终状态、a
   assert.equal(result.rows.find(row => row.key === 'flow:dup').name, '第一条')
 })
 
+test('buildCoverage：decide 能改判同一份 notes 里 add 出来的测点（同键以 decide 为准）；不存在的键照样报；null 判定不炸', () => {
+  const ledger = [
+    { id: 'MP-RT-101', status: 'passed' }, { id: 'MP-RT-102', status: 'passed' }, { id: 'MP-RT-103', status: 'passed' },
+    { id: 'MP-PAGES-011', status: 'flaky' }, { id: 'MP-RT-200', status: 'failed' },
+  ]
+  const autoRows = [{ key: 'GET /api/mp/info', kind: 'endpoint', module: 'MpController', status: 'covered', by: ['MP-RT-101'], byCount: 1 }]
+  const addRow = { key: 'mp-runtime:wechat-final-form', kind: 'other', module: '小程序', name: '未在产品的最终形态上验证小程序界面' }
+  // H5 轮留下的 add 条目（uncovered / env-missing）+ 本轮在 decide 里判已覆盖：先建行再合并判定，problems 为空
+  const good = buildCoverage({ autoRows, ledger, notes: {
+    add: [{ ...addRow, status: 'uncovered', reason: 'env-missing', manual: '在微信开发者工具里跑一遍' }],
+    decide: { 'mp-runtime:wechat-final-form': { status: 'covered', by: ['MP-RT-101', 'MP-RT-102', 'MP-RT-103', 'MP-PAGES-011'], note: '微信全量轮实跑通过' } },
+  } })
+  assert.deepEqual(good.problems, [], good.problems)
+  const row = good.rows.find(item => item.key === 'mp-runtime:wechat-final-form')
+  assert.equal(row.status, 'covered')
+  assert.equal(row.evidence, 'notes')
+  assert.equal(row.auto, false)
+  assert.deepEqual(row.by, ['MP-RT-101', 'MP-RT-102', 'MP-RT-103'], 'by 只保留前三条')
+  assert.equal(row.byCount, 4, '偶发（flaky）也算通过：byCount 是全部命中的条数')
+  assert.equal(row.reason, '')
+  assert.equal(row.manual, '')
+  assert.equal(row.note, '微信全量轮实跑通过')
+  assert.deepEqual(good.todo, [])
+  assert.equal(good.summary.covered, 2)
+  assert.equal(good.summary.byKind.other.covered, 1)
+
+  // 同键：add 条目自带一份错的判定（covered 但 by 指向失败的用例），decide 写了对的 → 以 decide 为准，add 的状态字段不校验
+  const conflict = buildCoverage({ autoRows, ledger, notes: {
+    add: [{ ...addRow, status: 'covered', by: ['MP-RT-200'] }],
+    decide: { 'mp-runtime:wechat-final-form': { status: 'covered', by: ['MP-RT-101'] } },
+  } })
+  const conflictRow = conflict.rows.find(item => item.key === 'mp-runtime:wechat-final-form')
+  assert.equal(conflictRow.status, 'covered')
+  assert.deepEqual(conflictRow.by, ['MP-RT-101'])
+  assert.equal(conflictRow.byCount, 1)
+  assert.ok(!conflict.problems.some(problem => problem.includes('与已有测点重复')), conflict.problems)
+  assert.ok(!conflict.problems.some(problem => problem.includes('MP-RT-200:failed')), conflict.problems)
+
+  // decide 引用既不在机械清单也不在 add 的键：仍然报「不在清单里」
+  const unknown = buildCoverage({ autoRows, ledger, notes: {
+    add: [{ ...addRow, status: 'uncovered', reason: 'env-missing', manual: 'x' }],
+    decide: { 'mp-runtime:nope': { status: 'covered', by: ['MP-RT-101'] } },
+  } })
+  assert.equal(unknown.problems.length, 1, unknown.problems)
+  assert.ok(unknown.problems[0].includes('decide 里的「mp-runtime:nope」不在清单里'))
+
+  // decide 的值是 null：按「不是允许的状态」报出来，不抛错
+  const nullDecision = buildCoverage({ autoRows, ledger, notes: {
+    add: [{ ...addRow, status: 'uncovered', reason: 'env-missing', manual: 'x' }],
+    decide: { 'mp-runtime:wechat-final-form': null },
+  } })
+  assert.ok(nullDecision.problems.some(problem => problem.includes('status「」不是允许的状态')), nullDecision.problems)
+  assert.ok(nullDecision.todo.some(item => item.key === 'mp-runtime:wechat-final-form'))
+})
+
 test('caseLedgerOf / summarizeCoverage / render：业务用例按 BIZ 前缀、框架用例按顶层目录归并；渲染七节齐全、报告片段可直接粘贴', () => {
   const ledger = [
     { id: 'BIZ-EMP-040', file: 'business/employee.spec.ts', line: 3, status: 'passed' },

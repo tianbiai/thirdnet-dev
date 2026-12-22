@@ -7,7 +7,7 @@ description: >
   只产出 .env.example 与配置说明，不改 compose、不部署、不写真实密钥；配置键是什么在 framework-guide，新增配置项的做法在 flow-backend。
 license: MIT
 metadata:
-  version: "0.1.0"
+  version: "0.1.1"
   author: thirdnet
 ---
 
@@ -21,7 +21,7 @@ ASP.NET 本身不读 `.env`。部署时由宿主（Docker Compose 的 `env_file`
 
 - **流程内**：`flow-backend` 开发完成且本次新增 / 改动了配置项，或部署方式有变化（新增宿主、换 compose、加网关）→ 交付前调用本技能。`flow-deliver` 的交付说明要引用它产出的清单。
 - **单独使用**：用户要把项目交给运维部署、上线前要一份配置清单、要把旧服务器的 `appsettings.json` 迁到 `.env`、或问「生产要配哪些东西」。
-- **不在本技能**：配置键是什么意思 → `framework-guide`「配置文件管理」；新增配置项的顺序与写法 → `flow-backend`「配置文件约定」；git / SVN 忽略规则怎么设 → `flow-scaffold` 的 [project-creation.md](../flow-scaffold/references/project-creation.md)「忽略规则」；实际改 compose、起服务 → 不在本插件范围内。
+- **不在本技能**：配置键是什么意思 → `framework-guide`「配置文件管理」；新增配置项的顺序与写法 → `flow-backend`「配置文件约定」；git / SVN 忽略规则怎么设 → `flow-scaffold` 的 [project-creation.md](../flow-scaffold/references/project-creation.md)「忽略规则」（SVN 的完整清单与核对 / 补齐命令在 `tool-svn-release` 的 svn-conventions）；上线前按环境生成填写件、检查未填项、导出配置交接单 → [tool-config-export](../tool-config-export/SKILL.md)（由 `flow-release` 在发布前编排，它以本技能产出的 `.env.example` 为键清单）；实际改 compose、起服务 → 不在本插件范围内。
 
 ## 步骤
 
@@ -98,6 +98,15 @@ node <技能目录>/scripts/scan-config-usage.mjs verify <项目根> [--env depl
 - **忽略规则**：`.env` 必须被忽略规则盖住（git 的 `.gitignore` / SVN 的 `svn:global-ignores`，做法见 `flow-scaffold`「忽略规则」），`.env.example` 可以入库。`scan.ignore.patterns.env` 为 false 时在配置说明的交付步骤里写明要先补忽略规则；`patterns.envExample` 为 true 时（`.gitignore` 写了 `.env*` 这类通配却没取反）要加 `!.env.example`，否则清单本身进不了库。扫描只读 `.gitignore`，SVN 工程的 `svn:global-ignores` 要自己核对。
 - **密钥不落别处**：提醒不要把真实密钥写进 Jenkinsfile、脚本、日志、命令历史；密钥放服务器 env 或凭据管理。
 - **值里有 `$` 的坑**：Compose `env_file` 对未加引号与双引号的值做变量插值，密码里带 `$` 会被替换。在 `.env.example` 文件头写一句「含 `$` 的值用单引号包起来」，细则见 [dotnet-env-mapping.md](references/dotnet-env-mapping.md)。
+
+### 9　零配置项目（没有运行时配置键）
+
+纯静态站、只含前端构建产物的组件：没有 `appsettings.json`、没有 compose、没有读取环境变量的代码，`scan` 的三类来源都是空的。这时**不要为了「有一份清单」编造键**：
+
+- `deploy/.env.example` 仍要生成——`tool-config-export` 与发布前的 `release-status` 以它为键清单，缺了会报「找不到」。三个分组各写一行「（无）」，文件头写明「本组件是纯静态站，没有运行时配置键」。
+- 下游对它是空操作：`tool-config-export` 的 `gen` 不生成填写件、`check` 输出「没有配置键（零配置）」并直接通过、`handover` 不生成交接单，`release-status` 判配置就绪；**不需要填写件与交接单**，如实告诉用户「本项目没有需要交接的配置」，发布回执的「配置」一项也这么写。
+- 配置说明 `docs/deployment-config.md` 可以不写；在交付说明里用一句话交代「无运行时配置，改内容需重新构建发布」。
+- 组件里有任何一处读了环境变量（哪怕只有一个开关）就不算零配置，照常走第 3、4 步。
 
 ## 产出
 

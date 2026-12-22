@@ -8,7 +8,7 @@ description: >
   只编排不改产品代码（修复回 flow-backend / flow-frontend），不做代码审查与交付用测试文档（flow-review / flow-deliver）。
 license: MIT
 metadata:
-  version: "1.6.1"
+  version: "1.6.2"
   author: thirdnet
 ---
 

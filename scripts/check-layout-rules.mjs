@@ -675,6 +675,63 @@ function brainTableErrors(markdown, routing) {
 
 export { brainTableErrors }
 
+// ---- 发布编排（4.2.0）----
+// flow-release 是发布套的协调入口：它的「场景编排」表把每个场景指到 routing.json 的任务 id 上，读者从场景
+// 找到任务、再从入口的任务路由表找到技能。任务 id 两边各写一份就会各自走样，这里逐格比：恰好一张表头为
+// 「场景 | 任务 id | 说明」的表，第二列是反引号包裹的任务 id（多个用「、」分隔），每个 id 都在 tasks 里。
+// releaseFlowErrors(markdown, routing)：一致返回 []；每条错误以「场景编排表」开头。正文为空（技能还没写）、
+// routing 无效时不在这里报——它们各自有专门的断言。代码围栏里的示例表不算。
+const RELEASE_SCENARIO_HEADER = ['场景', '任务 id', '说明']
+
+function releaseFlowErrors(markdown, routing) {
+  if (!isText(markdown)) return []
+  if (!routing || typeof routing !== 'object' || Array.isArray(routing) || !Array.isArray(routing.tasks)) return []
+  const ids = routing.tasks.map(t => t && t.id).filter(isText)
+  // 去掉代码围栏（``` 或 ~~~）里的行：教人怎么写这张表的示例不算正文里的表
+  const lines = []
+  let fence = ''
+  for (const line of markdown.split(/\r?\n/)) {
+    const m = /^\s*(`{3,}|~{3,})/.exec(line)
+    if (fence) {
+      if (m && m[1][0] === fence[0] && m[1].length >= fence.length) fence = ''
+      continue
+    }
+    if (m) { fence = m[1]; continue }
+    lines.push(line)
+  }
+  const isScenario = t => t.header.includes('场景') || t.header.includes('任务 id')
+  const candidates = markdownTables(lines.join('\n')).filter(isScenario)
+  const exact = candidates.filter(t => sameSet(t.header, RELEASE_SCENARIO_HEADER) && t.header.length === RELEASE_SCENARIO_HEADER.length)
+  const errors = []
+  if (candidates.length === 0) errors.push(`场景编排表 找不到表头「${headerText(RELEASE_SCENARIO_HEADER)}」`)
+  for (const t of candidates) {
+    if (exact.includes(t)) continue
+    errors.push(`场景编排表 的列应为「${headerText(RELEASE_SCENARIO_HEADER)}」，实际「${headerText(t.header)}」`)
+  }
+  if (exact.length > 1) errors.push(`场景编排表 出现了 ${exact.length} 张`)
+  for (const table of exact) {
+    if (table.rows.length === 0) errors.push('场景编排表 没有数据行')
+    table.rows.forEach((cells, i) => {
+      if (cells.length !== RELEASE_SCENARIO_HEADER.length) {
+        errors.push(`场景编排表 第 ${i + 1} 行有 ${cells.length} 列，应为 ${RELEASE_SCENARIO_HEADER.length} 列`)
+        return
+      }
+      const cell = cells[1]
+      const tokens = backtickTokens(cell)
+      const bare = cell.replace(/`[^`]+`/g, '').replace(/[、\s]/g, '')
+      if (tokens.length === 0 && bare === '') { errors.push(`场景编排表 第 ${i + 1} 行没有任务 id`); return }
+      if (bare !== '') {
+        errors.push(`场景编排表 第 ${i + 1} 行的任务 id 须写成反引号包裹的 id（多个用「、」分隔）：「${cell}」`)
+        return
+      }
+      for (const id of tokens) if (!ids.includes(id)) errors.push(`场景编排表 第 ${i + 1} 行引用了 routing.json 里没有的任务 id「${id}」`)
+    })
+  }
+  return errors
+}
+
+export { releaseFlowErrors }
+
 // ---- 技能写作约定（4.0.0）----
 // 阶段技能固定七个二级标题、模块技能固定三个（顺序不限，可另加标题）；description 折叠空白后不超过 300 字符、
 // 以「。」结尾且恰好三句；阶段技能以「环节 N·」开头（N = routing.json 的 order），非阶段技能不以「环节」开头。

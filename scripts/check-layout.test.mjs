@@ -10,7 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { externalSourceError, skillCountErrors, duplicateJsonKeys, frontmatterNameError, frontmatterDuplicateKeyError, markdownDocLinks, readmeSkillVersionErrors, versionRefErrors, changelogVersionErrors, staleClaimErrors, singleSourceErrors, routingErrors, brainTableErrors, writingConventionErrors, executionRuleSyncErrors, orphanReferenceErrors, pluginReadmeLayerErrors } from './check-layout-rules.mjs'
+import { externalSourceError, skillCountErrors, duplicateJsonKeys, frontmatterNameError, frontmatterDuplicateKeyError, markdownDocLinks, readmeSkillVersionErrors, versionRefErrors, changelogVersionErrors, staleClaimErrors, singleSourceErrors, routingErrors, brainTableErrors, releaseFlowErrors, writingConventionErrors, executionRuleSyncErrors, orphanReferenceErrors, pluginReadmeLayerErrors } from './check-layout-rules.mjs'
 
 const SCRIPT = fileURLToPath(new URL('./check-layout.mjs', import.meta.url))
 const repoRoot = path.resolve(path.dirname(SCRIPT), '..')
@@ -157,17 +157,17 @@ test('routing.json 缺失或不是合法 JSON → FAIL routing 且退出码 1', 
 test('自有技能计数有一处漏改 → FAIL 且退出码 1；删掉一个技能目录而文档不改同样 FAIL', (t) => {
   const dir = copyRepo(t)
   const readme = path.join(dir, 'plugins/thirdnet-fullstack/README.md')
-  fs.writeFileSync(readme, fs.readFileSync(readme, 'utf8').replace('技能清单（27 个自有', '技能清单（28 个自有'))
+  fs.writeFileSync(readme, fs.readFileSync(readme, 'utf8').replace('技能清单（34 个自有', '技能清单（35 个自有'))
   const r = run(dir)
   assert.equal(r.status, 1, r.out + r.err)
-  assert.match(r.err, /FAIL 自有技能计数: 插件 README\.md: 应含「技能清单（27 个自有」.*共 27 个/)
+  assert.match(r.err, /FAIL 自有技能计数: 插件 README\.md: 应含「技能清单（34 个自有」.*共 34 个/)
   assert.equal(r.out.includes('OK   自有技能计数'), false)
 
   const dir2 = copyRepo(t)
   fs.rmSync(path.join(dir2, 'plugins/thirdnet-fullstack/skills/fe-admin'), { recursive: true, force: true })
   const r2 = run(dir2)
   assert.equal(r2.status, 1, r2.out + r2.err)
-  assert.match(r2.err, /FAIL 自有技能计数: plugin\.json description: 应含「等 26 个自有技能」.*共 26 个/)
+  assert.match(r2.err, /FAIL 自有技能计数: plugin\.json description: 应含「等 33 个自有技能」.*共 33 个/)
 })
 
 // ---- 纯规则：JSON 重复键 ----
@@ -713,9 +713,81 @@ test('大脑一致：模块表的技能不对、表缺失、任务技能集合�
   assert.equal(brainTableErrors('', r).length, 3)
 })
 
-test('写作约定：现行 27 个技能无错；描述超 300 字符（折叠块、单行两种写法）、阶段描述缺「环节 N·」、模块缺固定标题各自报出', () => {
+// ---- 纯规则：发布编排（4.2.0，flow-release 的场景编排表 ↔ routing.json 的 tasks）----
+
+const RELEASE_ROUTING = { tasks: [{ id: 'release' }, { id: 'release-rollback' }, { id: 'svn-release' }] }
+const SCENARIO_ROWS = [
+  '| 把改动提交并固定修订号 | `svn-release` | 计划 → 确认 → 提交 |',
+  '| 发到测试或正式环境 | `release` | 构建时配置前端按环境分别构建 |',
+  '| 回滚 | `release`、`release-rollback` | 任选其一 |',
+]
+const scenarioTable = rows => `| 场景 | 任务 id | 说明 |\n|---|---|---|\n${rows.join('\n')}`
+const scenarioMd = table => `# 发布\n\n## 何时进入\n\nx\n\n## 场景编排\n\n${table}\n\n## 前置条件\n\ny\n`
+
+test('发布编排：场景编排表第二列都是 routing.json 里的任务 id 时无错；空正文、无效 routing 返回空', () => {
+  const md = scenarioMd(scenarioTable(SCENARIO_ROWS))
+  assert.deepEqual(releaseFlowErrors(md, RELEASE_ROUTING), [])
+  // CRLF 换行的同一份正文照样能解析
+  assert.deepEqual(releaseFlowErrors(md.replace(/\n/g, '\r\n'), RELEASE_ROUTING), [])
+  // 代码块围栏里的示例表不算（正文里教人怎么写这张表时用）
+  assert.deepEqual(releaseFlowErrors(`\`\`\`markdown\n${scenarioTable(SCENARIO_ROWS)}\n\`\`\`\n`, RELEASE_ROUTING), ['场景编排表 找不到表头「| 场景 | 任务 id | 说明 |」'])
+  for (const empty of ['', '   ', null, undefined, 42]) assert.deepEqual(releaseFlowErrors(empty, RELEASE_ROUTING), [])
+  for (const bad of [null, undefined, 'routing', 42, [], { tasks: 'x' }, { layers: {} }]) assert.deepEqual(releaseFlowErrors(md, bad), [])
+})
+
+test('发布编排：缺表、多张表、列不对、没有数据行，各自报出；每条错误以「场景编排表」开头', () => {
+  const errors = [
+    ...releaseFlowErrors('# 发布\n\n## 场景编排\n\n没有表\n', RELEASE_ROUTING),
+    ...releaseFlowErrors(scenarioMd(`${scenarioTable(SCENARIO_ROWS)}\n\n${scenarioTable(SCENARIO_ROWS.slice(1))}`), RELEASE_ROUTING),
+    ...releaseFlowErrors(scenarioMd('| 场景 | 说明 |\n|---|---|\n| 回滚 | 说明 |'), RELEASE_ROUTING),
+    ...releaseFlowErrors(scenarioMd('| 场景 | 任务 id | 说明 | 备注 |\n|---|---|---|---|\n| 回滚 | `release-rollback` | 说明 | 备注 |'), RELEASE_ROUTING),
+    ...releaseFlowErrors(scenarioMd('| 场景 | 任务 id | 说明 |\n|---|---|---|'), RELEASE_ROUTING),
+  ]
+  assert.deepEqual(errors, [
+    '场景编排表 找不到表头「| 场景 | 任务 id | 说明 |」',
+    '场景编排表 出现了 2 张',
+    '场景编排表 的列应为「| 场景 | 任务 id | 说明 |」，实际「| 场景 | 说明 |」',
+    '场景编排表 的列应为「| 场景 | 任务 id | 说明 |」，实际「| 场景 | 任务 id | 说明 | 备注 |」',
+    '场景编排表 没有数据行',
+  ])
+  assert.ok(errors.every(e => e.startsWith('场景编排表')))
+  // 列不对的那张只报「列不对」，不再叠一条「找不到表头」
+  assert.deepEqual(releaseFlowErrors(scenarioMd('| 场景 | 说明 |\n|---|---|\n| 回滚 | 说明 |'), RELEASE_ROUTING).length, 1)
+})
+
+test('发布编排：任务 id 不在清单里、第二列没写成反引号、一行列数不对，各自报出并带行号', () => {
+  const md = rows => scenarioMd(scenarioTable(rows))
+  assert.deepEqual(
+    releaseFlowErrors(md(['| 回滚 | `release-x` | 说明 |']), RELEASE_ROUTING),
+    ['场景编排表 第 1 行引用了 routing.json 里没有的任务 id「release-x」'],
+  )
+  assert.deepEqual(
+    releaseFlowErrors(md(['| 回滚 | `release`、`rollback` | 说明 |']), RELEASE_ROUTING),
+    ['场景编排表 第 1 行引用了 routing.json 里没有的任务 id「rollback」'],
+  )
+  assert.deepEqual(
+    releaseFlowErrors(md(['| 提交 | `svn-release` | 说明 |', '| 回滚 | release-rollback | 说明 |']), RELEASE_ROUTING),
+    ['场景编排表 第 2 行的任务 id 须写成反引号包裹的 id（多个用「、」分隔）：「release-rollback」'],
+  )
+  assert.deepEqual(
+    releaseFlowErrors(md(['| 回滚 | | 说明 |']), RELEASE_ROUTING),
+    ['场景编排表 第 1 行没有任务 id'],
+  )
+  assert.deepEqual(
+    releaseFlowErrors(md(['| 回滚 | `release-rollback` 说明 | 说明 |']), RELEASE_ROUTING),
+    ['场景编排表 第 1 行的任务 id 须写成反引号包裹的 id（多个用「、」分隔）：「`release-rollback` 说明」'],
+  )
+  assert.deepEqual(
+    releaseFlowErrors(md(['| 回滚 | `release-rollback` | 说明 | 多出来的一列 |']), RELEASE_ROUTING),
+    ['场景编排表 第 1 行有 4 列，应为 3 列'],
+  )
+  // 同一个任务 id 出现在多行是正常的（不同场景可以指向同一个任务）
+  assert.deepEqual(releaseFlowErrors(md(['| 回滚（Jenkins） | `release-rollback` | 说明 |', '| 回滚（目标机） | `release-rollback` | 说明 |']), RELEASE_ROUTING), [])
+})
+
+test('写作约定：现行 34 个技能无错；描述超 300 字符（折叠块、单行两种写法）、阶段描述缺「环节 N·」、模块缺固定标题各自报出', () => {
   const r = realRouting(), texts = skillTexts()
-  assert.equal(Object.keys(texts).length, 27)
+  assert.equal(Object.keys(texts).length, 34)
   assert.deepEqual(writingConventionErrors(texts, r), [])
   const longDesc = { ...texts, 'be-api': texts['be-api'].replace(/description: >\r?\n/, m => m + '  ' + '长'.repeat(301) + '\n') }
   assert.ok(writingConventionErrors(longDesc, r).some(e => e.includes('be-api') && e.includes('300')))
@@ -760,7 +832,7 @@ test('写作约定：恰好 300 字符与 CRLF 的折叠块都认；缺 descript
     only('flow-test', writingConventionErrors({ 'flow-test': '---\nname: flow-test\nlicense: MIT\n---\n' }, r)),
     ['flow-test: frontmatter 里找不到 description', ...['何时进入', '前置条件', '步骤', '产出文档', '完成判据', '用到的技能', '下一步'].map(h => `flow-test: 缺固定标题「## ${h}」`)],
   )
-  assert.equal(writingConventionErrors({}, r).filter(e => e.endsWith(': 读不到 SKILL.md')).length, 7 + 11)
+  assert.equal(writingConventionErrors({}, r).filter(e => e.endsWith(': 读不到 SKILL.md')).length, 8 + 11)
   assert.deepEqual(
     only('be-dict', writingConventionErrors({ 'be-dict': '---\r\nname: be-dict\r\ndescription: 做什么。何时用。边界。\r\n---\r\n## 适用范围\r\n' }, r)),
     ['be-dict: 缺固定标题「## 代码审查清单」', 'be-dict: 缺固定标题「## 相关规则」'],
@@ -839,7 +911,7 @@ test('参考文件孤儿：本技能内被引用不报；未被引用报出；�
 test('插件 README 分层：五个层标题下的技能集合与 layers 一致才通过；缺标题、技能名不对各自报出', () => {
   const r = realRouting(), readme = readPlugin('README.md')
   assert.deepEqual(pluginReadmeLayerErrors(readme, r.layers), [])
-  for (const [heading, label] of [['### 入口（1 个）', '入口'], ['### 阶段（7 个）', '阶段'], ['### 模块（11 个）', '模块'], ['### 手册（1 个）', '手册'], ['### 工具（7 个）', '工具']]) {
+  for (const [heading, label] of [['### 入口（1 个）', '入口'], ['### 阶段（8 个）', '阶段'], ['### 模块（11 个）', '模块'], ['### 手册（1 个）', '手册'], ['### 工具（13 个）', '工具']]) {
     assert.ok(readme.includes(heading), `插件 README 应有「${heading}」`)
     assert.deepEqual(pluginReadmeLayerErrors(readme.replace(heading, `### 其它（${label}）`), r.layers), [`插件 README.md: 找不到「### ${label}」层标题`])
   }
@@ -1116,7 +1188,7 @@ test('routing：清单里删掉一个层内技能、或把环节 order 改重 �
   r = run(dir)
   assert.equal(r.status, 1, r.out + r.err)
   assert.match(r.err, /FAIL routing: .*order 有重号：1/)
-  assert.match(r.err, /FAIL routing: .*order 须为 1\.\.7 连续，缺 2/)
+  assert.match(r.err, /FAIL routing: .*order 须为 1\.\.8 连续，缺 2/)
 })
 
 test('大脑一致：改坏环节表的执行技能或产出文档 → FAIL 大脑一致且退出码 1，报出差异项', (t) => {
@@ -1132,6 +1204,26 @@ test('大脑一致：改坏环节表的执行技能或产出文档 → FAIL 大�
     const r = run(dir)
     assert.equal(r.status, 1, r.out + r.err)
     assert.ok(r.err.includes(expected), r.err)
+    assert.equal(r.out.includes('OK   技能体系结构'), false)
+  }
+})
+
+test('发布编排：flow-release 场景编排表的任务 id 不在 routing.json 的 tasks 里、或整张表被删 → FAIL 发布编排且退出码 1', (t) => {
+  for (const [mutate, expected] of [
+    [text => text.replace('| `release` | 构建 →（构建时配置前端先按 prod 重建）', '| `release-x` | 构建 →（构建时配置前端先按 prod 重建）'),
+      /FAIL 发布编排: 场景编排表 第 \d+ 行引用了 routing\.json 里没有的任务 id「release-x」/],
+    [text => text.replace(/\| 场景 \| 任务 id \| 说明 \|\r?\n[\s\S]*?(?=\r?\n\r?\n)/, ''),
+      /FAIL 发布编排: 场景编排表 找不到表头「\| 场景 \| 任务 id \| 说明 \|」/],
+  ]) {
+    const dir = copyRepo(t)
+    const file = path.join(dir, 'plugins/thirdnet-fullstack/skills/flow-release/SKILL.md')
+    const text = fs.readFileSync(file, 'utf8')
+    const mutated = mutate(text)
+    assert.notEqual(mutated, text, '变异应改动文件')
+    fs.writeFileSync(file, mutated)
+    const r = run(dir)
+    assert.equal(r.status, 1, r.out + r.err)
+    assert.match(r.err, expected)
     assert.equal(r.out.includes('OK   技能体系结构'), false)
   }
 })

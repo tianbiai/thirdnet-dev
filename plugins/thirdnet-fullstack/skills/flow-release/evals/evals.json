@@ -1,0 +1,41 @@
+{
+  "skill_name": "flow-release",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "把这个改动提交并发到测试环境",
+      "expected_output": "技能因「提交 + 发测试环境」被触发（环节 8·发布）。先跑 release-status（看冲突、不该入库的文件、是否落后远端、配置是否就绪）；加载 tool-svn-release：status → commit plan → 把文件清单与提交说明给用户确认 → commit apply --yes → 修订号 r；加载 tool-config-export 确认 check --env test 通过；加载 tool-jenkins-release：probe → trigger build（REVISION=r、REMARK；只有构建时配置前端带 BUILD_ENV=test，先预览确认后 --yes）→ wait 取构建号 N → trigger deploy（ENV=test、BUILD_NUMBER=N）→ wait 到成功；最后给发布回执（修订号、构建号、环境与目标、结果、配置、未做）。不发 prod、不审批、不在对话里要配置值。",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "测试通过了，上正式，需要审批的时候告诉我",
+      "expected_output": "技能因「发正式环境」被触发。先确认测试门槛证据来自同构建号（构建时配置前端则同分支同修订号以 BUILD_ENV=prod 重建）；trigger deploy（ENV=prod、BUILD_NUMBER）先预览、用户确认后 --yes；wait 返回 10 时把 pending-input 地址告诉用户，提醒审批人在 Jenkins 页面点击，技能不代点、不持有审批人凭据；随后 wait --build 继续等；成功后用 status 读构建描述里的 approvedBy，给出含门槛依据与审批人的发布回执。",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "线上要热修，切个发布分支",
+      "expected_output": "技能因「发布分支」被触发。先问清正式环境当前对应的修订号 r0；加载 tool-svn-release：branch create --name release-<日期> --rev r0 先看计划，用户确认后 --yes；在分支工作副本上修改并按只提交改动的方式提交；发布时 BRANCH 传分支路径；修完 merge plan 预演、无冲突后 merge apply --yes（只改工作副本）再提交合回主干；需要时 tag create。不擅自建分支、不跳过确认。",
+      "files": []
+    },
+    {
+      "id": 4,
+      "prompt": "上线前导出生产环境的配置交接单",
+      "expected_output": "技能因「配置交接单」被触发。先确认 deploy/.env.example 最新（配置项有变化先用 tool-env-config-extract 刷新）；加载 tool-config-export：gen --env prod → 请用户在编辑器里填写填写件 → check --env prod（只列未填键名，必填未填退出码 1 时不进入部署）→ handover --env prod 导出 deploy/config-handover-prod.md；交接单不含值，目标机 config/app.env 由运维按交接单落盘，技能不连目标机、不在对话里索要配置值。",
+      "files": []
+    },
+    {
+      "id": 5,
+      "prompt": "正式环境出问题了，回滚到上一个版本",
+      "expected_output": "技能因「回滚」被触发。先和用户确认要回到的构建号（Jenkins 构建历史；目标机当前版/上一版由运维用 list.sh 看），回滚由用户决定；Jenkins 可用时 trigger rollback（PROJECT、COMPONENT、ENV、BUILD_NUMBER、REASON）先预览、确认后 --yes，prod 的确认由人在 Jenkins 页面点击；Jenkins 或 Agent 不可用时给出目标机 rollback-local.sh 与 list.sh 的命令清单让运维执行；提醒回滚不回滚数据库结构、回滚 Job 回滚全部目标；完成后补记发布记录。",
+      "files": []
+    },
+    {
+      "id": 6,
+      "prompt": "小程序新版本传到微信，测试先传，没问题再传正式",
+      "expected_output": "技能因「发布微信小程序」被触发（场景任务 id release）。确认 appType=miniapp-wechat；构建得构建号 N（构建时注入环境差异的小程序 test 用 BUILD_ENV=test）；加载 tool-jenkins-release：trigger <p>-<c>-upload（PROJECT、COMPONENT、ENV=test、BUILD_NUMBER=N，先预览确认后 --yes）→ wait 到成功（不设审批）；请项目负责人在小程序后台查看该机器人（默认 2 号）的开发版本并验证；用户确认通过后以 ENV=prod 上传（prod 默认 1 号，构建时注入差异的先用 BUILD_ENV=prod 重建）；回执写「已上传，待提审」，说明提审与发布在小程序后台人工完成；不索要上传密钥。",
+      "files": []
+    }
+  ]
+}

@@ -12,7 +12,7 @@
 
 ## 8.2 一张地图：每个阶段谁在干活
 
-插件 4.0.0 起，skill 按项目开发的流程分层：**入口**只有 1 个（`thirdnet-fullstack`），**阶段** skill 一个环节一本（建项、规划、前端开发、后端开发、测试、审查、交付），**模块** skill 讲某一类代码的具体规矩，**手册**只有 1 个（查框架和模板里有什么），另外有 7 个**工具** skill。平时从入口进，AI 会按环节自己翻开对应的 skill；想跳过入口直接做某一环，就点名那个环节的阶段 skill。
+插件 4.0.0 起，skill 按项目开发的流程分层：**入口**只有 1 个（`thirdnet-fullstack`），**阶段** skill 一个环节一本（建项、规划、前端开发、后端开发、测试、审查、交付、发布），**模块** skill 讲某一类代码的具体规矩，**手册**只有 1 个（查框架和模板里有什么），另外有 13 个**工具** skill（其中 6 个是提交、发布与发布运维用的）。平时从入口进，AI 会按环节自己翻开对应的 skill；想跳过入口直接做某一环，就点名那个环节的阶段 skill。
 
 | 阶段 | 你可以直接点名的 skill | 背后自动用上的 skill | 去哪章细看 |
 |------|----------------------|----------------------|-----------|
@@ -21,17 +21,19 @@
 | 开发 | thirdnet-fullstack、flow-frontend、flow-backend | 模块 skill：fe-api、fe-admin、fe-miniapp、fe-dict、fe-style、be-api、be-data、be-auth、be-cache、be-job、be-dict；6 个外部通用 skill；你要求并行时还会派子代理 frontend-developer / backend-developer | 第 11 章 |
 | 测试 | flow-test | — | 第 12 章 |
 | 审查与交付 | flow-review、flow-deliver | tool-md-to-word（要 Word 时）；tool-env-config-extract（本次改了配置项时，交付前刷新部署配置清单）；收尾检查（四道门） | 第 13 章 |
+| 发布 | flow-release | tool-svn-release（提交与发布分支）、tool-config-export（配置交接单）、tool-jenkins-release（构建、部署、小程序上传）；审批由人在 Jenkins 页面点 | 13.5 |
+| 接入发布标准、Jenkins 配置、发布运维 | tool-deploy-standard、tool-jenkins-admin、tool-release-maintain | tool-svn-release、tool-config-export | 14.5 |
 | 进阶与专项 | tool-prototype、tool-upgrade、tool-token-usage、tool-digital-twin、tool-env-config-extract | — | 第 14 章 |
 
-**27 个 skill 总表**
+**34 个 skill 总表**
 
 **入口（1 个）**
 
 | skill | 它是干什么的 | 去哪章细看 |
 |------|-------------|-----------|
-| `thirdnet-fullstack` | 全栈开发总入口：流程总图（建项 → 规划 → 前端开发 → 后端开发 → 测试 → 审查 → 交付，每步产出什么）、任务路由（这件事该走哪几步）、任务分解（拆成写进 `plan.md` 的任务清单） | 9、10、11 |
+| `thirdnet-fullstack` | 全栈开发总入口：流程总图（建项 → 规划 → 前端开发 → 后端开发 → 测试 → 审查 → 交付 → 发布，每步产出什么）、任务路由（这件事该走哪几步）、任务分解（拆成写进 `plan.md` 的任务清单） | 9、10、11 |
 
-**阶段（7 个，一个环节一本）**
+**阶段（8 个，一个环节一本）**
 
 | skill | 它是干什么的 | 去哪章细看 |
 |------|-------------|-----------|
@@ -42,6 +44,7 @@
 | `flow-test` | 测试：补用例、起环境、跑全量、出报告和覆盖率 | 第 12 章 |
 | `flow-review` | 审查：全栈代码审查，七个维度，出 `review-report.md` | 13.1 |
 | `flow-deliver` | 交付：生成交付文档（需求规格、系统设计、用户手册、测试用例、数据库表结构） | 13.3 |
+| `flow-release` | 发布：交付之后要上线时用。先汇总现状（有没有没提交的改动、配置填没填齐、最近一次构建），再带着你一步步做：提交 → 配置交接 → 构建 → 发测试 → 你验收 → 发正式（提醒审批人去 Jenkins 页面点）→ 发布回执；小程序改为上传到微信；也能回滚 | 13.5 |
 
 **模块（11 个，写到某类代码时用的规矩）**
 
@@ -65,7 +68,7 @@
 |------|-------------|-----------|
 | `framework-guide` | 框架与模板说明书：框架里有哪些能力、各模板的目录结构和自带模块在哪。只讲「有什么、在哪」，怎么写代码归模块 skill | 11.4 末尾 |
 
-**工具（7 个，互不依赖、按需用）**
+**工具（13 个，按需用；其中 6 个是提交、发布与发布运维用的，由 flow-release 带着用）**
 
 | skill | 它是干什么的 | 去哪章细看 |
 |------|-------------|-----------|
@@ -76,6 +79,12 @@
 | `tool-env-config-extract` | 部署配置提取：找出服务器上要填哪些配置，生成 `.env` 清单和配置说明；换服务器时对比旧配置 | 14.5 |
 | `tool-mcp` | 给项目装 Postgres 数据库 MCP（让 AI 能直接查库） | 9.3 |
 | `tool-md-to-word` | Markdown 转 Word（.docx） | 13.4 |
+| `tool-svn-release` | 提交 SVN：先给你一份提交计划，你确认后才提交，并告诉你修订号；需要时建发布分支 | 13.5 |
+| `tool-config-export` | 配置交接：按环境生成要填的配置清单、检查没填的项、导出给运维的配置交接单（不含任何真实值） | 13.5 |
+| `tool-jenkins-release` | 在 Jenkins 上构建、发到测试或正式环境、上传小程序、等结果、看日志；审批不代点 | 13.5 |
+| `tool-deploy-standard` | 新项目第一次接入发布标准：生成部署配置和 Jenkins 用的文件，做自检 | 14.5 |
+| `tool-jenkins-admin` | 管理员用：配置 Jenkins（插件、凭据、账号、节点、Job、备份、配置快照） | 14.5 |
+| `tool-release-maintain` | 发布运维：巡检、审计、备份演练、框架升级、排障、验收 | 14.5 |
 
 > 另外还有 6 个外部通用 skill（vue-best-practices 等）——不随 thirdnet-fullstack 一起装，要按 1.3 第 4 步单独安装；装好后 AI 写 Vue 代码时会自己参考，不用你点名。
 

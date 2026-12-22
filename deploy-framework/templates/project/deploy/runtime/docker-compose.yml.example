@@ -1,0 +1,21 @@
+services:
+  api:
+    image: ${DEPLOY_IMAGE}
+    container_name: ${COMPOSE_PROJECT_NAME}-api
+    restart: unless-stopped
+    env_file:
+      - ${DEPLOY_CONFIG_DIR}/app.env
+    environment:
+      TZ: Asia/Shanghai
+    # 端口按现场需要开放；仅供内层 nginx/反向代理访问时建议只绑定 127.0.0.1
+    ports:
+      - "127.0.0.1:5000:5000"
+    volumes:
+      # 持久数据目录，禁止随发布删除或挂载到版本目录
+      - ${DEPLOY_ROOT}/data:/app/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:5000/health/ready || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s

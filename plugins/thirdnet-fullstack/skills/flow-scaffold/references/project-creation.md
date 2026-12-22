@@ -75,7 +75,7 @@ dotnet run --project Admin/{ProjectName}.Admin.APIService
 
 Admin 模板 0.0.72 起，解决方案根自带一份 `.gitignore`（随包骨架，项目可改）：`bin/`、`obj/`、`.vs/`、`*.user`、`*.lscache`、`uploads/`、`node_modules/`、`test-results/`、`playwright-report/`、`appsettings.Development.json`、`appsettings.Production.json`、`.mcp.json`——模式不带前导斜杠，对各层子目录（含同根生成的微服务）都生效。注意它管不到**版本库根**：全栈布局下 `.mcp.json` 在 `{项目根}/`（解决方案根外面两级，含真实账密、绝不能入库），版本库根要有自己的忽略规则把它盖住。0.0.71 及更早的模板不带任何 `.gitignore`：工程里没有就建一份，至少忽略 `appsettings.Development.json`、`.mcp.json`、`bin/`、`obj/`，放**版本库根**（`{项目根}/`，与 `.mcp.json` 同层）；只做后端、版本库根就是解决方案根时才放解决方案根。
 
-以上是 git 工程的规则。**SVN 工程不读 `.gitignore`**：在版本库根用 `svn propedit svn:global-ignores .` 把 `appsettings.Development.json`、`appsettings.Production.json`、`.mcp.json` 写成换行分隔的忽略列表（SVN 1.8 起子目录继承；更旧的 SVN 用 `svn:ignore` 在对应目录逐个设置），提交前用 `svn status` 确认开发配置与 `.mcp.json` 不在待提交列表里。
+以上是 git 工程的规则。**SVN 工程不读 `.gitignore`**：在版本库根用 `svn propedit svn:global-ignores .` 把 `appsettings.Development.json`、`appsettings.Production.json`、`.mcp.json` 写成换行分隔的忽略列表（SVN 1.8 起子目录继承；更旧的 SVN 用 `svn:ignore` 在对应目录逐个设置），提交前用 `svn status` 确认开发配置与 `.mcp.json` 不在待提交列表里。SVN 的完整忽略清单（另有 `node_modules`、`dist`、`deploy/.env`、`config/env` 等）与核对 / 补齐的做法在 `tool-svn-release` 的 [svn-conventions](../../tool-svn-release/references/svn-conventions.md)（`ignores check` / `ignores ensure --yes`），建项后首次提交前核对一遍；提交本身也由它在用户确认计划后执行。
 
 ### 生成结果
 

@@ -1,0 +1,129 @@
+# 本地试验台：Jenkins 控制器 + SVN 服务 + 构建节点 + 两个目标节点（test-1 / prod-1）+ 两个静态站点 nginx。
+# 只绑 127.0.0.1；Agent 走出站 WebSocket 连 Jenkins，不开放入站端口。由 up.sh 分两步拉起：
+# 先起 jenkins / svn / nginx，配置好用户与角色、拿到 Agent secret 之后，再起三个 Agent。
+name: deploy-framework-lab
+
+services:
+  jenkins:
+    image: jenkins/jenkins:lts-jdk17
+    container_name: df-lab-jenkins
+    ports:
+      - "127.0.0.1:18080:8080"
+    environment:
+      # 跳过安装向导：先以「未启用安全」的状态启动，由 up.sh 的 groovy 建用户、配角色后再收紧
+      JAVA_OPTS: -Djenkins.install.runSetupWizard=false
+    volumes:
+      - jenkins-home:/var/jenkins_home
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:8080/login || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
+    networks: [lab]
+
+  svn:
+    build: ./svn
+    image: df-lab-svn:local
+    container_name: df-lab-svn
+    ports:
+      - "127.0.0.1:13690:3690"
+    volumes:
+      - svn-repos:/var/opt/svn
+    networks: [lab]
+
+  build-agent:
+    build:
+      context: .
+      dockerfile: agent.Dockerfile
+    image: df-lab-agent:local
+    container_name: df-lab-build-agent
+    environment:
+      JENKINS_URL: http://jenkins:8080
+      JENKINS_SECRET: ${BUILD_AGENT_SECRET}
+      JENKINS_AGENT_NAME: build-agent
+      JENKINS_AGENT_WORKDIR: /home/jenkins/agent
+      JENKINS_WEB_SOCKET: "true"
+    volumes:
+      # miniprogram-ci 替身（只读）：全局变量 MINIPROGRAM_CI_HOME=/opt/ci-modules 由 pilot.sh 写进 Jenkins
+      - ./fake-miniprogram-ci:/opt/ci-modules:ro
+    depends_on:
+      jenkins:
+        condition: service_healthy
+    networks: [lab]
+
+  test-1:
+    image: df-lab-agent:local
+    container_name: df-lab-test-1
+    environment:
+      JENKINS_URL: http://jenkins:8080
+      JENKINS_SECRET: ${TEST_1_SECRET}
+      JENKINS_AGENT_NAME: test-1
+      JENKINS_AGENT_WORKDIR: /home/jenkins/agent
+      JENKINS_WEB_SOCKET: "true"
+    volumes:
+      - demo-test:/opt/apps/demo/test
+    depends_on:
+      build-agent:
+        condition: service_started
+    networks:
+      lab: {}
+      lab-test: {}
+
+  prod-1:
+    image: df-lab-agent:local
+    container_name: df-lab-prod-1
+    environment:
+      JENKINS_URL: http://jenkins:8080
+      JENKINS_SECRET: ${PROD_1_SECRET}
+      JENKINS_AGENT_NAME: prod-1
+      JENKINS_AGENT_WORKDIR: /home/jenkins/agent
+      JENKINS_WEB_SOCKET: "true"
+    volumes:
+      - demo-prod:/opt/apps/demo/prod
+    depends_on:
+      build-agent:
+        condition: service_started
+    networks:
+      lab: {}
+      lab-prod: {}
+
+  # 目标机的 nginx：只读挂载目标根目录，站点根指向 current（框架切换的软链）
+  nginx-test:
+    image: nginx:1.26-alpine
+    container_name: df-lab-nginx-test
+    environment:
+      SITE_ROOT: /opt/apps/demo/test
+    volumes:
+      - ./nginx/site.conf.template:/etc/nginx/templates/site.conf.template:ro
+      - demo-test:/opt/apps/demo/test:ro
+    networks:
+      lab: {}
+      lab-test:
+        aliases: [site]
+
+  nginx-prod:
+    image: nginx:1.26-alpine
+    container_name: df-lab-nginx-prod
+    environment:
+      SITE_ROOT: /opt/apps/demo/prod
+    volumes:
+      - ./nginx/site.conf.template:/etc/nginx/templates/site.conf.template:ro
+      - demo-prod:/opt/apps/demo/prod:ro
+    networks:
+      lab: {}
+      lab-prod:
+        aliases: [site]
+
+volumes:
+  jenkins-home:
+  svn-repos:
+  demo-test:
+  demo-prod:
+
+networks:
+  lab:
+  # 每个环境一个私有网络：test-1 与 nginx-test 在 lab-test 里用别名 site 互认，prod-1 与 nginx-prod 在 lab-prod 里同名互认，
+  # 这样同一份 deploy/project.json 的 healthcheck.url: http://site/ 在两个环境各自指向本环境的 nginx。
+  lab-test:
+  lab-prod:

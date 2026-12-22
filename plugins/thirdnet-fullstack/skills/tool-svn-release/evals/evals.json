@@ -1,0 +1,23 @@
+{
+  "skill_name": "tool-svn-release",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "把这个改动提交到 SVN，顺便看看提交说明怎么写",
+      "expected_output": "技能因「提交改动 / svn commit」被触发。先跑 status 看工作副本状态与布局，再跑 commit plan 列出新增/修改/删除、阻断项（冲突、拒绝文件、密钥扫描、缺 changelog/spec）和从 changelog 推导的提交说明，把计划展示给用户确认后才 apply --yes 并回报修订号；不打印密钥值，不绕过阻断项。",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "线上有个紧急 bug，从当前版本切一个发布分支来修",
+      "expected_output": "技能因「发布分支 / 线上热修」被触发。识别工作副本布局（trunk 布局用 branches/release-YYYYMMDD，同级目录布局用 <Project>.Release-YYYYMMDD），branch create 先展示源与目标及提交说明，确认后 --yes 执行 svn copy --parents；不是原型分支 .Proto 时不走 tool-prototype。",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "帮我检查这个项目有没有把 .env 或者密钥提交进去的风险",
+      "expected_output": "技能因「提交前检查 / 忽略规则 / 密钥风险」被触发。跑 ignores check 核对 svn:global-ignores 与 deploy/.env、config/env；跑 status / commit plan 检查待提交文件里的拒绝名单（deploy/.env、config/env/**、appsettings.Development.json、证书/私钥）与内容扫描（私钥块、访问令牌、.env 明文敏感键），只报文件名与键名，绝不回显值。",
+      "files": []
+    }
+  ]
+}

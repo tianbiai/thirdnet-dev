@@ -6,10 +6,10 @@
   ],
   "layers": {
     "brain": ["thirdnet-fullstack"],
-    "flow": ["flow-scaffold", "flow-plan", "flow-frontend", "flow-backend", "flow-test", "flow-review", "flow-deliver"],
+    "flow": ["flow-scaffold", "flow-plan", "flow-frontend", "flow-backend", "flow-test", "flow-review", "flow-deliver", "flow-release"],
     "module": ["be-api", "be-data", "be-auth", "be-cache", "be-job", "be-dict", "fe-api", "fe-admin", "fe-miniapp", "fe-dict", "fe-style"],
     "guide": ["framework-guide"],
-    "tool": ["tool-upgrade", "tool-prototype", "tool-mcp", "tool-token-usage", "tool-md-to-word", "tool-digital-twin", "tool-env-config-extract"]
+    "tool": ["tool-upgrade", "tool-prototype", "tool-mcp", "tool-token-usage", "tool-md-to-word", "tool-digital-twin", "tool-env-config-extract", "tool-svn-release", "tool-config-export", "tool-deploy-standard", "tool-jenkins-admin", "tool-jenkins-release", "tool-release-maintain"]
   },
   "stages": [
     { "order": 1, "skill": "flow-scaffold", "name": "建项", "produces": ["项目骨架", "README.md", ".mcp.json"], "next": [2] },
@@ -18,7 +18,8 @@
     { "order": 4, "skill": "flow-backend", "name": "后端开发", "produces": ["后端八件套", "changelog.md", "spec.md"], "next": [5] },
     { "order": 5, "skill": "flow-test", "name": "测试", "produces": ["用例", "测试报告", "coverage.md"], "next": [6] },
     { "order": 6, "skill": "flow-review", "name": "审查验证", "produces": ["review-report.md"], "next": [7] },
-    { "order": 7, "skill": "flow-deliver", "name": "文档与交付", "produces": ["交付套件文档", "交付说明"], "next": [] }
+    { "order": 7, "skill": "flow-deliver", "name": "文档与交付", "produces": ["交付套件文档", "交付说明"], "next": [8] },
+    { "order": 8, "skill": "flow-release", "name": "发布", "produces": ["构建号", "发布记录"], "next": [] }
   ],
   "tasks": [
     { "id": "new-project", "task": "新建项目（全栈 / 仅后端 / 仅管理后台 / 仅小程序）", "skills": ["flow-scaffold", "tool-mcp"] },
@@ -31,9 +32,15 @@
     { "id": "test-only", "task": "跑 E2E / 回归 / 起测试环境 / 补用例 / 出测试报告", "skills": ["flow-test"] },
     { "id": "review-only", "task": "审查 / 上线前检查 / 排查前后端数据、格式、权限不一致", "skills": ["flow-review"] },
     { "id": "deliver-docs", "task": "生成 / 导出交付文档", "skills": ["flow-deliver", "tool-md-to-word"] },
-    { "id": "deploy-config", "task": "提取部署配置 / 生成 .env.example / 旧服务器配置迁移对比", "skills": ["tool-env-config-extract"] },
+    { "id": "deploy-config", "task": "提取部署配置 / 生成 .env.example / 按环境导出配置交接单 / 旧服务器配置迁移对比", "skills": ["tool-env-config-extract", "tool-config-export"] },
+    { "id": "svn-release", "task": "提交 SVN / 建发布分支 / 合并 / 打标签 / 出发布日志", "skills": ["tool-svn-release"] },
+    { "id": "release", "task": "构建 → 部署测试 → 审批 → 部署正式；小程序改为上传到微信", "skills": ["flow-release", "tool-jenkins-release"] },
+    { "id": "release-rollback", "task": "回滚（Jenkins 回滚 Job 或目标机应急回滚）", "skills": ["flow-release", "tool-jenkins-release"] },
+    { "id": "deploy-onboard", "task": "接入发布标准（脚手架、校验、运维清单）", "skills": ["tool-deploy-standard", "tool-env-config-extract", "tool-config-export"] },
+    { "id": "jenkins-admin", "task": "Jenkins 供给（插件、凭据、角色、节点、Job、框架版本、备份）", "skills": ["tool-jenkins-admin"] },
+    { "id": "release-maintain", "task": "巡检 / 审计 / 备份恢复演练 / 框架升级 / 排障 / Octopus 迁移", "skills": ["tool-release-maintain", "tool-jenkins-admin"] },
     { "id": "framework-lookup", "task": "查框架与模板提供了什么、模板结构", "skills": ["framework-guide"] },
-    { "id": "tools", "task": "模板升级 / 原型分支同步 / MCP 装配 / Token 分析 / 数字孪生 / md 转 Word", "skills": ["tool-upgrade", "tool-prototype", "tool-mcp", "tool-token-usage", "tool-digital-twin", "tool-md-to-word"] }
+    { "id": "tools", "task": "模板升级 / 原型分支同步 / MCP 装配 / Token 分析 / 数字孪生 / md 转 Word（发布与运维类工具另有任务）", "skills": ["tool-upgrade", "tool-prototype", "tool-mcp", "tool-token-usage", "tool-digital-twin", "tool-md-to-word"] }
   ],
   "modules": [
     { "skill": "be-api", "loads": "写或改后端 Controller / Service / DTO / 端点与 DI 注册" },

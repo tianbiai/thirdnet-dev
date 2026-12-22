@@ -1,0 +1,16 @@
+[Unit]
+Description=Jenkins inbound agent {{NODE_NAME}}
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User={{AGENT_USER}}
+Group={{AGENT_GROUP}}
+EnvironmentFile={{SECRET_FILE}}
+ExecStart={{JAVA_BIN}} -jar {{AGENT_JAR}} -url {{JENKINS_URL}} -webSocket -secret ${JENKINS_AGENT_SECRET} -name {{NODE_NAME}} -workDir {{WORK_DIR}}
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

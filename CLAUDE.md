@@ -11,13 +11,13 @@ thirdnet-dev/
 ├── .claude-plugin/
 │   └── marketplace.json                      # 插件集合注册清单（顶层 metadata.version + 各 plugin 条目）
 ├── plugins/
-│   └── thirdnet-fullstack/                   # 唯一的本地插件（v4.1.0）：27 个自有技能 + 引用 6 个外部技能
+│   └── thirdnet-fullstack/                   # 唯一的本地插件（v4.2.0）：34 个自有技能 + 引用 6 个外部技能
 │       ├── .claude-plugin/plugin.json        # 插件清单（.claude-plugin/ 只放清单，其余组件都在插件根）
 │       ├── hooks/hooks.json                  # 1 Stop + 3 PreToolUse + 1 PostToolUse（2 prompt + 3 command）——必须在插件根，Claude Code 只认 <插件根>/hooks/hooks.json
 │       ├── hooks/skill-gate.mjs              # Write|Edit 合规门、Read 拦截与软规范告警脚本（command 型钩子）
 │       ├── agents/                           # 子代理：backend-developer.md / frontend-developer.md
 │       ├── routing.json                      # 路由单一出处：分层、环节、任务 → 技能、模块、合规门「路径 → 必需技能」
-│       └── skills/                           # 27 个自有技能（见下「技能体系」）
+│       └── skills/                           # 34 个自有技能（见下「技能体系」）
 ├── scripts/                                  # 发版断言 check-layout.mjs（纯规则与测试同目录）
 ├── docs/
 │   ├── new-hire-manual/                      # 新手上路操作手册：chapters/ 分章源码 + tools/ 构建脚本，成品由章节合并生成
@@ -72,22 +72,23 @@ thirdnet-fullstack 另引用 6 个外部技能（不在本仓库内，使用前�
 
 每次同步在 `plugins/thirdnet-fullstack/.claude-plugin/CHANGELOG.md` 记录条目。发版前运行 `node scripts/check-layout.mjs`：断言各本地插件的钩子位于插件根 `hooks/hooks.json`——Claude Code 不读取 `.claude-plugin/hooks/`（thirdnet-fullstack ≤2.55.1 曾因此整组钩子静默失效）；并断言 thirdnet-fullstack 版本号在 plugin.json / marketplace 条目 / 入口技能 frontmatter / README / 仓库根 CLAUDE.md 五处一致；插件 README 的版本行按格式断言（插件版本与 marketplace 顶层 `metadata.version` 各占一位，仓库根 README 的两处引用同步），CHANGELOG 首个版本标题须等于 plugin.json 的版本、同一版本不得有两个标题。另断言合规门的外部技能名单（`skill-gate.mjs` 的 `EXTERNAL_SKILLS`）在 marketplace.json 里都有外部条目，且 `skills/` 下无残留副本；清单里所有对象形 `source` 的条目须为 `git-subdir`（含 url/path/ref）或 `url`（含 url/ref）形态，条目级 `strict` 若出现须为布尔。另有四组断言（3.5.0 起）：marketplace.json、plugin.json、hooks.json 无重复键，技能 frontmatter 无重复键；每个技能 frontmatter 的 `name` 等于目录名；技能正文与 `references/` 里指向 `.md` 的相对链接目标存在（文档模板里给生成文档用的占位链接不算）；仓库根 README 的「### 技能名 (vX.Y.Z)」与该技能版本一致。另有一组「过期说法」断言（3.5.1 起）：技能目录下的 `.md`（各级 `CHANGELOG.md` 与 `evals/` 除外）、`agents/*.md`、仓库根三份文档、插件 `README.md`、新人手册 `docs/new-hire-manual` 的各章与《截图清单》、`hooks.json` 的 description 与各 prompt 型钩子的提示词、`plugin.json` 与 marketplace 的 description 里，不得再出现已纠正的旧口径——菜单对账方式、日期时间格式、类型检查命令、代理占位符位置、Service 目录组织、`e2e/` 所在目录、小程序 web-view 取址、Mock 开关常量、e2e 请求写法等，逐条的命中式、豁免词与现行口径见规则表 `STALE_CLAIM_RULES`；4.0.0 三次评审另加授权模型的三条（API Key 的旧请求头、已删除的终端守卫与放行标记、微服务只迁移不上报清单的旧启动流程）与模板版本查看命令的一条（`dotnet new list` 不带版本），四次评审再加三条（全局守卫的数量、`IAccountTokenTimeCache` 框架默认实现的性质、`JwtOptions` 的 `type` 不参与算法选择——都是改了一处、漏了同一事实在别处的出处），框架合入 `main` 后的复核再加三条（框架仓里没发布过的中间版本——如 Admin 模板的 0.0.79——不得写成「起」、已删除的校准分支名、旧的测试底座规模——基线挪动时同一事实在各处的出处要一起改），清理分支时再加一条（Mock 剥离桩的形状：「一律空对象桩」是 `create-thirdnet-admin` 0.0.48 及更早的旧口径），4.1.0 再加一条（生产配置的注入方式以环境变量为主，在流水线里替换 JSON 属性值的做法只作兼容方式）。框架 / 模板侧再改口径时，先改文档、再往规则表加一条（纯规则在 `scripts/check-layout-rules.mjs`，测试 `scripts/check-layout.test.mjs` 在仓库副本上做变异验证）。
 
-4.0.0 起另有六组技能体系结构断言：`routing.json` 自身合法（分层前缀、环节 order / next、任务与合规门规则引用的技能都存在）；入口技能三张表（环节表、任务路由表、模块表）与清单逐格一致；技能写作约定（描述 ≤ 300 字符、以「。」结尾且恰好三句、阶段技能以「环节 N·」开头、阶段七个与模块三个固定标题）；执行规则一致（flow-backend / flow-frontend 的「执行规则」逐字相同）；规则的单一出处（七条内容只许出现在归属文件，命中式与允许清单见 `SINGLE_SOURCE_RULES`）；插件 README 五个层标题下的技能集合等于 `layers`。另有参考文件孤儿断言（每个技能 `references/` 下的文件须被本技能引用）。23 个旧技能名也进了过期说法规则（迁移对照表与带日期的历史行除外）。改技能结构时按「先改 `routing.json` → 再改入口技能与插件 README → 最后改技能」的顺序，每一步都跑上面三份校验。
+4.0.0 起另有六组技能体系结构断言，4.2.0 加第七组「发布编排」：`routing.json` 自身合法（分层前缀、环节 order / next、任务与合规门规则引用的技能都存在）；入口技能三张表（环节表、任务路由表、模块表）与清单逐格一致；发布编排（`flow-release` 的场景编排表恰好一张、列为「场景 / 任务 id / 说明」、任务 id 都在清单的 `tasks` 里）；技能写作约定（描述 ≤ 300 字符、以「。」结尾且恰好三句、阶段技能以「环节 N·」开头、阶段七个与模块三个固定标题）；执行规则一致（flow-backend / flow-frontend 的「执行规则」逐字相同）；规则的单一出处（七条内容只许出现在归属文件，命中式与允许清单见 `SINGLE_SOURCE_RULES`）；插件 README 五个层标题下的技能集合等于 `layers`。另有参考文件孤儿断言（每个技能 `references/` 下的文件须被本技能引用）。23 个旧技能名也进了过期说法规则（迁移对照表与带日期的历史行除外）。改技能结构时按「先改 `routing.json` → 再改入口技能与插件 README → 最后改技能」的顺序，每一步都跑上面三份校验。
 
-## 技能体系（27 个自有技能，统一 thirdnet-fullstack: 命名空间；另有 6 个外部技能经插件市场引用）
+## 技能体系（34 个自有技能，统一 thirdnet-fullstack: 命名空间；另有 6 个外部技能经插件市场引用）
 
-自有技能按项目开发流程分四层，另有一组工具技能：**入口**讲流程总图与路由，**阶段**一个环节一个技能，**模块**按端与领域讲编码规则，**手册**讲框架与模板「提供了什么、在哪」，**工具**互不依赖、按需加载。「做什么事 → 加载哪些技能」的唯一出处是插件根 `routing.json`；每条规则只有一个出处（是什么归手册；领域规则「必须怎么用」留模块；端的通用约定如配置、注释留在对应阶段技能；阶段技能只写流程、通用约定与指向）。旧名对照见插件 `README.md`。
+自有技能按项目开发流程分四层，另有一组工具技能：**入口**讲流程总图与路由，**阶段**一个环节一个技能，**模块**按端与领域讲编码规则，**手册**讲框架与模板「提供了什么、在哪」，**工具**按需加载（发布运维六个工具是一套，由阶段 `flow-release` 协调，共用规则——凭据、确认、四眼、密钥、目标机只出清单——只在它的 `references/shared-rules.md` 写全）。「做什么事 → 加载哪些技能」的唯一出处是插件根 `routing.json`；每条规则只有一个出处（是什么归手册；领域规则「必须怎么用」留模块；端的通用约定如配置、注释留在对应阶段技能；阶段技能只写流程、通用约定与指向）。旧名对照见插件 `README.md`。
 
 - **入口（1）**
-  - `thirdnet-fullstack`——全栈开发总入口：流程总图（建项 → 规划 → 前端开发 → 后端开发 → 测试 → 审查验证 → 文档与交付，七个环节各产出什么）、任务路由（这件事该走哪几步、加载哪些技能）、任务分解（怎么拆成写进 `plan.md` 的任务清单）。前端先行、Admin CRUD 模式、前后端类型映射、RBAC 桥接、新增模块先冻结契约；默认在主会话顺序推进、同一时间只有一个后端写者，用户要求并行时才按「契约冻结 → 并行派发 → 汇合」把页面与后端同时派给子代理
-- **阶段（7）**
+  - `thirdnet-fullstack`——全栈开发总入口：流程总图（建项 → 规划 → 前端开发 → 后端开发 → 测试 → 审查验证 → 文档与交付 → 发布，八个环节各产出什么）、任务路由（这件事该走哪几步、加载哪些技能）、任务分解（怎么拆成写进 `plan.md` 的任务清单）。前端先行、Admin CRUD 模式、前后端类型映射、RBAC 桥接、新增模块先冻结契约；默认在主会话顺序推进、同一时间只有一个后端写者，用户要求并行时才按「契约冻结 → 并行派发 → 汇合」把页面与后端同时派给子代理
+- **阶段（8）**
   - `flow-scaffold`——建项：用模板把项目骨架建起来（后端 `dotnet new thirdnet-admin`、管理后台前端、小程序与微服务可选），默认装配 Postgres MCP，写项目根 README，并做建后验证
   - `flow-plan`——规划：需求澄清（最多 3 轮）、写后端 `spec.md` / 前端 `spec.md` 与页面规格、把需求分解成任务清单写进 `plan.md`；各类文档模板在这里
   - `flow-frontend`——前端开发：契约五件套并冻结 → 页面 → Mock 下验证 → 记 changelog，带回可测清单；另有前端工程的通用约定（接口调用与加载、按钮防重复点击、SFC 行数上限、外部技能依赖）
   - `flow-backend`——后端开发：按契约实现（实体 → 数据 → 接口 → 权限 → DI → 菜单 → 编译与 Swagger 自查），带回可测清单；另有后端工程的通用约定（架构三层、技术栈版本锚点、配置文件约定、代码注释）
   - `flow-test`——统一 E2E 测试技能，两条通道由 `detect` 自动识别：① ThirdNet 模板生成的项目自带测试底座 `e2e/`（在 Admin 解决方案根 `backend/{ProjectName}.Admin/`，不在项目最外层；嵌套布局的前端工程从 Admin 模板 0.0.72 起由底座自动识别，更早的模板才须在 `e2e/target.json` 用 `webDir` / `minigramDir` 指路；只编排、不重写底座，往 `e2e/business/` 补业务用例）；② 非 ThirdNet 项目——从代码库生成纯 UI 驱动的 Playwright（Python）套件 `testing/`（多角色 + 数据范围 + 跨端一致 + 越权负向「按钮 DOM 不存在」；测试不直连后端、仅驱动 DOM），迭代往里补用例。两通道共用「探测 → 环境（Docker 优先，装不了给外部测试组件）→ 补用例 → 后台执行 → 报告与风险分级 → 覆盖对账（功能覆盖率与未覆盖清单，逐条原因与手工测试建议）→ 修复闭环」，执行前先问执行模式（自动修复默认 / 只测不修只列失败与归因、不修复、不隔离），配套编排器 `skills/flow-test/scripts/e2e-orchestrator.mjs`（TS 轮次默认 4 个 worker，结果附录带耗时构成；`coverage` 子命令出 `coverage.md` / `coverage.json`，由 `e2e-coverage.mjs` 实现；多个项目可由编排器隔离后同时跑——共享 PostgreSQL / Redis + 每个项目独立的槽位端口 / 测试库 / Redis 键前缀 + 按在跑轮次分摊默认 worker，Admin 模板 0.0.78 起，`infra` 子命令管共享实例）；含微信开发者工具的探测、安装引导与一键部署（`deploy`）——小程序用例的运行时可选、默认微信
   - `flow-review`——审查验证：全栈代码审查（七个维度：前后端规范、跨端契约、业务正确性、性能、安全、文档与流程），产出 review-report.md
-  - `flow-deliver`——文档与交付：项目交付文档生成（需求规格/系统设计/用户手册/测试用例，Markdown 可转 Word），最后给出交付说明；另可生成技术参考类「数据库表结构文档」（经 dbhub MCP 实时导出 PostgreSQL 表结构：表名/schema/表用途/字段·列名·类型·注释·备注）
+  - `flow-deliver`——文档与交付：项目交付文档生成（需求规格/系统设计/用户手册/测试用例，Markdown 可转 Word），最后给出交付说明；另可生成技术参考类「数据库表结构文档」（经 dbhub MCP 实时导出 PostgreSQL 表结构：表名/schema/表用途/字段·列名·类型·注释·备注）；交付说明六项（含「发布就绪」）
+  - `flow-release`——发布（发布套的协调入口）：先 `release-status` 定位状态（是否已接入、SVN 待提交、配置是否就绪、最近构建），再按场景编排表调用发布工具——SVN 提交与发布分支、按环境配置交接单、Jenkins 构建 → 部署测试 → 审批提醒 → 正式、小程序上传到微信、回滚——最后给出发布回执；不代点审批、不在目标机上执行命令。共用规则在它的 `references/shared-rules.md`
 - **模块（11）**
   - `be-api`——后端接口：Controller / Service / DTO / API 端点（按端分层 Manager / App / Cockpit / Third / Shared，含首页 / 仪表盘汇聚接口写法）
   - `be-data`——实体 / DbContext / 迁移 / 批量操作（含 PostgreSQL 最佳实践、统计与复杂查询的选型）
@@ -102,7 +103,7 @@ thirdnet-fullstack 另引用 6 个外部技能（不在本仓库内，使用前�
   - `fe-style`——Apple 风格设计系统与 CSS/SCSS 规范
 - **手册（1）**
   - `framework-guide`——框架与模板说明书：框架类库与各模板「提供了什么、结构在哪」（Admin 模板、Service 模板、框架类库、管理后台前端脚手架、小程序脚手架与升级工具的包名、目录结构、内置模块、配置节与启动流程）；编码规则在模块技能与阶段技能的通用约定里，这里不讲
-- **工具（7）**
+- **工具（13）**
   - `tool-upgrade`——前后端模板升级（`thirdnet-migrate` / `create-thirdnet-admin` / `create-thirdnet-uniapp`）：工具只做 diff 对比，由 AI 逐文件判定并直接改文件
   - `tool-prototype`——原型分支同步编排（固定命名 `.Proto` 分支 + 与 main 双向 `svn merge` 同步；支持派生 `.Proto.{Feature}` 并行功能分支、选择性合并到主干，六确认门 A/B/C/D/E/F）
   - `tool-mcp`——Postgres MCP 装配（Admin 创建时默认挂 `@bytebase/dbhub`，让 Claude Code 直查 PostgreSQL；连接串从 appsettings 读出、用户确认用哪个库）
@@ -110,6 +111,12 @@ thirdnet-fullstack 另引用 6 个外部技能（不在本仓库内，使用前�
   - `tool-md-to-word`——Markdown 转 Word（.docx）
   - `tool-digital-twin`——园区 3D 模块生成（Vue 3 + Three.js，1920×1080 舞台 + 楼栋切换器 + POI 打点 + 地下车库多层剖面，3 种视觉风格：cyber / night-realistic / realistic）。数据分层：基础信息静态内联（含地下车库 `garages[]` 几何+占用），动态数据走 `IDigitalTwinApi` 契约层（Mock/Real 工厂，`VITE_MOCK_ENABLED` 切换）。随包发布完整范式 `assets/park-scene.impl.ts` + `building-geometry.ts` + 2D 组件范式 + 6 个 API 契约层模板，生成器「拷贝-改」。详见技能内 `SKILL.md` 与 `references/`
   - `tool-env-config-extract`——部署配置提取：扫描项目各宿主的 `appsettings*.json`、代码里的配置读取点与环境变量读取，AI 复核补全后生成 `deploy/.env.example`（按模块分组、每个变量带用途 / 必填 / 是否敏感 / 是否沿用旧值的注释，敏感值只用占位符）与 `docs/deployment-config.md`；前端的 `VITE_*` 单独成清单（会打进浏览器，不能当保密凭据）；给了旧服务器配置时逐键出差异表与迁移建议，必须沿用旧值的键（加密密钥、JWT 密钥对等）单独标注。配套扫描脚本 `scan-config-usage.mjs`（零依赖：`scan` / `verify` / `diff`，只做辅助，结果须经 AI 结合代码复核）
+  - `tool-svn-release`——SVN 提交与分支：核对/补齐忽略规则、提交（`commit plan` → 用户确认 → `commit apply --yes`，回报修订号）、按需建发布分支、合并、打标签、发布日志；原型分支 `.Proto` 不归它；分支模型与提交说明类型的唯一出处在它的 `references/svn-conventions.md`
+  - `tool-config-export`——配置交接：从 `deploy/.env.example` 按环境生成空值填写件 `config/env/<env>/`（被忽略）、检查未填项（只列键名）、对比键变化、导出不含任何值的配置交接单 `deploy/config-handover-<env>.md`
+  - `tool-deploy-standard`——接入发布标准：用仓库根 `deploy-framework/` 的项目模板生成 `deploy/project.json`、`ci/Jenkinsfile[.<component>]`、`ci/release-manifest.json`、`deploy/README.md`、`config/README.md` 与运维清单 `deploy/ops-onboarding.md`，再做静态自检；可执行框架不进技能（技能里只有模板与校验脚本的副本，并注明框架版本）
+  - `tool-jenkins-admin`——Jenkins 供给：`doctor` 体检、插件、脚本批准、凭据、用户令牌、角色、全局变量、节点、项目 Job（按 `ci/release-manifest.json`）、框架版本、环境清单、备份，以及配置快照 `export snapshot|diff`；写操作先出计划、确认后 `--yes`，用管理员凭据
+  - `tool-jenkins-release`——Jenkins 发布：`probe` / `trigger`（必填参数显式传齐，先预览后 `--yes`）/ `wait`（成功 0 / 失败 2 / 挂起审批 10 / 超时 11）/ `status` / `console` / `pending-input`，用只属于 `release-engineers` 的发布账号；不审批
+  - `tool-release-maintain`——发布运维：巡检（九项）、按 Jenkins 构建记录做发布审计、备份与季度恢复演练、框架升级与目标机变更编排、排障、新项目接入与 Octopus 迁移的验收；没有自己的脚本，复用上面两个 Jenkins 工具的命令，目标机只出命令清单
 - **外部技能（6，引用不内置）**：`vue-best-practices`、`vue-pinia-best-practices`、`vue-router-best-practices`、`vue-jsx-best-practices`、`create-adaptable-composable`（vuejs-ai/skills）、`frontend-design`（anthropics/skills）——前端开发环节在编码前检验其是否已安装（`flow-frontend`「外部技能依赖」），缺失则停止并给出安装命令
 
 ## 技能编写约定
@@ -129,16 +136,22 @@ thirdnet-fullstack 另引用 6 个外部技能（不在本仓库内，使用前�
 
 ```bash
 node --test plugins/thirdnet-fullstack/hooks/skill-gate.test.mjs   # 钩子路由 / 五件套配套检查 / 入口守卫 / 增量缓存 / 会话内合并 / 失败调用 / Read 拦截用例
-node --test scripts/check-layout.test.mjs                          # 发版断言：source 结构 / 技能计数 / 重复键 / 入口 name / 文档链接 / README 版本行 / 过期说法 / 技能体系结构（路由清单、入口技能三张表、写作约定、执行规则一致、单一出处、插件 README 分层）与参考文件孤儿的纯规则 + 仓库副本变异后运行脚本
+node --test scripts/check-layout.test.mjs                          # 发版断言：source 结构 / 技能计数 / 重复键 / 入口 name / 文档链接 / README 版本行 / 过期说法 / 技能体系结构（路由清单、入口技能三张表、发布编排、写作约定、执行规则一致、单一出处、插件 README 分层）与参考文件孤儿的纯规则 + 仓库副本变异后运行脚本
 node --test plugins/thirdnet-fullstack/skills/flow-test/scripts/e2e-orchestrator.test.mjs   # 测试编排器纯函数：输出解析 / 报告归集 / 风险分级 / 参数解析 / 端口与本地配置解析 / 多项目并行的探测与执行接线（含调用 Python 骨架单测）
 node --test plugins/thirdnet-fullstack/skills/flow-test/scripts/e2e-coverage.test.mjs     # 覆盖对账纯函数：Controller 端点清单 / 路由匹配 / 用例归属（字面量、helper 调用链、页面对象）/ 界面入口 / notes 校验与算数 / 报告渲染 / 两条通道端到端
 node --test plugins/thirdnet-fullstack/skills/flow-test/scripts/e2e-isolation.test.mjs     # 多项目并行的隔离身份：槽位端口派生 / 库名与键前缀 / 配置合并 / 槽位占用与回收 / 并发租约（全用临时目录，不碰真实状态目录）
 node --test plugins/thirdnet-fullstack/skills/flow-test/scripts/e2e-shared-infra.test.mjs  # 共享 PostgreSQL / Redis 的起停：compose 输出解析 / 四种状态 / 拉起与复用 / 等待就绪 / down 与 --purge（compose 命令全部注入假实现）
 node --test plugins/thirdnet-fullstack/skills/tool-env-config-extract/scripts/scan-config-usage.test.mjs   # 部署配置扫描：JSONC 解析 / 值分类 / 配置读取点与 Options 绑定 / 前端与部署资产 / 覆盖率 / 清单校验 / 新旧配置对比（值不回显）/ 端到端
+node --test plugins/thirdnet-fullstack/skills/flow-release/scripts/release-status.test.mjs            # 发布状态汇总：参数 / 接入状态 / 配置与 Jenkins 文本解析 / 下一步判断 / 渲染；桩兄弟脚本下跑通整条汇总与逐段降级（含 --jenkins）
+node --test plugins/thirdnet-fullstack/skills/tool-svn-release/scripts/svn-release.test.mjs           # SVN 提交与分支（假 svn 桩）：忽略规则 / 提交计划与密钥拦截 / 新目录展开 / 属性改动 / 分支与合并 / 修订号回报 / 凭据经标准输入
+node --test plugins/thirdnet-fullstack/skills/tool-config-export/scripts/config-export.test.mjs       # 配置交接：填写件生成与只追加缺失键 / 未填检查（不回显值）/ 键差异 / 交接单不含值
+node --test plugins/thirdnet-fullstack/skills/tool-deploy-standard/scripts/scaffold.test.mjs plugins/thirdnet-fullstack/skills/tool-deploy-standard/scripts/check-onboarding.test.mjs plugins/thirdnet-fullstack/skills/tool-deploy-standard/scripts/framework-sync.test.mjs   # 接入发布标准：脚手架替换值与清单 / 自检 / 技能内副本与 deploy-framework 源一致（源不在时跳过）
+node --test plugins/thirdnet-fullstack/skills/tool-jenkins-admin/scripts/jenkins-admin.test.mjs plugins/thirdnet-fullstack/skills/tool-jenkins-admin/scripts/job-config.test.mjs   # Jenkins 供给（内置 mock Jenkins）：脚本批准表单 / 触发与等待 / Job 配置生成（SCM、参数、制品复制授权）
+node --test plugins/thirdnet-fullstack/skills/tool-jenkins-release/scripts/jenkins-release.test.mjs   # Jenkins 发布（内置 mock Jenkins）：探测 / 计划模式与必填守卫 / 中文参数按 UTF-8 到达 / 无参 Job / wait 的 0·2·10·11 / 待审批查询
 node scripts/check-layout.mjs                                      # 发版前：钩子位置 + 版本号五处同步 + 自有技能计数 + 技能体系结构 + 外部技能名单一致性 + 外部条目结构 + JSON 重复键 + 技能入口与引用（含参考文件孤儿） + 过期说法 + 单一出处 + 根 README 技能版本行
 ```
 
-本仓库无构建系统。可执行脚本有六处：数字孪生技能下的 Python 工具（位于 `plugins/thirdnet-fullstack/skills/tool-digital-twin/scripts/`）、Token 统计脚本（`plugins/thirdnet-fullstack/skills/tool-token-usage/scripts/analyze_token_usage.py`，仅标准库）、Markdown 转 Word 脚本（`plugins/thirdnet-fullstack/skills/tool-md-to-word/scripts/md_to_docx.py`，用法与依赖见该技能）、部署配置扫描脚本（`plugins/thirdnet-fullstack/skills/tool-env-config-extract/scripts/scan-config-usage.mjs`，零依赖：`scan` 列配置来源 / `verify` 校验 `.env.example` / `diff` 对比旧配置，输出里不回显任何配置值）、测试技能下的 Node 编排器（`plugins/thirdnet-fullstack/skills/flow-test/scripts/e2e-orchestrator.mjs`，零依赖：两条通道的探测 / 环境 / 后台执行 / 报告 / 覆盖对账 / 清理；覆盖对账的实现与单测在同目录 `e2e-coverage.mjs` / `e2e-coverage.test.mjs`，多项目并行的实现在 `e2e-isolation.mjs`（槽位 / 端口 / 库名 / 键前缀）与 `e2e-shared-infra.mjs`（共享 PostgreSQL / Redis），compose 资产在 `skills/flow-test/assets/shared-infra/`）与 Python 骨架单测（`plugins/thirdnet-fullstack/skills/flow-test/scripts/skeleton-python.test.py`，仅标准库）。数字孪生工具（以下命令与下文的 pip 命令均在仓库根执行；脚本在 `plugins/thirdnet-fullstack/skills/tool-digital-twin/scripts/` 下，用变量 `DT` 代指该路径）：
+本仓库无构建系统。可执行脚本有七处：数字孪生技能下的 Python 工具（位于 `plugins/thirdnet-fullstack/skills/tool-digital-twin/scripts/`）、Token 统计脚本（`plugins/thirdnet-fullstack/skills/tool-token-usage/scripts/analyze_token_usage.py`，仅标准库）、Markdown 转 Word 脚本（`plugins/thirdnet-fullstack/skills/tool-md-to-word/scripts/md_to_docx.py`，用法与依赖见该技能）、部署配置扫描脚本（`plugins/thirdnet-fullstack/skills/tool-env-config-extract/scripts/scan-config-usage.mjs`，零依赖：`scan` 列配置来源 / `verify` 校验 `.env.example` / `diff` 对比旧配置，输出里不回显任何配置值）、测试技能下的 Node 编排器（`plugins/thirdnet-fullstack/skills/flow-test/scripts/e2e-orchestrator.mjs`，零依赖：两条通道的探测 / 环境 / 后台执行 / 报告 / 覆盖对账 / 清理；覆盖对账的实现与单测在同目录 `e2e-coverage.mjs` / `e2e-coverage.test.mjs`，多项目并行的实现在 `e2e-isolation.mjs`（槽位 / 端口 / 库名 / 键前缀）与 `e2e-shared-infra.mjs`（共享 PostgreSQL / Redis），compose 资产在 `skills/flow-test/assets/shared-infra/`）与 Python 骨架单测（`plugins/thirdnet-fullstack/skills/flow-test/scripts/skeleton-python.test.py`，仅标准库）、发布套的零依赖 Node 脚本（都在各自技能的 `scripts/` 下：`flow-release/release-status.mjs` 发布状态汇总，`tool-svn-release/svn-release.mjs` 提交与分支，`tool-config-export/config-export.mjs` 配置交接，`tool-deploy-standard/scaffold.mjs` 与 `check-onboarding.mjs` 接入脚手架与自检，`tool-jenkins-admin/job-config.mjs` 与 `jenkins-admin.sh`（bash + curl）Jenkins 供给，`tool-jenkins-release/jenkins.sh` 发布触发与等待；写操作默认只出计划，带 `--yes` 才执行，输出里不含任何凭据）。数字孪生工具（以下命令与下文的 pip 命令均在仓库根执行；脚本在 `plugins/thirdnet-fullstack/skills/tool-digital-twin/scripts/` 下，用变量 `DT` 代指该路径）：
 
 ```bash
 DT=plugins/thirdnet-fullstack/skills/tool-digital-twin/scripts

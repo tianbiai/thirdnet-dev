@@ -88,7 +88,7 @@ metadata:
 - **带回可测清单**：每个端点的「方法 + 路径 + 权限串」与有校验的字段（失败的状态码与文案），标出与前端草案的差异，交给 ⑤ 测试。
 - **DI 注册的位置**：新模块的 Service 加在 `Startup.cs`「业务服务层」注释块里；10 步注册顺序与框架级注册见 `framework-guide` 手册的 [startup-pipeline.md](../framework-guide/references/startup-pipeline.md)。
 - **Service 微服务里的模块开发**同样走本环节，区别只有三处：数据上下文换成 `ServiceDbContext`（独立 schema）；菜单写进 `{ServiceName}.API/Data/ServiceMenuSync.cs` 的 `BuildDefinitions()`，用服务专属权限前缀；`dotnet ef` 迁移命令的工程路径不同。迁移命令、Startup 差异、连接字符串见 `framework-guide` 手册的 [service-template.md](../framework-guide/references/service-template.md)「添加业务模块」「迁移命令」。
-- **动了配置就刷新部署清单**：本模块新增了配置项、改了默认值，或新增了一个宿主工程时，环节完成前用 `tool-env-config-extract` 生成 / 刷新 `deploy/.env.example` 与 `docs/deployment-config.md`——运维只看这两个文件，漏了新键上线就会少配。
+- **动了配置就刷新部署清单**：本模块新增了配置项、改了默认值，或新增了一个宿主工程时，环节完成前用 `tool-env-config-extract` 生成 / 刷新 `deploy/.env.example` 与 `docs/deployment-config.md`——运维只看这两个文件，漏了新键上线就会少配。上线前按环境出配置填写件与配置交接单是 ⑧ `flow-release` 里的事（`tool-config-export`），以这份清单为键清单。
 
 ## 产出文档
 
@@ -142,7 +142,7 @@ metadata:
 | 新增下拉选项枚举、`[SystemDict]` 字典 | `be-dict` |
 | 查类清单、命名空间、启动管道、微服务模板差异 | `framework-guide` |
 
-**部署配置**：本次新增 / 改动了配置项，或部署方式有变化（新增宿主、换 compose、加网关）时，环节完成前用 `tool-env-config-extract` 刷新 `deploy/.env.example` 与配置说明；没动配置就跳过。
+**部署配置**：本次新增 / 改动了配置项，或部署方式有变化（新增宿主、换 compose、加网关）时，环节完成前用 `tool-env-config-extract` 刷新 `deploy/.env.example` 与配置说明；没动配置就跳过。上线前的配置交接单由 `tool-config-export` 在 ⑧ `flow-release` 里生成。
 
 **环节技能**：上游 `flow-plan`（规划、文档模板）、`flow-frontend`（契约）、`flow-scaffold`（建项）；下游 `flow-test`、`flow-review`、`flow-deliver`。前端消费 API 的契约写法在 `fe-api`。
 

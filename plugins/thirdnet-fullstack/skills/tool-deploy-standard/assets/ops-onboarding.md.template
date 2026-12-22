@@ -1,0 +1,117 @@
+# 发布接入运维清单（{{PROJECT}} / {{COMPONENT}}）
+
+> 由 `tool-deploy-standard` 按框架版本 {{FRAMEWORK_VERSION}} 生成；只输出命令与清单，不连接目标机、不触发 Jenkins。逐项完成后在下文勾选。
+
+## 项目声明
+
+- 项目：`{{PROJECT}}`；组件：`{{COMPONENT}}`；appType：`{{APP_TYPE}}`
+- 仓库布局：`{{REPO_LAYOUT}}`；默认分支：`{{DEFAULT_BRANCH}}`
+- 项目 SVN：`{{PROJECT_SVN_URL}}`
+- 框架 SVN：`{{FRAMEWORK_SVN_URL}}`（标签 `tags/<版本>` 供构建检出）
+- 构建 Pipeline：`{{BUILD_JENKINSFILE}}`
+- 接入清单：`ci/release-manifest.json`
+{{#NOT_MINIAPP}}
+- 部署 / 回滚 Pipeline 的 SVN 路径：`{{PIPELINE_SVN_URL}}`（每次运行读当前版本，不按 `frameworkVersion` 钉死）
+{{/NOT_MINIAPP}}
+{{#MINIAPP}}
+- 上传 Pipeline 的 SVN 路径：`{{PIPELINE_SVN_URL}}`（每次运行读当前版本，不按 `frameworkVersion` 钉死）
+- 上传密钥的 Jenkins 凭据 ID：`miniapp-upload-{{PROJECT}}-{{COMPONENT}}`（机密文件；密钥文件本身不进项目库）
+{{/MINIAPP}}
+
+## 1. 项目侧文件与提交（开发）
+
+- [ ] `ci/Jenkinsfile`（占位符已替换为真实 SVN 地址、构建命令；`BRANCH` 默认值按项目布局填好；`project`/`component`/`appType`/`frameworkVersion` 取自 `deploy/project.json`）
+- [ ] `deploy/project.json` 校验通过：`node <tool-deploy-standard>/assets/framework/scripts/validate-project-config.mjs deploy/project.json`
+- [ ] `deploy/README.md` 写明发布顺序与数据库迁移说明
+- [ ] `deploy/.env.example`（由 `tool-env-config-extract` 生成）已入库；`config/README.md` 已入库，`config/env/` 被忽略
+- [ ] 用 `tool-svn-release` 走 `ignores check` → `commit plan` → 确认 → `commit apply --yes`
+
+{{#NOT_MINIAPP}}
+## 2. 目标机准备（运维）
+
+每环境各执行一次（示例为 Linux）：
+
+- [ ] 创建目标根目录并初始化（幂等，不覆盖已有 `config/app.env`）：
+
+```bash
+bash deploy-framework/scripts/init-target.sh --project {{PROJECT}} --env test
+bash deploy-framework/scripts/init-target.sh --project {{PROJECT}} --env prod
+# 目标根目录非默认值时加 --root /opt/apps/{{PROJECT}}/<env>
+```
+
+- [ ] 目标机前置工具与权限按 `docs/发布标准-接入与运维手册.md` §2.2（按 appType 需要 docker / systemctl / AppPool 等；Agent 账号可读写目标根目录）
+- [ ] 安装 Jenkins inbound agent（WebSocket，Linux 示例；secret 只留在目标机受限文件）：
+
+```bash
+sudo bash deploy-framework/agent/install-linux-agent.sh \
+  --jenkins-url <JENKINS_URL> --node-name <agent-deploy-{{PROJECT}}-test-1> \
+  --secret-file /root/jenkins-agent-secret
+```
+
+- [ ] 目标机 `config/app.env`：按 `tool-config-export` 生成的填写件（`config/env/test/app.env`、`config/env/prod/app.env`）由运维在目标机创建，权限 `600`，属主为部署账号；密钥不进 SVN/Jenkins/制品
+{{/NOT_MINIAPP}}
+{{#MINIAPP}}
+## 2. 上传密钥与上传节点（项目负责人、Jenkins 管理员、运维）
+
+小程序没有目标机：发布是用代码上传密钥把构建产物传成微信的开发版本。上传节点默认是构建节点（标签 `build`，可用 Jenkins 全局变量 `MINIAPP_UPLOAD_AGENT_LABEL` 改）。
+
+- [ ] 项目负责人在小程序后台「管理 › 开发管理 › 开发设置 › 小程序代码上传」生成**代码上传密钥**，并把上传节点的出口 IP 登记进 **IP 白名单**；密钥文件直接交给 Jenkins 管理员，不进 SVN、不进聊天、不进日志
+- [ ] Jenkins 管理员录入密钥（机密文件凭据；先看计划，确认后加 `--yes`；录入后删除本机的密钥文件）：
+
+```bash
+bash <tool-jenkins-admin>/scripts/jenkins-admin.sh credentials ensure-secret-file \
+  --id miniapp-upload-{{PROJECT}}-{{COMPONENT}} --file <密钥文件路径>
+```
+
+- [ ] 运维在上传节点安装官方工具：`npm install -g miniprogram-ci`（装在别的目录时用 `tool-jenkins-admin` 的 `globals ensure --set MINIPROGRAM_CI_HOME=<装有 miniprogram-ci 的目录> --yes` 指出来）
+{{/MINIAPP}}
+
+## 3. Jenkins 侧供给（`tool-jenkins-admin`，先看 plan 再确认）
+
+- [ ] 管理员凭据准备好（环境变量或 `~/.config/thirdnet/jenkins-admin.env`）
+- [ ] `tool-jenkins-admin doctor` 通过（或按报告补齐）
+- [ ] 插件、控制器执行器、`FRAMEWORK_ROOT`、SVN 只读凭据 `svn-readonly`、角色与审批人名单（`roles ensure` 随角色成员写入 `RELEASE_ENGINEERS` / `RELEASE_APPROVERS`）、全局变量、运维供给 Job（`ops-*`）
+- [ ] 框架版本 `{{FRAMEWORK_VERSION}}` 已安装到控制器 `FRAMEWORK_ROOT/{{FRAMEWORK_VERSION}}/`
+{{#NOT_MINIAPP}}
+- [ ] 环境目标清单（运维在控制器维护，每环境一份 `inventory/{{PROJECT}}/<env>.json`）：
+
+```json
+{
+  "targets": [
+    { "name": "test-1", "agentLabel": "agent=deploy && target=test-1", "os": "linux" }
+  ]
+}
+```
+
+（prod 清单同理，按实际目标名与 `agentLabel` 填；目标根目录非默认时加 `root`。）
+
+{{/NOT_MINIAPP}}
+- [ ] 项目 Job：`tool-jenkins-admin jobs apply --manifest ci/release-manifest.json --project-dir <项目工作副本>`（先 plan，确认后 apply）
+{{#NOT_MINIAPP}}
+  - `{{PROJECT}}-{{COMPONENT}}-build`（项目 SVN `{{BUILD_JENKINSFILE}}`）
+  - `{{PROJECT}}-{{COMPONENT}}-deploy`（框架 `pipelines/deploy.Jenkinsfile`）
+  - `{{PROJECT}}-{{COMPONENT}}-rollback`（框架 `pipelines/rollback.Jenkinsfile`）
+{{/NOT_MINIAPP}}
+{{#MINIAPP}}
+  - `{{PROJECT}}-{{COMPONENT}}-build`（项目 SVN `{{BUILD_JENKINSFILE}}`）
+  - `{{PROJECT}}-{{COMPONENT}}-upload`（框架 `pipelines/upload.Jenkinsfile`；没有 deploy / rollback）
+{{/MINIAPP}}
+
+{{#NOT_MINIAPP}}
+## 4. 首次发布与验收（`flow-release`）
+
+- [ ] 配置导出：`node <tool-config-export>/scripts/config-export.mjs gen --env test`，填写后 `check --env test` 通过；`handover --env test` 交接单交运维
+- [ ] 构建（固定修订号）→ 部署 test → 核对测试门槛证据 `<FRAMEWORK_ROOT>/state/test-gate/{{PROJECT}}/{{COMPONENT}}/<build>.test-ok`
+- [ ] 部署 prod（提示审批人在 Jenkins 页面点审批；审批人不代点）→ 核对目标机状态与历史
+- [ ] 回滚演练（Jenkins rollback Job + 本地 `rollback-local`）
+- [ ] 验收清单见 `docs/发布标准-接入与运维手册.md` §8
+{{/NOT_MINIAPP}}
+{{#MINIAPP}}
+## 4. 首次上传与验收（`flow-release`）
+
+- [ ] 构建（固定修订号）得构建号 N；构建时注入环境差异的小程序必须选 `BUILD_ENV`（`none` 的构建直接失败）
+- [ ] 上传 test：`{{PROJECT}}-{{COMPONENT}}-upload`，`ENV=test`（默认 2 号机器人）→ 项目负责人在小程序后台查看该机器人的开发版本并验证
+- [ ] 上传 prod：同修订号 `BUILD_ENV=prod` 重建后以 `ENV=prod` 上传（默认 1 号机器人）→ 提审与发布由项目负责人在小程序后台完成
+- [ ] 回退办法：小程序没有回滚 Job，线上版本在小程序后台的版本管理里回退，或用上一个构建号重新上传
+- [ ] 验收清单见 `docs/发布标准-接入与运维手册.md` §8
+{{/MINIAPP}}

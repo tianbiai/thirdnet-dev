@@ -1,5 +1,64 @@
 # Changelog
 
+## 4.2.0 - 2026-12-22
+
+**发布套：全栈流程加第 8 个环节「发布」**——⑦ 文档与交付之后，代码一直留在工作副本：`svn commit` 靠人手动执行，发布分支、Jenkins 构建与部署、上线前的配置交接都没有技能承接。本次按仓库根的通用前后端发布标准（`deploy-framework/`，Jenkins 替代 Octopus）补齐：一个阶段技能 `flow-release` 做协调入口，六个工具技能各管一段；提交在用户确认计划后由技能执行，审批只在 Jenkins 页面由人点击，目标机上的操作只出命令清单。自有技能 27 → 34 个（阶段 7 → 8、工具 7 → 13），任务 13 → 19 条。
+
+### Added
+
+- **`skills/flow-release/`（1.1.0）**：环节 8·发布，发布套的协调入口。固定七节加场景编排表（场景 → 任务 id，发版断言核对）。步骤：`release-status` 定位状态 → 提交得修订号 → 按需建发布分支 → 配置交接 → 构建（钉住修订号）→ 部署测试 → 用户验收 →（构建时配置前端按 prod 重建）→ 部署正式（挂起审批只提醒、继续轮询）→ 发布回执，微信小程序组件没有目标机、改为构建后上传到微信（`upload` Job 不设审批，提审与发布在小程序后台人工完成）；另有回滚路径。`references/overview.md`（发布总图与验证状态）、`shared-rules.md`（发布套共用规则的唯一出处：三档 Jenkins 凭据与 SVN 凭据、写操作确认、四眼与审批人名单、审批等待上限、密钥（含小程序上传密钥）、目标机只出清单、框架规则不改）、`scenarios.md`（八个场景的逐步做法与排障速查）。脚本 `scripts/release-status.mjs`：只读汇总接入状态、SVN 工作副本、目标环境的配置填写件、（`--jenkins`）各组件最近构建与待审批输入（小程序组件只有 build / upload，不查待审批），按「接入 → 提交 → 配置 → 构建 → 发布」给出建议与阻断项（有阻断项退出码 2）；兄弟脚本缺失或凭据未配时逐段降级。「是否落后远端」以 `tool-svn-release` 的 `svn status -u` 结果为准（远端连不上时只标注未检查、不算阻断）；「最近构建的 REVISION 与工作副本不同」的提醒拿工作副本当前内容（远端该路径最后改动）比，刚提交后的混合修订号不误报；项目名取清单里的 `project`，目录名不同时顺带写出。
+- **`skills/tool-svn-release/`（0.2.0）**：`status` / `ignores check|ensure` / `commit plan|apply --yes` / `branch list|create` / `merge plan|apply` / `tag create` / `log`；解析 `svn --xml`，写操作默认只出计划。提交计划拦下冲突、疑似密钥与生产配置（未纳管的新目录展开到文件，计划里列出文件名）、缺 changelog / spec（「改了代码」只认源文件扩展名 `cs ts tsx js jsx mjs cjs vue html htm wxml wxss cshtml razor css scss less py sql ps1 sh`）；凭据用本机缓存认证，或 `SVN_USERNAME` 加口令经标准输入。`status` 的「落后远端」按 `svn status -u` 的远端更新条目判断——提交后的工作副本是混合修订号，根目录修订号小于远端该路径最后改动，但不是落后（冲突或落后时退出码 2）。`ignores ensure --yes` 在 `config/` 等目录还没提交进版本库、属性设不上时，先写能写的并把待办打印出来（退出码 2）；不带 `--yes` 也先出计划。只有属性改动的提交没给 `--message` 时说明为 `chore: 补齐 SVN 忽略规则`。`references/svn-conventions.md` 是分支模型、布局、发布分支命名、提交说明类型与忽略清单的唯一出处（含新接入项目「`ignores ensure` → 提交 → `ignores ensure` → 再提交属性改动」的顺序）。
+- **`skills/tool-config-export/`（0.1.1）**：以 `deploy/.env.example` 为键清单，`gen --env` 生成空值填写件（只追加缺失的键）、`check --env` 只列未填的键名（必填未填退出码 1）、`diff` 对比键变化、`handover --env` 导出不含任何值的配置交接单。键清单里没有键（零配置项目）时 `gen` 不生成填写件、`check` 输出「没有配置键（零配置）」并直接通过、`handover` 不生成交接单。
+- **`skills/tool-deploy-standard/`（0.2.1）**：`scaffold.mjs` 用框架 2026.12.2 的项目模板生成 `deploy/project.json`、`ci/Jenkinsfile[.<component>]`（只替换 5 个环境值、`BRANCH` 参数默认值与构建节点标签）、`ci/release-manifest.json`（组件的 `appType` 与按类型的 Job 名）、`deploy/README.md`、`config/README.md` 与运维清单 `deploy/ops-onboarding.md`（普通组件与小程序两套段落）；微信小程序用 `--app-type miniapp-wechat --appid <wx…>`（可选 `--credential-id`、`--robots-test/prod`、`--project-path`）。没给 `--healthcheck-url` / `--healthcheck-command` 时写入的默认健康检查是 `exit 0`（永远通过），`scaffold` 会提示、`check-onboarding` 会告警。指引补齐：`appType` 按目标机上的运行方式怎么选、框架 SVN 地址从哪来（发布管理员确定，不猜不抄示例）、`--build-commands` 必须单行（build-recipes 给出可直接复制并实跑过的例子）、Windows / Git Bash 的路径写法与 `MSYS_NO_PATHCONV=1`、已有 `deploy/README.md` 时怎么并、`<技能目录>` 指什么。`check-onboarding.mjs` 静态自检（含 `BRANCH` 默认值与清单一致性、Job 命名、上传密钥文件）；`framework-sync.test.mjs` 校验技能内的模板与文档副本和 `deploy-framework/` 源一致（源不在时跳过）。可执行框架不进技能。
+- **`skills/tool-jenkins-admin/`（0.2.0）**：`jenkins-admin.sh`——`doctor`（含审批人名单与角色成员一致性、小程序上传密钥凭据）、`plugins ensure`、`approvals`、`credentials ensure-username-password | ensure-secret-file`（机密文件，如小程序上传密钥；XML 方式写入、不回显）、`users`、`tokens`、`roles ensure`（多账号，随角色成员写入全局名单 `RELEASE_ENGINEERS` / `RELEASE_APPROVERS`）、`globals ensure … --set`、`ops-jobs`、`nodes`、`jobs apply|delete`、`framework install`、`inventory put`、`backup`、`export snapshot|diff`；`job-config.mjs` 从清单与三份 Pipeline 解析参数生成 Job 配置（普通组件 build/deploy/rollback，小程序 build/upload；SCM 指向项目 SVN 的默认分支与框架的 `pipelineSvnUrl`、制品复制授权）。写操作先出计划，`--yes` 才执行。
+- **`skills/tool-jenkins-release/`（0.2.0）**：`jenkins.sh`——`probe` / `trigger`（必填参数显式传齐，不带 `--yes` 只预览；build 的 `REMARK` 可省，`BRANCH` 不传按 Jenkinsfile 里的默认分支）/ `wait`（成功 0、失败 2、挂起审批 10 并输出 `pending-input=<地址>`、超时 11）/ `status` / `console` / `pending-input`；`<p>-<c>-upload` 的参数守卫；不提供也不调用审批。`references/` 记录 Jenkins 2.541.3 上逐项核实的端点（含 `input` 表单的相对 action、机密文件凭据要走 XML）与本地试验台结果。
+- **`skills/tool-release-maintain/`（1.0.0）**：巡检（九项）与发布审计、备份与季度恢复演练、框架升级六步与目标机变更、按失败位置定位的排障表、验收清单与 Octopus 迁移步骤；没有自己的脚本，复用两个 Jenkins 工具的命令。
+- **路由**（`routing.json`）：`layers.flow` 加 `flow-release`，`layers.tool` 加 6 个；`stages` 加第 8 项，`flow-deliver.next` 改为 `[8]`；`tasks` 新增 `svn-release`、`release`、`release-rollback`、`deploy-onboard`、`jenkins-admin`、`release-maintain`，`deploy-config` 加 `tool-config-export`。
+- **发版断言**：`releaseFlowErrors`（`scripts/check-layout-rules.mjs`）接入 `check-layout.mjs` 的技能体系结构（标签「发布编排」）——`flow-release` 的场景编排表恰好一张、列为「场景 / 任务 id / 说明」、任务 id 都在 `routing.json` 的 `tasks` 里。
+- **本地试验台**（`deploy-framework/tests/manual/lab/`）：真实 Jenkins 2.541.3、SVN、构建节点、test / prod 目标机，外加微信小程序示例项目（`miniprogram-ci` 替身，不联网）；`pilot.sh` 只用技能脚本把整条链路实跑一遍（正向含环境无关包晋升、prod 回滚、小程序上传，负向四条，同级目录布局），`timeout-check.sh` 单独验证审批等待上限的机制。
+- **框架 2026.12.2**（`deploy-framework/`）：在真实 Jenkins 上试跑 2026.12.1 后修订——构建备注留空不再失败；`BUILD_ENV=none` 的环境无关包可以部署（`readJSON` 读出的 `JSONNull` 归一成空串）；审批人改为按 Jenkins 全局名单 `RELEASE_APPROVERS` / `RELEASE_ENGINEERS` 认人，`input` 加 `id` 与等待上限，返回值被解包的写法兼容（prod 回滚与紧急跳过通道因此可用）；`frontendConfigMode=build-time` 的组件构建时必须选 `BUILD_ENV`；制品扩展名与 appType 不符时构建失败；`BRANCH` 默认值写进 Jenkinsfile；新增 `appType=miniapp-wechat`、`pipelines/upload.Jenkinsfile`、`scripts/miniapp-upload.mjs`。
+
+### Changed
+
+- **入口技能** 4.2.0：描述与流程总图加第 8 个环节「发布」，任务路由表加 6 行并改 `deploy-config`、`tools` 两行，计数 34 个（阶段 8、工具 13）。
+- **`flow-deliver`** 1.9.0 → 1.10.0：交付说明加「发布就绪」一项（六项）；「下一步」从「流程到此走完」改为指向 ⑧；Step 3.8 说明上线前的配置交接单在发布环节做。
+- **`tool-prototype`** 1.3.6 → 1.4.0：提交口径从「`svn commit` 由用户手动执行、技能给出命令」改为「合并完成后交给 `tool-svn-release`：先出提交计划，用户确认后执行」（SKILL.md、两份 references 与 evals 同改）；边界去掉 Octopus 字样，发布指向 `flow-release`。
+- **`tool-upgrade`** 0.13.6 → 0.13.7：仍不自动提交，同类措辞改为「SVN 项目可交给 `tool-svn-release` 按计划确认后提交」。
+- **`flow-test`** 1.6.1 → 1.6.2：覆盖对账（`e2e-coverage.mjs` 的 `buildCoverage`）改为**先按 `add` 建行、再合并 `decide`**——同一份 notes 里 `decide` 可以改判 `add` 出来的测点（此前报「decide 里的「X」不在清单里」，只能把状态直接写进 add 条目绕过校验；Python 通道的清单全部来自 add，此前一条也判不了）；同一键两处都有时以 `decide` 为准，add 条目的状态字段不再校验、不报「重复」；`decide` 的值写错成 null 时按「不是允许的状态」报出而不抛错。指引口径与实现对齐：`references/coverage.md`（decide / add 的说明、跨轮次改判示例——H5 轮 `add` 登记小程序缺口、微信全量轮 `decide` 判已覆盖；Python 通道沿用 notes 时状态写 `decide`）、`references/report-format.md`（h5 缺口验过后的处理）；`coverage.md` 第 6 节提示与 `next` 的「已存在的测点用 decide」改为「清单里已有的测点（含同一份 notes 里 add 补的）用 decide」，`next` 的 notes 格式指向从 report-format.md 改正为 references/coverage.md。
+- **指向补充**：`flow-scaffold` 的忽略规则一节指向 `tool-svn-release` 的 svn-conventions；`flow-backend` 指向 `tool-config-export`（纯指向，不升版本）；`tool-env-config-extract` 0.1.0 → 0.1.1——指向 `tool-config-export`，并加「零配置项目」一节（纯静态站没有运行时配置键：不编造键，`deploy/.env.example` 三个分组各写「（无）」，下游不需要填写件与交接单）。
+- **文档**：仓库根 `README.md`（版本行、34 个、阶段 8、工具 13、目录树加 `deploy-framework/` 与 `docs/发布标准-*.md`）、`CLAUDE.md`（技能体系加 7 条、第七组结构断言「发布编排」、常用命令加发布套单测、「可执行脚本」六处 → 七处）、`全栈开发手册.md`（V2.17：更新日志、3.6 的提交口径、4.1 / 4.2 / 4.5 / 6.4）、《新手上路操作手册》1.4（第 8 章总表 34 个、新增 13.5「交付之后：提交与发布」、14.5 / 14.6 速查、15 章版本记录与术语；`contract.json` 的 `required_strings` 加新技能名）。
+
+### 测试
+
+- `node --test plugins/thirdnet-fullstack/skills/flow-release/scripts/release-status.test.mjs` 12 通过：参数、接入状态（有清单 / 无清单 / 多组件）、配置 check 与 Jenkins status / pending-input 的文本解析（含零配置项目的「没有配置键」）、下一步判断的优先级与阻断项（落后远端是阻断、远端不可达只标注未检查）、渲染（项目名取清单、远端不可达不写「落后」）、修订号提醒（混合修订号不误报）；用桩兄弟脚本跑通整条汇总、逐段降级、`--jenkins`，查询失败时不把「没查到」当成「没有构建」，小程序组件（只有 build / upload）不查待审批输入。另在本地试验台的工作副本上用真实兄弟脚本跑过一次（含 `--jenkins`），冒烟修订后又在本机临时 SVN 仓库的混合修订号工作副本上跑过。
+- 发布套单测：`tool-svn-release` 14（`svn-release.test.mjs`）、`tool-config-export` 7、`tool-deploy-standard`（scaffold 6、check-onboarding 5、framework-sync 2）、`tool-jenkins-admin`（jenkins-admin 4、job-config 5）、`tool-jenkins-release` 2——连同 `release-status` 12，共 57 条全部通过。
+- 框架自测 `bash deploy-framework/tests/run.sh`：14 个测试文件（Bash 9、`node --test` 3、PowerShell 2）全部通过，含四个 Pipeline 的静态检查、小程序上传脚本（假 `miniprogram-ci`）、`project.json` 校验、`release.json` 生成与文档令牌核对。
+- `node --test scripts/check-layout.test.mjs` 73 → 77：发布编排的纯规则 3 条（合法与空输入、缺表 / 多表 / 列不对 / 无数据行、未知 id 与格式）加仓库副本变异 1 条；计数字面量与 README 层标题同步到 34 / 8 / 13。
+- `node --test plugins/thirdnet-fullstack/skills/flow-test/scripts/e2e-coverage.test.mjs` 19 → 20：新增「decide 能改判同一份 notes 里 add 出来的测点」——add 建行 + decide 判已覆盖时 problems 为空、行 covered（evidence=notes、by 截前三条、byCount 含偶发）；同键以 decide 为准（add 里指向失败用例的错误判定不校验、不报「重复」）；decide 引用两边都没有的键照样报「不在清单里」；decide 的值为 null 按「不是允许的状态」报出不抛错。`node --test …/e2e-orchestrator.test.mjs` 96 条不变（经 `main(['coverage'])` 走到同一处）。历史轮重放：ThirdNet.AI 微信全量轮 20261222-134238 用「add 登记缺口（uncovered / env-missing）+ decide 判已覆盖」的 notes——改前复现「decide 里的「mp-runtime:wechat-final-form」不在清单里」（退出码 1），改后退出码 0、problems 为空，该行判为已覆盖（by MP-RT-101 / 102 / 103、MP-PAGES-011），总数与原报告一致（207 / 222，93.2%，模块 47 / 56），222 行台账只有该行不同（不再沿用 add 条目里 H5 轮遗留的 reason / manual）；重放后轮次目录的 coverage.md / coverage.json 已按备份原样还原。
+- `node --test plugins/thirdnet-fullstack/hooks/skill-gate.test.mjs` 79 通过（路由变更未影响合规门）。
+- 《新手上路操作手册》：`python docs/new-hire-manual/tools/build.py --root docs/new-hire-manual` 通过（1836 行），`python -m unittest discover -s docs/new-hire-manual/tools -p "test_*.py"` 17 通过。
+- **本地试验台**（真实 Jenkins 2.541.3，框架 2026.12.2，`linux-static` + 小程序替身）：干净环境 `down → up full → pilot all` 两轮——第一轮 120 项断言全部通过；随后给试验台补了一条「不传 `BRANCH` 按默认分支检出」的断言、修了试验台自己提交说明的编码，在最终代码上重跑一轮 **121 项全部通过**。覆盖提交、按需建分支、配置交接、Jenkins 供给（角色与名单）、构建、test 部署、`BUILD_ENV=none` 同构建号晋升、prod 部署挂起审批、名单内普通账号审批、prod 回滚 Job 与本地回滚、小程序上传，以及同人审批被拒、门槛未过被拒、紧急跳过通道、密钥文件阻断提交四条负向与同级目录布局。全新 Jenkins 上首次运行部署 Pipeline 只需批准 `JsonOutput toJson` 一个签名，上传 Pipeline 没有引入新的待批准签名。技能冒烟的修订动到了试验台也在用的 `svn-release` 命令（`status` 多了 `svn status -u`、`ignores ensure` 的部分写入、`commit plan` 的输出），改完在既有试验台上重跑 `pilot all`：120 项全部通过（比干净重建少的那一项只在全新 Jenkins 上出现）。
+- **审批等待上限的机制**：试验台 `timeout-check.sh` 用 1 分钟的替身 Job（同样的 `timeout` 包 `input` 写法）实测——到点构建 `ABORTED`、批准后的步骤不执行、中止后不能再批准，11 项通过。
+- **技能冒烟**（2026-12-22）：子代理不带任何上下文、只读各 `SKILL.md`，在本机 `file://` 协议的临时 SVN 仓库上对一个静态站项目走「接入 → 提交 → 导出配置」。三件事都做成（`scaffold` + `check-onboarding` 通过、两次提交拿到修订号、test 的 `check` 通过并导出交接单），但记下 18 个卡点（高 4 / 中 6 / 低 8，其中 2 条是终端环境问题）：提交后混合修订号的工作副本被 `release-status` 误判成「落后远端」并阻断；新接入项目 `config/` 没入库时 `ignores ensure` 写不了、不带 `--yes` 又没有计划可看；Git Bash 把 `--default-branch /trunk` 改写成本机路径；`--build-commands` 不收多行而文档示例是多行；`.html` 改动不触发「缺 changelog」；默认健康检查恒通过却无提示；框架 SVN 地址、`appType` 选择、`<技能目录>`、已有 `deploy/README.md`、零配置项目的处理都没有交代。脚本与文档已按此逐条修订（见 Added 里各技能的说明）并补了单测（`svn-release` 11 → 14、`config-export` 6 → 7、`check-onboarding` 4 → 5、`release-status` 10 → 12）；`build-recipes.md` 的单行示例按原样实跑过（生成、自检、模拟构建命令产出两份制品）。
+
+### 未验证
+
+- Pipeline 里的审批等待时长（主审批 2 小时、紧急跳过与回滚确认 30 分钟）本身没有等到过，只验证了机制；真实的小程序上传没有执行过（试验台用替身，不联网），`miniprogram-ci` 只按官方文档的密钥文件方式实现；`REQUIRES_TWO_PEOPLE=true` 的回滚双人确认。
+- 真实目标机上的各适配器与 Windows 节点；公司 Jenkins 与 SVN 的版本、认证、钩子与网络分区；多目标并发与锁竞争。
+- `tool-jenkins-admin` 的 `nodes register/remove`、`users ensure`、`tokens create`、`backup`、`safe-restart`、`plugins ensure` 没有经 `jenkins-admin.sh` 在试验台上跑过（试验台 `up.sh` / `lib.sh` 用同样的调用各做过一遍）。
+- 目标机上的任何操作都只出命令清单，未实际执行。
+- 技能冒烟只覆盖了一个零配置的 `linux-static` 项目与「接入 → 提交 → 导出配置」这一段；多宿主配置、小程序接入、热修分支与回滚没有不带上下文地走过。
+- 用真实提示语在新会话里触发发布套（「把这个改动提交并发到测试环境」「上线前导出生产配置交接单」「线上要热修，切发布分支」）、与用户一起看结果再修订——尚未做。
+- 新人手册新增的 13.5 提示词（含小程序上传）未在真实项目上实跑。
+
+### 升级指引
+
+- 已在 SVN 下的项目：首次提交前跑一次 `tool-svn-release` 的 `ignores check`，补齐忽略规则后把属性随提交入库。新接入的项目 `deploy/`、`config/` 还没进版本库，属性设不上，按「`ignores ensure --yes` → 提交 → `ignores ensure --yes` → 再提交属性改动」走两次提交（见 svn-conventions）。
+- 提交后的工作副本是混合修订号（只改动到的文件前进），`release-status` / `status` 显示的修订号可能小于刚提交的；这不代表落后，发布用 `commit apply` 回报的修订号。
+- Jenkins 侧（管理员）：按运维手册 §2 供给必需插件、脚本批准、SVN 只读凭据、各组件的 Job（普通组件 build/deploy/rollback，微信小程序 build/upload）、节点、框架版本与环境清单；用 `tool-jenkins-admin roles ensure` 随角色成员写入审批人名单 `RELEASE_APPROVERS` / `RELEASE_ENGINEERS`（见 `flow-release` 的 shared-rules）；小程序另录上传密钥（机密文件凭据）并在上传节点装 `miniprogram-ci`、登记出口 IP 白名单。
+- 已按框架 2026.12.1 接入的项目：升到 2026.12.2 时除了改 `frameworkVersion`，还要用 `tool-deploy-standard` 加 `--force` 重新生成 Jenkinsfile 并重新构建（构建模板在项目 SVN 里，不随框架标签更新）；部署 / 回滚 / 上传 Pipeline 来自框架主干，不需要动。
+- 用原型分支同步（`tool-prototype`）的同事：合并后不再手动 `svn commit`，改为确认 AI 给出的提交计划。
+
 ## 4.1.0 - 2026-12-21
 
 **新增部署配置提取技能 `tool-env-config-extract`**——运维部署 ThirdNet 项目时没有一份「哪些配置要填、哪些必须沿用旧值」的清单：配置键散在各宿主的 `appsettings.json`、代码读取点和前端 `.env` 里，靠人翻；换服务器时哪些值换了会出事（加密密钥、JWT 密钥对）只有老同事知道。文档里还有三处把生产配置写成「在流水线里替换 JSON 属性值」或「用真实值覆盖 appsettings.json」。本次新增工具层技能，从项目代码里扫出配置来源，产出 `deploy/.env.example` 与配置说明，并把「生产配置以环境变量覆盖为主」的口径接进交付、审查、后端三个环节。自有技能 26 → 27 个（工具 6 → 7 个）。

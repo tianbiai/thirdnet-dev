@@ -15,6 +15,7 @@
 // prompt 型钩子的提示词里不得再出现已纠正的旧口径（框架改了、插件没跟上的那几类，规则见 check-layout-rules.mjs 的 STALE_CLAIM_RULES）。
 // 另断言路由清单：带合规门钩子的本地插件须有可读取的合法 routing.json（合规门的规则与外部技能名单由它派生）。
 // 另断言技能体系结构（4.0.0）：routing.json 自身合法（分层、环节、任务、模块、合规门规则引用），入口技能三张表与清单一致，
+// 发布编排（4.2.0：flow-release 的场景编排表里的任务 id 都在清单的 tasks 里），
 // 技能写作约定（描述 ≤ 300 字符、以「。」结尾且恰好三句、阶段技能以「环节 N·」开头、阶段七个与模块三个固定标题），
 // 执行规则一致（flow-backend / flow-frontend 逐字相同），插件 README 分层与 layers 一致；
 // 同一扫描范围里另查规则的单一出处（七条内容只许出现在归属文件）与 23 个旧技能名（迁移对照表与更新日志的历史行除外）。
@@ -23,7 +24,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { EXTERNAL_SKILLS } from '../plugins/thirdnet-fullstack/hooks/skill-gate.mjs';
-import { externalSourceError, skillCountErrors, duplicateJsonKeys, frontmatterNameError, frontmatterVersion, frontmatterDuplicateKeyError, markdownDocLinks, readmeSkillVersionErrors, versionRefErrors, changelogVersionErrors, staleClaimErrors, singleSourceErrors, routingErrors, brainTableErrors, writingConventionErrors, executionRuleSyncErrors, orphanReferenceErrors, pluginReadmeLayerErrors } from './check-layout-rules.mjs';
+import { externalSourceError, skillCountErrors, duplicateJsonKeys, frontmatterNameError, frontmatterVersion, frontmatterDuplicateKeyError, markdownDocLinks, readmeSkillVersionErrors, versionRefErrors, changelogVersionErrors, staleClaimErrors, singleSourceErrors, routingErrors, brainTableErrors, releaseFlowErrors, writingConventionErrors, executionRuleSyncErrors, orphanReferenceErrors, pluginReadmeLayerErrors } from './check-layout-rules.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const marketplace = JSON.parse(fs.readFileSync(path.join(repoRoot, '.claude-plugin/marketplace.json'), 'utf8'));
@@ -74,7 +75,7 @@ for (const p of localPlugins) {
   let routing;
   try { routing = JSON.parse(text); console.log(`OK   routing: ${relPosix(file)} 可读取且是合法 JSON`); }
   catch (e) { console.error(`FAIL routing: ${relPosix(file)} 不是合法 JSON —— ${e.message}`); fail++; continue; }
-  // 清单可读之后比五组结构（4.0.0）：清单自身、入口技能三张表、技能写作约定、执行规则一致、插件 README 分层；规则与测试在 scripts/
+  // 清单可读之后比六组结构（4.0.0；发布编排 4.2.0）：清单自身、入口技能三张表、发布编排、技能写作约定、执行规则一致、插件 README 分层；规则与测试在 scripts/
   const readOrEmpty = f => fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
   const skillsDir = path.join(dir, 'skills');
   const skillNames = fs.existsSync(skillsDir)
@@ -85,12 +86,13 @@ for (const p of localPlugins) {
   const groups = [
     ['routing', routingErrors(routing, skillNames)],
     ['大脑一致', brainTableErrors(readOrEmpty(path.join(skillsDir, brain, 'SKILL.md')), routing)],
+    ['发布编排', releaseFlowErrors(allSkillTexts['flow-release'] ?? '', routing)],
     ['写作约定', writingConventionErrors(allSkillTexts, routing)],
     ['执行规则一致', executionRuleSyncErrors(allSkillTexts)],
     ['插件 README 分层', pluginReadmeLayerErrors(readOrEmpty(path.join(dir, 'README.md')), routing?.layers)],
   ].filter(([, list]) => list.length > 0);
   for (const [label, list] of groups) for (const e of list) console.error(`FAIL ${label}: ${e}`);
-  if (groups.length === 0) console.log(`OK   技能体系结构: routing.json 结构、入口技能三张表、技能写作约定、执行规则一致、插件 README 分层互相对得上（${skillNames.length} 个技能）`);
+  if (groups.length === 0) console.log(`OK   技能体系结构: routing.json 结构、入口技能三张表、发布编排、技能写作约定、执行规则一致、插件 README 分层互相对得上（${skillNames.length} 个技能）`);
   else fail++;
 }
 

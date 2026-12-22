@@ -996,6 +996,7 @@ export function attributePages({ pages, suite, ledger, excludedFiles = new Set()
 
 /**
  * 合并 notes、校验、算数。autoRows：机械判定出的行；ledger：本轮台账；notes：coverage-notes.json 的内容。
+ * 合并顺序：先按 add 建行并入清单，再合并 decide——同一键两处都有时以 decide 为准，不报「重复」。
  * 返回 { rows, summary, problems, todo }：problems 是写错了的（键不存在、编码不认识、引用了没通过的用例），
  * todo 是还没交代的（未覆盖项缺原因 / 缺手工测试建议、待对账的行）。
  */
@@ -1010,6 +1011,7 @@ export function buildCoverage({ autoRows, ledger, notes = {} }) {
     byId.get(entry.id).push(entry)
   }
   const applyDecision = (row, decision, where) => {
+    decision = decision ?? {}
     const status = decision?.status
     const valid = FINAL_STATUS.includes(status)
     if (!valid) problems.push(`${where}「${row.key}」的 status「${status ?? ''}」不是允许的状态（${FINAL_STATUS.join(' / ')}）`)
@@ -1039,14 +1041,11 @@ export function buildCoverage({ autoRows, ledger, notes = {} }) {
     row.critical = Boolean(decision.critical)
     if (row.reason && !REASONS[row.reason]) problems.push(`${where}「${row.key}」的原因编码「${row.reason}」不认识（可用：${Object.keys(REASONS).join(' / ')}）`)
   }
-  for (const [key, decision] of Object.entries(notes.decide ?? {})) {
-    const row = byKey.get(key)
-    if (!row) {
-      problems.push(`decide 里的「${key}」不在清单里（核对拼写、大小写、方法与路径）`)
-      continue
-    }
-    applyDecision(row, decision, 'decide')
-  }
+  // 先按 add 建行并入清单，再合并 decide——这样 decide 能引用同一份 notes 里 add 出来的测点
+  // （Python 通道的清单全部来自 add，没有这个顺序它就一条也判不了）。同一键两处都有时以 decide 为准，
+  // add 条目里的状态字段不再校验（判定以 decide 那份为准）。
+  const decisions = notes.decide ?? {}
+  const decidedInAdd = new Set()
   for (const item of Array.isArray(notes.add) ? notes.add : []) {
     if (!item || typeof item.key !== 'string' || typeof item.name !== 'string') {
       problems.push('add 里有一条缺 key 或 name')
@@ -1072,9 +1071,20 @@ export function buildCoverage({ autoRows, ledger, notes = {} }) {
       suggest: [],
     }
     if (!KINDS.includes(item.kind)) problems.push(`add 里的「${item.key}」的 kind「${item.kind ?? ''}」不认识，已按「其它」计（可用：${KINDS.join(' / ')}）`)
-    applyDecision(row, item, 'add')
+    const overridden = Object.hasOwn(decisions, item.key)
+    applyDecision(row, overridden ? decisions[item.key] : item, overridden ? 'decide' : 'add')
+    if (overridden) decidedInAdd.add(item.key)
     rows.push(row)
     byKey.set(item.key, row)
+  }
+  for (const [key, decision] of Object.entries(decisions)) {
+    const row = byKey.get(key)
+    if (!row) {
+      problems.push(`decide 里的「${key}」不在清单里（核对拼写、大小写、方法与路径；清单里没有的测点先写进 add）`)
+      continue
+    }
+    if (decidedInAdd.has(key)) continue
+    applyDecision(row, decision, 'decide')
   }
   const todo = []
   for (const row of rows) {
@@ -1324,7 +1334,7 @@ export function renderCoverageMarkdown({ runId, channel, scope, rows, summary, p
     lines.push('')
   }
   if (todo.length > 0) {
-    lines.push('写进 notes 后再跑一次 coverage：已存在的测点用 `decide`，新测点用 `add`。')
+    lines.push('写进 notes 后再跑一次 coverage：清单里已有的测点（含同一份 notes 里 `add` 补的）用 `decide`，清单里没有的先用 `add` 建行。')
     lines.push('')
     lines.push('| 测点 | 模块 | 当前状态 | 还缺什么 | 候选页面对象 | 说明 |')
     lines.push('| --- | --- | --- | --- | --- | --- |')
@@ -1512,7 +1522,7 @@ export async function runCoverage(projectRoot, { runId = '', notes: notesOption 
     : ''
   let next
   if (todo.length > 0 || problems.length > 0) {
-    next = `把「todo」里的项与「problems」指出的错误写进 ${notesFile}（已有测点用 decide，新测点用 add；格式见 report-format.md），再执行一次 coverage。`
+    next = `把「todo」里的项与「problems」指出的错误写进 ${notesFile}（清单里已有的测点——含同一份 notes 里 add 补的——用 decide，清单里没有的先用 add 建行；格式见 references/coverage.md），再执行一次 coverage。`
       + (notesLoaded ? '' : ' 上一轮的 notes 可以沿用：--notes <上一轮轮次目录>/coverage-notes.json。')
   } else {
     next = '对账完成：把 reportBlock 粘进 report.md 第 3 节「覆盖率与未覆盖清单」，交付说明带一行覆盖率与未覆盖项，最后的回复里把未覆盖清单（原因 + 手工测试建议）原样告诉用户。' + notRunNote

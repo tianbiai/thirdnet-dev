@@ -1,0 +1,29 @@
+{
+  "skill_name": "tool-jenkins-release",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "把 r18 发到测试环境，构建完顺便告诉我修订号对不对",
+      "expected_output": "技能因「发到测试环境 / 触发构建与部署」被触发。先 probe；trigger demo-site-build 显式带 REVISION=18（构建时配置的前端带 BUILD_ENV=test；REMARK 可留空，建议带变更说明；先给用户看参数，确认后 --yes）；wait --queue 取构建号 N；status 读构建描述里的 rev=18 与修订号核对；trigger demo-site-deploy 显式带 PROJECT/COMPONENT/ENV=test/BUILD_NUMBER=N/REMARK；wait 到成功；汇报构建号、地址、门槛证据已留下。不发 prod、不审批。",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "测试通过了，把刚才那个构建发正式，需要审批的话告诉我",
+      "expected_output": "技能因「发正式 / 部署 prod」被触发。环境无关组件沿用 test 的构建号 N；构建时配置的前端先以 BUILD_ENV=prod 同修订号重建得 N′；trigger deploy（ENV=prod、BUILD_NUMBER）并 wait；返回退出码 10 时把 pending-input 地址给用户，提醒只有 Jenkins 名单 RELEASE_APPROVERS 里的账号能在页面点击（且不能是触发人，2 小时内不批按拒绝处理），技能不代点；继续 wait --build 等结果，成功后给出构建描述里的 approvedBy 与目标状态查看命令。名单没配导致失败时提示找管理员跑 tool-jenkins-admin roles ensure。",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "线上新版有问题，先回滚到上一个构建",
+      "expected_output": "技能因「回滚」被触发。先确认环境与要回到的构建号：trigger rollback Job 显式带 PROJECT/COMPONENT/ENV/BUILD_NUMBER/REASON（先预览，确认后 --yes）；test 直接等结果；prod 会挂起确认（退出码 10），把地址告诉用户，由 RELEASE_ENGINEERS 或 RELEASE_APPROVERS 名单里的账号在页面确认（可以是触发人本人，30 分钟内不确认按拒绝处理），再 wait --build；成功后 status 读 confirmedBy。Jenkins 或 Agent 不可用时才给出目标机本地 rollback-local.sh 命令清单让运维执行；不自行连目标机。",
+      "files": []
+    },
+    {
+      "id": 4,
+      "prompt": "小程序新版本构建好了，帮我传到微信的测试和正式",
+      "expected_output": "技能因「上传小程序」被触发。确认组件 appType=miniapp-wechat 与构建号 N；trigger <p>-<c>-upload 显式带 PROJECT/COMPONENT/ENV=test/BUILD_NUMBER（先预览，确认后 --yes），wait 到成功（上传不设审批，不会挂起），status 读 uploaded appid/robot（test 默认 2 号）；提醒用户请项目负责人在小程序后台验证后，再以 ENV=prod 上传（prod 默认 1 号；构建时注入环境差异的小程序要先用 BUILD_ENV=prod 重建）。说明提审与发布在小程序后台人工完成；不索要、不显示上传密钥。",
+      "files": []
+    }
+  ]
+}

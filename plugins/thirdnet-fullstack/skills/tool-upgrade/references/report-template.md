@@ -80,7 +80,7 @@
 ## 待人工跟进 / 落库建议
 - flag-with-plan 的 <N> 个文件：看上方「待人工决策的冲突」，你拍板合并方案后 AI 再执行写入
 - flag-human 的 <N> 个文件需人工合并后由 AI 再次评估写入，或人工直接改
-- 本报告仅为审阅用，**不自动提交**；由你确认后自行 `git commit` / `svn commit`
+- 本报告仅为审阅用，**不自动提交**；由你确认后自行 `git commit` / `svn commit`，或交给 `tool-svn-release` 按计划确认后提交
 ```
 
 > 决策列取值：`take-template`（采纳模板）/ `merge`（语义合并）/ `keep-user`（保留用户）/ `flag-with-plan`（影响流程的冲突，附建议交人工）/ `flag-human`（物理无法产出，交人工）。每条已更新文件给一句话说明吸收/保留了什么，让用户不看 diff 也能判断本次升级是否合预期。

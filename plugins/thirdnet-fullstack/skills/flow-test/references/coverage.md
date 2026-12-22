@@ -85,13 +85,25 @@ node $ORCH coverage <项目根> --run-id <runId>     # ② 合并 notes 再算�
 
 | 键 | 用在哪 | 说明 |
 |---|---|---|
-| `decide` | 清单里已有的测点（键原样抄：端点是 `方法 路由`，页面是 `view:…` / `mp-page:…`） | 机械判定不对、或测点还是「待对账 / 未覆盖」时给最终状态。**已覆盖必须给 `by`**（命中的用例编号），工具会核对这些用例本轮确实通过——引用了失败 / 没跑的用例会被改判并在 `problems` 里点名 |
-| `add` | 清单里没有的测点 | 业务流程、后台任务、纯界面交互、Python 通道的全部功能点。`kind` 取 `flow` / `page` / `api` / `job` / `other`；已覆盖同样要 `by` |
+| `decide` | 清单里已有的测点——机械清单里的，或同一份 notes 里 `add` 补的（键原样抄：端点是 `方法 路由`，页面是 `view:…` / `mp-page:…`） | 机械判定不对、或测点还是「待对账 / 未覆盖」时给最终状态。**已覆盖必须给 `by`**（命中的用例编号），工具会核对这些用例本轮确实通过——引用了失败 / 没跑的用例会被改判并在 `problems` 里点名 |
+| `add` | 清单里没有的测点 | 业务流程、后台任务、纯界面交互、Python 通道的全部功能点。`kind` 取 `flow` / `page` / `api` / `job` / `other`；条目可以直接带状态（如上例），也可以只登记测点、把判定写进 `decide`——**同一键两处都有时以 `decide` 为准**；已覆盖同样要 `by` |
 | `acknowledge` | 清单问题（拼不出路由的控制器等） | 点名之后算已交代——缺的测点记得用 `add` 人工补上 |
 | `critical` | 任意一行 | `true` 表示 P0 业务流，未覆盖时在清单里带 ⚠ 并排在最前 |
 
 未覆盖 / 待对账的行**必须**有 `reason` 与 `manual`，未纳入的行必须有 `reason` 或 `note`，否则留在 `todo` 里、退出码 1。
 `status` 只能是 `covered` / `failed` / `isolated` / `notRun` / `uncovered` / `excluded`（待对账不能当最终状态）。
+
+工具的合并顺序是**先按 `add` 建行、再合并 `decide`**，所以 `decide` 可以改判同一份 notes 里 `add` 出来的测点。典型场景——
+H5 轮把「小程序没在微信运行时验过」登记成缺口：`add` 一行 `mp-runtime:wechat-final-form`（`uncovered`，原因 `env-missing`）；
+之后在微信开发者工具里跑了全量轮，沿用这份 notes（`--notes`）并把判定写进 `decide`：
+
+```json
+"decide": {
+  "mp-runtime:wechat-final-form": { "status": "covered", "by": ["MP-RT-101", "MP-RT-102", "MP-RT-103", "MP-PAGES-011"], "note": "微信全量轮 <runId> 在开发者工具里实跑通过" }
+}
+```
+
+`add` 条目原样留着，同一键以 `decide` 为准——不要把状态直接改写进 `add` 条目去「绕开」校验。
 
 ### 原因编码（`reason` 只写编码，报告里自动换成文字）
 
@@ -129,6 +141,7 @@ node $ORCH coverage <项目根> --run-id <runId>     # ② 合并 notes 再算�
 **Python 通道**——任意技术栈枚举不了清单，分母完全由你给：按 `python-bootstrap.md` 第 2 步写进 `TEST_PLAN.md` 的功能清单，
 把探索时发现的每个模块 / 页面 / 业务流写进 `add`（**包括当时决定不自动化的**，原因编码 + 手工建议），`by` 指向本轮通过的
 用例编号。台账按阶段 / 模块给出，`by` 会逐条核对。既有套件没有功能清单的，先对照探索结果与 `TEST_PLAN.md` 补一份。
+后续轮次沿用这份 notes 时 `add` 原样保留，本轮的状态与 `by` 写进 `decide`（Python 通道没有机械清单，清单里的测点都来自 `add`）。
 
 **多档位的套件**（标准全量之外另有专用跑法：自定义 `--config` 用 `testIgnore` 排掉的 spec、要 `--workers=1` 串行的、要任务档环境的）：
 

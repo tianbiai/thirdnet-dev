@@ -1,0 +1,20 @@
+{
+  "project": "demo",
+  "component": "api",
+  "appType": "linux-docker",
+  "frameworkVersion": "2026.12.2",
+  "keepReleases": 10,
+  "frontendConfigMode": null,
+  "healthcheck": {
+    "url": "http://127.0.0.1:5000/health/ready",
+    "command": "",
+    "timeoutSeconds": 120,
+    "intervalSeconds": 5
+  },
+  "docker": {
+    "service": "api",
+    "composeFile": "docker-compose.yml",
+    "imageRepository": "example-api",
+    "artifactKind": "image-tar"
+  }
+}

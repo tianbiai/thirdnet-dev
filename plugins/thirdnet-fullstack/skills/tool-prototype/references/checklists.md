@@ -1,7 +1,7 @@
 # 同步与合并检查清单
 
 > 何时读：同步 main→.Proto（门 B）/ 合并 .Proto→main（门 C）/ 合并功能分支→main（门 E）/ 同步 .Proto→功能分支（门 F）前后的预检与冲突处理。
-> **提交由用户手动执行**——技能不自动 `svn commit`；建原型分支 `svn copy` 经门 A、建原型功能分支 `svn copy` 经门 D 由技能执行，merge 为非提交。
+> **提交在确认后由 `tool-svn-release` 执行**——本技能不直接 `svn commit`，合并完成后先出提交计划、用户确认再执行；建原型分支 `svn copy` 经门 A、建原型功能分支 `svn copy` 经门 D 由技能执行，merge 为非提交。
 
 ## 合并预检清单（门 B 同步前 / 门 C 合并回前通用）
 
@@ -41,4 +41,4 @@
 - [ ] **门 F 额外重点**：共享脚手架 `src/router/index.ts`（路由表）、`src/api/modules/index.ts`（工厂注册；仅带汇总注册文件的工程有）——多功能并行时这些文件被各功能分支同时改动，门 F 必查
 - [ ] 逐个冲突文件人工解决（本技能不自动改业务代码）
 - [ ] 解决后 `svn status` 确认无残留 `C` 标记
-- [ ] 提交由**用户手动执行**（技能给出建议命令、不自动提交）：门 B 后 `svn commit -m "sync: 合并 main 进 {Project}.Proto"`；门 C 后 `svn commit -m "merge: 合并 {Project}.Proto 回 main"`；门 E 后 `svn commit -m "merge: 合并 {Project}.Proto.{Feature} 回 main"`；门 F 后 `svn commit -m "sync: 合并 {Project}.Proto 进 {Project}.Proto.{Feature}"`
+- [ ] 提交经 **`tool-svn-release` 在用户确认计划后执行**（本技能不直接提交；提交说明如下）：门 B 后 `sync: 合并 main 进 {Project}.Proto`；门 C 后 `merge: 合并 {Project}.Proto 回 main`；门 E 后 `merge: 合并 {Project}.Proto.{Feature} 回 main`；门 F 后 `sync: 合并 {Project}.Proto 进 {Project}.Proto.{Feature}`

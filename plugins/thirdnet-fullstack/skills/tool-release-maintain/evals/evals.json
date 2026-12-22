@@ -1,0 +1,29 @@
+{
+  "skill_name": "tool-release-maintain",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "这周巡检一下发布环境",
+      "expected_output": "技能因「巡检」被触发。加载 tool-jenkins-admin 跑 doctor（认证、HTTPS、插件、执行器、节点、FRAMEWORK_ROOT、凭据、Job 与参数、审批人名单与角色成员、环境清单）；export snapshot 导出快照并与上次基线 export diff（退出码 2 时逐项看差异）；加载 tool-jenkins-release 用 status / pending-input 看最近构建与挂起的审批；目标机状态整理成 list.sh 与 df 的命令清单交运维执行；最后按格式给巡检记录（时间与范围、9 项结果、差异、问题与处理）。发现的写操作问题走「计划 → 确认 → --yes → 核对」，不自行修改。",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "上个月生产环境都发过哪些版本，谁审批的",
+      "expected_output": "技能因「发布审计」被触发。只以 Jenkins 构建记录与目标机历史为依据：按项目 / 组件 / 时间段，用 tool-jenkins-release 的 status 逐个读 prod 部署构建的参数、结果、时间与描述（approvedBy、门槛依据），修订号到构建 Job 的 status 里读 REVISION；触发人取自 Jenkins 构建页的构建原因；输出审计表并核对四眼、test 先于 prod、SKIP_TEST_GATE 留痕、BUILD_ENV 与环境一致；不凭记忆补记录。",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "发布框架出了新版本，帮我安排升级",
+      "expected_output": "技能因「框架升级」被触发。按六步编排：框架 SVN 打标签（VERSION 与标签一致、旧标签保留）→ 管理员 framework install（计划 → 确认 → --yes）→ 给运维对每台目标机重跑 init-target 的命令清单 → 项目 deploy/project.json 的 frameworkVersion 改为新版本，构建模板有变化时用 tool-deploy-standard 加 --force 重新生成 Jenkinsfile（先备份会被覆盖的文件）并 check-onboarding 校验、提交、重新构建 → 按验收清单走构建 / test / prod 审批 / 回滚 → 写升级记录；说明回退方式（改回旧版本重新构建，旧版本目录不删）。目标机操作只出清单。",
+      "files": []
+    },
+    {
+      "id": 4,
+      "prompt": "部署失败了，帮我看看是什么原因",
+      "expected_output": "技能因「排障」被触发。先用 tool-jenkins-release 的 console --tail 60 读具体日志行，按失败位置（本地 trigger、构建 Job、部署准备阶段、测试门槛、审批、上传 Job、目标机执行、健康检查、回滚）对照速查表定位原因；给出处理建议，不重复触发同一个失败构建，是否回滚由用户决定；目标机上的查看与处理只出命令清单给运维；属于框架侧的问题按「现象、复现、期望、影响」上报，不自行改框架。",
+      "files": []
+    }
+  ]
+}

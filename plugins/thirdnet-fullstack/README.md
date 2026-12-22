@@ -4,25 +4,25 @@ ThirdNet 全栈 Admin 开发插件—— Claude Code 插件，为后端 .NET 10 
 
 是 ThirdNet 自有前后端开发技能的**唯一来源**：后端 .NET 微服务与 ThirdNet 前端工程规范收录于此，统一 `thirdnet-fullstack:` 命名空间；通用 Vue 规范与设计方向技能不内置，经插件市场引用 6 个外部技能（见下「外部技能（引用，6 个）」），安装本插件后需另行安装。
 
-- **版本**：4.1.0（目录清单 `thirdnet-plugins` v0.111.0）
+- **版本**：4.2.0（目录清单 `thirdnet-plugins` v0.112.0）
 - **许可**：MIT（仅指 ThirdNet 自有技能；外部技能沿用各自上游许可）
 
 ## 技术栈
 
 - **后端**：.NET 10 + PostgreSQL + EF Core；ThirdNet.Vibe 框架（自定义模板）；Redis 缓存 + JWT（国密 SM2）认证；仅允许 GET/POST 方法（网关限制）
 - **前端**：Vue 3 + Element Plus + Vite（Web 端）；uni-app 小程序模板（H5 + 微信小程序 mp-weixin 双端，`create-thirdnet-uniapp`）
-- **全栈协调**：按「建项 → 规划 → 前端开发 → 后端开发 → 测试 → 审查验证 → 文档与交付」七个环节推进；前端先行、Admin CRUD 页面模式、前后端类型映射、RBAC 权限桥接、共享 API 约定同步；新增模块先冻结契约。默认在主会话顺序推进，用户要求并行时才用 `backend-developer` / `frontend-developer` 两个子代理同时做页面与后端
+- **全栈协调**：按「建项 → 规划 → 前端开发 → 后端开发 → 测试 → 审查验证 → 文档与交付 → 发布」八个环节推进；前端先行、Admin CRUD 页面模式、前后端类型映射、RBAC 权限桥接、共享 API 约定同步；新增模块先冻结契约。默认在主会话顺序推进，用户要求并行时才用 `backend-developer` / `frontend-developer` 两个子代理同时做页面与后端
 
-## 技能清单（27 个自有 + 6 个外部引用）
+## 技能清单（34 个自有 + 6 个外部引用）
 
-自有技能分四层，另有工具技能：**入口**负责流程总图与路由，**阶段**一个环节一个技能，**模块**按端与领域讲编码规则，**手册**讲框架与模板「提供了什么、在哪」，**工具**互不依赖、按需加载。「做什么事 → 加载哪些技能」的唯一出处是插件根的 `routing.json`，下面各表的顺序照它排。
+自有技能分四层，另有工具技能：**入口**负责流程总图与路由，**阶段**一个环节一个技能，**模块**按端与领域讲编码规则，**手册**讲框架与模板「提供了什么、在哪」，**工具**按需加载（其中 6 个发布运维工具是一套，由阶段 `flow-release` 协调）。「做什么事 → 加载哪些技能」的唯一出处是插件根的 `routing.json`，下面各表的顺序照它排。
 
 ### 入口（1 个）
 | 技能 | 用途 |
 |------|------|
-| `thirdnet-fullstack` | 全栈开发总入口：流程总图（七个环节各产出什么）、任务路由（这件事该走哪几步、加载哪些技能）、任务分解（怎么拆成写进 `plan.md` 的任务清单）；默认在主会话顺序推进，用户要求并行时才派子代理 |
+| `thirdnet-fullstack` | 全栈开发总入口：流程总图（八个环节各产出什么）、任务路由（这件事该走哪几步、加载哪些技能）、任务分解（怎么拆成写进 `plan.md` 的任务清单）；默认在主会话顺序推进，用户要求并行时才派子代理 |
 
-### 阶段（7 个）
+### 阶段（8 个）
 | 技能 | 用途 |
 |------|------|
 | `flow-scaffold` | 建项：用模板把项目骨架建起来——后端 `dotnet new thirdnet-admin`、管理后台前端、小程序（可选）、微服务（可选），默认装配 Postgres MCP，写项目根 README，并做建后验证 |
@@ -32,6 +32,7 @@ ThirdNet 全栈 Admin 开发插件—— Claude Code 插件，为后端 .NET 10 
 | `flow-test` | 测试：跑一轮 E2E 并出报告。ThirdNet 项目的 Admin 解决方案根带测试底座 `e2e/` 时只编排——补用例 → 起隔离环境（Docker 优先）→ 后台执行（先子集后全量）→ 报告与风险分级 → 覆盖对账（功能覆盖率与未覆盖清单）→ 修复闭环；非 ThirdNet 项目生成纯 UI 驱动的 Playwright（Python）套件 `testing/`。**执行前先问执行模式**：自动修复（默认）或只测不修 |
 | `flow-review` | 审查验证：功能开发完成后的全栈代码审查（七个维度：前后端规范、跨端契约、业务正确性、性能、安全、文档与流程），产出 `review-report.md` |
 | `flow-deliver` | 文档与交付：基于代码库生成交付套件（需求规格 / 系统设计 / 用户手册 / 测试用例，可选数据库表结构文档），输出 Markdown 可转 Word，最后给出交付说明 |
+| `flow-release` | 发布（发布套的协调入口）：先定位状态（是否已接入、SVN 待提交、配置是否就绪、最近构建），再按场景编排 SVN 提交与发布分支、按环境配置交接单、Jenkins 构建与部署（测试 → 审批提醒 → 正式）、小程序上传到微信、回滚，最后给出发布回执；不代点审批、不在目标机上执行命令 |
 
 ### 模块（11 个）
 | 技能 | 用途 |
@@ -53,7 +54,7 @@ ThirdNet 全栈 Admin 开发插件—— Claude Code 插件，为后端 .NET 10 
 |------|------|
 | `framework-guide` | 框架与模板说明书：框架类库与各模板「提供了什么、结构在哪」——Admin 模板、Service 模板、框架类库、管理后台前端脚手架、小程序脚手架与升级工具的包名、目录结构、内置模块、配置节与启动流程；编码规则在模块技能与阶段技能的通用约定里，这里不讲 |
 
-### 工具（7 个）
+### 工具（13 个）
 | 技能 | 用途 |
 |------|------|
 | `tool-upgrade` | 前后端模板升级（`thirdnet-migrate` / `create-thirdnet-admin` / `create-thirdnet-uniapp`），工具出 diff、AI 全量判定并直接升级 |
@@ -63,6 +64,12 @@ ThirdNet 全栈 Admin 开发插件—— Claude Code 插件，为后端 .NET 10 
 | `tool-md-to-word` | Markdown 转 Word（.docx）转换工具 |
 | `tool-digital-twin` | 园区 3D 数字孪生模块生成（Vue 3 + Three.js，1920×1080 舞台 + 楼栋切换器 + POI 打点 + 地下车库剖面，多视觉风格 token） |
 | `tool-env-config-extract` | 部署配置提取：扫描 Admin 主工程、各 Service 与前端的配置来源，生成带注释的 `deploy/.env.example`（敏感值全是占位符，标明必填 / 可选 / 必须沿用旧值）与 `docs/deployment-config.md`；前端 `VITE_*` 构建时变量单独列出；旧服务器配置可逐键对比迁移 |
+| `tool-svn-release` | SVN 提交与分支：核对/补齐忽略规则、提交（计划 → 用户确认 → 执行，回报修订号）、按需建发布分支、合并、打标签、发布日志；原型分支不归这里 |
+| `tool-config-export` | 配置交接：从 `deploy/.env.example` 按环境生成空值填写件、检查未填项（只列键名）、对比键变化、导出不含任何值的配置交接单 |
+| `tool-deploy-standard` | 接入发布标准：用框架的项目模板生成 `deploy/project.json`、`ci/Jenkinsfile[.<component>]`、`ci/release-manifest.json` 与运维清单，做静态自检；可执行框架留在仓库根 / 运维受控目录 |
+| `tool-jenkins-admin` | Jenkins 供给：插件、脚本批准、凭据、用户令牌、角色、全局变量、节点、项目 Job、框架版本、环境清单、备份，以及配置快照与漂移比对；写操作先展示计划，确认后执行 |
+| `tool-jenkins-release` | Jenkins 发布：触发构建 / 部署 / 回滚（必填参数显式传齐）、等待（成功 0 / 失败 2 / 挂起审批 10 / 超时 11）、读状态与日志、查待审批输入；不审批 |
+| `tool-release-maintain` | 发布运维：巡检、按 Jenkins 构建记录做发布审计、备份与恢复演练、框架升级与目标机变更编排、排障、新项目接入与 Octopus 迁移的验收；目标机只出命令清单 |
 
 ### 外部技能（引用，6 个 · 不随插件内置）
 
@@ -152,17 +159,19 @@ claude --plugin-dir /path/to/thirdnet-dev/plugins/thirdnet-fullstack
 - **前端**：Node.js（Vite 8 / Vue 3.5）；可访问内部 npm 源（同上）
 - **tool-md-to-word**：Python 3 + `python-docx` / `Pillow`（`pip install python-docx Pillow`）
 - **tool-token-usage**：Python 3（仅标准库，无需安装依赖）
+- **发布套**（`tool-svn-release`、`tool-config-export`、`tool-deploy-standard`、`tool-jenkins-admin`、`tool-jenkins-release`）：Node.js（零依赖脚本）+ 命令行 `svn` 1.9+（提交与分支）+ `bash` 与 `curl`（调 Jenkins）；发布凭据经环境变量或用户级文件提供，不进项目。接入发布标准还需要公司侧的 Jenkins（必需插件见运维手册）与 SVN；技能本身不连目标机
 - **外部技能**：需可访问 GitHub 安装 6 个外部插件
 
 ## 使用方式
 
 - **全栈场景**：由 `thirdnet-fullstack` 进入，按它的任务路由逐环节加载阶段技能（默认在主会话顺序推进；用户要求并行时才派发 `backend-developer` / `frontend-developer`）。
 - **建项**：`flow-scaffold`；**纯后端 / 纯前端单侧任务**：直接用 `flow-backend` / `flow-frontend`；**查框架与模板结构**：`framework-guide`。
+- **提交、发布、回滚、接入发布标准、发布运维**：由 `flow-release` 进入，按它的场景编排加载发布工具；审批只在 Jenkins 页面由人点击，技能只提醒。
 - **写代码前须用 Skill 工具加载对应技能**；PreToolUse 钩子按编辑的文件类型核验，未加载对应技能时拦截写入并提示调用（钩子不自动加载技能）。
 
 ## 开发约定
 
 - 所有文档与 commit message 使用中文。
-- 修改插件内容后，**同步更新版本号于五处**并保持一致：`plugin.json`、入口技能 `SKILL.md` 的 `metadata.version`、`marketplace.json` 中 `thirdnet-fullstack` 条目 `version`、本 `README.md` 版本行、仓库根 `CLAUDE.md` 的版本引用；每次改动在 `CHANGELOG.md` 记录条目，marketplace 顶层 `metadata.version` 与之锁步。发版前在仓库根运行 `node scripts/check-layout.mjs`，断言钩子位置、版本号五处一致（插件 README 版本行按格式断言，含目录清单版本；CHANGELOG 首个版本标题须等于 plugin.json 的版本）、自有技能计数、外部技能条目与「过期说法」——框架 / 模板侧已改掉、技能里却照旧口径写回去的说法（菜单对账方式、日期时间格式、类型检查命令、代理占位符位置、Service 目录组织、`e2e/` 所在目录、小程序 web-view 取址、Mock 开关常量、e2e 请求写法等）会直接 FAIL；扫描范围是技能目录下的 `.md`、子代理、仓库级文档、插件 README、清单与钩子的 description、prompt 型钩子的提示词，命中式、豁免词与现行口径逐条列在 `scripts/check-layout-rules.mjs` 的 `STALE_CLAIM_RULES`。4.0.0 起还断言技能体系结构：`routing.json` 合法、入口技能三张表与清单一致、技能写作约定（描述三句、≤ 300 字符）、执行规则一致（flow-backend / flow-frontend 逐字相同）、插件 README 五层技能清单与 `layers` 一致，以及规则的单一出处（七条内容只许出现在归属文件，见 `SINGLE_SOURCE_RULES`）与参考文件孤儿（每个技能 `references/` 下的文件须被本技能引用）；23 个旧技能名按过期说法处理（迁移对照表与带日期的历史行除外）。
+- 修改插件内容后，**同步更新版本号于五处**并保持一致：`plugin.json`、入口技能 `SKILL.md` 的 `metadata.version`、`marketplace.json` 中 `thirdnet-fullstack` 条目 `version`、本 `README.md` 版本行、仓库根 `CLAUDE.md` 的版本引用；每次改动在 `CHANGELOG.md` 记录条目，marketplace 顶层 `metadata.version` 与之锁步。发版前在仓库根运行 `node scripts/check-layout.mjs`，断言钩子位置、版本号五处一致（插件 README 版本行按格式断言，含目录清单版本；CHANGELOG 首个版本标题须等于 plugin.json 的版本）、自有技能计数、外部技能条目与「过期说法」——框架 / 模板侧已改掉、技能里却照旧口径写回去的说法（菜单对账方式、日期时间格式、类型检查命令、代理占位符位置、Service 目录组织、`e2e/` 所在目录、小程序 web-view 取址、Mock 开关常量、e2e 请求写法等）会直接 FAIL；扫描范围是技能目录下的 `.md`、子代理、仓库级文档、插件 README、清单与钩子的 description、prompt 型钩子的提示词，命中式、豁免词与现行口径逐条列在 `scripts/check-layout-rules.mjs` 的 `STALE_CLAIM_RULES`。4.0.0 起还断言技能体系结构：`routing.json` 合法、入口技能三张表与清单一致、发布编排（4.2.0：`flow-release` 场景编排表里的任务 id 都在清单的 `tasks` 里）、技能写作约定（描述三句、≤ 300 字符）、执行规则一致（flow-backend / flow-frontend 逐字相同）、插件 README 五层技能清单与 `layers` 一致，以及规则的单一出处（七条内容只许出现在归属文件，见 `SINGLE_SOURCE_RULES`）与参考文件孤儿（每个技能 `references/` 下的文件须被本技能引用）；23 个旧技能名按过期说法处理（迁移对照表与带日期的历史行除外）。
 - 新增或改名技能时要动哪些地方、技能骨架与描述怎么写，见仓库根 `CLAUDE.md` 的「技能编写约定」。
 - 变更历史见 [`.claude-plugin/CHANGELOG.md`](.claude-plugin/CHANGELOG.md)。

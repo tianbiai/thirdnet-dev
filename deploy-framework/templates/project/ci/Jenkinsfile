@@ -1,0 +1,163 @@
+// 项目构建 Pipeline 模板：复制到项目的 ci/Jenkinsfile，只替换“环境”里的占位符、BRANCH 参数的默认值、
+// “Build and test”里的构建命令和构建节点标签。本 Job 只构建、测试、打包、生成元数据并归档，不部署。
+//
+// 必需插件：Pipeline、Subversion、Pipeline Utility Steps（readJSON、findFiles）
+// 构建节点需要有：svn 命令行（记录实际修订号）、node（框架脚本）、以及项目自己的构建工具。
+//
+// 规则：
+//  - 构建 Job 是版本的唯一来源：BUILD_NUMBER 对应一个不可变的制品和一个 release.json。
+//  - project / component / appType / frameworkVersion 都取自项目自己的 deploy/project.json，
+//    不在这里手抄第二份。
+//  - 框架按 project.json 钉死的版本从 FRAMEWORK_SVN_URL/tags/<frameworkVersion> 检出，旧版本标签必须保留。
+//  - 一个 SVN 检出根里有多个可发布组件时，用 COMPONENT_DIR 指出本组件所在的子目录（空 = 检出根就是组件）：
+//    deploy/project.json 与要打包进部署包的 deploy/ 都相对它。
+
+pipeline {
+  agent { label 'build' }
+  parameters {
+    // BRANCH 的默认值由接入脚手架按项目布局填写（trunk 布局 /trunk；同级目录布局 /<Project>）。
+    // Pipeline 里的 parameters 声明在 Job 第一次运行后会覆盖 Jenkins 里预填的默认值，所以要改就改这里。
+    string(name: 'BRANCH', defaultValue: '/trunk', description: 'SVN 分支路径，例如 /trunk 或 /branches/release')
+    string(name: 'REVISION', defaultValue: 'HEAD', description: 'SVN 修订号，默认 HEAD（实际检出的修订号会写入 release.json）')
+    choice(name: 'BUILD_ENV', choices: ['none', 'test', 'prod'], description: '仅构建时注入环境差异的前端选择 test/prod；其他组件保持 none')
+    string(name: 'REMARK', defaultValue: '', description: '发布备注')
+  }
+  environment {
+    PROJECT_SVN_URL = 'REPLACE_ME'
+    FRAMEWORK_SVN_URL = 'REPLACE_ME'
+    SVN_CREDENTIALS_ID = 'svn-readonly'
+    PROJECT_BUILD_COMMANDS = 'REPLACE_ME'
+    COMPONENT_DIR = ''
+  }
+  stages {
+    stage('Checkout project') {
+      steps {
+        // 干净检出，不沿用上一分支的工作区。
+        checkout([$class: 'SubversionSCM',
+          locations: [[credentialsId: env.SVN_CREDENTIALS_ID,
+                       remote: "${env.PROJECT_SVN_URL}${params.BRANCH}@${params.REVISION}",
+                       local: '.',
+                       depthOption: 'infinity',
+                       ignoreExternalsOption: true]],
+          workspaceUpdater: [$class: 'CheckoutUpdater']])
+      }
+    }
+    stage('Checkout pinned framework') {
+      steps {
+        script {
+          // 组件目录：空 = 检出根就是组件；否则必须是检出根下的相对目录（不给绝对路径、空段与 . / ..）。
+          def componentDir = (env.COMPONENT_DIR ?: '').trim().replaceAll(/\/+$/, '')
+          if (componentDir && (componentDir.startsWith('/') || (componentDir ==~ /^[A-Za-z]:/) || componentDir.split('/').any { !it || it == '.' || it == '..' })) {
+            error("COMPONENT_DIR 必须是检出根下的相对目录: '${componentDir}'")
+          }
+          env.COMPONENT_DIR = componentDir
+          // deploy/project.json 的位置只由 COMPONENT_DIR 决定；project / component / appType 仍只取自这个文件。
+          env.PROJECT_JSON = "${componentDir ? componentDir + '/' : ''}deploy/project.json"
+          if (!fileExists(env.PROJECT_JSON)) { error("项目缺少 ${env.PROJECT_JSON}（声明式部署配置）") }
+          def project = readJSON file: env.PROJECT_JSON
+          def fwVersion = project.frameworkVersion
+          if (!(fwVersion ==~ /\d{4}\.\d{2}\.\d+/)) { error("deploy/project.json 的 frameworkVersion 不合法: ${fwVersion}") }
+          env.PROJECT_NAME = project.project
+          env.COMPONENT_NAME = project.component
+          env.APP_TYPE = project.appType
+          // 构建时注入环境差异的前端必须带 BUILD_ENV：否则打出来的包带着开发/测试配置，却能发到任何环境。
+          if (project.frontendConfigMode == 'build-time' && params.BUILD_ENV == 'none') {
+            error("deploy/project.json 声明 frontendConfigMode=build-time，构建时必须选择 BUILD_ENV=test 或 prod")
+          }
+          // 框架层与项目层分离：项目库不放可执行部署逻辑，构建所需的两个脚本来自受控的框架目录。
+          checkout([$class: 'SubversionSCM',
+            locations: [[credentialsId: env.SVN_CREDENTIALS_ID,
+                         remote: "${env.FRAMEWORK_SVN_URL}/tags/${fwVersion}@HEAD",
+                         local: 'deploy-framework',
+                         depthOption: 'infinity',
+                         ignoreExternalsOption: true]],
+            workspaceUpdater: [$class: 'CheckoutUpdater']])
+          def installed = readFile('deploy-framework/VERSION').trim()
+          if (installed != fwVersion) { error("框架标签 ${fwVersion} 的 VERSION 是 ${installed}") }
+        }
+      }
+    }
+    stage('Record revision') {
+      steps {
+        script {
+          // HEAD 是移动目标：版本记录必须是实际检出的修订号。
+          env.ACTUAL_REVISION = sh(script: 'svn info --show-item revision', returnStdout: true).trim()
+          if (!(env.ACTUAL_REVISION ==~ /[0-9]+/)) { error("无法取得 SVN 修订号: '${env.ACTUAL_REVISION}'") }
+          currentBuild.displayName = "#${env.BUILD_NUMBER} ${params.BRANCH}@${env.ACTUAL_REVISION}"
+          currentBuild.description = "${env.PROJECT_NAME}/${env.COMPONENT_NAME} rev=${env.ACTUAL_REVISION} buildEnv=${params.BUILD_ENV} ${params.REMARK}"
+        }
+      }
+    }
+    stage('Build and test') {
+      steps {
+        script {
+          if (env.PROJECT_BUILD_COMMANDS == 'REPLACE_ME') {
+            error('请把 environment.PROJECT_BUILD_COMMANDS 替换为项目自己的编译、测试与打包命令（见下方注释里的约定）')
+          }
+          // PROJECT_BUILD_COMMANDS 在检出根执行，必须产出（Linux 用 .tar.gz，Windows 用 .zip；扩展名与 appType
+          // 不符时构建直接失败）：
+          //   build/<component>-${BUILD_NUMBER}.tar.gz|zip   应用制品（dotnet publish / npm run build 的产物）
+          //   build/deploy-${BUILD_NUMBER}.tar.gz|zip        本组件 deploy/ 目录的内容（project.json、compose 等）：
+          //                                                 检出根的 deploy/，或 COMPONENT_DIR 所指子目录的 deploy/；
+          //                                                 压缩包根目录直接是 project.json，不要再套一层 deploy/
+          // 可选：build/version.txt，一行版本号，写进 release.json 的 version（小程序上传时作为版本号）。
+          // 并在打包前完成测试与产物校验：测试或校验失败必须以非 0 退出，禁止跳过。
+          // 构建时注入环境差异的前端（BUILD_ENV=test|prod）在这里读取 BUILD_ENV；.env.production 缺的键会回退到
+          // .env，所以开关型的键必须在 .env.production 显式声明，不要把开发用的 .env 带进生产包。
+          // 敏感的本地配置（如 appsettings.Development.json）在打包前删除，不进制品。
+          sh(script: env.PROJECT_BUILD_COMMANDS)
+        }
+      }
+    }
+    stage('Validate and describe') {
+      steps {
+        script {
+          // project.json 的路径经环境变量传给命令，不拼进脚本文本。
+          withEnv(["PROJECT_JSON=${env.PROJECT_JSON}"]) {
+            sh 'node deploy-framework/scripts/validate-project-config.mjs "$PROJECT_JSON"'
+          }
+          def buildNumber = env.BUILD_NUMBER
+          def artifacts = findFiles(glob: "build/${env.COMPONENT_NAME}-${buildNumber}.*")
+          def bundles = findFiles(glob: "build/deploy-${buildNumber}.*")
+          if (artifacts.size() != 1 || bundles.size() != 1) {
+            error("构建必须各产出一个制品和一个部署包：build/${env.COMPONENT_NAME}-${buildNumber}.* 与 build/deploy-${buildNumber}.*")
+          }
+          def buildEnvArg = params.BUILD_ENV == 'none' ? '' : "--build-env ${params.BUILD_ENV}"
+          // 版本号是自由文本，文件名来自构建产物：都经环境变量传给脚本，不拼进命令行。
+          def version = fileExists('build/version.txt') ? readFile('build/version.txt').replaceAll(/[\r\n]+/, ' ').trim() : ''
+          withEnv([
+            "BRANCH_PARAM=${params.BRANCH}",
+            "BUILD_ENV_ARG=${buildEnvArg}",
+            "ARTIFACT_PATH=${artifacts[0].path}",
+            "BUNDLE_PATH=${bundles[0].path}",
+            "RELEASE_REMARK=${params.REMARK ?: ''}",
+            "RELEASE_VERSION=${version}"
+          ]) {
+            // Jenkins 启动子进程时会丢弃空值环境变量，所以这里取值一律写 ${VAR:-默认值}。
+            sh '''set -eu
+              node deploy-framework/scripts/write-release-meta.mjs \
+                --project "$PROJECT_NAME" \
+                --component "$COMPONENT_NAME" \
+                --app-type "$APP_TYPE" \
+                --build "$BUILD_NUMBER" \
+                --branch "$BRANCH_PARAM" \
+                --svn-revision "$ACTUAL_REVISION" \
+                --remark "${RELEASE_REMARK:-}" \
+                --version "${RELEASE_VERSION:-}" \
+                ${BUILD_ENV_ARG:+$BUILD_ENV_ARG} \
+                --artifact "$ARTIFACT_PATH" \
+                --deploy-bundle "$BUNDLE_PATH" \
+                --out "build/release-$BUILD_NUMBER.json"
+            '''
+          }
+        }
+      }
+    }
+    stage('Archive') {
+      steps {
+        archiveArtifacts artifacts: "build/${env.COMPONENT_NAME}-${env.BUILD_NUMBER}.*,build/deploy-${env.BUILD_NUMBER}.*,build/release-${env.BUILD_NUMBER}.json",
+          fingerprint: true, allowEmptyArchive: false
+      }
+    }
+  }
+}
