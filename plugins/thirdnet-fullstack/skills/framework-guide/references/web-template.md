@@ -83,7 +83,7 @@ src/
 │   ├── TagsView.vue        # 标签页导航
 │   └── components/         # 布局子组件（修改密码/个人资料/设置面板）
 │
-├── components/             # 公共组件（create-thirdnet-admin 0.0.50 起 11 个；0.0.49 及更早 10 个、没有 ScopeSelect）
+├── components/             # 公共组件（清单见下；`ScopeSelect` 自 create-thirdnet-admin 0.0.51 起）
 │   ├── HelpBubble.vue      # 帮助气泡（演示模式专用，给开发人员看）
 │   ├── ModuleHelp.vue      # 模块帮助气泡（非 Mock 模式渲染，给后台使用者讲模块用途与场景）
 │   ├── IconSelect.vue      # 图标选择器
@@ -92,11 +92,11 @@ src/
 │   ├── RichTextEditorCore.vue  # 富文本核心（只经 RichTextEditor 加载，不要直接引用）
 │   ├── FileUpload.vue      # 文件 / 图片上传（封装 el-upload，经 fileApi 上传，v-model 绑定返回的 url）
 │   ├── ResetPwdResultDialog.vue  # 重置密码结果弹层（新密码一次性展示 + 一键复制，关闭即焚毁）
-│   ├── ScopeSelect.vue     # Scope 下拉（0.0.50 起）：API Key 管理与应用管理两个弹窗共用，可多选、可搜索、可手填，值是逗号串
+│   ├── ScopeSelect.vue     # Scope 下拉（0.0.51 起）：API Key 管理与应用管理两个弹窗共用，可多选、可搜索、可手填，值是逗号串
 │   ├── TableEmpty.vue      # 表格空状态
 │   └── TableSkeleton.vue   # 表格骨架屏
 │
-├── composables/            # 14 个组合式函数（0.0.50 起；0.0.49 及更早 13 个、没有 useScopeCandidates）
+├── composables/            # 组合式函数（清单见下；`useScopeCandidates` 自 0.0.51 起）
 │   ├── useActionLoading.ts
 │   ├── useBreadcrumb.ts
 │   ├── useBreakpoint.ts
@@ -110,7 +110,7 @@ src/
 │   ├── useMenuItems.ts
 │   ├── usePagination.ts
 │   ├── usePermission.ts
-│   └── useScopeCandidates.ts # scope 候选（0.0.50 起）：加载候选、判断是否已声明、保存前对未声明的值做确认
+│   └── useScopeCandidates.ts # scope 候选（0.0.51 起）：加载候选、判断是否已声明、保存前对未声明的值做确认
 │
 ├── stores/                 # Pinia Store（5 个）
 │   ├── app.ts              # 应用全局状态（loading、菜单折叠等）
@@ -167,7 +167,7 @@ src/
 │   ├── password.ts          # 随机密码生成（App 用户页口径）
 │   ├── passwordGen.ts       # 随机默认密码生成（用户管理页口径；与 password.ts 字母表不同，不可互相替换）
 │   ├── redirect.ts          # 重定向路径安全校验（防开放重定向）
-│   └── scopes.ts            # scope 串工具（0.0.50 起）：parseScopes / joinScopes / normalizeScopes，与后端 ScopeResolver.ParseWhitelist 同一口径
+│   └── scopes.ts            # scope 串工具（0.0.51 起）：parseScopes / joinScopes / normalizeScopes，与后端 ScopeResolver.ParseWhitelist 同一口径
 ```
 
 ## 本地启动
@@ -264,9 +264,9 @@ src/
 | 欢迎页 | `welcome/` | 系统首页：统计卡与快捷入口读 `authStore`，不调用业务接口；改造成仪表盘时遵守 `flow-frontend`「接口调用与加载」 |
 | 404 | `error/` | 页面不存在 |
 
-## API 模块清单（27 个）
+## API 模块清单
 
-来源：脚手架模板的 `src/api/modules/manager/`（由框架仓参考工程 `frontend/web/` 同步而来；2026-12-20 对照 `create-thirdnet-admin` 0.0.50 源码核过为 27 个）。每个 API 模块遵循策略工厂模式：`I{Entity}Api` 接口 + `Real{Module}Api` 实现 + `create{Module}Api()` 工厂；文件落点：契约 `api/interfaces/{module}.ts`、Real + 工厂 `api/modules/manager/{module}.ts`、Mock `mock/api/manager/{module}.ts` + `mock/data/manager/{module}.ts`。后端 Controller 类名以生成代码实际为准（多数系统/业务实体**不带** `Sys` 前缀，仅 `SysConfigManagerController` 个别带前缀）。
+来源：脚手架模板的 `src/api/modules/manager/`（由框架仓参考工程 `frontend/web/` 同步而来；清单对照参考工程源码核过，随 `create-thirdnet-admin` 0.0.51 下发）。每个 API 模块遵循策略工厂模式：`I{Entity}Api` 接口 + `Real{Module}Api` 实现 + `create{Module}Api()` 工厂；文件落点：契约 `api/interfaces/{module}.ts`、Real + 工厂 `api/modules/manager/{module}.ts`、Mock `mock/api/manager/{module}.ts` + `mock/data/manager/{module}.ts`。后端 Controller 类名以生成代码实际为准（多数系统/业务实体**不带** `Sys` 前缀，仅 `SysConfigManagerController` 个别带前缀）。
 
 | 模块 | 文件 | 对应后端 Controller |
 |------|------|---------------------|
@@ -298,7 +298,7 @@ src/
 | analytics | `analytics.ts` | `AppAnalyticsManagerController`（埋点数据分析） |
 | track | `track.ts` | `AppTrackManagerController`（埋点明细） |
 
-## Composable 清单（14 个，`create-thirdnet-admin` 0.0.50 起；0.0.49 及更早 13 个、没有 useScopeCandidates）
+## Composable 清单（`useScopeCandidates` 自 `create-thirdnet-admin` 0.0.51 起，更早没有）
 
 | Composable | 文件 | 用途 |
 |------------|------|------|
@@ -315,9 +315,9 @@ src/
 | useMenuItems | `useMenuItems.ts` | 菜单项构建工具 |
 | usePagination | `usePagination.ts` | 分页逻辑封装 |
 | usePermission | `usePermission.ts` | 编程式权限检查 |
-| useScopeCandidates | `useScopeCandidates.ts` | scope 候选（0.0.50 起）：加载各服务已声明的 scope、判断某个值是否已声明、保存前对未声明的值弹一次确认；见下文「Scope 候选下拉」 |
+| useScopeCandidates | `useScopeCandidates.ts` | scope 候选（0.0.51 起）：加载各服务已声明的 scope、判断某个值是否已声明、保存前对未声明的值弹一次确认；见下文「Scope 候选下拉」 |
 
-## Scope 候选下拉（`create-thirdnet-admin` 0.0.50 起）
+## Scope 候选下拉（`create-thirdnet-admin` 0.0.51 起）
 
 API Key 页（`views/system/api-key/`）与应用管理页（`views/api/application/`）的 Scope 字段共用同一套候选下拉；0.0.49 及更早没有这套候选下拉。
 
@@ -329,7 +329,7 @@ API Key 页（`views/system/api-key/`）与应用管理页（`views/api/applicat
 | `api/modules/manager/api-key.ts`、`api/types/api-key.ts` | `apiKeyApi.getScopes()` 与选项类型 `ApiKeyScopeOption`（`scope` + `domains`） |
 
 - 候选接口要 `api:key:list` / `api:key:add` / `api:key:edit` 任一权限；只管应用、没有 API Key 权限的账号在应用管理页同样降级为手填。前端先于后端发布时两个弹窗拉不到候选，也是降级为手填，保存不受影响。
-- 应用管理页给 `ScopeSelect` 传 `ignoreUndeclared`：`offline_access` 与 `*` 是框架应用 scope 白名单里的约定值，没有接口会声明它们，不算「未声明」。
+- 应用管理页给 `ScopeSelect` 传 `ignoreUndeclared`：`offline_access` 与 `*` 是框架应用 scope 白名单里的约定值，没有接口会声明它们，不算「未声明」；列表的 Scope 列用的是同一个 `isDeclared` 判断（Web 前端 v0.3.31 起，随 0.0.51 下发——此前列表列把这两个约定值也标成「未声明」）。API Key 页没有配豁免。
 - `views/app/components/AppScopeSelect.vue` 名字相近但管的是「归属应用」（`app_ids`）多选，与 scope 无关。
 
 ## Store 清单（5 个）

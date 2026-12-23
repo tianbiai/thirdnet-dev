@@ -7,7 +7,7 @@ description: >
   只产出 .env.example 与配置说明，不改 compose、不部署、不写真实密钥；配置键是什么在 framework-guide，新增配置项的做法在 flow-backend。
 license: MIT
 metadata:
-  version: "0.1.1"
+  version: "0.1.2"
   author: thirdnet
 ---
 
@@ -59,7 +59,7 @@ node <技能目录>/scripts/scan-config-usage.mjs scan <项目根>
 
 **同时核对三件事**：
 - **宿主的配置管道确实含环境变量提供程序**：`pipeline.createDefaultBuilder` 或 `addEnvironmentVariables` 为 true，且没有 `sourcesCleared` 后不补的。线索常常在 `referencedProjects` 列出的类库里（Admin 模板与多数项目都是 `Tools/<X>.Common/Hosting/AdminHostBuilder.cs`），`evidence` 带文件与行号，`entry` 是入口调用与线索的对账。脚本只认 `Host.CreateDefaultBuilder` / `Host.CreateApplicationBuilder` / `WebApplication.CreateBuilder` / `WebApplication.Create` 与显式 `AddEnvironmentVariables()`——三个线索都是 false、或 `entry` 的 `builderFile` 为 null 时，**这不是「不生效」的结论**，去读 `Program.cs` 与它调用的构建器（`CreateSlimBuilder`、`CreateEmptyBuilder`、手工 `HostBuilder` 都要自己看）。确认没有环境变量提供程序 → **停止**，告诉用户环境变量覆盖不会生效、要先修宿主，不生成一份填了也没用的清单。
-- **已知键表适不适用于这个项目**：`known-keys.md` 按 Admin 模板 0.0.80 整理，`CryptoOptions`、`AppAuth`、`DisplayTimeZone`、`ThirdNetGuard` 是 2026-11 之后才进框架的，老项目的 `appsettings.json` 里没有、所用的框架版本也不读。按 known-keys.md「先判版本」核对，没有证据的键不加进清单。
+- **已知键表适不适用于这个项目**：`known-keys.md` 按框架仓现行源码整理（基线版本统一记在 framework-guide「校准基线」），`CryptoOptions`、`AppAuth`、`DisplayTimeZone`、`ThirdNetGuard` 是 2026-11 之后才进框架的，老项目的 `appsettings.json` 里没有、所用的框架版本也不读。按 known-keys.md「先判版本」核对，没有证据的键不加进清单。
 - `appsettings.json` 里的注释与代码是否一致。模板文件里已知的反例：`Cors:AllowedOrigins` 的注释写「为空则允许所有来源」，代码实际是空数组不放行任何来源。以代码为准，注释里写清楚。
 
 ### 4　生成 `deploy/.env.example`

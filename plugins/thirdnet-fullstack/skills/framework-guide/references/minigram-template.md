@@ -20,7 +20,7 @@
 ```
 frontend/minigram/
 ├── .env  .env.development  .env.prototype  .env.production   # 四层环境文件（见「构建模式与 env 矩阵」）
-├── .template-version.json        # 模板标识 ThirdNet.Uniapp.Minigram、版本、创建参数
+├── .template-version.json        # 脚手架生成时写出：模板标识 ThirdNet.Uniapp.Minigram、版本、创建参数（参考工程 frontend/minigram/ 自身没有这个文件）
 ├── index.html                    # H5 入口
 ├── src/manifest.json             # uni-app 应用配置（name / appid / mp-weixin.appid）
 ├── src/pages.json                # 页面路由注册 + tabBar + globalStyle

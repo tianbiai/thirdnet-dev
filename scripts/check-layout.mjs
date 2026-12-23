@@ -13,6 +13,8 @@
 // 技能正文与 references/ 里指向 .md 的相对链接目标存在、仓库根 README 的技能版本行与技能版本一致。
 // 另断言过期说法：技能 / 子代理 / 仓库级文档（含新人手册 docs/new-hire-manual 的各章与《截图清单》）、清单与钩子的 description、
 // prompt 型钩子的提示词里不得再出现已纠正的旧口径（框架改了、插件没跟上的那几类，规则见 check-layout-rules.mjs 的 STALE_CLAIM_RULES）。
+// 另断言不写死（4.2.1，VOLATILE_FACT_RULES）：随框架 / 模板发版变化的事实——底座规模与耗时、「现行基线」式的版本说法、
+// 手册里的清单计数——只许出现在各自的快照 / 归属文件（规模在 flow-test 的 ts-test-index.md，基线在 framework-guide「校准基线」），别处写死即 FAIL。
 // 另断言路由清单：带合规门钩子的本地插件须有可读取的合法 routing.json（合规门的规则与外部技能名单由它派生）。
 // 另断言技能体系结构（4.0.0）：routing.json 自身合法（分层、环节、任务、模块、合规门规则引用），入口技能三张表与清单一致，
 // 发布编排（4.2.0：flow-release 的场景编排表里的任务 id 都在清单的 tasks 里），
@@ -24,7 +26,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { EXTERNAL_SKILLS } from '../plugins/thirdnet-fullstack/hooks/skill-gate.mjs';
-import { externalSourceError, skillCountErrors, duplicateJsonKeys, frontmatterNameError, frontmatterVersion, frontmatterDuplicateKeyError, markdownDocLinks, readmeSkillVersionErrors, versionRefErrors, changelogVersionErrors, staleClaimErrors, singleSourceErrors, routingErrors, brainTableErrors, releaseFlowErrors, writingConventionErrors, executionRuleSyncErrors, orphanReferenceErrors, pluginReadmeLayerErrors } from './check-layout-rules.mjs';
+import { externalSourceError, skillCountErrors, duplicateJsonKeys, frontmatterNameError, frontmatterVersion, frontmatterDuplicateKeyError, markdownDocLinks, readmeSkillVersionErrors, versionRefErrors, changelogVersionErrors, staleClaimErrors, singleSourceErrors, volatileFactErrors, routingErrors, brainTableErrors, releaseFlowErrors, writingConventionErrors, executionRuleSyncErrors, orphanReferenceErrors, pluginReadmeLayerErrors } from './check-layout-rules.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const marketplace = JSON.parse(fs.readFileSync(path.join(repoRoot, '.claude-plugin/marketplace.json'), 'utf8'));
@@ -259,11 +261,14 @@ if (tf) {
     if (typeof (marketplace.metadata || {}).description === 'string') sources['.claude-plugin/marketplace.json（metadata.description，按句）'] = bySentence(marketplace.metadata.description);
     const stale = staleClaimErrors(sources);
     const single = singleSourceErrors(sources);
+    const volatile = volatileFactErrors(sources);
     for (const e of stale) console.error(`FAIL 过期说法: ${e}`);
     for (const e of single) console.error(`FAIL 单一出处: ${e}`);
+    for (const e of volatile) console.error(`FAIL 不写死: ${e}`);
     if (stale.length === 0) console.log(`OK   过期说法: ${Object.keys(sources).length} 份文档里没有已纠正的旧口径`);
     if (single.length === 0) console.log(`OK   单一出处: ${Object.keys(sources).length} 份文档里，七条规则只出现在归属的文件`);
-    staleFail += stale.length + single.length;
+    if (volatile.length === 0) console.log(`OK   不写死: ${Object.keys(sources).length} 份文档里没有随发版写死的规模、基线与清单计数`);
+    staleFail += stale.length + single.length + volatile.length;
   } catch (e) {
     console.error(`FAIL 过期说法: 读取失败 ${e.message}`);
     staleFail++;

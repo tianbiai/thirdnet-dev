@@ -12,13 +12,13 @@
 
 | 类 | 命名空间 | 参考文件 | 用途 |
 |----|---------|---------|------|
-| `AdminControllerBase` | `{ProjectName}.Common.Controllers` | `Tools/{ProjectName}.Common/Controllers/AdminControllerBase.cs` | 抽象 `[ApiController]` + `[Authorize(Policy = ThirdNetPolicies.ManagerUser)]`（Admin 模板 0.0.80 起；Admin 模板 0.0.78 及更早，对应 WebAPI 0.0.39 及更早，是不带策略的 `[Authorize]`——默认策略收 API Key（ApiKey 身份跳过角色检查），API Key 与管理端应用签名能进管理端业务接口；小程序令牌过不了默认策略的应用角色检查，另由全局过滤器 `ManagerUserTypeGuardAttribute` 按控制器命名空间拒收（403 `invalid_user_type`；该过滤器与放行标记 `[AllowMiniAppUser]` 已随 WebAPI 0.0.40 删除））。`ManagerUser` 只接受管理端登录令牌（Bearer 方案，`user_type` 缺省或为 admin），小程序令牌、API Key、管理端应用签名在授权层被拒。属性 `CurrentUserId`/`CurrentUserName`/`CurrentDeptId`；`IActionFilter` 在 Action 前自动 `IOperatorContext.Initialize(CurrentUserId, User.GetUserType())`。 |
+| `AdminControllerBase` | `{ProjectName}.Common.Controllers` | `Tools/{ProjectName}.Common/Controllers/AdminControllerBase.cs` | 抽象 `[ApiController]` + `[Authorize(Policy = ThirdNetPolicies.ManagerUser)]`（Admin 模板 0.0.81 起；Admin 模板 0.0.78 及更早，对应 WebAPI 0.0.39 及更早，是不带策略的 `[Authorize]`——默认策略收 API Key（ApiKey 身份跳过角色检查），API Key 与管理端应用签名能进管理端业务接口；小程序令牌过不了默认策略的应用角色检查，另由全局过滤器 `ManagerUserTypeGuardAttribute` 按控制器命名空间拒收（403 `invalid_user_type`；该过滤器与放行标记 `[AllowMiniAppUser]` 已随 WebAPI 0.0.41 删除））。`ManagerUser` 只接受管理端登录令牌（Bearer 方案，`user_type` 缺省或为 admin），小程序令牌、API Key、管理端应用签名在授权层被拒。属性 `CurrentUserId`/`CurrentUserName`/`CurrentDeptId`；`IActionFilter` 在 Action 前自动 `IOperatorContext.Initialize(CurrentUserId, User.GetUserType())`。 |
 | `IOperatorContext` | `{ProjectName}.Common.Interfaces` | `.../Interfaces/IOperatorContext.cs` | `Initialize(long operatorId)` / `Initialize(long operatorId, string userType)`（缺省用户类型按 admin）。 |
 | `OperatorContext` | `{ProjectName}.Cache.Context` | `Tools/{ProjectName}.Cache/Context/OperatorContext.cs` | Scoped，基于 `AsyncMemo`。`GetPermissions()`/`HasWildcardPermission()`/`GetUserInfo()`/`GetUserRoleIds()`/`GetVisibleDeptIds()`。 |
 | `ClaimsPrincipalExtensions` | `{ProjectName}.Common.Extensions` | `.../Extensions/ClaimsPrincipalExtensions.cs` | `GetUserId()`/`GetUserName()`/`GetDeptId()`（从 JWT claim 取）。 |
 | `DeptFilterHelper` | `{ProjectName}.Common.Extensions` | 以模板实际文件为准 | 部门数据范围过滤，`GetVisibleDeptIds()`（把可见 `dept_id` 注入 `Where`）。 |
 
-> `Manager` 命名空间下不继承 `AdminControllerBase` 的控制器只有三个：`AuthManagerController`（类上标的是不带参数的 `[Authorize]`——默认策略收管理端应用签名与登录令牌，基类的 `ManagerUser` 会把登录、刷新用的应用签名拒掉），以及两个不读当前用户的范例控制器 `ProviderScopeDemoController`、`ApiKeyScopeDemoController`（见「内置模块对照」的「范例接口」）。App 域的管理端控制器经 `AppManagerControllerBase` 继承本基类。
+> `Manager` 命名空间下不继承 `AdminControllerBase` 的控制器只有三个：`AuthManagerController` 与两个不读当前用户的范例控制器 `ProviderScopeDemoController`、`ApiKeyScopeDemoController`（见「内置模块对照」的「范例接口」）。`AuthManagerController`（Admin 模板 0.0.81 起）**类上不挂默认 `[Authorize]`**，逐端点标注：`login` / `refresh` 是「应用签名换令牌」的端点，标 `[Authorize(Policy = ThirdNetPolicies.ApplicationSignature)]`——只认 Basic 方案，登录令牌在这里不是凭据（带管理端令牌或小程序令牌调是 401；Admin 模板 0.0.78 及更早类上是不带参数的 `[Authorize]`，管理端令牌也能换到令牌）；`info` / `logout` / `reissue` 标 `ManagerUser`；四个公开端点（`captcha-status`、`captcha`、`public-login`、`public-refresh`）保持 `[AllowAnonymous]`。App 域的管理端控制器经 `AppManagerControllerBase` 继承本基类。
 
 ### 分页 / 常量
 
@@ -79,7 +79,7 @@
 | 类 | 命名空间 | 参考文件 | 用途 |
 |----|---------|---------|------|
 | `MenuDef` | `{ProjectName}.Common.Data` | `Tools/{ProjectName}.Common/Data/MenuDef.cs` | 菜单定义记录，位置参数依次为 `Key / ParentKey / MenuName / MenuType / Permission / PermissionPrefix / Path / Component / Icon / OrderNum / Visible / Status / IsExternal / Remark`。`Key` 是**合成键**（与 `MenuSyncHelper.DeriveKey` 对库内既有行的推导一致）：通配 → `*`；按钮 → 权限串；目录 → `dir:` + `permission_prefix`；页面 → `page:` + `permission_prefix`；`ParentKey` 填父级的合成键（顶级为 `null`）。 |
-| `MenuSyncHelper` | 同上 | `Tools/{ProjectName}.Common/Data/MenuSyncHelper.cs` | 唯一的 upsert 实现：`UpsertAsync(DbConnection, table, IReadOnlyList<MenuDef>)` → `MenuSyncResult`。策略：**缺则插、结构字段变则更、`menu_name` 永不覆盖（保住客户在菜单管理里的改名）、从不硬删**；raw SQL，微服务不引用 `AdminDbContext`，Admin 与各微服务的菜单同表共存。 |
+| `MenuSyncHelper` | 同上 | `Tools/{ProjectName}.Common/Data/MenuSyncHelper.cs` | 唯一的 upsert 实现：`UpsertAsync(DbConnection, table, IReadOnlyList<MenuDef>)` → `MenuSyncResult`。策略：**缺则插、结构字段变则更、`menu_name` 永不覆盖（保住客户在菜单管理里的改名）、`permission` 永不覆盖（Admin 模板 0.0.81 起：目录 / 页面的权限标识归管理员，界面上改过就保留；按钮以标识为合成键，匹配到的行标识本来就相同；首次插入仍写定义里的标识）、从不硬删**；raw SQL，微服务不引用 `AdminDbContext`，Admin 与各微服务的菜单同表共存。 |
 | `MenuSyncResult` | 同上 | `Tools/{ProjectName}.Common/Data/MenuSyncResult.cs` | `WildcardMenuId`（通配菜单 id，供首次 bootstrap 建角色-菜单关联）+ `Changed`（本次是否产生写入，供调用方清菜单树缓存）。 |
 | `MenuSync` | `{ProjectName}.Admin.APIService.Data` | `Admin/{ProjectName}.Admin.APIService/Data/MenuSync.cs` | Admin 的菜单定义：`Definitions`（由私有 `BuildDefinitions()` 返回）是 **Admin 菜单的唯一事实源**；`SyncAsync(connectionString)` 对账到 `admin.t_sys_menu`。私有构造辅助：`Page(dirPrefix, name, path, component, prefix, icon, order, remark = "")`（合成 `page:`+prefix，父为 `dir:`+dirPrefix）与 `Buttons(pagePrefix, pageName, names, keys)`（按页面权限前缀批量生成按钮，权限串 = `{pagePrefix}:{key}`）。 |
 | `ServiceMenuSync` | `{ServiceName}.API.Data` | `{ServiceName}.API/Data/ServiceMenuSync.cs` | 微服务的菜单定义：私有 `BuildDefinitions()` 默认空列表（空则不触库，不要求 Admin 先在线）。挂菜单时在此追加 `MenuDef`，**用服务专属权限前缀**（如 `order:*`），避免与 Admin 的 `sys:*` / `api:*` 碰撞。 |
@@ -97,6 +97,7 @@
 
   需要新目录时再加一行 `new("dir:biz", null, "业务管理", MenuTypeEnum.Directory, "", "biz", "", "", "tools", 5, VisibleEnum.Show, StatusEnum.Normal, false, "")`（图标名取前端 `utils/iconMap.ts` 里已有的，如 `tools` / `list` / `bell`），随后页面的首参改填 `biz`、权限前缀换成 `biz:notice`。
 - **目录的 `permission_prefix` 不只是 Key 的一部分**：角色管理里把整个目录勾满时，后端（`SysRoleService`）会把这条关联压缩成一条 `{目录前缀}:*` 的通配权限（如 `sys:*`），前缀对不上的后代按钮另由兜底逻辑逐条补记。所以页面的权限前缀首段要跟所在目录的前缀一致（`dir:sys` 下用 `sys:notice`，新目录 `dir:biz` 下用 `biz:notice`），整目录授权才干净。存量有例外——「系统运维」`dir:maint` 下的页面用的是 `sys:*`，靠兜底逻辑覆盖，新模块不要照这个例外写。
+- **权限标识的三条规则**（Admin 模板 0.0.81 起，`SysMenuService.Update`）：① **内置按钮的标识不允许修改**——当前标识在 `MenuSync.BuiltInButtonPermissions` 里（定义里非通配、非空标识的按钮，清单以生成项目的 `MenuSync.cs` 实际内容为准）而新标识不同时 400「内置按钮的权限标识与接口授权绑定，不允许修改」，客户自建按钮不受影响（改掉内置按钮的标识，下次启动对账会按代码定义补插一条原标识的新按钮，改过的那条没有任何角色关联）；② **目录 / 页面的标识由管理员维护**，启动同步不再改回代码里的值（即上面 `MenuSyncHelper` 的「`permission` 永不覆盖」）；③ **改了菜单的标识，角色里的权限码快照跟着改**——库中该菜单「快照等于旧标识」的角色菜单记录（`t_sys_role_menu.permission_string`）在同一次保存里改成新标识：授权与 `auth/info` 的 `permissions` 读的是这份快照，不回写的话已分配该菜单的角色重新登录拿到的还是旧码；通配快照（`*`、`sys:*`）表达的是一组权限，不回写。
 - `PermissionCatalog` 同步的是**权限目录**（只读的「权限查看」页），与菜单对账是两件事；操作步骤见 `be-auth`「新增权限保护模块的步骤」。
 
 ### 缓存域（{ProjectName}.Cache.Domain）
@@ -122,6 +123,7 @@
 | 类 | 命名空间 | 参考文件 | 用途 |
 |----|---------|---------|------|
 | `UserCacheInvalidation` | `{ProjectName}.Admin.APIService.Services` | `Admin/{ProjectName}.Admin.APIService/Services/UserCacheInvalidation.cs` | 静态 `InvalidateUserAuthAsync(UserCache, TokenCache, userId)`：清权限+角色缓存并设 Token 失效时间。**用户/角色变更后必须调用**。 |
+| `BuiltInAdminGuard` | `{ProjectName}.Admin.APIService.Services` | `Admin/{ProjectName}.Admin.APIService/Services/BuiltInAdminGuard.cs` | 内置超管的护栏集合（`internal static`）：`ValidateWritableAsync`（非通配符操作者不得改动内置 admin 账号，403「无权操作超级管理员账户」）、`ValidateRoleWritableAsync`（不得改动内置超管角色）、`ValidatePrivilegeLevelAsync(OperatorContext, targetPermissions)`——权限层级护栏，目标用户拥有操作者不具备的权限时 403「不能操作权限高于自己的用户」（通配符操作者跳过）。修改 / 删除 / 重置密码 / 解锁 / 分配角色（`SysUserService`）与强制下线（`OnlineUserService.KickUser`，Admin 模板 0.0.81 起补上）六条写路径共用；新增涉及账号状态的写操作同样要调。 |
 | `AdminAccountValidator` | `{ProjectName}.Admin.APIService.Auth` | `.../Auth/AdminAccountValidator.cs` | `IAccountValidator` 实现：校验账密、查锁定（用 `SystemConfigKeys`）、产出 JWT claims。 |
 | `CachePermissionProvider` | `{ProjectName}.Cache.Auth` | `Tools/{ProjectName}.Cache/Auth/CachePermissionProvider.cs` | `IPermissionProvider` 实现：经 `RoleCache` 解析角色权限。 |
 | `CachedApiKeyValidator` | `{ProjectName}.Cache.Auth` | `Tools/{ProjectName}.Cache/Auth/CachedApiKeyValidator.cs` | `IApiKeyValidator` 实现：SHA256 哈希 → `ApiKeyCache` 查找 → 状态/过期检查。 |
@@ -168,7 +170,7 @@
 
 ## Admin 主工程 `appsettings.json` 配置节
 
-`Admin/{ProjectName}.Admin.APIService/appsettings.json`（入库；敏感值是说明性占位串）有 18 个顶层键，对照 Admin 模板 0.0.80 的源码：
+`Admin/{ProjectName}.Admin.APIService/appsettings.json`（入库；敏感值是说明性占位串）的顶层键以下表为准（对照模板源码核过；模板包直接打包参考实现的这份文件，只把 `appsettings.Development.json` 换成随包的占位版）：
 
 | 配置键 | 子项 | 说明 |
 |---|---|---|
@@ -183,6 +185,7 @@
 | `DisplayTimeZone` / `DisplayTimeZoneStrict` | — | 页面时间口径的时区（模板值 `Asia/Shanghai`）。进程时区与它不一致时默认拒绝启动（`Program.cs` 的 `DisplayTimeZoneValidator`），`DisplayTimeZoneStrict=false` 降级为告警 |
 | `Cors` | `AllowedOrigins` | 允许跨域的前端来源数组，支持 `*` 通配符（`*.example.com`）。**空数组不放行任何来源**；没有 `Cors` 节时 `AddThirdNetCors` 不注册任何策略——模板文件里「为空则允许所有来源」的注释与代码相反，以代码为准 |
 | `VisitLog` | `CleanupStrategy` / `CleanupEnabled` / `CleanupRetentionDays` | 访问日志自动清理：`Archive`（归档后删除）或 `Delete`、是否启用、保留天数（模板值 30） |
+| `IpBlackList` | `Enabled` | IP 黑名单拦截开关（Admin 模板 0.0.81 起，模板值 `true`）：来源 IP 命中未过期封禁记录（精确地址或 CIDR 网段）的请求直接 403，中间件由 `UseThirdNetMvc` 自动注册（Admin 与微服务都生效）。置 `false` 只保留黑名单的管理功能、不拦截请求；从 Admin 模板 0.0.78 及更早升上来时，库里已有的未过期封禁记录升级后立即被拦，上线前先核对黑名单表 |
 | `AdminSecret` | — | 系统级管理密钥（`X-Admin-Secret`）；未配置时管理密钥接口拒绝所有请求 |
 | `PublicAuth` | `DefaultClientId` | `public-login` 请求未传 `client_id` 时用的默认应用标识（模板值 `swkj_web`）；置空则登录请求必须显式传 |
 | `AppAuth` | `Enabled` / `access_ttl_minutes` / `refresh_ttl_days` | App 用户认证模块总开关（关闭时所有 `/api/app/*` 返回 503 `app_auth_disabled`）与两种令牌有效期（模板值 120 分钟 / 7 天） |
@@ -211,13 +214,13 @@ thirdnet-migrate --version      # 查看升级工具自身版本（唯一参数�
 
 ## 内置模块对照
 
-ThirdNet Admin 模板 0.0.80 起内置 29 个 Manager 控制器（26 个业务 + 3 个范例）与 7 个 App 控制器（6 个业务 + 1 个范例）；0.0.78 及更早没有范例控制器（Manager 26 个、App 6 个）。管理后台工程 `frontend/web/` 的 `src/api/modules/manager/` 与后端 `Controllers/Manager/` 基本一一对应（URL 走 `/api/manager/...`）；小程序工程 `frontend/minigram/` 的 `{entity}Api.ts` 契约模块对应后端 `Controllers/App/`（URL 走 `/api/app/...`）。下表用于新增业务模块时的命名参考；四个范例接口单列在后。
+ThirdNet Admin 模板 0.0.81 起带范例控制器（0.0.78 及更早没有）；内置的 Manager / App 控制器清单见下面两张表，以生成项目的实际代码为准。管理后台工程 `frontend/web/` 的 `src/api/modules/manager/` 与后端 `Controllers/Manager/` 基本一一对应（URL 走 `/api/manager/...`）；小程序工程 `frontend/minigram/` 的 `{entity}Api.ts` 契约模块对应后端 `Controllers/App/`（URL 走 `/api/app/...`）。下表用于新增业务模块时的命名参考；范例接口单列在后。
 
 ### 管理端（`Controllers/Manager/` ↔ `frontend/web/src/`）
 
 | 模块 | 后端 Controller | 前端 API 模块 |
 |------|----------------|--------------|
-| 认证 | `AuthManagerController`（不继承 `AdminControllerBase`：浏览器登录 / 刷新走 `/api/manager/auth/public-login`、`public-refresh`；机对机客户端走 `login` / `refresh`（HMAC-SM3 Basic）。Basic 应用签名 / Bearer 登录令牌 / ApiKey 三个认证 scheme 由 `ThirdNet.Vibe.WebAPI` 框架内置，**非 IdentityServer**） | `api/modules/manager/auth.ts` |
+| 认证 | `AuthManagerController`（不继承 `AdminControllerBase`：浏览器登录 / 刷新走 `/api/manager/auth/public-login`、`public-refresh`；机对机客户端走 `login` / `refresh`（HMAC-SM3 Basic，只认应用签名的 `ApplicationSignature` 策略，逐端点的标注见上文「控制器基类与操作者上下文」）。Basic 应用签名 / Bearer 登录令牌 / ApiKey 三个认证 scheme 由 `ThirdNet.Vibe.WebAPI` 框架内置，**非 IdentityServer**） | `api/modules/manager/auth.ts` |
 | 用户管理 | `UserManagerController` | `api/modules/manager/user.ts` |
 | 角色管理 | `RoleManagerController` | `api/modules/manager/role.ts` |
 | 菜单管理 | `MenuManagerController` | `api/modules/manager/menu.ts` |
@@ -256,14 +259,14 @@ ThirdNet Admin 模板 0.0.80 起内置 29 个 Manager 控制器（26 个业务 +
 | `AppHomeController` | `/api/app/home` | `api/modules/homeApi.ts` |
 | `AppAnnouncementController` | `/api/app/announcement` | `api/modules/announcementApi.ts` |
 | `AppConfigController` | `/api/app/config` | `api/modules/appConfigApi.ts` |
-| `AppTrackController` | `/api/app/track` | 不走契约模块：`tracker/tracker.ts` 直发 `track/batch` |
-| `AppScopeDemoController` | `/api/app/scope-demo` | 不走契约模块：范例接口（Admin 模板 0.0.80 起，见下文「范例接口」） |
+| `AppTrackController` | `/api/app/track` | 不走契约模块：`tracker/tracker.ts` 直发 `track/batch`；上报前按令牌 `app_id` 复查应用，应用不存在或已停用 → 401 `app_disabled`（与绑手机号同口径，Admin 模板 0.0.81 起） |
+| `AppScopeDemoController` | `/api/app/scope-demo` | 不走契约模块：范例接口（Admin 模板 0.0.81 起，见下文「范例接口」） |
 
 App 端业务端点只有 POST + JSON body（列表、详情也是）；两端的认证、模块开关与用户域隔离见 `be-auth`「App 用户认证体系」，控制器写法见 `be-api`「App 端（用户端）端点模板」。
 
-### 范例接口（Admin 模板 0.0.80 起，四个）
+### 范例接口（Admin 模板 0.0.81 起）
 
-随模板下发的四个 `POST …/echo` 接口，动作都声明 `demo:echo`，分别演示 `[ProviderAuthorize]` 的四种组合，是框架仓 E2E 的被测对象——升级模板时不要删。0.0.78 及更早的模板没有它们。
+随模板下发的 `POST …/echo` 接口（清单见下表），动作都声明 `demo:echo`，分别演示 `[ProviderAuthorize]` 的不同组合，是框架仓 E2E 的被测对象——升级模板时不要删。0.0.78 及更早的模板没有它们。
 
 | 控制器 | 继承 | 动作上的标注 | 哪类凭据能调通 |
 |---|---|---|---|

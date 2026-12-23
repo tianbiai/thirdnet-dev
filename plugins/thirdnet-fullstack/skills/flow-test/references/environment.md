@@ -72,6 +72,9 @@ node $ORCH env <项目根> external --pg-host <主机> --pg-port <端口> --pg-u
 - **并发预算**：机器总预算 4 个 worker，按「其他项目在跑几轮」分摊（`max(1, floor(4 / (k + 1)))`），显式 `--workers` 优先；未升级的老底座轮次也登记租约、同样计入。
 - **微信运行时单实例**：微信开发者工具同一台机器同一时刻只能跑一个小程序项目。别的项目有轮次在跑、本轮又走微信运行时时 `start` 的 `hints` 会提醒——错开跑，或改用 `--mp-runtime h5`。
 - **绕过编排器手跑**：底座自己不会拉起共享实例。在 `e2e/` 下直接 `npm run env:up` / `npm run deploy` 之前先 `infra up`；连接不上时底座预检的报错里也带着这句提示。
+- **机器卫生预检**：带 `env/lib/machine-hygiene.mjs` 的底座（随较新的模板下发，老底座没有）会在 up 的预检里查两样——本套件没登记的
+  Playwright 还在跑（拦下，说明里带 PID 与 `taskkill` 结束办法）、CPU 基线过高（只警告并列出最吃 CPU 的进程）。编排器的 `detect` / `start`
+  借用同一模块把这几行带出来（`machineHygiene`；被拦的整块在 `report` 里见 `preflight`），老底座静默跳过这一步。
 - **回到 docker 模式**：删掉 `e2e.isolated.env`（以及 `e2e.local.env` 里的两个 HOST）后重跑 `detect`。
 
 ## 连 Service 微服务一起测（ThirdNet 通道，`--with-service`）
@@ -85,7 +88,7 @@ node $ORCH env <项目根> external --pg-host <主机> --pg-port <端口> --pg-u
 - 微服务探活通过后，底座把服务名与地址写进 `e2e/.e2e-runtime/service.json`；`env:up` 开头与 `env:down` 都会删它。Playwright 侧只读这个
   文件：`connectedService()` 返回它或 `null`，`requireService()` 在没连时带原因跳过当前用例——只在连了微服务时才成立的用例必须在用例体
   第一行调它，否则没连时会「什么都没做就算通过」。
-- 没带 `--with-service` 的轮次：微服务域横扫（`09-permission-matrix/endpoint-matrix-service.spec.ts`，6 条）与 `FLOW-SVC-001 ~ 004`
+- 没带 `--with-service` 的轮次：只在微服务里才成立的用例（微服务域的横扫与 `FLOW-SVC` 系列，`requireService()` 起作用的那批）
   带原因「未带 --with-service…」跳过，编排器归为「本轮未纳入」（fix-loop.md 第 0 节），不计入分级；对账用例对只在微服务里的行
   （`onlyWithService`）这时也不比。
 - 框架仓的发版前门（`node env/generated-env.mjs smoke`）默认带 `--with-service`；生成项目的常规一轮不带。

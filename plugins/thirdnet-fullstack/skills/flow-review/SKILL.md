@@ -7,7 +7,7 @@ description: >
   默认只报告不改码（修复回 flow-backend / flow-frontend 后重审），不补用例跑回归（flow-test），不生成交付文档（flow-deliver）。
 license: MIT
 metadata:
-  version: "1.11.0"
+  version: "1.11.1"
   author: thirdnet
 ---
 
@@ -71,7 +71,7 @@ metadata:
 3. **逐维度检查**——
    - 小范围（单模块）：内联逐维度跑，参照 [review-rules](references/review-rules.md) 的检查方法。
    - 大范围（多模块 / 全项目）：用 Task 工具并行派发审查子代理（后端审查者 / 前端审查者 / 跨端审查者），prompt 与返回 schema 见 [references/report-format](references/report-format.md) 的「子代理派发」。子代理隔离上下文，主上下文只汇总。
-4. **运行校验（必查）**——能跑就跑：`dotnet build`（应为 0 警告）、前端 `npm run type-check`（Web 工程是 `vue-tsc -b`；直接跑 `vue-tsc --noEmit` 对方案式 tsconfig 是空跑，只适用于小程序工程）/ `npm run build`、相关单元测试；编译错误与失败测试一律 Critical。项目带测试底座时另查两件事——**TS 通道**（Admin 解决方案根有 `e2e/`）：本次改动在 `e2e/business/` 有对应用例，报告在 `e2e/.e2e-runtime/orchestrator/<轮次>/`；**Python 通道**（项目里有 `testing/`）：本次改动在 `testing/tests/` 有对应用例，报告在 `<套件目录>/.e2e-runtime/orchestrator/<轮次>/`（老项目手动跑的可用 `testing/reports/TEST_REPORT.md`）。两条通道都要求：交付说明里有最近一次全量结果（通过 / 失败 / 隔离），且没有未归因的失败、没有本项目自己隔离的 Critical / Major 产品缺陷——缺对应用例、留着未归因的失败、或隔离了 Critical / Major，按 Major 记。底座自带的隔离不算（Admin 模板 0.0.80 起每轮全量都有：框架用例里 `test.fixme` 的框架已知缺陷 D 系列，结果附录第 5 节带【底座自带的隔离】标签，见 `flow-test` 的 `references/fix-loop.md` 第 0 节）；TS 通道另核一眼本次新增 / 变更的端点已登记进 `e2e/business/permission-matrix.mjs`（没登记时全量里 `PERM-LEDGER-002` 是红的，会被上面的失败检查拦下）。全量用例由 `thirdnet-fullstack:flow-test` 在「测试阶段」跑（后台执行），审查不重复跑，只核对用例、报告与交付说明里的测试结论三者一致。确实无法运行（缺 Docker / .NET SDK 等）则跳过，在报告中注明「未做运行时校验」并写明缺什么。
+4. **运行校验（必查）**——能跑就跑：`dotnet build`（应为 0 警告）、前端 `npm run type-check`（Web 工程是 `vue-tsc -b`；直接跑 `vue-tsc --noEmit` 对方案式 tsconfig 是空跑，只适用于小程序工程）/ `npm run build`、相关单元测试；编译错误与失败测试一律 Critical。项目带测试底座时另查两件事——**TS 通道**（Admin 解决方案根有 `e2e/`）：本次改动在 `e2e/business/` 有对应用例，报告在 `e2e/.e2e-runtime/orchestrator/<轮次>/`；**Python 通道**（项目里有 `testing/`）：本次改动在 `testing/tests/` 有对应用例，报告在 `<套件目录>/.e2e-runtime/orchestrator/<轮次>/`（老项目手动跑的可用 `testing/reports/TEST_REPORT.md`）。两条通道都要求：交付说明里有最近一次全量结果（通过 / 失败 / 隔离），且没有未归因的失败、没有本项目自己隔离的 Critical / Major 产品缺陷——缺对应用例、留着未归因的失败、或隔离了 Critical / Major，按 Major 记。底座自带的隔离不算（框架用例里 `test.fixme` 的框架已知缺陷，结果附录第 5 节带【底座自带的隔离】标签——现行底座有没有这类隔离随模板版本变，以附录标签为准；全量里自带的跳过只有没带 `--with-service` 时的微服务用例与 H5 下的仅微信用例，见 `flow-test` 的 `references/fix-loop.md` 第 0 节）；TS 通道另核一眼本次新增 / 变更的端点已登记进 `e2e/business/permission-matrix.mjs`（没登记时全量里 `PERM-LEDGER-002` 是红的，会被上面的失败检查拦下）。全量用例由 `thirdnet-fullstack:flow-test` 在「测试阶段」跑（后台执行），审查不重复跑，只核对用例、报告与交付说明里的测试结论三者一致。确实无法运行（缺 Docker / .NET SDK 等）则跳过，在报告中注明「未做运行时校验」并写明缺什么。
 5. **汇总去重**——合并子代理/各维度 findings，同位置问题去重，按严重级别排序。
 6. **写报告 + 摘要**——按 [references/report-format](references/report-format.md) 模板写 `review-report.md`（默认放被审模块 docs 目录或仓库根），并在对话内给一段摘要（总数、各级别数、Top 问题、阻断结论）。
 

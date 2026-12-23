@@ -7,7 +7,7 @@ description: >
   接口 / 实体 / 权限 / 缓存 / 任务 / 字典的写法规则在 be-* 模块技能里，建项在 flow-scaffold，类清单与启动管道在 framework-guide。
 license: MIT
 metadata:
-  version: "1.11.0"
+  version: "1.11.1"
   author: thirdnet
 ---
 
@@ -75,7 +75,10 @@ metadata:
 9. 菜单定义 — be-auth
    └── 在 Admin/{ProjectName}.Admin.APIService/Data/MenuSync.cs 的 BuildDefinitions() 里追加
        页面 Page(...) + 按钮 Buttons(...)（按钮权限串与第 7 步一致）；启动时自动对账入库，
-       不要往 t_sys_menu 手插数据（写法与对账策略见 framework-guide 手册 admin-template.md「菜单对账（Data/）」）
+       不要往 t_sys_menu 手插数据（写法与对账策略见 framework-guide 手册 admin-template.md「菜单对账（Data/）」）。
+       内置按钮的权限标识在定义里定下后不要再改：菜单管理页对内置按钮的标识禁改，改了返回
+       400「内置按钮的权限标识与接口授权绑定，不允许修改」；目录 / 页面的标识归管理员在界面上维护、启动同步不覆盖
+       （三条规则的全文见同节「权限标识的三条规则」）
 ```
 
 **10. 编译与 Swagger 自查**：`dotnet build` 零警告；启动后在 Swagger 帮助页逐个调用本次端点（列表 / 详情 / 新增 / 修改 / 删除），状态码与错误文案和可测清单一致，无权限的请求返回 403。
@@ -169,7 +172,7 @@ metadata:
 
 > 命名校准：生成项目中类命名空间以 `{ProjectName}` 前缀（由模板 `sourceName` 替换而来）；描述文件位置时一律用生成路径 `Admin/{ProjectName}.Admin.APIService/...`、`Tools/{ProjectName}.Common/...`。
 
-分页（`ToPageListAsync`）、文件上传（`MultipartData`）、访问日志（`RequestLoggerMiddleware`）、分布式锁（`RedisLock`）等框架已内置，遇到对应需求直接用，不要自己实现；模板升级用 `thirdnet-migrate`（**非数据库迁移工具**，流程在 `tool-upgrade`）。限流（`RateLimiting:Enabled` 默认 `false`）与 IP 黑名单（`BlackIpMiddleware` 需显式接入中间件管道，现行模板未自动挂载）要显式开启 / 接入——**不要把它们当成默认已生效的防护**。各项的命名空间、签名与开关见 `framework-guide` 手册的 [backend-framework.md](../framework-guide/references/backend-framework.md)。
+分页（`ToPageListAsync`）、文件上传（`MultipartData`）、访问日志（`RequestLoggerMiddleware`）、分布式锁（`RedisLock`）等框架已内置，遇到对应需求直接用，不要自己实现；模板升级用 `thirdnet-migrate`（**非数据库迁移工具**，流程在 `tool-upgrade`）。限流（`RateLimiting:Enabled` 默认 `false`）要显式开启；IP 黑名单相反——WebAPI 0.0.41 起由 `UseThirdNetMvc` 自动注册、`IpBlackList:Enabled` 默认启用：来源 IP 命中未过期封禁记录（精确地址或网段）的请求直接 403，Admin 与微服务都生效，置 `false` 才只保留管理功能；WebAPI 0.0.39 及更早黑名单只有管理功能、不拦截任何请求。**不要把限流当成默认已生效的防护**；从 Admin 模板 0.0.78 及更早升上来的项目，上线前核对黑名单表里有没有并不想拦的地址（库里已有的未过期封禁记录升级后立即被拦）。各项的命名空间、签名与开关见 `framework-guide` 手册的 [backend-framework.md](../framework-guide/references/backend-framework.md)。
 
 Admin 使用框架数据库（`ThirdNetDbContext`，public schema）+ 业务数据库（`AdminDbContext`，admin schema）双库；Service 用 `ServiceDbContext` 替代 `AdminDbContext` 并自定义 schema。完整对照见 be-data「双数据库上下文区别」。
 

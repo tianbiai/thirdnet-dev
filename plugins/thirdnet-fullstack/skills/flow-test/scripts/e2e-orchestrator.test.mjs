@@ -14,11 +14,13 @@ import { fileURLToPath } from 'node:url'
 import {
   buildBaseArgs,
   buildExternalValues,
+  checkBeforeStart,
   classifyRisk,
   classifySkip,
   cleanupProject,
   collectStatus,
   composeTakeOver,
+  countPlaywrightTests,
   countSkips,
   deployProject,
   describeDockerProblem,
@@ -26,10 +28,12 @@ import {
   detectProject,
   e2ePaths,
   externalModeProblem,
+  extractPreflight,
   extractTestId,
   findComposeFile,
   isRunAlive,
   judgeVerdict,
+  lastFullRun,
   main,
   mergeLocalEnvLines,
   nestedFrontendDir,
@@ -42,6 +46,7 @@ import {
   parseLocalEnv,
   parsePythonRunOutput,
   parseRunOutput,
+  probeMachineHygiene,
   processStartedAt,
   renderLocalEnv,
   renderResultsMarkdown,
@@ -99,7 +104,7 @@ const SAMPLE_REPORT = {
               ok: true,
               line: 9,
               column: 3,
-              tests: [{ projectName: 'admin', status: 'expected', results: [{ status: 'passed', duration: 5, attachments: [] }] }],
+              tests: [{ projectName: 'admin', status: 'expected', results: [{ status: 'passed', duration: 5, startTime: '2026-12-13T12:00:00.000Z', attachments: [] }] }],
             },
             {
               title: 'FLOW-X-002: 失败的用例',
@@ -114,6 +119,7 @@ const SAMPLE_REPORT = {
                     {
                       status: 'failed',
                       duration: 9000,
+                      startTime: '2026-12-13T12:00:01.000Z',
                       errors: [{ message: 'Error: expect 失败\n第二行' }],
                       errorLocation: { file: 'pages/system/RoleManagementPage.ts', line: '372', column: '16' },
                       attachments: [
@@ -136,8 +142,8 @@ const SAMPLE_REPORT = {
                   projectName: 'admin',
                   status: 'flaky',
                   results: [
-                    { status: 'passed', duration: 9, attachments: [] },
-                    { status: 'passed', duration: 4, attachments: [] },
+                    { status: 'passed', duration: 9, startTime: '2026-12-13T12:00:02.000Z', attachments: [] },
+                    { status: 'passed', duration: 4, startTime: '2026-12-13T12:00:03.000Z', attachments: [] },
                   ],
                 },
               ],
@@ -152,7 +158,7 @@ const SAMPLE_REPORT = {
                   projectName: 'admin',
                   status: 'skipped',
                   annotations: [{ type: 'fixme', description: '产品缺陷 D14' }],
-                  results: [{ status: 'skipped', duration: 1, attachments: [] }],
+                  results: [{ status: 'skipped', duration: 1, startTime: '2026-12-13T12:00:04.000Z', attachments: [] }],
                 },
               ],
             },
@@ -161,7 +167,7 @@ const SAMPLE_REPORT = {
               ok: true,
               line: 49,
               column: 3,
-              tests: [{ projectName: 'admin', status: 'skipped', annotations: [], results: [{ status: 'skipped', duration: 0 }] }],
+              tests: [{ projectName: 'admin', status: 'skipped', annotations: [], results: [{ status: 'skipped', duration: 0, startTime: '2026-12-13T12:00:05.000Z' }] }],
             },
           ],
         },
@@ -274,7 +280,7 @@ test('classifySkip / countSkips：跑过但跳过的按「说明 + 用例所在�
   // 本项目的隔离：business/ 里带说明的 test.fixme（绝对路径的落点也认）
   assert.equal(classifySkip({ ran: true, kind: 'fixme', reason: '产品缺陷 PD1', location: 'business/order.spec.ts:12' }), 'isolated')
   assert.equal(classifySkip({ ran: true, kind: 'fixme', reason: '产品缺陷 PD1', location: 'D:\\proj\\e2e\\business\\order.spec.ts:12' }), 'isolated')
-  // 底座自带的隔离：框架用例里的 test.fixme（Admin 模板 0.0.80 起每轮全量 9 条）
+  // 底座自带的隔离：框架用例里的 test.fixme（框架登记缺陷时才有；Admin 模板 0.0.81 的底座没有——下面的 D 系列是合成的夹具）
   assert.equal(classifySkip({ ran: true, kind: 'fixme', reason: '产品缺陷 D15（2026-12-20 实测）：…', location: '09-permission-matrix/endpoint-matrix-auth.spec.ts:77' }), 'base')
   // 本轮未纳入：没带 --with-service 的微服务用例、H5 下的仅微信用例（底座契约的原因前缀）
   assert.equal(classifySkip({ ran: true, kind: 'skip', reason: '未带 --with-service：本轮环境没有连入 Service 微服务', location: '13-api-management/service-report.spec.ts:20' }), 'scoped')
@@ -319,8 +325,8 @@ test('classifyRisk：四级只看客观结果', () => {
   assert.equal(classifyRisk({ failures: 1, didNotRun: 10 }).level, 'P0')
 })
 
-test('classifyRisk：底座自带的隔离与本轮未纳入的用例不参与定级（Admin 模板 0.0.80 起每轮全量都有），只在理由里交代条数', () => {
-  // 只有底座自带的 9 条隔离 + 没带 --with-service 的 10 条：0.0.80 底座上一轮干净的全量就是这个形态 → P3
+test('classifyRisk：底座自带的隔离与本轮未纳入的用例不参与定级（没带 --with-service 或用 H5 的全量里都有），只在理由里交代条数', () => {
+  // 底座自带的隔离 + 没带 --with-service 的 10 条：Admin 模板 0.0.80 时代（9 条框架 fixme）一轮干净的全量就是这个形态 → P3；条数是合成数据
   const clean = classifyRisk({ baseIsolated: 9, scopedSkips: 10 })
   assert.equal(clean.level, 'P3')
   assert.equal(clean.reason, '全部按预期通过；另有9 条底座自带的隔离（框架已登记的缺陷，见附录第 5 节）、10 条本轮未纳入的用例（专用档 / 运行时分支），不计入分级')
@@ -453,8 +459,8 @@ test('timingsOf：按 JSON 报告的起止拆出整轮 / 起环境 / Playwright 
   const run = { startedAt: new Date(t0).toISOString(), finishedAt: new Date(t0 + 84_700).toISOString() }
   // 本机 12-13 那一轮的形状：起了 20 秒环境，Playwright 跑了 50 秒，收尾 14.7 秒
   const stats = { startTime: new Date(t0 + 20_000).toISOString(), duration: 50_000 }
-  const nothing = { envSetupMs: null, playwrightMs: null, teardownMs: null, actualWorkers: null }
-  assert.deepEqual(timingsOf({ run, stats, actualWorkers: 4 }), { totalMs: 84_700, envSetupMs: 20_000, playwrightMs: 50_000, teardownMs: 14_700, actualWorkers: 4 })
+  const nothing = { envSetupMs: null, playwrightMs: null, teardownMs: null, actualWorkers: null, projects: [] }
+  assert.deepEqual(timingsOf({ run, stats, actualWorkers: 4 }), { totalMs: 84_700, envSetupMs: 20_000, playwrightMs: 50_000, teardownMs: 14_700, actualWorkers: 4, projects: [] })
   // 没走到 Playwright 的一轮：只剩整轮
   assert.deepEqual(timingsOf({ run }), { totalMs: 84_700, ...nothing })
   // 还没结束、什么都没有：全空，不抛错
@@ -465,6 +471,24 @@ test('timingsOf：按 JSON 报告的起止拆出整轮 / 起环境 / Playwright 
   assert.equal(timingsOf({ run, stats: { startTime: stats.startTime, duration: -1 } }).playwrightMs, null)
   assert.equal(timingsOf({ run, stats, actualWorkers: 0 }).actualWorkers, null)
   assert.equal(timingsOf({ run, stats, actualWorkers: '4' }).actualWorkers, null)
+  // 按项目拆：share 是占各项目合计的比例（各项目相加是 100%），起止相对运行段起点（并行项目可重叠）；
+  // 缺 stats.startTime（origin 算不出）时占比照算、起止记 null
+  const projectTiming = {
+    admin: { executed: 5, durationMs: 9_000, firstStart: t0 + 20_000, lastEnd: t0 + 29_000 },
+    minigram: { executed: 2, durationMs: 1_000, firstStart: t0 + 22_000, lastEnd: t0 + 26_000 },
+  }
+  assert.deepEqual(timingsOf({ run, stats, actualWorkers: 4, projectTiming }).projects, [
+    { project: 'admin', executed: 5, durationMs: 9_000, share: 0.9, startOffsetMs: 0, endOffsetMs: 9_000 },
+    { project: 'minigram', executed: 2, durationMs: 1_000, share: 0.1, startOffsetMs: 2_000, endOffsetMs: 6_000 },
+  ])
+  assert.deepEqual(timingsOf({ run, projectTiming }).projects.map(p => [p.project, p.share, p.startOffsetMs]), [
+    ['admin', 0.9, null],
+    ['minigram', 0.1, null],
+  ])
+  // 全是零耗时：share 记 null，不出现 NaN
+  assert.deepEqual(timingsOf({ run, stats, projectTiming: { admin: { executed: 0, durationMs: 0, firstStart: null, lastEnd: null } } }).projects, [
+    { project: 'admin', executed: 0, durationMs: 0, share: null, startOffsetMs: null, endOffsetMs: null },
+  ])
 })
 
 test('结果附录带耗时构成：TS 按报告拆四段并写实际 worker 数；没有报告 / Python 通道只有整轮', () => {
@@ -663,8 +687,22 @@ test('collectStatus / writeReport：耗时构成随状态带出——报告落�
     const status = await collectStatus(paths, run)
     assert.equal(status.stats.duration, 50_000)
     assert.equal(status.actualWorkers, 4)
+    // 按项目的耗时随状态带出（SAMPLE_REPORT 夹具里各结果的 startTime 以 stats.startTime 为原点）
+    assert.deepEqual(status.projectTiming, {
+      admin: { executed: 5, durationMs: 9_019, firstStart: Date.parse('2026-12-13T12:00:00.000Z'), lastEnd: Date.parse('2026-12-13T12:00:10.000Z') },
+      'admin-config': { executed: 0, durationMs: 0, firstStart: null, lastEnd: null },
+    })
     const { timings, reportFile } = await writeReport(paths, run, status)
-    assert.deepEqual(timings, { totalMs: 84_700, envSetupMs: 20_000, playwrightMs: 50_000, teardownMs: 14_700, actualWorkers: 4 })
+    // 夹具里各结果的 startTime 是固定时刻（2026-12-13T12:00:00Z 起），本测试的运行段起点是 now-HOUR + 20s——
+    // 偏移按两者的差如实为负（合成的夹具数据），只对差值断言
+    const fixtureOffset = Date.parse('2026-12-13T12:00:00.000Z') - (t0 + 20_000)
+    assert.deepEqual(timings, {
+      totalMs: 84_700, envSetupMs: 20_000, playwrightMs: 50_000, teardownMs: 14_700, actualWorkers: 4,
+      projects: [
+        { project: 'admin', executed: 5, durationMs: 9_019, share: 1, startOffsetMs: fixtureOffset, endOffsetMs: fixtureOffset + 10_000 },
+        { project: 'admin-config', executed: 0, durationMs: 0, share: 0, startOffsetMs: null, endOffsetMs: null },
+      ],
+    })
     assert.ok(fs.readFileSync(reportFile, 'utf8').includes('| 耗时构成 | 整轮 1 分 24.7 秒：起环境 20.0 秒 / Playwright 运行段 50.0 秒 / 收尾 14.7 秒 |'))
 
     // 预检就失败的一轮（1 秒退出；results.json 是之后哪一轮留下的，本轮也没有副本）：拆不出分段，也不抛错
@@ -677,7 +715,7 @@ test('collectStatus / writeReport：耗时构成随状态带出——报告落�
     assert.equal(earlyStatus.stats, null)
     assert.equal(earlyStatus.actualWorkers, null)
     const early = await writeReport(paths, earlyRun, earlyStatus)
-    assert.deepEqual(early.timings, { totalMs: 1_000, envSetupMs: null, playwrightMs: null, teardownMs: null, actualWorkers: null })
+    assert.deepEqual(early.timings, { totalMs: 1_000, envSetupMs: null, playwrightMs: null, teardownMs: null, actualWorkers: null, projects: [] })
     assert.ok(fs.readFileSync(early.reportFile, 'utf8').includes('| 耗时构成 | 整轮 1.0 秒（没有可用的 JSON 报告，分不出耗时） |'))
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
@@ -741,7 +779,7 @@ test('nextStepOf / onlyAsideSkips：有跳过只因为底座自带的隔离或�
   assert.ok(h5Text.includes('按本轮范围算全绿') && h5Text.includes('未在产品的最终形态上验证小程序界面'))
 })
 
-test('writeReport：0.0.80 底座上干净的全量（9 条底座自带的隔离 + 10 条微服务用例未纳入）定 P3，附录第 5 节分三类标注', async () => {
+test('writeReport：带框架 fixme 的底座上干净的全量（以 Admin 模板 0.0.80 时代的 9 条底座隔离 + 10 条微服务用例未纳入为例）定 P3，附录第 5 节分三类标注', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-orchestrator-test-'))
   const paths = {
     e2eDir: dir,
@@ -753,7 +791,7 @@ test('writeReport：0.0.80 底座上干净的全量（9 条底座自带的隔离
   fs.mkdirSync(path.dirname(paths.results), { recursive: true })
   fs.mkdirSync(path.dirname(paths.meta), { recursive: true })
   const cases = [
-    // 底座自带的 9 条（D15 ~ D21 的回归用例，节选三条）
+    // 底座自带的隔离（Admin 模板 0.0.80 时代 D15 ~ D21 的回归用例，节选三条；现行 0.0.81 底座没有，这里只拿它测机制）
     skippedCase('PERMMAT-711: [D15] 签名换令牌的接口应只认应用签名', '09-permission-matrix/endpoint-matrix-auth.spec.ts', 77, [{ type: 'fixme', description: BASE_FIXME }]),
     skippedCase('FLOW-MENU-013: 持 sys:* 的操作者把自有按钮的标识改成自己前缀下的新码', '04-menu-management/menu-permission-guard-flows.spec.ts', 115, [{ type: 'fixme', description: '产品缺陷 D18（2026-12-20 实测）' }]),
     skippedCase('MP-TERM-002b: app_id 指向不存在应用的令牌调埋点上报', 'minigram/mp-terminal-isolation.spec.ts', 204, [{ type: 'fixme', description: '产品缺陷 D20（2026-12-20 实测）' }]),
@@ -2289,6 +2327,288 @@ test('env external：项目已被编排器隔离时移走 e2e.isolated.env（数
     assert.equal(fs.existsSync(path.join(runtimeDir, 'e2e.isolated.env')), false)
     assert.ok(done.warnings.some(warning => warning.includes('e2e.isolated.env')), JSON.stringify(done.warnings))
   } finally { base.cleanup() }
+})
+
+// ---- 4.2.1：机器卫生行透传、按项目耗时拆分、预检分级加固、全量提示现算 ----
+
+test('probeMachineHygiene：底座没有机器卫生模块时静默跳过；有模块时借用它并把 JSON 原样带回；输出怪异不抛错', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-hygiene-'))
+  try {
+    const missing = await probeMachineHygiene(dir)
+    assert.equal(missing.skipped, true)
+    assert.ok(missing.reason.includes('机器卫生预检'))
+    fs.mkdirSync(path.join(dir, 'env', 'lib'), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'env', 'lib', 'machine-hygiene.mjs'), 'export const stub = true\n')
+    const verdict = { skipped: false, loadHigh: true, busyRatio: 0.9, stray: [], lines: ['[预检] 机器卫生：CPU 基线 90%（2 秒窗口）'], message: '' }
+    const ok = await probeMachineHygiene(dir, { capture: async () => ({ ok: true, stdout: JSON.stringify(verdict), stderr: '' }) })
+    assert.deepEqual(ok, verdict)
+    const bad = await probeMachineHygiene(dir, { capture: async () => ({ ok: true, stdout: 'not json', stderr: '' }) })
+    assert.equal(bad.skipped, true)
+    assert.ok(bad.reason.includes('JSON'))
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('detectProject：机器卫生透传——高负载行进 warnings，没登记的 Playwright 进 blocking；本项目有轮次在跑时只提示', async () => {
+  const base = makeIsolationCapableBase()
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-hygiene-state-'))
+  try {
+    // 夹具没有机器卫生模块（默认探测）：跳过并留一条说明，不挡开跑
+    const quiet = await detectProject(base.root, { stateDir: state, sharedInfraStatus: async () => ({ state: 'absent', ready: false, detail: '' }) })
+    assert.equal(quiet.machineHygiene.skipped, true)
+    assert.ok(quiet.notes.some(note => note.includes('机器卫生预检跳过')), JSON.stringify(quiet.notes))
+
+    const hot = await detectProject(base.root, {
+      stateDir: state,
+      sharedInfraStatus: async () => ({ state: 'absent', ready: false, detail: '' }),
+      machineHygiene: async () => ({
+        skipped: false, loadHigh: true, busyRatio: 0.91, stray: [],
+        lines: ['[预检] 机器卫生：CPU 基线 91%（2 秒窗口）——机器不空闲，界面用例容易因等待超时假失败', '  - PID 111 load.exe 占 9.9 核  C:\\tools\\load.exe --spin'],
+        message: '',
+      }),
+    })
+    assert.equal(hot.machineHygiene.loadHigh, true)
+    assert.ok(hot.warnings.some(warning => warning.includes('[预检] 机器卫生')), JSON.stringify(hot.warnings))
+    assert.equal(hot.blocking.filter(text => text.includes('机器卫生')).length, 0)
+
+    const stray = {
+      skipped: false, loadHigh: false, busyRatio: 0.08, lines: ['[预检] 机器卫生：CPU 基线 8%（2 秒窗口）'],
+      stray: [{ pid: 4242, name: 'node.exe', commandLine: 'node cli.js test' }],
+      message: '本套件上一轮的 Playwright 还在跑，新一轮会和它抢同一个测试库。它不经过 processes.json 的登记，需要先结束它再重试：\n  - PID 4242 node.exe  node cli.js test\n结束办法：Windows `taskkill /PID 4242 /T /F`。',
+    }
+    const blocked = await detectProject(base.root, { stateDir: state, sharedInfraStatus: async () => ({ state: 'absent', ready: false, detail: '' }), machineHygiene: async () => stray })
+    assert.ok(blocked.blocking.some(text => text.includes('[预检] 机器卫生') && text.includes('taskkill /PID 4242')), JSON.stringify(blocked.blocking))
+
+    // 本项目有存活的编排轮次在跑：它的 Playwright 是那一轮的子进程，只提示、不进阻断项
+    const runsDir = path.join(base.e2e, '.e2e-runtime', 'orchestrator')
+    fs.mkdirSync(path.join(runsDir, 'r1'), { recursive: true })
+    const liveLog = path.join(runsDir, 'r1', 'output.log')
+    fs.writeFileSync(liveLog, '')
+    fs.writeFileSync(path.join(runsDir, 'r1', 'run.json'), JSON.stringify({ runId: 'r1', pid: process.pid, startedAt: new Date().toISOString(), finishedAt: null, channel: 'ts', args: [], logFile: liveLog }))
+    const running = await detectProject(base.root, { stateDir: state, sharedInfraStatus: async () => ({ state: 'absent', ready: false, detail: '' }), machineHygiene: async () => stray })
+    assert.equal(running.blocking.filter(text => text.includes('机器卫生')).length, 0)
+    assert.ok(running.warnings.some(warning => warning.includes('不算残留')), JSON.stringify(running.warnings))
+  } finally {
+    base.cleanup()
+    fs.rmSync(state, { recursive: true, force: true })
+  }
+})
+
+test('extractPreflight：取机器卫生块与 env:up 失败块（含缩进行与「结束办法」）；PID 只取自失败块', () => {
+  const log = [
+    '[env:up] 第 1/6 步：预检',
+    '[预检] Docker 正在运行',
+    '[预检] 机器卫生：CPU 基线 91%（2 秒窗口）——机器不空闲，界面用例容易因等待超时假失败',
+    '  最吃 CPU 的进程：',
+    '  - PID 111 load.exe 占 9.9 核  C:\\tools\\load.exe --spin',
+    '[预检] 服务端口空闲：5100、3100',
+    '',
+    '[env:up] 失败：本套件上一轮的 Playwright 还在跑，新一轮会和它抢同一个测试库。它不经过 processes.json 的登记，需要先结束它再重试：',
+    '  - PID 2222 node.exe  node cli.js test',
+    '结束办法：Windows `taskkill /PID 2222 /T /F`，其它平台 `kill 2222`。',
+    '[env:up] 正在停掉已启动的服务……',
+  ].join('\n')
+  const preflight = extractPreflight(log)
+  assert.deepEqual(preflight.hygieneLines, [
+    '[预检] 机器卫生：CPU 基线 91%（2 秒窗口）——机器不空闲，界面用例容易因等待超时假失败',
+    '  最吃 CPU 的进程：',
+    '  - PID 111 load.exe 占 9.9 核  C:\\tools\\load.exe --spin',
+  ])
+  assert.equal(preflight.failureLines.length, 3)
+  assert.deepEqual(preflight.pids, [2222])
+  assert.deepEqual(extractPreflight('没有任何预检行'), { hygieneLines: [], failureLines: [], pids: [] })
+})
+
+test('summarizeResults：按项目累计用例耗时与起止——重试也算、duration>0 才计、缺 startTime 不参与起止', () => {
+  const report = {
+    stats: { startTime: '2026-12-13T12:00:00.000Z', duration: 1000, expected: 2, skipped: 1, unexpected: 0, flaky: 0 },
+    suites: [{
+      file: 'a.spec.ts',
+      specs: [
+        { title: 'X-001: a', tests: [{ projectName: 'admin', status: 'expected', results: [
+          { duration: 100, startTime: '2026-12-13T12:00:01.000Z' },
+          { duration: 50, startTime: '2026-12-13T12:00:05.000Z' },
+        ] }] },
+        { title: 'X-002: b', tests: [{ projectName: 'admin', status: 'skipped', annotations: [], results: [{ duration: 0, startTime: '2026-12-13T12:00:02.000Z' }] }] },
+        { title: 'X-003: c', tests: [{ projectName: 'minigram', status: 'expected', results: [{ duration: 10 }] }] },
+      ],
+    }],
+  }
+  const { projectTiming } = summarizeResults(report, { rootDir: 'D:/e2e' })
+  assert.deepEqual(projectTiming.admin, { executed: 2, durationMs: 150, firstStart: Date.parse('2026-12-13T12:00:01.000Z'), lastEnd: Date.parse('2026-12-13T12:00:05.050Z') })
+  assert.deepEqual(projectTiming.minigram, { executed: 1, durationMs: 10, firstStart: null, lastEnd: null })
+})
+
+test('结果附录按项目表：TS 通道带用例耗时 / 占比 / 起止三列，Python 通道保持原表', () => {
+  const base = {
+    output: { summary: { passed: 3, failed: 0, skipped: 0, flaky: 0, didNotRun: 0 }, envExitCode: 0 },
+    risk: classifyRisk({}),
+    run: { runId: 'r', startedAt: '2026-12-13T12:00:00.000Z', args: [] },
+    results: {
+      projects: { admin: { passed: 2, failed: 0, skipped: 0, flaky: 0 }, minigram: { passed: 1, failed: 0, skipped: 0, flaky: 0 } },
+      failures: [],
+      skipped: [],
+    },
+  }
+  const timings = {
+    totalMs: 100_000, envSetupMs: 10_000, playwrightMs: 80_000, teardownMs: 10_000, actualWorkers: 4,
+    projects: [
+      { project: 'admin', executed: 2, durationMs: 60_000, share: 0.75, startOffsetMs: 0, endOffsetMs: 60_000 },
+      { project: 'minigram', executed: 1, durationMs: 20_000, share: 0.25, startOffsetMs: 20_000, endOffsetMs: 40_000 },
+    ],
+  }
+  const ts = renderResultsMarkdown({ ...base, timings })
+  assert.ok(ts.includes('| admin | 2 | 0 | 0 | 0 | 1 分 0.0 秒 | 75% | 0.0 秒 ~ 1 分 0.0 秒 |'), ts.split('\n').find(line => line.startsWith('| admin')))
+  assert.ok(ts.includes('| minigram | 1 | 0 | 0 | 0 | 20.0 秒 | 25% | 20.0 秒 ~ 40.0 秒 |'))
+  const py = renderResultsMarkdown({ ...base, timings, channel: 'python', meta: {} })
+  assert.ok(py.includes('| 阶段 | 通过 | 失败 | 跳过 | 偶发 |'))
+  assert.ok(!py.includes('| 用例耗时 |'))
+})
+
+test('countPlaywrightTests：解析 --list 的 Total 行；cli 不在或输出怪异时 null', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-list-'))
+  try {
+    assert.equal(await countPlaywrightTests(dir), null)
+    fs.mkdirSync(path.join(dir, 'node_modules', '@playwright', 'test'), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'node_modules', '@playwright', 'test', 'cli.js'), '// stub')
+    const total = await countPlaywrightTests(dir, { capture: async () => ({ ok: true, stdout: 'Listing 6 tests...\nTotal: 704 tests in 135 files', stderr: '' }) })
+    assert.equal(total, 704)
+    const bad = await countPlaywrightTests(dir, { capture: async () => ({ ok: false, stdout: '', stderr: 'boom' }) })
+    assert.equal(bad, null)
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('lastFullRun：只认跑完的全量轮次，优先同模板版本，兜底取最近开始的全量', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-lastfull-'))
+  try {
+    const runsDir = path.join(dir, '.e2e-runtime', 'orchestrator')
+    const makeRun = (id, args, startedAt, logAgeMs, meta) => {
+      fs.mkdirSync(path.join(runsDir, id), { recursive: true })
+      const logFile = path.join(runsDir, id, 'output.log')
+      fs.writeFileSync(logFile, 'x')
+      const at = new Date(Date.parse(startedAt) + logAgeMs)
+      fs.utimesSync(logFile, at, at)
+      fs.writeFileSync(path.join(runsDir, id, 'run.json'), JSON.stringify({ runId: id, pid: 1, startedAt, finishedAt: null, channel: 'ts', args, logFile }))
+      if (meta) fs.writeFileSync(path.join(runsDir, id, 'meta.json'), JSON.stringify(meta))
+    }
+    makeRun('r-full-old', ['--workers=4'], '2026-12-23T10:00:00.000Z', 600_000, { mpRuntime: 'wechat', templates: { admin: '0.0.81' } })
+    makeRun('r-full-new', ['--workers=2'], '2026-12-23T11:00:00.000Z', 300_000, { mpRuntime: 'h5', templates: { admin: '0.0.90' } })
+    makeRun('r-subset', ['--grep=BIZ', '--project=admin'], '2026-12-23T12:00:00.000Z', 60_000, { templates: { admin: '0.0.90' } })
+    // 优先同模板版本（0.0.81 → r-full-old）
+    const picked = lastFullRun(dir, '0.0.81')
+    assert.equal(picked.runId, 'r-full-old')
+    assert.equal(picked.totalMs, 600_000)
+    assert.equal(picked.mpRuntime, 'wechat')
+    // 没有同模板版本的：取最近开始的全量（子集轮不算）
+    assert.equal(lastFullRun(dir, '0.0.99').runId, 'r-full-new')
+    const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-lastfull-empty-'))
+    try { assert.equal(lastFullRun(empty, null), null) } finally { fs.rmSync(empty, { recursive: true, force: true }) }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('checkBeforeStart：全量提示现算——条数来自 --list 收集数、耗时取上一轮全量归档；取不到就不写数字', async () => {
+  const detected = {
+    channel: 'ts', e2eDir: 'D:/proj/e2e', blocking: [], warnings: [], notes: [],
+    leftovers: { empty: true }, isolation: { enabled: true }, template: { version: '0.0.81' },
+  }
+  const options = { command: 'start', projectRoot: 'D:/proj', grep: [], project: [], passthrough: [] }
+  const deps = {
+    detect: async () => detected,
+    countTests: async () => 704,
+    lastFull: async () => ({ runId: '20261223-100000', totalMs: 1_900_000, mpRuntime: 'wechat', templateVersion: '0.0.81' }),
+  }
+  const { hints, discoveredTotal } = await checkBeforeStart('D:/proj', options, deps)
+  const hint = hints.find(item => item.includes('这一轮是全量'))
+  assert.ok(hint.includes('底座收集 704 条用例'), hint)
+  assert.ok(hint.includes('只在微服务里才成立的用例带原因跳过'), hint)
+  assert.ok(hint.includes('上一轮全量（20261223-100000，模板 0.0.81）整轮 31 分 40.0 秒、微信运行时'), hint)
+  assert.equal(discoveredTotal, 704)
+  // --list 与归档都取不到：不写数字，也不假装知道规模
+  const sparse = await checkBeforeStart('D:/proj', options, { detect: async () => detected, countTests: async () => null, lastFull: async () => null })
+  const sparseHint = sparse.hints.find(item => item.includes('这一轮是全量'))
+  assert.ok(sparseHint.includes('规模与耗时随模板版本变'), sparseHint)
+  assert.ok(!/\d{2,}\s*条/.test(sparseHint), sparseHint)
+  assert.equal(sparse.discoveredTotal, null)
+  // 上一轮的运行时照归档如实带出（H5 轮就写 H5）
+  const h5 = await checkBeforeStart('D:/proj', options, {
+    detect: async () => ({ ...detected, template: { version: '0.0.90' } }),
+    countTests: async () => 700,
+    lastFull: async () => ({ runId: 'r-h5', totalMs: 600_000, mpRuntime: 'h5', templateVersion: '0.0.81' }),
+  })
+  assert.ok(h5.hints.find(item => item.includes('上一轮全量（r-h5')).includes('H5'))
+})
+
+test('collectStatus / writeReport：被机器卫生拦下的一轮带出 preflight 与附录的预检行，下一步指结束残留而不是 --force', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-orchestrator-test-'))
+  const paths = {
+    e2eDir: dir,
+    results: path.join(dir, 'test-results', 'results.json'),
+    htmlReport: path.join(dir, 'playwright-report', 'index.html'),
+    meta: path.join(dir, '.e2e-runtime', 'meta', 'meta.json'),
+    runsDir: path.join(dir, '.e2e-runtime', 'orchestrator'),
+  }
+  const t0 = Date.now() - HOUR
+  const logFile = path.join(dir, 'output.log')
+  const run = { runId: 'r9', pid: deadPid(), startedAt: new Date(t0).toISOString(), finishedAt: null, args: [], logFile }
+  fs.mkdirSync(path.join(paths.runsDir, run.runId), { recursive: true })
+  try {
+    fs.writeFileSync(logFile, [
+      '[env:up] 第 1/6 步：预检',
+      '[预检] 机器卫生：CPU 基线 8%（2 秒窗口）',
+      '[env:up] 失败：本套件上一轮的 Playwright 还在跑，新一轮会和它抢同一个测试库。它不经过 processes.json 的登记，需要先结束它再重试：',
+      '  - PID 2222 node.exe  node cli.js test',
+      '结束办法：Windows `taskkill /PID 2222 /T /F`，其它平台 `kill 2222`。',
+    ].join('\n'))
+    const at = new Date(t0 + 1000)
+    fs.utimesSync(logFile, at, at)
+    const status = await collectStatus(paths, run)
+    assert.deepEqual(status.preflight.pids, [2222])
+    assert.ok(status.logTail.some(line => line.includes('Playwright 还在跑')), JSON.stringify(status.logTail))
+    const { reportFile, risk } = await writeReport(paths, run, status)
+    assert.equal(risk.level, '—')
+    const markdown = fs.readFileSync(reportFile, 'utf8')
+    assert.ok(markdown.includes('| 预检 · 机器卫生 | '), markdown.split('\n').find(line => line.includes('机器卫生')))
+    assert.ok(markdown.includes('| 预检失败 | '))
+    assert.ok(markdown.includes('taskkill /PID 2222'))
+    const next = nextStepOf(status)
+    assert.ok(next.includes('机器卫生'))
+    assert.ok(next.includes('taskkill /PID 2222'))
+    assert.ok(next.includes('不要用 --force'))
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('writeReport：有退出码（1）但没有可用结果 → 未分级，不再落进 P3「全部按预期通过」', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-orchestrator-test-'))
+  const paths = {
+    e2eDir: dir,
+    results: path.join(dir, 'test-results', 'results.json'),
+    htmlReport: path.join(dir, 'playwright-report', 'index.html'),
+    meta: path.join(dir, '.e2e-runtime', 'meta', 'meta.json'),
+    runsDir: path.join(dir, '.e2e-runtime', 'orchestrator'),
+  }
+  fs.mkdirSync(path.dirname(paths.results), { recursive: true })
+  fs.mkdirSync(path.dirname(paths.meta), { recursive: true })
+  const t0 = Date.now() - HOUR
+  const setMtime = (file, offsetMs) => {
+    const at = new Date(t0 + offsetMs)
+    fs.utimesSync(file, at, at)
+  }
+  const logFile = path.join(dir, 'output.log')
+  const run = { runId: 'r10', pid: deadPid(), startedAt: new Date(t0).toISOString(), finishedAt: null, args: ['--grep=NOPE'], logFile }
+  fs.mkdirSync(path.join(paths.runsDir, run.runId), { recursive: true })
+  try {
+    // --grep 没命中：Playwright 正常退出（退出码 1），日志带退出码行，但 JSON 报告是别的轮次留下的
+    fs.writeFileSync(logFile, SAMPLE_LOG)
+    setMtime(logFile, 60_000)
+    fs.writeFileSync(paths.results, JSON.stringify(SAMPLE_REPORT))
+    setMtime(paths.results, 30 * 60_000)
+    fs.writeFileSync(paths.meta, JSON.stringify({ mode: 'project' }))
+    setMtime(paths.meta, 30 * 60_000)
+    const status = await collectStatus(paths, run)
+    assert.equal(status.envExitCode, 1)
+    assert.equal(status.reportAvailable, false)
+    const { risk } = await writeReport(paths, run, status)
+    assert.equal(risk.level, '—')
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 })
 
 // ---- Python 骨架单测（skeleton-python.test.py）的包装：python 不可用时跳过 ----

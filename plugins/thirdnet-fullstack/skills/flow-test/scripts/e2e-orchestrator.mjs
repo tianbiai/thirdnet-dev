@@ -64,6 +64,9 @@
 //   e2e/.e2e-runtime/{e2e.local.env, e2e.isolated.env, meta/meta.json, processes.json}、e2e/test-results/results.json、
 //   用例标题开头的编号（数字后可跟一个小写字母，基号后可跟字母后缀）。
 //   任何一样对不上都按「底座版本不匹配」报出来，不猜。
+// 另可选借用 e2e/env/lib/machine-hygiene.mjs（底座的机器卫生预检模块，随较新的模板下发）：detect / start 借它
+//   查「本套件没登记的 Playwright」与过高的 CPU 基线（probeMachine + assessMachine，只看不动）；模块不在、
+//   导出对不上或读不到进程清单都静默跳过，不挡一轮——权威的预检仍在底座 up 里，这里只是把那几行提前带出来。
 // ============================================================================
 
 import { spawn, spawnSync } from 'node:child_process'
@@ -91,7 +94,7 @@ import {
 } from './e2e-isolation.mjs'
 import { ensureSharedInfra, sharedInfraStatus, stopSharedInfra } from './e2e-shared-infra.mjs'
 
-export const VERSION = '0.7.0'
+export const VERSION = '0.8.0'
 
 /** 底座的固定测试端口（契约默认值；e2e.local.env 里的 E2E_*_PORT 会覆盖） */
 const DEFAULT_PORTS = { backend: 5100, web: 3100, minigram: 5273, pg: 55432, redis: 56379 }
@@ -170,6 +173,30 @@ export function parseRunOutput(text) {
   }
   const exit = plain.match(/\[test:isolated\] Playwright 退出码：(-?\d+)/)
   return { summary, envExitCode: exit ? Number(exit[1]) : null }
+}
+
+/**
+ * 从一轮的日志里取底座预检的「机器卫生」行与 env:up 失败块（纯函数，collectStatus 与结果附录都用它）。
+ *   机器卫生块——「[预检] 机器卫生」开头 + 其后的缩进行（CPU 基线、最吃 CPU 的进程清单）；
+ *   失败块——「[env:up] 失败：」开头 + 其后的缩进 / 「结束办法」行（被 Playwright 残留拦下时，说明带 PID 与 taskkill 办法）。
+ * 底座没带机器卫生预检、或本轮没走到预检时两块都是空的。pids 取自失败块（被拦时该结束的进程号）。
+ */
+export function extractPreflight(text) {
+  const lines = stripAnsi(String(text ?? '')).split(/\r?\n/)
+  const hygieneLines = []
+  const failureLines = []
+  let section = null
+  for (const line of lines) {
+    if (line.startsWith('[预检] 机器卫生')) { section = 'hygiene'; hygieneLines.push(line); continue }
+    if (line.startsWith('[env:up] 失败：')) { section = 'failure'; failureLines.push(line); continue }
+    if (section !== null && (/^\s/.test(line) || (section === 'failure' && /^结束办法/.test(line)))) {
+      (section === 'hygiene' ? hygieneLines : failureLines).push(line)
+      continue
+    }
+    section = null
+  }
+  const pids = [...new Set(failureLines.join('\n').match(/PID (\d+)/g)?.map(m => Number(m.slice(4))) ?? [])]
+  return { hygieneLines, failureLines, pids }
 }
 
 /**
@@ -253,7 +280,7 @@ function skipKindOf(testCase) {
 }
 
 /**
- * 底座两种「本轮没纳入」的跳过，原因的前缀是底座契约（Admin 模板 0.0.80 起）：
+ * 底座两种「本轮没纳入」的跳过，原因的前缀是底座契约（Admin 模板 0.0.81 起）：
  *   未带 --with-service —— helpers/service.ts 的 requireService()：只在连了微服务时才成立的用例，没连就带原因跳过
  *   仅微信运行时       —— minigram/runtime 的 wechatOnly()：仅微信的用例在 H5 运行时下带原因跳过
  */
@@ -303,9 +330,11 @@ function artifactsOf(result, relative) {
  *     由 classifySkip 按「说明 + 用例所在文件」判（分级与附录第 5 节都按它的结论走）。
  *   - stats（Playwright 的起止与总时长）与 actualWorkers（config.metadata 里它实际用上的 worker 数）
  *     原样带出，供耗时构成用。
+ *   - projectTiming 按项目累计每条结果的耗时与起止（重试也计入；duration > 0 才算执行耗时；
+ *     起止取结果的 startTime 的最早 / 最晚，缺 startTime 的结果不参与起止），供耗时构成按项目拆。
  */
 export function summarizeResults(report, { rootDir } = {}) {
-  const out = { stats: null, actualWorkers: null, total: 0, projects: {}, failures: [], skipped: [] }
+  const out = { stats: null, actualWorkers: null, total: 0, projects: {}, projectTiming: {}, failures: [], skipped: [] }
   if (!report || typeof report !== 'object' || !Array.isArray(report.suites)) return out
   out.stats = report.stats ?? null
   out.actualWorkers = report.config?.metadata?.actualWorkers ?? null
@@ -327,6 +356,17 @@ export function summarizeResults(report, { rootDir } = {}) {
           title: spec.title,
           project,
           location: `${file}:${spec.line ?? '?'}`,
+        }
+        const timingEntry = (out.projectTiming[project] ??= { durationMs: 0, executed: 0, firstStart: null, lastEnd: null })
+        for (const run of testCase.results ?? []) {
+          const runMs = typeof run.duration === 'number' && run.duration > 0 ? run.duration : 0
+          if (runMs > 0) { timingEntry.durationMs += runMs; timingEntry.executed += 1 }
+          const started = Date.parse(run.startTime ?? '')
+          if (Number.isFinite(started)) {
+            if (timingEntry.firstStart === null || started < timingEntry.firstStart) timingEntry.firstStart = started
+            const ended = started + runMs
+            if (timingEntry.lastEnd === null || ended > timingEntry.lastEnd) timingEntry.lastEnd = ended
+          }
         }
         const result = lastResultOf(testCase)
         if (testCase.status === 'expected') entry.passed += 1
@@ -456,7 +496,7 @@ export async function resolvePythonInterpreter(suiteDir, custom = '', run = capt
  *   未分级：这一轮没跑到测试（notRun），或退出码异常（abnormalExit——不是 0/1，说明环境或
  *   用法出了问题，哪怕有一份结果文件也不可信，两通道同判），全是 0 不等于通过
  * baseIsolated（底座自带的隔离）与 scopedSkips（本轮没纳入的专用档 / 运行时分支）不参与定级：
- * 前者是框架已登记的已知缺陷（Admin 模板 0.0.80 起每轮全量都有，项目修不了），后者本轮范围本来就不含——
+ * 前者是框架已登记的已知缺陷（Admin 模板 0.0.81 的底座没有——此前登记的缺陷都已修复转正；框架日后登记新缺陷时才有，项目修不了），后者本轮范围本来就不含——
  * 都只在理由里交代条数，报告里单列。
  */
 export function classifyRisk({ notRun = false, abnormalExit = false, failures = 0, didNotRun = 0, unexplainedSkips = 0, explainedSkips = 0, baseIsolated = 0, scopedSkips = 0 } = {}) {
@@ -493,33 +533,52 @@ function formatDuration(ms) {
  *   teardownMs      收尾：Playwright 结束到日志最后一次写入
  *   actualWorkers   实际用上的 worker 数：Playwright 取全局 worker 数与可并行的用例组数两者的较小值，
  *                   小子集会小于配置值
+ *   projects        按项目的耗时拆分（TS 通道有 JSON 报告时才有内容；按 durationMs 降序）：
+ *                   executed 该项目执行过的结果数（重试也算）、durationMs 用例耗时合计、
+ *                   share 占各项目合计的比例（合计为 0 时 null；各项目相加是 100%）、
+ *                   startOffsetMs / endOffsetMs 该项目最早开始 / 最晚结束相对运行段起点的偏移
+ *                   （各项目并行跑，区间可重叠；缺 startTime 的项目为 null）
  * 一轮慢在哪先看这里。整轮远大于 Playwright 运行段，时间花在起环境 / 收尾上——那是模板底座的事
- * （tool-upgrade），不在本技能里改底座。Python 套件不记录分段耗时，只有整轮。
+ * （tool-upgrade），不在本技能里改底座。Python 套件不记录分段耗时，只有整轮（projects 为空数组）。
  */
-export function timingsOf({ run, stats, actualWorkers } = {}) {
+export function timingsOf({ run, stats, actualWorkers, projectTiming } = {}) {
   const startedAt = Date.parse(run?.startedAt)
   const finishedAt = Date.parse(run?.finishedAt)
   const testStartedAt = Date.parse(stats?.startTime)
   const playwrightMs = typeof stats?.duration === 'number' && stats.duration >= 0 ? stats.duration : null
   const span = (from, to) => (Number.isFinite(from) && Number.isFinite(to) && to >= from ? to - from : null)
   const testEndedAt = Number.isFinite(testStartedAt) && playwrightMs !== null ? testStartedAt + playwrightMs : NaN
+  const entries = Object.entries(projectTiming ?? {})
+  const sumMs = entries.reduce((sum, [, entry]) => sum + entry.durationMs, 0)
+  const projects = entries
+    .map(([project, entry]) => ({
+      project,
+      executed: entry.executed,
+      durationMs: entry.durationMs,
+      share: sumMs > 0 ? entry.durationMs / sumMs : null,
+      startOffsetMs: Number.isFinite(testStartedAt) && Number.isFinite(entry.firstStart) ? entry.firstStart - testStartedAt : null,
+      endOffsetMs: Number.isFinite(testStartedAt) && Number.isFinite(entry.lastEnd) ? entry.lastEnd - testStartedAt : null,
+    }))
+    .sort((a, b) => b.durationMs - a.durationMs)
   return {
     totalMs: span(startedAt, finishedAt),
     envSetupMs: span(startedAt, testStartedAt),
     playwrightMs,
     teardownMs: span(testEndedAt, finishedAt),
     actualWorkers: Number.isInteger(actualWorkers) && actualWorkers > 0 ? actualWorkers : null,
+    projects,
   }
 }
 
 /** 结果附录（Markdown）：只陈述结果，归因与结论由报告人写在正式报告里。channel 决定表头与环境节。
- * timings 可传入（writeReport 算好给 report 的输出用同一份）；不传时由 run 与 results.stats 现算 */
-export function renderResultsMarkdown({ run, output, results, risk, meta, channel = 'ts', timings } = {}) {
+ * timings 可传入（writeReport 算好给 report 的输出用同一份）；不传时由 run 与 results.stats 现算。
+ * preflight 是 extractPreflight 的结果（writeReport 从 status 带出）：有机器卫生行 / 预检失败块时写进环境表 */
+export function renderResultsMarkdown({ run, output, results, risk, meta, channel = 'ts', timings, preflight } = {}) {
   const { summary, envExitCode } = output
   const verdict = judgeVerdict({ envExitCode, summary })
   const verdictText = { green: '全绿', amber: '有跳过或偶发', red: '有失败或有未执行', error: '环境未正常收尾' }[verdict]
   const byDimension = channel === 'python' ? '阶段' : '项目'
-  const timing = timings ?? timingsOf({ run, stats: results.stats, actualWorkers: results.actualWorkers })
+  const timing = timings ?? timingsOf({ run, stats: results.stats, actualWorkers: results.actualWorkers, projectTiming: results.projectTiming })
   const duration = value => formatDuration(value) ?? '—'
   const lines = []
   lines.push(`# E2E 结果附录 — ${run.runId}`)
@@ -571,6 +630,14 @@ export function renderResultsMarkdown({ run, output, results, risk, meta, channe
   } else {
     lines.push('| 运行元数据 | 这一轮没有写出 meta.json（环境没走到 Playwright，或底座版本不带这一项） |')
   }
+  // 底座机器卫生预检的行（detect / start 借底座的模块带出来；被拦的说明见下一行）。老底座没有这一步，日志里也就没有这些行
+  if (channel !== 'python') {
+    const hygiene = preflight?.hygieneLines ?? []
+    const failure = preflight?.failureLines ?? []
+    if (hygiene.length > 0) lines.push(`| 预检 · 机器卫生 | ${cell(hygiene.join(' / '))} |`)
+    if (failure.length > 0) lines.push(`| 预检失败 | ${cell(failure.join(' / '))} |`)
+    if (hygiene.length === 0 && failure.length === 0) lines.push('| 预检 · 机器卫生 | 底座没带机器卫生预检，或本轮日志里没有它的行 |')
+  }
   // 多项目并行的一轮：隔离身份在 start 时就定了（run.json 的 isolation），report 不重新探测项目
   if (channel !== 'python' && run.isolation) {
     const { isolation } = run
@@ -583,11 +650,36 @@ export function renderResultsMarkdown({ run, output, results, risk, meta, channe
   lines.push('')
   lines.push(`## 3 按${byDimension}`)
   lines.push('')
-  lines.push(`| ${byDimension} | 通过 | 失败 | 跳过 | 偶发 |`)
-  lines.push('| --- | ---: | ---: | ---: | ---: |')
+  // TS 通道按项目拆耗时：timing.projects 由 timingsOf 算好（share 合计 100%；起止相对运行段起点，并行项目可重叠）。
+  // Python 通道不记录分段耗时，表保持原样
+  const timingByProject = new Map((channel === 'ts' ? timing.projects : []).map(entry => [entry.project, entry]))
+  const timingCells = name => {
+    const entry = timingByProject.get(name)
+    if (!entry) return '- | - | -'
+    const share = entry.share === null ? '—' : `${Math.round(entry.share * 1000) / 10}%`
+    const span = entry.startOffsetMs === null || entry.endOffsetMs === null
+      ? '—'
+      : `${duration(entry.startOffsetMs)} ~ ${duration(entry.endOffsetMs)}`
+    return `${duration(entry.durationMs)} | ${share} | ${span}`
+  }
+  if (channel === 'ts') {
+    lines.push(`| ${byDimension} | 通过 | 失败 | 跳过 | 偶发 | 用例耗时 | 占比 | 起止（相对运行段） |`)
+    lines.push('| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |')
+  } else {
+    lines.push(`| ${byDimension} | 通过 | 失败 | 跳过 | 偶发 |`)
+    lines.push('| --- | ---: | ---: | ---: | ---: |')
+  }
   const projects = Object.entries(results.projects)
-  if (projects.length === 0) lines.push(`| （没有可用的${channel === 'python' ? '结果' : ' JSON 报告'}） | - | - | - | - |`)
-  for (const [name, entry] of projects) lines.push(`| ${cell(name)} | ${entry.passed} | ${entry.failed} | ${entry.skipped} | ${entry.flaky} |`)
+  if (projects.length === 0) {
+    lines.push(channel === 'ts'
+      ? '| （没有可用的 JSON 报告） | - | - | - | - | - | - | - |'
+      : `| （没有可用的结果） | - | - | - | - |`)
+  }
+  for (const [name, entry] of projects) {
+    lines.push(channel === 'ts'
+      ? `| ${cell(name)} | ${entry.passed} | ${entry.failed} | ${entry.skipped} | ${entry.flaky} | ${timingCells(name)} |`
+      : `| ${cell(name)} | ${entry.passed} | ${entry.failed} | ${entry.skipped} | ${entry.flaky} |`)
+  }
   lines.push('')
   lines.push('## 4 失败明细')
   lines.push('')
@@ -1038,6 +1130,82 @@ function capture(command, args, timeoutMs = 8000, cwd = undefined) {
       finish({ ok: code === 0, code, stdout: stdout.trim(), stderr: stderr.trim() })
     })
   })
+}
+
+/**
+ * 借用底座的机器卫生模块探测一次（detect / start 共用；只对 TS 通道调用）。
+ * 底座没有 env/lib/machine-hygiene.mjs、导出对不上、超时或读不到进程清单时返回 { skipped: true, reason }——
+ * 绝不抛错、绝不挡一轮：编排器这边只是旁路信息，底座自己 up 预检里的机器卫生才是权威的。
+ * 实现：起一个子进程 import 底座模块（probeMachine + assessMachine，只看不动），stdout 打一行 JSON。
+ */
+export async function probeMachineHygiene(e2eDir, { capture: captureImpl = capture, timeoutMs = 60_000 } = {}) {
+  const moduleFile = path.join(e2eDir, 'env', 'lib', 'machine-hygiene.mjs')
+  if (!fs.existsSync(moduleFile)) {
+    return { skipped: true, reason: '底座没有机器卫生预检（env/lib/machine-hygiene.mjs 不存在，多半是未升级的老底座）' }
+  }
+  const script = [
+    "const { pathToFileURL } = require('node:url')",
+    'import(pathToFileURL(process.argv[1]).href)',
+    '  .then(async mod => {',
+    "    if (typeof mod.probeMachine !== 'function' || typeof mod.assessMachine !== 'function') {",
+    "      console.log(JSON.stringify({ skipped: true, reason: '底座机器卫生模块没有 probeMachine / assessMachine 导出' }))",
+    '      return',
+    '    }',
+    '    const machine = await mod.probeMachine()',
+    '    if (machine === null) {',
+    "      console.log(JSON.stringify({ skipped: true, reason: '读不到进程清单，机器卫生这项跳过' }))",
+    '      return',
+    '    }',
+    '    const verdict = mod.assessMachine({ ...machine, suiteDir: process.argv[2] })',
+    "    console.log(JSON.stringify({ skipped: false, loadHigh: verdict.loadHigh, busyRatio: machine.busyRatio, stray: verdict.stray, lines: verdict.lines, message: verdict.message }))",
+    '  })',
+    '  .catch(error => {',
+    "    console.log(JSON.stringify({ skipped: true, reason: '机器卫生探测失败：' + String((error && error.message) ?? error) }))",
+    '  })',
+  ].join('\n')
+  const probed = await captureImpl(process.execPath, ['-e', script, moduleFile, e2eDir], timeoutMs)
+  try {
+    return JSON.parse(probed.stdout)
+  } catch {
+    return { skipped: true, reason: `机器卫生探测输出不是约定的 JSON（${probed.stderr || probed.stdout || '空输出'}）` }
+  }
+}
+
+/**
+ * 底座 --list 收集的用例条数（全量 start 前现算，给提示用；失败返回 null，不挡一轮）。
+ * 直接调 e2e/ 里自带的 @playwright/test CLI——npx 会拖 npm 的启动开销；--list 只收集不执行。
+ */
+export async function countPlaywrightTests(e2eDir, { capture: captureImpl = capture, timeoutMs = 30_000 } = {}) {
+  const cli = path.join(e2eDir, 'node_modules', '@playwright', 'test', 'cli.js')
+  if (!fs.existsSync(cli)) return null
+  const probed = await captureImpl(process.execPath, [cli, 'test', '--list'], timeoutMs, e2eDir)
+  const hit = stripAnsi(probed.stdout).match(/Total:\s*(\d+)\s+tests?/)
+  return hit ? Number(hit[1]) : null
+}
+
+/**
+ * 本项目上一轮跑完的全量（从编排器的轮次归档里取，纯只读）：整轮耗时与运行时，供 start 的全量提示引用。
+ * 只认「真的跑完了」的 TS 轮次——run.json 在、日志文件在、args 不带 --grep / --project / --with-service；
+ * 优先挑与当前模板版本相同的一轮，没有再看最近跑完的全量。取不到返回 null（提示里就不写耗时）。
+ */
+export function lastFullRun(e2eDir, templateVersion = null, { readJson: readJsonImpl = readJson } = {}) {
+  const runsDir = path.join(e2eDir, '.e2e-runtime', 'orchestrator')
+  const isFullArgs = args => (args ?? []).every(arg => !/^--grep/.test(String(arg)) && !/^--project/.test(String(arg)))
+    && !(args ?? []).includes('--with-service')
+  const candidates = []
+  for (const run of listRuns(runsDir)) {
+    if ((run.channel ?? 'ts') !== 'ts' || !isFullArgs(run.args)) continue
+    const logStat = fs.statSync(run.logFile, { throwIfNoEntry: false })
+    const startedAt = Date.parse(run.startedAt)
+    if (!logStat || !Number.isFinite(startedAt)) continue
+    const totalMs = logStat.mtimeMs - startedAt
+    if (!(totalMs > 0)) continue
+    const meta = readJsonImpl(path.join(runsDir, run.runId, 'meta.json'))
+    candidates.push({ runId: run.runId, startedAt, totalMs, mpRuntime: meta?.mpRuntime ?? null, templateVersion: meta?.templates?.admin ?? null })
+  }
+  if (candidates.length === 0) return null
+  const ordered = candidates.sort((a, b) => b.startedAt - a.startedAt)
+  return (templateVersion && ordered.find(entry => entry.templateVersion === templateVersion)) ?? ordered[0]
 }
 
 function listSpecs(dir, base = dir, found = []) {
@@ -1665,8 +1833,9 @@ function describeLeftovers(leftovers) {
 // ----------------------------------------------------------------------------
 
 /** 只读探测。返回 JSON 结构；blocking 非空表示不能开跑。
- * deps 可注入（单测）：sharedInfraStatus 换掉对共享基础设施的真实探测，stateDir 换掉机器级状态目录 */
-export async function detectProject(projectRoot, { python: customInterpreter = '', sharedInfraStatus: probe = sharedInfraStatus, stateDir: stateDirPath } = {}) {
+ * deps 可注入（单测）：sharedInfraStatus 换掉对共享基础设施的真实探测，stateDir 换掉机器级状态目录，
+ * machineHygiene 换掉底座机器卫生模块的借用探测（不注入且底座没有该模块时静默跳过） */
+export async function detectProject(projectRoot, { python: customInterpreter = '', sharedInfraStatus: probe = sharedInfraStatus, stateDir: stateDirPath, machineHygiene: hygieneProbe = probeMachineHygiene } = {}) {
   const info = inspectProject(projectRoot)
   const { root, paths, scripts, baseComplete, target, layout, channel } = info
   const blocking = []
@@ -1810,6 +1979,26 @@ export async function detectProject(projectRoot, { python: customInterpreter = '
     : { liveProcesses: [], ports: [], runningRuns: [], containers: [], containersUnknown: false, empty: true }
   if (!leftovers.empty) warnings.push(`发现上一轮的残留——${describeLeftovers(leftovers)}。开跑前先执行 cleanup。`)
 
+  // 机器卫生（只 TS 通道）：借用底座的模块查「本套件没登记的 Playwright」与过高的 CPU 基线（底座 up 预检的同一套行）。
+  // 本项目自己的编排轮次在跑时，它的 Playwright 是「在跑的那一轮」的子进程，不算残留——只提示，不进阻断项
+  let machineHygiene = null
+  if (channel === 'ts') {
+    machineHygiene = await hygieneProbe(paths.e2eDir)
+    if (machineHygiene?.skipped) {
+      notes.push(`机器卫生预检跳过：${machineHygiene.reason}`)
+    } else if (machineHygiene) {
+      if (machineHygiene.loadHigh) warnings.push(...(machineHygiene.lines ?? []))
+      const strayCount = (machineHygiene.stray ?? []).length
+      if (strayCount > 0) {
+        if ((leftovers.runningRuns ?? []).length > 0) {
+          warnings.push(`[预检] 机器卫生：探测到本套件的 Playwright 进程 ${strayCount} 个，但本项目已有编排轮次在跑（${leftovers.runningRuns.join('、')}）——大概率是那一轮的子进程，不算残留。`)
+        } else {
+          blocking.push(`[预检] 机器卫生：${machineHygiene.message}`)
+        }
+      }
+    }
+  }
+
   // 微信运行时：能力判定 + quick 探测（--quick 档无副作用；探测失败不抛错，落到 error 分支）
   let mp = { features: { mpRuntime: false }, prerequisites: { wechatDevtools: null }, mpRuntime: { requested: 'auto', effective: null }, notes: [] }
   if (channel === 'ts') {
@@ -1896,6 +2085,7 @@ export async function detectProject(projectRoot, { python: customInterpreter = '
       vcs,
     },
     leftovers,
+    machineHygiene,
     blocking,
     warnings,
     notes,
@@ -1971,9 +2161,29 @@ function stamp() {
   return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
 }
 
-/** 开跑前的检查（detect 的阻断项 + 残留）。返回提示与探测结果——后者供 --mp-runtime 的能力校验 */
-async function checkBeforeStart(projectRoot, options) {
-  const detected = await detectProject(projectRoot, { python: options.python })
+/** 全量提示的规模与耗时片段（现算，不写死数字）。返回 { text, total }：total 是底座 --list 的收集数
+ * （默认全量里只在微服务里才成立的用例带原因跳过，带 --with-service 才全跑——所以收集数不等于执行数），
+ * 也记进 run.json；耗时与运行时取本项目上一轮跑完的全量归档（优先同模板版本）。取不到的部分就不写，不凑数字。 */
+async function fullRunScaleText(e2eDir, templateVersion, { countTests = countPlaywrightTests, lastFull = lastFullRun } = {}) {
+  const parts = []
+  const total = await countTests(e2eDir).catch(() => null)
+  parts.push(Number.isInteger(total) && total > 0
+    ? `底座收集 ${total} 条用例（默认全量里只在微服务里才成立的用例带原因跳过，带 --with-service 才全跑；规模与耗时随模板版本变）`
+    : '规模与耗时随模板版本变（本轮实际条数以 wait 结束后的报告为准）')
+  const last = await lastFull(e2eDir, templateVersion).catch(() => null)
+  if (last && Number.isFinite(last.totalMs) && last.totalMs > 0) {
+    const runtime = last.mpRuntime === 'h5' ? 'H5' : '微信'
+    const origin = `${last.runId}${last.templateVersion ? `，模板 ${last.templateVersion}` : ''}`
+    parts.push(`上一轮全量（${origin}）整轮 ${formatDuration(last.totalMs)}、${runtime}运行时`)
+  }
+  return { text: `${parts.join('；')}。`, total: Number.isInteger(total) && total > 0 ? total : null }
+}
+
+/** 开跑前的检查（detect 的阻断项 + 残留）。返回提示、探测结果与 --list 收集的条数——后两者供 --mp-runtime 的能力校验与 run.json。
+ * deps 可注入（单测）：detect / countTests / lastFull 换掉真实探测 */
+export async function checkBeforeStart(projectRoot, options, deps = {}) {
+  const detect = deps.detect ?? detectProject
+  const detected = await detect(projectRoot, { python: options.python })
   if (detected.blocking.length > 0) {
     throw new Error(`项目还不具备开跑条件，先处理下面 ${detected.blocking.length} 项：\n- ${detected.blocking.join('\n- ')}`)
   }
@@ -1981,15 +2191,18 @@ async function checkBeforeStart(projectRoot, options) {
     throw new Error(`开跑前先清理残留——${describeLeftovers(detected.leftovers)}。执行 cleanup 后重试；确认那些进程、端口与本项目的测试无关，可以加 --force。`)
   }
   const hints = [...detected.warnings, ...detected.notes]
+  let discoveredTotal = null
   if (detected.channel === 'ts') {
     if (options.grep.length > 0 && options.project.length === 0) {
       hints.push('只给了 --grep：命中的用例只要落在 admin-config / minigram-config 里（标题多含「登录」），Playwright 会把它们依赖的 admin / minigram 整体拉进来，等于全量。只想跑子集请加 --project=admin 或 --project=minigram。')
     }
     if (options.project.length === 0 && options.grep.length === 0) {
       // 支持隔离的项目：别的项目可以并行（编排器隔离 + worker 分摊）；老底座仍是一台机器一轮
+      const { text: scale, total } = await fullRunScaleText(detected.e2eDir, detected.template?.version ?? null, deps)
       hints.push(detected.isolation?.enabled
-        ? '这一轮是全量：框架用例 666 条上下，微信运行时下约 25 分钟（H5 下更短）。同一套件目录同一时间只跑一轮；其他项目的 E2E 可由编排器隔离后并行（worker 自动分摊）。跑的期间不要在本机跑构建、单测，否则界面用例会因等待超时而假失败。'
-        : '这一轮是全量：框架用例 666 条上下，微信运行时下约 25 分钟（H5 下更短）。跑的期间同一台机器上不要再跑构建、单测或另一轮 E2E，否则界面用例会因等待超时而假失败。')
+        ? `这一轮是全量：${scale}同一套件目录同一时间只跑一轮；其他项目的 E2E 可由编排器隔离后并行（worker 自动分摊）。跑的期间不要在本机跑构建、单测，否则界面用例会因等待超时而假失败。`
+        : `这一轮是全量：${scale}跑的期间同一台机器上不要再跑构建、单测或另一轮 E2E，否则界面用例会因等待超时而假失败。`)
+      discoveredTotal = total
     }
   } else if (detected.channel === 'python') {
     if ((options.stage != null && options.stage > 1) || options.only) {
@@ -1999,7 +2212,7 @@ async function checkBeforeStart(projectRoot, options) {
       hints.push('这一轮是全量（E2E_MODE=3 一气跑完）。跑的期间同一台机器上不要再跑构建、单测或另一轮 E2E。')
     }
   }
-  return { hints, detected }
+  return { hints, detected, discoveredTotal }
 }
 
 /** compose 命令的两种形态：先 docker compose 插件，退回独立版 docker-compose。都不可用返回 null */
@@ -2216,7 +2429,7 @@ export async function startRun(projectRoot, options, deps = {}) {
     isolation = await prepareIsolation(info, { isPortBusy: deps.isPortBusy, stateDirPath: deps.stateDir })
     info = inspectProject(projectRoot)
   }
-  const { hints, detected } = await check(projectRoot, options)
+  const { hints, detected, discoveredTotal } = await check(projectRoot, options)
   // --mp-runtime 的四条校验要探测结果（底座能力、开发者工具状态），detect 之后补做；
   // 不做完整探测（那会启动开发者工具）——登录与端口由底座 up 的预检负责
   validateOptionsForChannel(info.channel, options, detected)
@@ -2303,6 +2516,8 @@ export async function startRun(projectRoot, options, deps = {}) {
         args,
         logFile,
         cwd: paths.e2eDir,
+        // 全量 start 时 --list 收集到的条数（checkBeforeStart 现算；子集 / 取不到时没有这个字段）
+        ...(Number.isInteger(discoveredTotal) && discoveredTotal > 0 ? { discoveredTotal } : {}),
         // 多项目并行的一轮记下隔离身份：report 的结果附录直接读它，不重新探测
         ...(isolationTrace ? { isolation: isolationTrace.record } : {}),
       }
@@ -2472,13 +2687,18 @@ export async function collectStatus(paths, run) {
       logTail: verdict === 'error' ? stripAnsi(readOutput(run)).trim().split(/\r?\n/).slice(-15) : [],
     }
   }
-  const output = parseRunOutput(readOutput(run))
+  const rawLog = readOutput(run)
+  const output = parseRunOutput(rawLog)
   const sharedFresh = isWithinRun(paths.results, run, finishedAt)
   const report = readRunFile(paths, run, paths.results, 'results.json', finishedAt)
   const results = summarizeResults(report, { rootDir: paths.e2eDir })
   const meta = readRunFile(paths, run, paths.meta, 'meta.json', finishedAt)
   const { summary, envExitCode } = output
   const verdict = judgeVerdict({ envExitCode, summary })
+  // 底座机器卫生预检的行与被拦的说明（老底座 / 没走到预检的轮次两块都空）；被拦的行排在 logTail 最前面——
+  // 这种轮次没有测试结果，日志尾部的大段起环境输出反而把关键行埋掉
+  const preflight = extractPreflight(rawLog)
+  const baseTail = verdict === 'error' ? stripAnsi(rawLog).trim().split(/\r?\n/).slice(-15) : []
   return {
     runId: run.runId,
     state: 'finished',
@@ -2491,26 +2711,28 @@ export async function collectStatus(paths, run) {
     verdictNote: VERDICT_NOTE[verdict],
     summary,
     envExitCode,
-    // 耗时构成的原料：JSON 报告不在本轮起止之间时都是 null（那一轮没有可用的报告）
+    // 耗时构成的原料：JSON 报告不在本轮起止之间时都是 null / 空（那一轮没有可用的报告）
     stats: results.stats ?? null,
     actualWorkers: results.actualWorkers ?? null,
+    projectTiming: results.projectTiming ?? {},
     reportAvailable: results.total > 0,
     htmlReport: sharedFresh && fs.existsSync(paths.htmlReport) ? paths.htmlReport : null,
     projects: results.projects,
     failures: results.failures,
     skipped: results.skipped,
     meta,
-    logTail: verdict === 'error' ? stripAnsi(readOutput(run)).trim().split(/\r?\n/).slice(-15) : [],
+    preflight,
+    logTail: [...preflight.hygieneLines, ...preflight.failureLines, ...baseTail],
   }
 }
 
 export async function writeReport(paths, run, status) {
   const { summary } = status
   const ranSkips = status.skipped.filter(item => item.ran)
-  // 环境脚本没走到测试、也没有这一轮的结果文件：预检或起环境就失败了，没有结果可分级；
-  // 退出码不是 0/1（环境或用法错误）同样不分级——哪怕带着一份结果文件也不可信（两通道同判）
+  // 没有可用的测试结果（预检或起环境就失败、--grep 没命中任何用例）就不分级——哪怕退出码是 0/1，
+  // 「全是 0」也不表示通过；退出码不是 0/1（环境或用法错误）同样不分级——哪怕带着一份结果文件也不可信（两通道同判）
   const abnormalExit = status.envExitCode !== null && status.envExitCode !== 0 && status.envExitCode !== 1
-  const risk = status.envExitCode === null && !status.reportAvailable
+  const risk = !status.reportAvailable
     ? classifyRisk({ notRun: true })
     : abnormalExit
       ? classifyRisk({ abnormalExit: true })
@@ -2525,7 +2747,7 @@ export async function writeReport(paths, run, status) {
       })
   const finishedRun = { ...run, finishedAt: status.finishedAt }
   // 算一次，附录与 report 的输出共用同一份
-  const timings = timingsOf({ run: finishedRun, stats: status.stats, actualWorkers: status.actualWorkers })
+  const timings = timingsOf({ run: finishedRun, stats: status.stats, actualWorkers: status.actualWorkers, projectTiming: status.projectTiming })
   const markdown = renderResultsMarkdown({
     run: finishedRun,
     output: { summary, envExitCode: status.envExitCode },
@@ -2539,6 +2761,7 @@ export async function writeReport(paths, run, status) {
     meta: status.meta,
     channel: status.channel ?? 'ts',
     timings,
+    preflight: status.preflight,
   })
   const reportFile = path.join(paths.runsDir, run.runId, 'results.md')
   fs.writeFileSync(reportFile, markdown)
@@ -2562,6 +2785,15 @@ export function onlyAsideSkips(status) {
 
 /** report 之后该做什么：三种结论各说各的，预检就失败的那一种要指出路；本轮跑在 H5 上时一律补一句记缺口 */
 export function nextStepOf(status) {
+  // 底座机器卫生预检拦下的轮次（本套件还有没登记的 Playwright）：这种轮次没有测试结果，不走修复闭环——先清残留再重来
+  const failureText = (status.preflight?.failureLines ?? []).join('\n')
+  if (/Playwright 还在跑/.test(failureText)) {
+    const pids = status.preflight.pids ?? []
+    const kill = pids.length > 0
+      ? `按预检输出里的 PID 结束它们（Windows \`taskkill /PID ${pids.join(' /PID ')} /T /F\`）`
+      : '按预检输出里的 PID 结束它们（Windows `taskkill /PID <PID> /T /F`）'
+    return `这一轮被底座的机器卫生预检拦下：本套件还有没登记的 Playwright 在跑，新一轮会和它抢同一个测试库。${kill}，上一轮是编排轮次的话直接执行 cleanup；结束后再跑 detect，确认 machineHygiene 的 stray 已清空，然后重新 start——不要用 --force 硬闯。`
+  }
   let text
   // 测试跑过了就有可对账的用例：覆盖对账在 cleanup 之前做（只读、秒级），报告的覆盖率与未覆盖清单取自它
   const coverage = '先执行 coverage 做覆盖对账（覆盖率与未覆盖清单，退出码 0 才算完成），再 '
@@ -2579,7 +2811,7 @@ export function nextStepOf(status) {
           + '等约 1 分钟重新 start（不要用 --force）；别的报错先修环境再重新 start。'
     }
   } else if (onlyAsideSkips(status)) {
-    // 「有跳过」只因为底座自带的隔离 / 本轮未纳入的用例（Admin 模板 0.0.80 起每轮全量都有）：不是本轮的问题，不进修复闭环
+    // 「有跳过」只因为底座自带的隔离 / 本轮未纳入的用例（没带 --with-service 或用 H5 的全量里都有）：不是本轮的问题，不进修复闭环
     const counts = countSkips(status.skipped)
     const parts = []
     if (counts.base > 0) parts.push(`${counts.base} 条底座自带的隔离`)

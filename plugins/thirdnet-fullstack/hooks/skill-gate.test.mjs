@@ -279,7 +279,7 @@ test('后端路由：模板真实文件——原先不命中任何关键字（�
 })
 
 test('后端路由：已删除的终端守卫文件（老项目仍在）仍路由到 be-auth——不属于「模板真实文件」', () => {
-  // ManagerUserTypeGuardAttribute.cs 已随 WebAPI 0.0.40 删除（框架仓 e3dd07d，Admin 模板 0.0.80 的 Filters/ 下只有 AppAuthGate 与 AppUserActive）；
+  // ManagerUserTypeGuardAttribute.cs 已随 WebAPI 0.0.41 删除（框架仓 e3dd07d，Admin 模板 0.0.81 的 Filters/ 下只有 AppAuthGate 与 AppUserActive）；
   // 用 WebAPI 0.0.39 及更早模板建的老项目里还有它，关键字保留，改它照样要求先加载 be-auth
   assert.deepEqual(be(ADMIN_API + 'Filters/ManagerUserTypeGuardAttribute.cs'), ['be-api', 'be-auth']) // usertypeguard
 })
@@ -1213,7 +1213,8 @@ test('hooks.json：Stop 收尾门含测试门——有底座才查、以工作�
   assert.ok(prompt.includes('没有未归因的失败'))
   // 3.7.3：隔离了 Critical / Major 产品缺陷同样阻断——只看「没有失败」会把已隔离的严重缺陷放过去
   assert.ok(prompt.includes('没有本项目自己隔离的 Critical / Major 产品缺陷——隔离了 Critical / Major 仍是阻断'))
-  // 4.0.0（Admin 模板 0.0.80 起）：底座自带的隔离（框架已知缺陷 D 系列）每轮全量都有，不算本项目隔离，不能让收尾门误拦；
+  // 4.0.0 起：底座自带的隔离（框架日后登记的已知缺陷，结果附录带【底座自带的隔离】标签）不算本项目隔离，不能让收尾门误拦——
+  // Admin 模板 0.0.81 的底座没有这类隔离；
   // 新增 / 变更的端点须登记在 e2e/business/permission-matrix.mjs（没登记时全量里的对账用例是红的）
   assert.ok(prompt.includes('底座自带的隔离不算'))
   assert.ok(prompt.includes('e2e/business/permission-matrix.mjs'))

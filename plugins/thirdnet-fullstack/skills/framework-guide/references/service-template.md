@@ -74,7 +74,7 @@ public void ConfigureServices(IServiceCollection services)
 
 **与 Admin 的区别**：
 - Service 不注册 `IAccountValidator`（用户认证由 Admin 处理）
-- Service 不注册 `IApiKeyValidator`（沿用框架默认的 `DefaultApiKeyValidator`，no-op）——默认情况下 API Key 认证一律失败。要接受 API Key 的微服务自行注册（照 Admin 的 `CachedApiKeyValidator`），且目标端点标 `[ProviderAuthorize]` 或 `ApiKey` 策略（WebAPI 0.0.40 起默认策略不再收 API Key）；请求头是 `Authorization: Bearer sk-…`，`X-API-Key` 已停收（见 be-auth）
+- Service 不注册 `IApiKeyValidator`（沿用框架默认的 `DefaultApiKeyValidator`，no-op）——默认情况下 API Key 认证一律失败。要接受 API Key 的微服务自行注册（照 Admin 的 `CachedApiKeyValidator`），且目标端点标 `[ProviderAuthorize]` 或 `ApiKey` 策略（WebAPI 0.0.41 起默认策略不再收 API Key）；请求头是 `Authorization: Bearer sk-…`，`X-API-Key` 已停收（见 be-auth）
 - Service 不注册 `OperLogFilter`、其端点也不加 `[OperLog]` 特性（操作日志统一由 Admin 处理）
 - Service 使用 `ServiceDbContext` 而非 `AdminDbContext`
 - CacheDbContext 连接 Admin 业务库（`ConnectionString`，与 ServiceDbContext 共用），勿用框架库 `DefaultConnectionString`——缓存域回退查询 admin.* schema 表，须与 AdminDbContext 同库
@@ -94,11 +94,11 @@ public void ConfigureServices(IServiceCollection services)
 | MVC | `CustomExceptionFilter` | 全局异常，`WebApiException` 返回对应 HTTP 状态码 |
 | MVC | `ValidateModelAttribute` | 自动校验 ModelState |
 | MVC | `DefaultResultHeaderFilter` | 自动加 `X-Content-Type-Options: nosniff` / `X-Frame-Options: deny` 安全头 |
-| MVC | `PasswordChangeRequiredAttribute` | **框架全局守卫**（`Filters/`）：需改密令牌（`pwd_change_required` 声明）只放行标 `[AllowDuringPasswordChange]` 的端点（403 `password_change_required`，匿名端点自动豁免）。Admin / Service 等全部宿主自动获得，**Startup 不要重复注册**。WebAPI 0.0.40 起只有这一项；0.0.39 及更早另有一项拒收小程序令牌的 `ManagerUserTypeGuardAttribute`，已删除 |
+| MVC | `PasswordChangeRequiredAttribute` | **框架全局守卫**（`Filters/`）：需改密令牌（`pwd_change_required` 声明）只放行标 `[AllowDuringPasswordChange]` 的端点（403 `password_change_required`，匿名端点自动豁免）。Admin / Service 等全部宿主自动获得，**Startup 不要重复注册**。WebAPI 0.0.41 起只有这一项；0.0.39 及更早另有一项拒收小程序令牌的 `ManagerUserTypeGuardAttribute`，已删除 |
 | 选项 | `ThirdNetGuardOptions` | 自配置节 `ThirdNetGuard` 绑定（未配置项取默认）：`EnablePasswordChangeGuard`（默认 true）与 `PasswordChangeRequiredErrorCode` / `PasswordChangeRequiredMessage` |
 | MVC | JSON 序列化 | 小写策略 + DateTime 转换器 |
-| 认证 | Basic + Bearer + ApiKey | 三个认证 scheme。API Key 从 WebAPI 0.0.40 起走 `Authorization: Bearer sk-…`（`X-API-Key` 已停收）；ApiKey 方案能否认证成功取决于宿主是否注册 `IApiKeyValidator`（见 be-auth） |
-| 授权 | 默认策略 + 两个终端策略 | 默认策略（不带参数的 `[Authorize]`）只收 Basic 与 Bearer；`ManagerUser` 只收管理端登录令牌、`ApiKey` 只收 API Key（策略名在 `ThirdNetPolicies`）。WebAPI 0.0.40 起没有 `Logon` / `Basic` / `Both` 三个旧策略（0.0.39 及更早有，已删除） |
+| 认证 | Basic + Bearer + ApiKey | 三个认证 scheme。API Key 从 WebAPI 0.0.41 起走 `Authorization: Bearer sk-…`（`X-API-Key` 已停收）；ApiKey 方案能否认证成功取决于宿主是否注册 `IApiKeyValidator`（见 be-auth） |
+| 授权 | 默认策略 + 三个具名策略 | 默认策略（不带参数的 `[Authorize]`）只收 Basic 与 Bearer；`ManagerUser` 只收管理端登录令牌、`ApiKey` 只收 API Key、`ApplicationSignature` 只认应用签名（登录令牌不是凭据，带令牌调是 401；给「应用签名换令牌」的端点用，WebAPI 0.0.41 起）（策略名在 `ThirdNetPolicies`）。WebAPI 0.0.41 起没有 `Logon` / `Basic` / `Both` 三个旧策略（0.0.39 及更早有，已删除） |
 | 授权 | 通配符授权 | 支持角色通配符 `*` |
 | 缓存 | 应用/IP/角色缓存 | 内存缓存 |
 | 日志 | 访问日志 + 后台日志 | 批量写入 |
@@ -114,14 +114,15 @@ public void ConfigureServices(IServiceCollection services)
 | 序号 | 中间件 | 说明 |
 |-----|-------|------|
 | 1 | `UseForwardedHeaders` | 处理反向代理头 |
-| 2 | `UseRateLimiter` | 限流中间件（消费 `AddThirdNetIpAndApplicationPathRateLimiting` 注册的策略；`RateLimiting:Enabled` 默认 `false`，显式开启后全局生效，或端点加 `[EnableRateLimiting]` 消费） |
-| 3 | `UseThirdNetUseExceptionHandler` | 全局异常处理 |
-| 4 | `UseRouting` | 路由匹配 |
-| 5 | `RequestLoggerMiddleware` | 访问日志记录 |
-| 6 | `UseAuthentication` | 认证中间件 |
-| 7 | `UseAuthorization` | 授权中间件 |
-| 8 | `AccountTokenCheckMiddleware` | Token 有效性检查 |
-| 9 | `MapControllers` | 映射控制器路由 |
+| 2 | `UseThirdNetIpBlackList`（`BlackIpMiddleware`） | IP 黑名单拦截（WebAPI 0.0.41 起）：来源 IP 命中未过期的封禁记录（精确地址或 CIDR 网段）直接 403。**默认启用**，`IpBlackList:Enabled=false` 时关闭（黑名单只保留管理功能）；排在 ForwardedHeaders 之后，代理后面拦的是还原出来的客户端 IP |
+| 3 | `UseRateLimiter` | 限流中间件（消费 `AddThirdNetIpAndApplicationPathRateLimiting` 注册的策略；`RateLimiting:Enabled` 默认 `false`，显式开启后全局生效，或端点加 `[EnableRateLimiting]` 消费） |
+| 4 | `UseThirdNetUseExceptionHandler` | 全局异常处理 |
+| 5 | `UseRouting` | 路由匹配 |
+| 6 | `RequestLoggerMiddleware` | 访问日志记录 |
+| 7 | `UseAuthentication` | 认证中间件 |
+| 8 | `UseAuthorization` | 授权中间件 |
+| 9 | `AccountTokenCheckMiddleware` | Token 有效性检查 |
+| 10 | `MapControllers` | 映射控制器路由 |
 
 **注意**：不要在 `UseThirdNetMvc` 外部手动添加认证/授权中间件，会导致重复执行。
 
@@ -154,7 +155,7 @@ Redis 由第 1 步 `AddAdminCommonInfrastructure` 内部的 `AddRedisExtensionSe
 
 ### 完整 appsettings.json 模板
 
-新建微服务项目时，`appsettings.json` 应包含以下标准配置节（根据项目需要增减；2026-12-20 对照 Service 模板 0.0.66 源码核过，共 12 个顶层键）：
+新建微服务项目时，`appsettings.json` 应包含以下标准配置节（根据项目需要增减；键清单对照模板源码核过）：
 
 ```json
 {
@@ -302,7 +303,7 @@ namespace {ServiceName}.API
             // 再由 ServiceMenuSync.SyncAsync 把本服务菜单直写 admin.t_sys_menu，有变更则 MenuCache.RemoveMenuTree() 清菜单树缓存
             await host.InitializeDatabasesAsync();
 
-            // 上报本服务的接口清单、权限目录与 scope 目录（Service 模板 0.0.66 起多这三行；都按服务域分区，只增删本域的行）。
+            // 上报本服务的接口清单、权限目录与 scope 目录（Service 模板 0.0.67 起多这三行；都按服务域分区，只增删本域的行）。
             // 框架库的表由 Admin 迁移建出：Admin 尚未升级时 scope 目录表还不存在，那一步会记错误日志并跳过，升级 Admin 后重启本服务即可
             await host.InitializeFunctionTableAsync();
             await host.InitializePermissionCatalogTableAsync();
@@ -314,8 +315,8 @@ namespace {ServiceName}.API
 }
 ```
 
-> - **升级顺序先 Admin 后微服务**（WebAPI 0.0.40 / Service 模板 0.0.66 起）：`t_scope_catalog` 的建表迁移在 Admin 的框架库迁移里；微服务先重启时表还不存在，那一次 scope 同步会跳过并记一条错误日志，Admin 升级后要把微服务再重启一次。0.0.65 及更早的 `Program.cs` 在 `InitializeDatabasesAsync` 之后直接 `RunAsync`——只把 NuGet 版本调上去不会带来这三行，用 `thirdnet-migrate` 升级时没改过的 `Program.cs` 会自动带上，改过的要手工合并。
-> - **微服务启动时的接口重载检查**（Service 模板 0.0.66 起，与 Admin 一直有的检查相同）：上报接口清单时，`domain + controller + action` 相同但路径或方法不同的重载会让启动失败——有这种写法的微服务先把动作拆成不同的名字。各服务的 domain 取进程名小写，必须唯一。
+> - **升级顺序先 Admin 后微服务**（WebAPI 0.0.41 / Service 模板 0.0.67 起）：`t_scope_catalog` 的建表迁移在 Admin 的框架库迁移里；微服务先重启时表还不存在，那一次 scope 同步会跳过并记一条错误日志，Admin 升级后要把微服务再重启一次。0.0.65 及更早的 `Program.cs` 在 `InitializeDatabasesAsync` 之后直接 `RunAsync`——只把 NuGet 版本调上去不会带来这三行，用 `thirdnet-migrate` 升级时没改过的 `Program.cs` 会自动带上，改过的要手工合并。
+> - **微服务启动时的接口重载检查**（Service 模板 0.0.67 起，与 Admin 一直有的检查相同）：上报接口清单时，`domain + controller + action` 相同但路径或方法不同的重载会让启动失败——有这种写法的微服务先把动作拆成不同的名字。各服务的 domain 取进程名小写，必须唯一。
 > - `InitializeFunctionTableAsync` / `InitializePermissionCatalogTableAsync` / `InitializeScopeCatalogTableAsync` 是框架库 `ThirdNetDatabaseHelper` 的 `IHost` 扩展（见 [backend-framework.md](backend-framework.md)「DI 与管线扩展」）。
 
 ## 添加业务模块

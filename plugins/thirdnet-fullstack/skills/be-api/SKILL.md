@@ -6,7 +6,7 @@ description: >
   只管后端接口层：前端契约归 fe-api，实体归 be-data，权限认证归 be-auth，类清单在 framework-guide。
 license: MIT
 metadata:
-  version: "1.8.1"
+  version: "1.8.2"
   author: thirdnet
 ---
 
@@ -43,11 +43,11 @@ AdminControllerBase 提供：
 - `CurrentUserName` — 当前登录用户名
 - `CurrentDeptId` — 当前用户部门 ID
 - 自动初始化 `IOperatorContext`（在 OnActionExecuting 中调用）
-- 内置 `[ApiController]` 和 `[Authorize(Policy = ThirdNetPolicies.ManagerUser)]`（WebAPI 0.0.40 / Admin 模板 0.0.80 起；WebAPI 0.0.39 / Admin 模板 0.0.78 及更早是不带策略的 `[Authorize]`）——`ManagerUser` 只收管理端登录令牌，小程序令牌、API Key、管理端应用签名在授权层就被拒，这是终端隔离的落点
+- 内置 `[ApiController]` 和 `[Authorize(Policy = ThirdNetPolicies.ManagerUser)]`（WebAPI 0.0.41 / Admin 模板 0.0.81 起；WebAPI 0.0.39 / Admin 模板 0.0.78 及更早是不带策略的 `[Authorize]`）——`ManagerUser` 只收管理端登录令牌，小程序令牌、API Key、管理端应用签名在授权层就被拒，这是终端隔离的落点
 
 > **两类例外**（直接继承 `ControllerBase`，不继承 `AdminControllerBase`）：
-> 1. **不经过管理端登录令牌的端点**——典型是 `AuthManagerController`：登录、刷新要用管理端应用签名（Basic）。基类上的 `ManagerUser` 只认 Bearer 方案的身份，会把 Basic 请求拒掉；而且基类的 `OnActionExecuting` 会按 JWT Claims 初始化 `OperatorContext`，没有管理端令牌时无从初始化。这类控制器自行标注不带参数的 `[Authorize]`（默认策略收 Basic 与 Bearer），机对机的 `login` / `refresh` 不标 `[AllowAnonymous]`（沿用类上的 `[Authorize]`）；浏览器用的 `public-login` / `public-refresh` 与验证码接口（`captcha`、`captcha-status`）标 `[AllowAnonymous]`。
-> 2. **给 API Key 调、或按 scope 开放的接口**（WebAPI 0.0.40 起）：动作标 `[ProviderAuthorize("scope")]`，或再叠加 `ApiKey` 策略。基类的 `ManagerUser` 会拒收 API Key；范围授权不读当前用户，也不需要 `OperatorContext`。模板随包带四个范例控制器——`ProviderScopeDemoController`、`ApiKeyScopeDemoController` 属于这一类；`ManagerScopeDemoController` 只给带 scope 的管理端登录令牌用，仍继承基类。四个范例见 framework-guide 手册的「范例接口」，组合规则与 401 / 403 见 be-auth「范围授权」。
+> 1. **不经过管理端登录令牌的端点**——典型是 `AuthManagerController`：登录、刷新要用管理端应用签名（Basic）。基类上的 `ManagerUser` 只认 Bearer 方案的身份，会把 Basic 请求拒掉；而且基类的 `OnActionExecuting` 会按 JWT Claims 初始化 `OperatorContext`，没有管理端令牌时无从初始化。这类控制器**类上不挂默认 `[Authorize]`**，逐端点标注（WebAPI 0.0.41 起）：「应用签名换令牌」的端点（机对机的 `login` / `refresh`）标 `[Authorize(Policy = ThirdNetPolicies.ApplicationSignature)]`——只认 Basic 方案，登录令牌在这里不是凭据（带管理端或小程序令牌调是 401）；不要只写 `[Authorize(AuthenticationSchemes = "Basic")]`，也不要沿用类上的默认 `[Authorize]`（类级与动作级的授权声明是「都要满足」，默认策略收 Bearer，登录令牌就能代替签名换到令牌——WebAPI 0.0.39 及更早就是这样）；要用管理端令牌的端点（`info` / `logout` / `reissue`）标 `[Authorize(Policy = ThirdNetPolicies.ManagerUser)]`；浏览器用的 `public-login` / `public-refresh` 与验证码接口（`captcha`、`captcha-status`）标 `[AllowAnonymous]`。
+> 2. **给 API Key 调、或按 scope 开放的接口**（WebAPI 0.0.41 起）：动作标 `[ProviderAuthorize("scope")]`，或再叠加 `ApiKey` 策略。基类的 `ManagerUser` 会拒收 API Key；范围授权不读当前用户，也不需要 `OperatorContext`。模板随包带的范例控制器——`ProviderScopeDemoController`、`ApiKeyScopeDemoController` 属于这一类；`ManagerScopeDemoController` 只给带 scope 的管理端登录令牌用，仍继承基类。范例清单见 framework-guide 手册的「范例接口」，组合规则与 401 / 403 见 be-auth「范围授权」。
 >
 > 除这两类外，管理端业务控制器一律继承 `AdminControllerBase`。
 
@@ -147,7 +147,7 @@ AdminControllerBase 提供：
 禁止在路由中包含版本号（v1、v2）
 ```
 
-> **接口重载会让启动失败**（Admin 一直如此；Service 模板 0.0.66 起微服务同样检查）：服务启动时把接口清单写进功能表（`InitializeFunctionTableAsync`），同一服务域内 `domain + controller + action` 相同、但路径或方法不同的重载会抛 `InvalidOperationException`，异常消息里列出冲突的动作与各自的「方法 路径」。同一动作名不要写出两条路径或方法不同的入口——拆成不同的动作名。
+> **接口重载会让启动失败**（Admin 一直如此；Service 模板 0.0.67 起微服务同样检查）：服务启动时把接口清单写进功能表（`InitializeFunctionTableAsync`），同一服务域内 `domain + controller + action` 相同、但路径或方法不同的重载会抛 `InvalidOperationException`，异常消息里列出冲突的动作与各自的「方法 路径」。同一动作名不要写出两条路径或方法不同的入口——拆成不同的动作名。
 
 ## 端点模板
 

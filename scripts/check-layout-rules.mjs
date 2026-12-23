@@ -262,6 +262,8 @@ const OLD_SKILL_NAMES = {
 }
 // 《全栈开发手册》「更新日志」这类表格里以日期开头的行是历史记录：按日期豁免
 const DATED_ROW = /^\s*\|\s*\d{4}-\d{2}-\d{2}\s*\|/
+// 历史记录行的另一种形态：日期在第二格（新人手册的「版本与更新记录」「适用版本」表，第一格是手册版本或订正名）
+const HISTORY_ROW = /^\s*\|(?:[^|\n]*\|)?\s*\d{4}-\d{2}-\d{2}/
 const STALE_CLAIM_RULES = [
   { hit: /INSERT\s+INTO\s+admin\.t_sys_menu/i, exempt: null,
     why: '菜单是代码定义（Data/MenuSync.cs 的 BuildDefinitions，启动自动对账入库），不手写 INSERT INTO admin.t_sys_menu' },
@@ -312,27 +314,27 @@ const STALE_CLAIM_RULES = [
   // SVN 不读 .gitignore（4.0.0 二次评审）：SVN 工程要设 svn:global-ignores / svn:ignore
   { hit: /SVN\s*提交[^\n。]{0,16}按\s*`?\.gitignore`?/, exempt: /不读|不按|不会按/,
     why: 'SVN 不读 .gitignore：git 工程用 .gitignore，SVN 工程设 svn:global-ignores / svn:ignore（flow-scaffold「忽略规则」）' },
-  // ---- 4.0.0 三次评审：对照框架仓 feature/rbac-e2e-coverage 分支（2026-12-21 已合入 main，对应 WebAPI 0.0.40 / Admin 模板 0.0.80 / Service 模板 0.0.66）加的四条 ----
+  // ---- 4.0.0 三次评审：对照框架仓 feature/rbac-e2e-coverage 分支（2026-12-21 已合入 main，授权模型那一批变更随 WebAPI 0.0.41 / Admin 模板 0.0.81 / Service 模板 0.0.67 发布）加的四条 ----
   // 授权模型重构后的旧说法。豁免词：写明「已停收 / 已删除 / 不再 / 旧口径」或带「及更早」版本限定的行可以提旧说法——
   // 手册要交代升级前后两版各自的行为，这类行是合法的；只拦把旧说法当现行口径写回去的行
   { hit: /X-API-Key/i,
     exempt: /已停收|停收|已删除|不再|旧口径|历史口径|0\.0\.(?:39|78|65)\s*(?:及更早|及以前)|≤\s*0\.0\.(?:39|78|65)|(?:不要|不要用|不用|禁止|别再|不得|无需|不必|别用|仍在用|还在用|还在发|替代(?![成为])|替换(?![成为])|取代)[^\n，。；]{0,3}`?\[?X-API-Key|X-API-Key[^\n，。；]{0,8}(?:不要|不用|禁止|别再|不得|改成|改为|换成|换为|已改|已迁移)/i,
-    why: 'API Key 从 WebAPI 0.0.40 起走 Authorization: Bearer sk-…，X-API-Key 请求头已停收（be-auth「API Key 认证」）；提旧请求头须在同一行写明已停收、旧客户端/迁移语境或带版本限定（0.0.39 / 0.0.78 / 0.0.65 及更早）' },
+    why: 'API Key 从 WebAPI 0.0.41 起走 Authorization: Bearer sk-…，X-API-Key 请求头已停收（be-auth「API Key 认证」）；提旧请求头须在同一行写明已停收、旧客户端/迁移语境或带版本限定（0.0.39 / 0.0.78 / 0.0.65 及更早）' },
   { hit: /ManagerUserTypeGuard|AllowMiniAppUser|EnableUserTypeGuard|InvalidUserTypeErrorCode|InvalidUserTypeMessage/,
     exempt: /已删除|已随[^。；\n]{0,12}删除|不再|旧口径|历史口径|0\.0\.(?:39|78|65)\s*(?:及更早|及以前)|≤\s*0\.0\.(?:39|78|65)|(?:不要|不要用|不用|禁止|别再|不得|无需|不必|别用|仍在用|还在用|还在发|替代(?![成为])|替换(?![成为])|取代)[^\n，。；]{0,3}`?\[?(?:ManagerUserTypeGuard|AllowMiniAppUser|EnableUserTypeGuard|InvalidUserTypeErrorCode|InvalidUserTypeMessage)|(?:ManagerUserTypeGuard|AllowMiniAppUser|EnableUserTypeGuard|InvalidUserTypeErrorCode|InvalidUserTypeMessage)[^\n，。；]{0,8}(?:不要|不用|禁止|别再|不得|去掉|移除|清理|残留|改成|改为|换成|换为|已改|已迁移)/,
-    why: '终端守卫 ManagerUserTypeGuardAttribute 与放行标记 [AllowMiniAppUser] 已删除（WebAPI 0.0.40 起）：终端隔离由 AdminControllerBase 上的 ManagerUser 策略表达，ThirdNetGuard 节只剩密码守卫三项（be-auth「App 用户认证体系」「需改密令牌服务端强制」）；提旧守卫须写明已删除或带版本限定（0.0.39 / 0.0.78 / 0.0.65 及更早）' },
+    why: '终端守卫 ManagerUserTypeGuardAttribute 与放行标记 [AllowMiniAppUser] 已删除（WebAPI 0.0.41 起）：终端隔离由 AdminControllerBase 上的 ManagerUser 策略表达，ThirdNetGuard 节只剩密码守卫三项（be-auth「App 用户认证体系」「需改密令牌服务端强制」）；提旧守卫须写明已删除或带版本限定（0.0.39 / 0.0.78 / 0.0.65 及更早）' },
   { hit: /不调 Admin 的 InitializeFunctionTableAsync|Service[^\n。；]{0,30}(?<!不)只调\s*`?InitializeDatabasesAsync/,
     exempt: /0\.0\.65\s*(?:及更早|及以前)|≤\s*0\.0\.65|不再|已改|不只|不是只|并非只/,
-    why: 'Service 的 Program.cs 从 Service 模板 0.0.66 起也调三项启动同步（InitializeFunctionTableAsync / InitializePermissionCatalogTableAsync / InitializeScopeCatalogTableAsync，按服务域分区）；只有 0.0.65 及更早才只迁移（framework-guide service-template「Program.cs」）' },
+    why: 'Service 的 Program.cs 从 Service 模板 0.0.67 起也调三项启动同步（InitializeFunctionTableAsync / InitializePermissionCatalogTableAsync / InitializeScopeCatalogTableAsync，按服务域分区）；只有 0.0.65 及更早才只迁移（framework-guide service-template「Program.cs」）' },
   // 模板版本的查看命令（2026-12-20 实测）：dotnet new list 不带版本，本机装了哪版模板要用不带参数的 dotnet new uninstall 看
   { hit: /版本[^\n]*dotnet new list|dotnet new list[^\n]*版本/,
     exempt: /不显示版本|不带版本|没有版本|不列出?版本|看不到版本|不包含版本|不含版本|只列模板名|只显示模板名|只确认模板|(?:不用|不要用|别用|别拿|不能|无法|不可)[^\n，。；]{0,4}dotnet new list/,
     why: 'dotnet new list 只列模板名、短名、语言与标记，不带版本：本机装了哪版模板用不带参数的 dotnet new uninstall 看（flow-scaffold「模板安装」、framework-guide「包版本从哪里看」）' },
   // ---- 4.0.0 四次评审：改了一处、漏了同一事实在别处的出处，补三条 ----
-  // 全局守卫只剩需改密令牌一项：拒收小程序令牌的守卫随 WebAPI 0.0.40 删除后，不再有「两个守卫」
+  // 全局守卫只剩需改密令牌一项：拒收小程序令牌的守卫随 WebAPI 0.0.41 删除后，不再有「两个守卫」
   { hit: /两个(?:全局)?守卫/,
     exempt: /0\.0\.39|及更早|已删除/,
-    why: '框架全局守卫只有 PasswordChangeRequiredAttribute 一项（WebAPI 0.0.40 起），拒收小程序令牌的 ManagerUserTypeGuardAttribute 已删除（be-auth「需改密令牌服务端强制」、framework-guide backend-framework「过滤器」）；提「两个守卫」须带版本限定（0.0.39 及更早）或写明已删除' },
+    why: '框架全局守卫只有 PasswordChangeRequiredAttribute 一项（WebAPI 0.0.41 起），拒收小程序令牌的 ManagerUserTypeGuardAttribute 已删除（be-auth「需改密令牌服务端强制」、framework-guide backend-framework「过滤器」）；提「两个守卫」须带版本限定（0.0.39 及更早）或写明已删除' },
   // IAccountTokenTimeCache 的框架默认实现恒返回未命中，不是内存实现（Admin / Service 都换成 TokenCache）
   { hit: /DefaultAccountTokenTimeCache[^\n]{0,16}内存实现|内存实现[^\n]{0,16}DefaultAccountTokenTimeCache/,
     exempt: null,
@@ -341,23 +343,26 @@ const STALE_CLAIM_RULES = [
   { hit: /`type`[^\n]{0,8}\|[^\n]{0,6}(?:密钥|加密算法)类型/,
     exempt: null,
     why: 'JwtOptions.type 没有读取点、不参与签名算法选择：模板固定按国密注册签名器（AddThirdNetJwt(config, CryptoStandard.NationalStandard)，framework-guide admin-template 的 JwtOptions 行）' },
-  // ---- 4.0.0 框架合入 main 后的复核：基线挪到 Admin 模板 0.0.80、校准分支已删除、测试底座规模已变，补三条 ----
-  // Admin 模板 0.0.79 只存在于框架仓历史（没有发布，授权模型那一批变更随 0.0.80 发布）：「X 起」不能再写 0.0.79；
-  // 同一行写明「0.0.79 → 0.0.80」的是基线迁移的历史行——直接用前瞻把它排除在命中之外，不靠整行豁免
-  // （整行豁免会把「……0.0.79 → 0.0.80）；Admin 模板 0.0.79 起……」这样的错口径一起放过）
-  { hit: /Admin 模板 0\.0\.79(?!\s*→)/,
-    exempt: null,
-    why: 'Admin 模板 0.0.79 只存在于框架仓历史、没有发布（授权模型那一批变更随 0.0.80 发布）：「X 起」写 Admin 模板 0.0.80，「及更早」写 0.0.78' },
+  // ---- 4.0.0 框架合入 main 后的复核：校准分支已删除、测试底座规模已变，补三条；4.2.1 把「0.0.79 不得写成起」扩成空号规则 ----
+  // 框架仓 2026-12-23 发版把有变更的包在准备过的版本号上各加一位：WebAPI 0.0.41 / Admin 模板 0.0.81 / Service 模板 0.0.67 /
+  // create-thirdnet-admin 0.0.51；准备过、没有推送的 0.0.40 / 0.0.79 / 0.0.80 / 0.0.66 / 0.0.50 在服务器上不存在（空号）——
+  // 「X 起」「X 的底座」写发布号。豁免：同一行写明「空号 / 未发布 / 没推送」；带「→」的基线迁移历史行直接用前瞻排除在命中之外，
+  // 不靠整行豁免（整行豁免会把「……0.0.79 → 0.0.80）；Admin 模板 0.0.79 起……」这样的错口径一起放过）；
+  // 表格前两格是日期的历史行（更新日志、手册的版本记录与适用版本表）可以照实记当时的基线
+  { hit: /(?:Admin 模板|WebAPI|Service 模板)\s*`?0\.0\.(?:79|80|40|66)(?!\s*→)|create-thirdnet-admin`?\s*0\.0\.50(?!\s*→)/,
+    exempt: new RegExp('空号|未发布|没发布|没有发布|从未发布|没有推送|没推送|' + HISTORY_ROW.source),
+    why: '框架仓 2026-12-23 发版：WebAPI 0.0.41 / Admin 模板 0.0.81 / Service 模板 0.0.67 / create-thirdnet-admin 0.0.51；0.0.40 / 0.0.79 / 0.0.80 / 0.0.66 / 0.0.50 从未发布（空号），「X 起」「X 的底座」写发布号，提空号须在同一行写明「空号 / 未发布」' },
   // 校准基线是框架仓 main：feature/rbac-e2e-coverage 已于 2026-12-21 合入并删除，不再有「按这个分支校准」
   { hit: /feature\/rbac-e2e-coverage/,
     exempt: /合入|已删除/,
     why: '校准基线是框架仓 main（feature/rbac-e2e-coverage 已于 2026-12-21 合入并删除）：不要再写「按这个分支校准」' },
-  // 测试底座的规模与耗时随 Admin 模板 0.0.80 变了：666 条，微信运行时下约 25 分钟。豁免词须在命中之前；
-  // 「6~8 分钟」的波浪号两侧空格可有可无、半角全角都算（全栈开发手册写 6~8，新人手册写 6～8——只认带空格的写法时两处都漏网）
-  { hit: /500 条上下|约 500 条|506 条|6\s*[~～]\s*8\s*分钟/,
-    exempt: /0\.0\.7\d|及更早/,
+  // 测试底座的规模与耗时随模板版本变（现行数字只在 flow-test/references/ts-test-index.md 的快照里）。豁免词须在命中之前；
+  // 「6~8 分钟」的波浪号两侧空格可有可无、半角全角都算（全栈开发手册写 6~8，新人手册写 6～8——只认带空格的写法时两处都漏网）；
+  // 500 / 506 / 666 / 660 条与 6 ~ 8 分钟是历史口径；现行数字的写死由下面「不写死」规则组拦（那里允许快照文件）
+  { hit: /500 条上下|约 500 条|506 条|6\s*[~～]\s*8\s*分钟|666 条|约 660 条|660 多条/,
+    exempt: new RegExp('0\\.0\\.7\\d|及更早|' + HISTORY_ROW.source),
     exemptBefore: true,
-    why: '测试底座的规模已变（Admin 模板 0.0.80：666 条，微信运行时下约 25 分钟、H5 下更短）：旧的 500 / 506 条与 6 ~ 8 分钟不要再写' },
+    why: '测试底座的规模与耗时随模板版本变（现行数字见 flow-test/references/ts-test-index.md 的快照）：旧的 500 / 506 / 666 / 660 条与 6 ~ 8 分钟不要再写' },
   // ---- 同日：对照框架当前的 Mock 剥离实现。管理后台工程的桩按原导出的形状生成（create-thirdnet-admin 0.0.49 起）；
   // 「一律空对象桩」「桩值不影响正确性」是 0.0.48 及更早的旧口径，也是 2026-12-19 白屏回归的来由。
   // 豁免词须在命中之前：现行口径那一行常常自带「0.0.48 及更早一律 {}」的历史半句，整行豁免会把写错的现行口径一起放过 ----
@@ -399,6 +404,56 @@ function staleClaimErrors(sources) {
 }
 
 export { staleClaimErrors }
+
+// ---- 不写死（4.2.1）----
+// 随框架 / 模板发版变化的事实不写死在技能与手册里：测试底座的规模与耗时、「现行基线」式的版本说法、手册里的清单计数。
+// 基线挪动要全库平移同一批句子（4.2.1 前后两次都是），说明这类数字写在哪里就烂在哪里——收进断言，让下一次挪基线只剩快照一处。
+// 规则形状同过期说法（hit / exempt / exemptBefore / why），另加 allow：命中式只允许出现在这些路径片段（单一出处的机制）。
+// 豁免带日期的历史行（HISTORY_ROW——更新日志、手册的版本记录可以照实记当时的数）；规模那条另豁免命中之前带
+// 版本限定（0.0.7x / 及更早）的行——带版本限定的历史举例（如「0.0.73 底座 523 条」的走查样本）是合法的。
+// volatileFactErrors(sources)：sources 是 { 路径: 文本 }（与过期说法共用），返回「路径:行号 原因」。
+const VOLATILE_FACT_RULES = [
+  // 1. 测试规模与耗时：现行数字只在 flow-test/references/ts-test-index.md（带日期的快照，规模 694 为主、括注 --with-service 的 704）。
+  //    其余地方写「几百条、远超单条命令的时限」：实际条数由编排器 start 时现算（--list）并在提示里给出，实际耗时看上一轮归档与结果附录。
+  //    「N 条微服务 / 仅微信」「微服务域横扫」同理——自带跳过的条数随模板变，按跳过原因前缀与附录标签判断，不记数字与编号。
+  { hit: /(?:全量|框架用例|底座)[^。\n]{0,24}\d{1,4}\s*条|\d{1,4}\s*条(?:上下)?[^。\n]{0,10}(?:微服务|仅微信)|微服务域横扫|微信运行时[^。\n]{0,6}约\s*\d+\s*分钟|整轮[^。\n]{0,4}\d+\s*分钟|\d+\s*个框架\s*spec/,
+    allow: ['skills/flow-test/references/ts-test-index.md'],
+    exempt: new RegExp('0\\.0\\.7\\d|及更早|' + HISTORY_ROW.source),
+    exemptBefore: true,
+    why: '测试底座的规模与耗时随模板版本变，不要写死：现行数字只在 flow-test/references/ts-test-index.md（带日期的快照）；别处写「几百条、远超单条命令的时限」，实际条数看 start 的提示、耗时看结果附录' },
+  // 2. 「现行基线」式的版本说法：基线挪动时要全库平移的那批句子（「0.0.NN 的底座 / 源码」「基线：…」「表里的键是 …」「按 … 0.0.NN 整理」）。
+  //    只允许 framework-guide「校准基线」与 ts-test-index 的统计口径行；别处写「以框架仓 main 源码为准」或一行指向，不带具体版本号。
+  //    「X 起」「X 及更早」是引入标记、不会过期，不在命中范围（前瞻 / 措辞上排除）。
+  { hit: /基线[：是][^。\n]*0\.0\.\d+|(?:Admin 模板|WebAPI|Service 模板|create-thirdnet-admin|Common|ThirdNet\.Migrate)\s*`?0\.0\.\d+`?\s*的(?:底座|源码|Startup|配置)|现行底座（[^）]*0\.0\.\d+[^）]*）|表里的键是[^。\n]*0\.0\.\d+|按\s*(?:Admin 模板|Service 模板|WebAPI)\s*`?0\.0\.\d+`?\s*(?![起及])/,
+    allow: ['skills/framework-guide/SKILL.md', 'skills/flow-test/references/ts-test-index.md'],
+    exempt: new RegExp(HISTORY_ROW.source),
+    why: '「现行基线」式的版本说法只在 framework-guide「校准基线」写（发版挪基线时只改那一处）；别处以「框架仓 main 源码」为口径或一行指向，不带具体版本号' },
+  // 3. 清单计数：手册里的「N 个控制器 / 顶层键 / 组件…」随模板升级必变——清单由表格逐行列出，不写总数。
+  //    两种语序都认（「29 个 Manager 控制器」「API 模块 27 个」）；中文数字只认两到十，不认「一」（「新增一个顶层键」这类泛指不算计数）。
+  { hit: new RegExp('(?:\\d{1,4}|[二三四五六七八九十])\\s*(?:个|条)\\s*(?:(?:Manager|App|业务|范例|内置|公共|通用)\\s*)?(?:控制器|顶层键|配置键|公共组件|组合式函数|Composable|中间件|DbSet|缓存域|API\\s*模块|内置按钮|按钮标识|菜单定义|范例接口)|(?:控制器|顶层键|配置键|公共组件|组合式函数|Composable|中间件|DbSet|缓存域|API\\s*模块|内置按钮|按钮标识|菜单定义|范例接口)\\s*(?:\\d{1,4}|[二三四五六七八九十])\\s*(?:个|条)'),
+    allow: [],
+    exempt: new RegExp(HISTORY_ROW.source),
+    why: '手册里的清单计数随模板升级必变，不要写死：清单由表格逐行列出，版本差异写成「X 起 新增 / 删除 Y」，需要提总数时写「以生成代码实际为准」' },
+]
+
+function volatileFactErrors(sources) {
+  const errors = []
+  for (const [where, text] of Object.entries(sources || {})) {
+    if (typeof text !== 'string') continue
+    String(text).split(/\r?\n/).forEach((line, i) => {
+      for (const rule of VOLATILE_FACT_RULES) {
+        const m = rule.hit.exec(line)
+        if (!m) continue
+        if ((rule.allow ?? []).some(fragment => where.includes(fragment))) continue
+        if (rule.exempt && rule.exempt.test(rule.exemptBefore ? line.slice(0, m.index) : line)) continue
+        errors.push(`${where}:${i + 1} ${rule.why}`)
+      }
+    })
+  }
+  return errors
+}
+
+export { volatileFactErrors }
 
 // ---- 规则的单一出处（4.0.0）----
 // 同一段内容只在它的归属技能里写全，别处一行指向。机制同过期说法：每条给命中式、允许出现的路径片段与原因，

@@ -7,7 +7,7 @@ description: >
   编码规则（必须怎么用）在 be-* / fe-* 模块技能与 flow-* 阶段技能的通用约定里，建项步骤在 flow-scaffold，本手册不复述。
 license: MIT
 metadata:
-  version: "1.2.2"
+  version: "1.3.0"
   author: thirdnet
 ---
 
@@ -51,7 +51,7 @@ metadata:
 | 想查什么 | 手册里看哪篇哪节 | 怎么用（规则技能） |
 |---|---|---|
 | 框架有没有现成的类、方法、命名空间 | [backend-framework](references/backend-framework.md) 各节 | `be-api`、`be-data`、`be-cache`、`be-job` |
-| 加密、认证、授权、Token、scope 范围授权、全局守卫、App 用户体系认证 | backend-framework「加密算法」「认证」「授权」「过滤器」；admin-template「控制器基类与操作者上下文」「App 认证」 | `be-auth` |
+| 加密、认证、授权、Token、scope 范围授权、全局守卫、只认应用签名的端点策略（`ApplicationSignature`）、IP 黑名单拦截、App 用户体系认证 | backend-framework「加密算法」「认证」「授权」「过滤器」「中间件」；admin-template「控制器基类与操作者上下文」「App 认证」「Admin 主工程 appsettings.json 配置节」 | `be-auth`、`be-api`、`flow-backend` |
 | 哪些接口可以替换实现（`IAccountValidator`、`IApiKeyValidator`、`IPermissionProvider`、`IAppAuthMethodHandler` 等） | backend-framework「可复用扩展点（集中清单）」 | `be-auth`、`be-api` |
 | 操作日志、访问日志、限流、中间件、上传、IP 黑白名单 | backend-framework「访问日志」「限流」「中间件」「Multipart 上传」；admin-template「操作日志」 | `be-api` |
 | 实体、DbContext、迁移、分组查询、批量写入、唯一冲突兜底、审计字段 | backend-framework「框架数据库与实体」「数据库批量与工具」「分组查询构建器」；admin-template「业务层失效助手与模板扩展」 | `be-data` |
@@ -82,12 +82,14 @@ metadata:
 - **事实源是框架仓代码**（`ThirdNet.AI`），其次是已发布模板包的实际生成结果。手册与别处说法冲突时，以框架仓为准，并回头改错的那一方。
 - **框架仓行为变了，先改本手册，再改依赖它的规则技能**——手册是类清单与结构说明的单一出处，事实先校正，规则技能里指向手册的那一行才不会指错。
 - 路径写法：框架库写包内相对位置（对应框架仓 `Library/` 下）；模板与前端工程写**生成项目内**的相对路径，用 `{ProjectName}` / `{ServiceName}` 占位。
-- 计数（控制器数、API 模块数、Composable 数等）都带版本限定，写明是哪一版模板的事实；模板升级后以生成代码实际为准，回头更新计数。
+- **不写计数**（控制器数、API 模块数、Composable 数、顶层键数等随模板升级必变，写死就对不上）：清单由表格逐行列出，版本差异写成「X 起 新增 / 删除 Y」，需要提总量时写「以生成代码实际为准」。
 - 涉及行为差异的说法按「X 起」+「及更早」写：新版模板与旧版行为不同时，两版各自的行为都写出来。
 
 ## 校准基线
 
-本手册搬迁自原各技能文档；2026-12-15 做过一次对照框架源码的整体校准（插件 3.7.3）。**2026-12-20 按框架仓 `feature/rbac-e2e-coverage` 分支源码做了第二次整体校准；2026-12-21 该分支合入 `main` 后按 `main` 复核了一遍**（产品代码没有再变，只变了版本号：Admin 模板 0.0.79 → 0.0.80），基线是 WebAPI 0.0.40 / Admin 模板 0.0.80 / Service 模板 0.0.66 / Common 0.0.31 / `create-thirdnet-admin` 0.0.50 / `create-thirdnet-uniapp` 0.0.10。发布状态（2026-12-21 核实）：`create-thirdnet-admin` 0.0.50 未发布，npm 上的最新版是 0.0.49；.NET 包（WebAPI / Admin 模板 / Service 模板 / Common）的发布状态本机核实不了（公司 NuGet 源不可达），用包之前先查源上的版本号。
+本手册搬迁自原各技能文档；2026-12-15 做过一次对照框架源码的整体校准（插件 3.7.3）。**2026-12-20 按框架仓 `feature/rbac-e2e-coverage` 分支源码做了第二次整体校准；2026-12-21 该分支合入 `main` 后按 `main` 复核了一遍；2026-12-23 框架发版后又按发版后的 `main` 订正了一遍**，基线是 WebAPI 0.0.41 / Admin 模板 0.0.81 / Service 模板 0.0.67 / Common 0.0.31 / `ThirdNet.Migrate` 0.0.33 / `create-thirdnet-admin` 0.0.51 / `create-thirdnet-uniapp` 0.0.10。发布状态（2026-12-23）：这一批已推送到 NuGet 与 npm，框架仓做过发布后验证（发布包生成 Admin 与 Service → Release 编译 → `thirdnet-migrate check`）；上一批停在 WebAPI 0.0.39 / Admin 模板 0.0.78 / Service 模板 0.0.65 / `create-thirdnet-admin` 0.0.49，中间准备过的 0.0.40 / 0.0.79 / 0.0.80 / 0.0.66 / 0.0.50 从未推送，是空号——写「X 起」一律用发布号。
+
+**这次订正跟的是发版前后框架仓合入的几批修复**（框架仓 `backend/changelog.md` 2026-12-21 ~ 12-23 的条目）：只认应用签名的端点策略 `ApplicationSignature`（`AuthManagerController` 逐端点标注）、IP 黑名单开始真正拦截（`UseThirdNetMvc` 自动注册、`IpBlackList:Enabled` 默认启用）、需改密守卫先于模型校验、强退补上权限层级护栏、菜单权限标识的三条规则（内置按钮禁改 / 目录页面的标识归管理员 / 改自建按钮标识回写角色快照）、埋点上报前复查应用；事实分别落在 [backend-framework.md](references/backend-framework.md)、[admin-template.md](references/admin-template.md) 与 [service-template.md](references/service-template.md)。
 
 **这次校准覆盖的八项**（原「待校准清单」的处置结果）：
 
@@ -99,12 +101,12 @@ metadata:
 | 创建命令的参数全表与安装后验证 | [web-template.md](references/web-template.md)、[minigram-template.md](references/minigram-template.md) 的「脚手架 CLI（创建模式）」与「安装后验证要点」；操作步骤仍在 `flow-scaffold` |
 | 管理后台前端的启动方式 | [web-template.md](references/web-template.md)「本地启动」 |
 | 可复用的扩展点散在各节 | [backend-framework.md](references/backend-framework.md)「可复用扩展点（集中清单）」 |
-| 「以模板实际为准」的计数未对照最新模板复核 | 已对照源码复核并加上版本限定：Manager 控制器 29 个（26 个业务 + 3 个范例）/ App 控制器 7 个（6 个 + 1 个范例）、API 模块 27 个、Composable 14 个 |
+| 「以模板实际为准」的计数未对照最新模板复核 | 已对照源码逐项复核：控制器、API 模块、Composable 的清单以各篇表格为准（不写总数，模板升级后以生成代码实际为准） |
 | Service 不注册 `IApiKeyValidator` 的说明与全局守卫口径 | [service-template.md](references/service-template.md)「Startup.cs 配置」「框架管道与中间件」 |
 
 **未验证项**（读了源码，没有实际运行确认）：
 
-- 没有用生成包实际生成项目核对目录树与配置文件：`create-thirdnet-admin` 0.0.50 未发布（npm 最新 0.0.49），.NET 包 0.0.40 / 0.0.80 / 0.0.66 的发布状态本机核实不了（公司 NuGet 源不可达）；已发布模板的实际生成结果以 `flow-scaffold` 记录的为准。
-- 手册只描述授权模型，不含测试结论；测试底座（Admin 模板 0.0.80 随包下发的 `e2e/`）的说明在 `flow-test` 技能里。
+- 没有在本机用发布包实际生成项目核对目录树与配置文件：目录树、配置节与计数都是对照框架仓源码得出的，框架仓发版记录里的发布后验证没有重做；实际生成结果以 `flow-scaffold` 记录的为准。
+- 手册只描述授权模型，不含测试结论；测试底座（Admin 模板随包下发的 `e2e/`）的说明在 `flow-test` 技能里。
 - 状态码（401 / 403）、启动校验与升级顺序取自源码注释和框架仓变更记录，没有在本机起服务实测。
 - `Cors` 节整个缺失时的运行时表现没有实测（两个模板的 `Startup.Configure` 都调了 `app.UseCors()`）。
