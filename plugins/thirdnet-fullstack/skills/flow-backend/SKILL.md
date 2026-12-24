@@ -7,7 +7,7 @@ description: >
   接口 / 实体 / 权限 / 缓存 / 任务 / 字典的写法规则在 be-* 模块技能里，建项在 flow-scaffold，类清单与启动管道在 framework-guide。
 license: MIT
 metadata:
-  version: "1.11.1"
+  version: "1.11.2"
   author: thirdnet
 ---
 
@@ -172,7 +172,7 @@ metadata:
 
 > 命名校准：生成项目中类命名空间以 `{ProjectName}` 前缀（由模板 `sourceName` 替换而来）；描述文件位置时一律用生成路径 `Admin/{ProjectName}.Admin.APIService/...`、`Tools/{ProjectName}.Common/...`。
 
-分页（`ToPageListAsync`）、文件上传（`MultipartData`）、访问日志（`RequestLoggerMiddleware`）、分布式锁（`RedisLock`）等框架已内置，遇到对应需求直接用，不要自己实现；模板升级用 `thirdnet-migrate`（**非数据库迁移工具**，流程在 `tool-upgrade`）。限流（`RateLimiting:Enabled` 默认 `false`）要显式开启；IP 黑名单相反——WebAPI 0.0.41 起由 `UseThirdNetMvc` 自动注册、`IpBlackList:Enabled` 默认启用：来源 IP 命中未过期封禁记录（精确地址或网段）的请求直接 403，Admin 与微服务都生效，置 `false` 才只保留管理功能；WebAPI 0.0.39 及更早黑名单只有管理功能、不拦截任何请求。**不要把限流当成默认已生效的防护**；从 Admin 模板 0.0.78 及更早升上来的项目，上线前核对黑名单表里有没有并不想拦的地址（库里已有的未过期封禁记录升级后立即被拦）。各项的命名空间、签名与开关见 `framework-guide` 手册的 [backend-framework.md](../framework-guide/references/backend-framework.md)。
+分页（`ToPageListAsync`）、文件上传（`MultipartData`）、访问日志（`RequestLoggerMiddleware`）、分布式锁（`RedisLock`）等框架已内置，遇到对应需求直接用，不要自己实现；模板升级用 `thirdnet-migrate`（**非数据库迁移工具**，流程在 `tool-upgrade`）。限流（`RateLimiting:Enabled` 默认 `false`）要显式开启；IP 黑名单相反——WebAPI 0.0.41 起由 `UseThirdNetMvc` 自动注册（ForwardedHeaders 之后、RateLimiter 之前）、`IpBlackList:Enabled` 默认启用：来源 IP 命中未过期封禁记录（精确地址或 CIDR 网段）的请求直接 403、无响应体，`/health*` 不豁免，Admin 与微服务都生效，置 `false` 才只保留管理功能；项目里不要再手动 `UseMiddleware<BlackIpMiddleware>`（框架已挂，再挂是重复注册）；WebAPI 0.0.39 及更早黑名单只有管理功能、不拦截任何请求。**不要把限流当成默认已生效的防护**；从 Admin 模板 0.0.78 及更早升上来的项目，上线前核对黑名单表里有没有并不想拦的地址（库里已有的未过期封禁记录升级后立即被拦；管理端「IP 黑名单」，`api/manager/api-blacklist`）。各项的命名空间、签名与开关见 `framework-guide` 手册的 [backend-framework.md](../framework-guide/references/backend-framework.md)。
 
 Admin 使用框架数据库（`ThirdNetDbContext`，public schema）+ 业务数据库（`AdminDbContext`，admin schema）双库；Service 用 `ServiceDbContext` 替代 `AdminDbContext` 并自定义 schema。完整对照见 be-data「双数据库上下文区别」。
 

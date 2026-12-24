@@ -8,7 +8,7 @@ description: >
   只编排不改产品代码（修复回 flow-backend / flow-frontend），不做代码审查与交付用测试文档（flow-review / flow-deliver）。
 license: MIT
 metadata:
-  version: "1.7.0"
+  version: "1.7.1"
   author: thirdnet
 ---
 
@@ -53,9 +53,9 @@ metadata:
    由编排器管理的 PostgreSQL / Redis（在跑就复用，没有就创建），默认 worker 数按「其他项目在跑几轮」自动分摊
    （总预算 4），不需要人协调。未升级的老底座仍是默认端口 + `thirdnet_e2e`，同一台机器上一次只能有它这一轮。
    要测多个模块，同一项目仍合并成一轮、用多个 `--grep`；同机并行的项目多、机器吃紧时酌情缩范围（子集、`--grep`）或
-   错开跑。一轮在跑时也不要在本机跑构建、单测（含 `flow-review` 的 `dotnet build` / `npm run build`）——
-   环境整体变慢的几秒里，界面用例会因等待超时而假失败。`cleanup` 只关本项目自己的环境，不停共享的
-   PostgreSQL / Redis（别的项目可能正在用）；确认所有项目都跑完了，再用 `infra down` 停它。
+   错开跑。一轮在跑时，本机也不要跑 `dotnet build` / 单测 / `npm run build` / lint / type-check（含 `flow-review` 的运行校验），
+   也不要起别的重负载——环境整体变慢的几秒里，界面用例会因等待超时而假失败；临时负载与探针的收尾见铁律 11。
+   `cleanup` 只关本项目自己的环境，不停共享的 PostgreSQL / Redis（别的项目可能正在用）；确认所有项目都跑完了，再用 `infra down` 停它。
    注意端口变了：编排器接管的项目从槽位 1 起跑，应用端口 = 底座默认值 + 槽位 × 10（后端 5110、管理后台 3110 …），
    与升级前手跑 `npm run env:up` 的 5100 / 3100 不同——`detect` 输出的 `env.ports` 与 `start` 的 `hints` 里有本轮实际端口。
 4. **被测项目零改动**（两通道）。不改项目源码、配置、依赖；TS 底座会在 `Admin/**/` 下写 `bin/`、`obj/`（正常

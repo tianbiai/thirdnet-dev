@@ -185,12 +185,12 @@
 | `DisplayTimeZone` / `DisplayTimeZoneStrict` | — | 页面时间口径的时区（模板值 `Asia/Shanghai`）。进程时区与它不一致时默认拒绝启动（`Program.cs` 的 `DisplayTimeZoneValidator`），`DisplayTimeZoneStrict=false` 降级为告警 |
 | `Cors` | `AllowedOrigins` | 允许跨域的前端来源数组，支持 `*` 通配符（`*.example.com`）。**空数组不放行任何来源**；没有 `Cors` 节时 `AddThirdNetCors` 不注册任何策略——模板文件里「为空则允许所有来源」的注释与代码相反，以代码为准 |
 | `VisitLog` | `CleanupStrategy` / `CleanupEnabled` / `CleanupRetentionDays` | 访问日志自动清理：`Archive`（归档后删除）或 `Delete`、是否启用、保留天数（模板值 30） |
-| `IpBlackList` | `Enabled` | IP 黑名单拦截开关（Admin 模板 0.0.81 起，模板值 `true`）：来源 IP 命中未过期封禁记录（精确地址或 CIDR 网段）的请求直接 403，中间件由 `UseThirdNetMvc` 自动注册（Admin 与微服务都生效）。置 `false` 只保留黑名单的管理功能、不拦截请求；从 Admin 模板 0.0.78 及更早升上来时，库里已有的未过期封禁记录升级后立即被拦，上线前先核对黑名单表 |
+| `IpBlackList` | `Enabled` | IP 黑名单拦截开关（Admin 模板 0.0.81 起，模板值 `true`，与框架默认一致）：WebAPI 0.0.41 起 `UseThirdNetMvc` 自动挂 `BlackIpMiddleware`（Admin 与微服务都生效，排在限流之前），来源 IP 命中未过期的精确地址或 CIDR 网段时回 403、不写响应体。置 `false` 只保留黑名单的管理功能、不拦截请求（`api/manager/api-blacklist`）；`/health*` **不**豁免——限流豁免探活路径，黑名单不豁免。从 Admin 模板 0.0.78 及更早升上来时，库里已有的未过期封禁记录升级后立即被拦，上线前先核对黑名单表 |
 | `AdminSecret` | — | 系统级管理密钥（`X-Admin-Secret`）；未配置时管理密钥接口拒绝所有请求 |
 | `PublicAuth` | `DefaultClientId` | `public-login` 请求未传 `client_id` 时用的默认应用标识（模板值 `swkj_web`）；置空则登录请求必须显式传 |
 | `AppAuth` | `Enabled` / `access_ttl_minutes` / `refresh_ttl_days` | App 用户认证模块总开关（关闭时所有 `/api/app/*` 返回 503 `app_auth_disabled`）与两种令牌有效期（模板值 120 分钟 / 7 天） |
 | `CryptoOptions` | `sm4_key` / `sm3_pepper` | SM4 数据加密密钥（手机号密文与渠道凭据共用）与 SM3 查重哈希 pepper；占位串未替换时启动守卫拒绝启动 |
-| `Storage` | `Provider` / `Local` / `Ftp` | 文件存储引擎（`AddThirdNetStorage`，实现在 `Tools/{ProjectName}.Common`）：`local`（`RootPath` 留空为项目内 `ContentRoot/uploads`，`BaseUrl` 留空为同源 `/uploads/...`；模板 `appsettings.json` 里 `RootPath` 的模板值是开发机路径 `e:\test\pic`，上线前改成实际路径或清空）或 `ftp`（`Host` / `Port` / `User` / `Password` / `BasePath` / `BaseUrl`，模板里整段注释掉） |
+| `Storage` | `Provider` / `Local` / `Ftp` | 文件存储引擎（`AddThirdNetStorage`，实现在 `Tools/{ProjectName}.Common`）：`local`（`RootPath` 留空为项目内 `ContentRoot/uploads`，`BaseUrl` 留空为同源 `/uploads/...`；模板 `appsettings.json` 里 `RootPath` 的模板值是模板作者的开发机路径 `e:\test\pic`：没有这个盘符的机器上以默认开发配置启动即崩——`Startup.Configure` 创建上传目录时抛 `DirectoryNotFoundException`（Admin 模板 0.0.83 发布后验证发现，框架仓未修），生成项目后先把这一项清空或改成实际路径）或 `ftp`（`Host` / `Port` / `User` / `Password` / `BasePath` / `BaseUrl`，模板里整段注释掉） |
 
 - **代码还读、模板文件里没写的键**：`AppAuth:WeChatApiBase`（微信网关基址，缺省 `https://api.weixin.qq.com`；Production 环境配了非默认值时启动即失败，非生产环境可指向 E2E 的微信接口桩）；`ThirdNetGuard` 节（可选，只剩 `EnablePasswordChangeGuard` / `PasswordChangeRequiredErrorCode` / `PasswordChangeRequiredMessage` 三项，未配置的取默认值，见 [backend-framework.md](backend-framework.md)「过滤器」）。
 - 随包的 `appsettings.Development.json` 指向解决方案根 `docker-compose.yml` 的本地库与 Redis；占位串怎么替换、开发配置怎么改的约定见 `flow-scaffold`「配置口径」与 `flow-backend`「配置文件约定」，这里不重复。
@@ -266,7 +266,7 @@ App 端业务端点只有 POST + JSON body（列表、详情也是）；两端�
 
 ### 范例接口（Admin 模板 0.0.81 起）
 
-随模板下发的 `POST …/echo` 接口（清单见下表），动作都声明 `demo:echo`，分别演示 `[ProviderAuthorize]` 的不同组合，是框架仓 E2E 的被测对象——升级模板时不要删。0.0.78 及更早的模板没有它们。
+随模板下发的 `POST …/echo` 接口（清单见下表），动作都声明 `demo:echo`，分别演示 `[ProviderAuthorize]` 的不同组合，是框架仓 E2E 的被测对象——升级模板时不要删。0.0.78 及更早的模板没有它们。项目没有自己的 `[ProviderAuthorize]` 声明时，scope 目录表（`t_scope_catalog`）里只有下表这几个接口声明的 `demo:echo`：API Key / 应用管理里手填的其它 scope 都算「未声明」（保存前确认一次，保存了也不放开任何接口），这是设计如此，详见 `be-auth`「范围授权」。
 
 | 控制器 | 继承 | 动作上的标注 | 哪类凭据能调通 |
 |---|---|---|---|

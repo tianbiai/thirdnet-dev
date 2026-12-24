@@ -6,7 +6,7 @@ description: >
   只管前端契约层：后端接口归 be-api，字典字段归 fe-dict，页面调用归 fe-admin/fe-miniapp，工程目录、env 在 framework-guide。
 license: MIT
 metadata:
-  version: "2.8.1"
+  version: "2.8.2"
   author: thirdnet
 ---
 
@@ -383,7 +383,7 @@ export const MOCK_ENABLED: boolean = import.meta.env.VITE_MOCK_ENABLED === 'true
 
 #### 生产构建排除机制
 
-生产构建（`vite build`）**且 Mock 关闭**时，自定义 Vite 插件 `mockDataStripPlugin()` 拦截 `/mock/data/` 导入，按原导出的形状替换为空桩（数组 → `[]`、对象 → `{}`、函数 / 类 → 空壳、`Map` / `Set` → 空容器；管理后台工程的实现是 `vite-plugins/` 下的两个文件，脚手架模板自 `create-thirdnet-admin` 0.0.49 起，0.0.44 ~ 0.0.48 一律 `{}`、0.0.43 及更早一律 `[]`；小程序工程目前仍一律 `{}`），配合 `MOCK_ENABLED` 静态为 `false` 让 `new MockXxxApi()` 分支成为死代码被 Rollup tree-shaking 移除；开发模式与 Mock 开启的生产构建（原型/演示）插件不启用。
+生产构建（`vite build`）**且 Mock 关闭**时，自定义 Vite 插件 `mockDataStripPlugin()` 拦截 `/mock/data/` 导入，按原导出的形状替换为空桩（数组 → `[]`、对象 → `{}`、函数 / 类 → 空壳、`Map` / `Set` → 空容器；管理后台工程的实现是 `vite-plugins/` 下的两个文件，脚手架模板自 `create-thirdnet-admin` 0.0.49 起，0.0.44 ~ 0.0.48 一律 `{}`、0.0.43 及更早一律 `[]`；小程序工程目前仍一律 `{}`），配合 `MOCK_ENABLED` 静态为 `false` 让 `new MockXxxApi()` 分支成为死代码被打包器 tree-shaking 移除（Vite 8 的打包器是 Rolldown）；开发模式与 Mock 开启的生产构建（原型/演示）插件不启用。交不出同形状的桩就让构建失败并点名这条导入——读不到原文件、`?raw` 以外的 query、`.json` 模块（`create-thirdnet-admin` 0.0.52 起；0.0.51 及更早只试原路径 / `.ts` / `.js`，读不到静默回 `export {}`），详见 [mock-stripping.md](references/mock-stripping.md)「导入路径怎么解析」。
 
 插件源码、桩的形状规则、tree-shaking 原理与开发辅助文案剥离示例见 [mock-stripping.md](references/mock-stripping.md)，当修改 `vite.config.ts` 或排查 tree-shaking 问题时再读。
 

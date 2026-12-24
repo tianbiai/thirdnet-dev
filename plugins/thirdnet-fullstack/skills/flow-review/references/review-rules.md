@@ -110,6 +110,7 @@
 | 双数据库：Admin 用 `ThirdNetDbContext`+`AdminDbContext`；Service 用 `ServiceDbContext`；appsettings 有 `DefaultConnectionString`+`ConnectionString` | `flow-backend` / `framework-guide` | 配置键齐全 |
 | 10 步 DI 注册顺序（不可调换），业务 Service 在第 9 步 | `flow-backend` | 新 Service 注册在步骤 9 |
 | 中间件顺序固定（`UseThirdNetMvc` 内），不在外部重复加认证/授权/路由中间件 | `framework-guide` | `Startup.Configure` 无重复中间件 |
+| IP 黑名单由框架自动挂载（`UseThirdNetMvc` 内，WebAPI 0.0.41 起，`IpBlackList:Enabled` 默认 `true`），项目里不手动再接 `BlackIpMiddleware`；要显式开启的只有限流 | `framework-guide` | `Startup.cs` / `Program.cs` 里 grep `BlackIpMiddleware`，应没有手动注册 |
 | 新模块 8 件套齐全（Model→Configuration→migration→View+Cache→DTO→Service→Controller→权限→DI→菜单定义） | `flow-backend` | 各产物文件均存在 |
 | Tools 层命名空间**无** `.Admin.` 中缀（`{Project}.Common.*` / `{Project}.Cache.*`） | `be-api` / `be-cache` | `Tools/**/*.cs` 命名空间正确 |
 | `appsettings.json` 提交且用占位描述串（非真实密钥）；`Development.json`/`Production.json` 不提交（忽略规则）；`JwtOptions.type=SM2` | `flow-backend`「配置文件约定」 | 忽略规则齐全（git：`.gitignore`；SVN：`svn:global-ignores` / `svn:ignore`，做法见 `flow-scaffold`「忽略规则」）；无真实密钥入库 |

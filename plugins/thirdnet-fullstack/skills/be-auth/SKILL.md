@@ -6,7 +6,7 @@ description: >
   只管后端 C# 侧：按钮级权限与登录页按 fe-admin/fe-miniapp，类清单在 framework-guide。
 license: MIT
 metadata:
-  version: "1.5.0"
+  version: "1.5.1"
   author: thirdnet
 ---
 
@@ -21,7 +21,7 @@ metadata:
 
 认证（你是谁）与授权（你能做什么）本就是一个安全域，合并为一份技能。
 
-> 授权口径按框架仓 `main` 源码校准（校准基线的版本号统一记在 framework-guide「校准基线」，2026-12-23 复核）。涉及行为差异的地方写明「X 起」与「及更早」各自的行为；类清单、范例接口与未验证项见 framework-guide 手册。
+> 授权口径按框架仓 `main` 源码校准（校准基线的版本号统一记在 framework-guide「校准基线」，2026-12-24 复核）。涉及行为差异的地方写明「X 起」与「及更早」各自的行为；类清单、范例接口与未验证项见 framework-guide 手册。
 
 > 类的归属：授权相关类（`[PermissionAuthorize]`/`[ProviderAuthorize]`/`PermissionMatcher`/`IPermissionProvider`）命名空间在框架库 `ThirdNet.Vibe.WebAPI`；`OperatorContext`/`CachePermissionProvider` 在模板生成层 `{ProjectName}.Cache.*`（即 `Tools/{ProjectName}.Cache`，命名空间**无 `.Admin.` 中缀**）。完整可复用类清单见 framework-guide 手册的 [backend-framework.md](../framework-guide/references/backend-framework.md)（框架库）与 [admin-template.md](../framework-guide/references/admin-template.md)（模板生成层）。
 
@@ -392,7 +392,7 @@ if (result.Count == 0) { context.Fail(); return; }  // 没有任何应用角色�
 - 校验顺序：管理端登录「验证码 → scope → 账号密码」，小程序登录 scope 先于凭据——scope 不合法不进入密码比对、不计入登录失败次数，也不消耗微信一次性 code。
 - 登录令牌默认只带 `offline_access`，而 `offline_access` 不允许出现在 `[ProviderAuthorize]` 里——所以调「只标 Provider」的接口，令牌须在登录时申请到对应 scope（应用的白名单里得有它），或者用带 scope 的 API Key。
 
-**scope 目录**（WebAPI 0.0.41 / Admin 模板 0.0.81 起）：`[ProviderAuthorize]` 声明的 scope 不用手工登记——各服务启动时 `InitializeScopeCatalogTableAsync()` 反射收集本服务的 `[ProviderAuthorize]`，按服务域（进程名小写）同步进框架库的 `t_scope_catalog(domain, scope)`（只增删本域的行；表结构与升级顺序见 framework-guide [backend-framework.md](../framework-guide/references/backend-framework.md)「scope 目录」）。候选接口 `GET /api/manager/api-key/scopes`（`api:key:list` / `api:key:add` / `api:key:edit` 任一权限）返回按 scope 去重的候选与所属服务域，按 scope 升序、不缓存；前端的 API Key 管理与应用管理两个弹窗的候选下拉读它，未声明的值可手填、保存前确认（见 framework-guide [web-template.md](../framework-guide/references/web-template.md)）。
+**scope 目录**（WebAPI 0.0.41 / Admin 模板 0.0.81 起）：`[ProviderAuthorize]` 声明的 scope 不用手工登记——各服务启动时 `InitializeScopeCatalogTableAsync()` 反射收集本服务的 `[ProviderAuthorize]`，按服务域（进程名小写）同步进框架库的 `t_scope_catalog(domain, scope)`（只增删本域的行；表结构与升级顺序见 framework-guide [backend-framework.md](../framework-guide/references/backend-framework.md)「scope 目录」）。候选接口 `GET /api/manager/api-key/scopes`（`api:key:list` / `api:key:add` / `api:key:edit` 任一权限）返回按 scope 去重的候选与所属服务域，按 scope 升序、不缓存；前端的 API Key 管理与应用管理两个弹窗的候选下拉读它，未声明的值可手填、保存前确认（见 framework-guide [web-template.md](../framework-guide/references/web-template.md)）。目录里只有各服务 `[ProviderAuthorize]` 声明过的 scope：模板直接生成的项目没有业务声明，目录表里只有范例接口的 `demo:echo`——这时手填的其它 scope 都算「未声明」，保存前弹一次确认，保存了也不会放开任何接口（设计如此，不是缺陷；这些范例接口是 E2E 权限矩阵的被测对象，不要为了「目录太空」删掉）。API Key 的 scope 不必填（`ApiKeyCreateMap.scopes` 没有必填校验）；接入应用页的候选把 `offline_access` 与 `*` 按约定值豁免，不算未声明。
 
 **四种组合与 401 / 403**（WebAPI 0.0.41 起；随 Admin 模板下发的范例接口见 framework-guide 手册 [admin-template.md](../framework-guide/references/admin-template.md)「范例接口」）：
 

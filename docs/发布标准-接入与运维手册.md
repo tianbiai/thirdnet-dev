@@ -100,7 +100,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File deploy-framework\scripts
 
 在 Prepare 阶段所在的节点（`CONTROLLER_AGENT_LABEL`，默认 `built-in` 即控制器）维护一个根目录 `FRAMEWORK_ROOT`（默认 `/opt/ci/deploy-framework`）。下面这些名字都是 Jenkins 全局环境变量（Manage Jenkins → System → Global properties → Environment variables），不设则用默认值：`FRAMEWORK_ROOT`、`CONTROLLER_AGENT_LABEL`、`INVENTORY_ROOT`、`GATE_DIR`、`REQUIRES_TWO_PEOPLE`。`FRAMEWORK_ROOT` 必须对 Jenkins 进程可写（测试门槛证据写在这里）。
 
-另有两份**必须配置**的全局变量（§2.6）：`RELEASE_APPROVERS`（审批人名单）、`RELEASE_ENGINEERS`（发布工程师名单），都是逗号分隔的 Jenkins 账号；小程序项目另见 §2.7 的 `MINIPROGRAM_CI_HOME`。
+另有两份**必须配置**的全局变量（§2.6）：`RELEASE_APPROVERS`（审批人名单）、`RELEASE_ENGINEERS`（发布工程师名单），都是逗号分隔的 Jenkins 账号；小程序项目另见 §2.7 的 `MINIPROGRAM_CI_HOME`；可选的自审白名单 `ALLOW_SELF_APPROVE_PROJECTS` 见 §2.6。
 
 ```text
 FRAMEWORK_ROOT/
@@ -114,6 +114,7 @@ FRAMEWORK_ROOT/
 - `inventory` 与 `state/test-gate` 可用 `INVENTORY_ROOT`、`GATE_DIR` 单独指到别处。
 - 部署 Job 在 `FRAMEWORK_ROOT/<release.json 的 frameworkVersion>` 下取框架脚本；构建钉死了哪个版本，就必须有哪个版本的目录，否则拒绝部署。
 - **发布/升级框架版本**：给框架 SVN 主干打标签 `tags/<YYYY.MM.N>`（该目录的 `VERSION` 文件内容必须与标签一致），把标签内容放到控制器 `FRAMEWORK_ROOT/<YYYY.MM.N>/`，保留旧版本目录；项目改 `deploy/project.json` 的 `frameworkVersion` 后**重新构建**再部署。构建 Pipeline 模板（`ci/Jenkinsfile`）属于项目层、存在项目 SVN 里，不随框架标签更新：升级版本时用 `tool-deploy-standard` 按原参数加 `--force` 重新生成（它会覆盖写过的 `deploy/README.md` 与手改过的 `deploy/project.json`，先备份），否则 `check-onboarding` 的模板比对会报错，构建侧的修复也不生效。已部署的旧构建重新部署时仍按自己 `release.json` 的 `frameworkVersion` 取框架脚本；回滚用的是目标机上 `init-target` 安装的运行时（不按构建的版本），所以框架升级后要对目标机重跑一次 `init-target` 刷新本地回滚运行时（见 §2.3）。
+- **2026.12.2 的补入（2026-12-24，不改版本号）**：prod 部署审批加可选的自审白名单 `ALLOW_SELF_APPROVE_PROJECTS`（§2.6），默认关闭，不配置时规则不变。只改了 `pipelines/deploy.Jenkinsfile`：部署 Job 的 Pipeline 来自主干，所有项目马上可用，不需要重新构建；目标侧脚本与构建模板没有变化，项目不必动 `frameworkVersion`。框架 SVN 的主干与 `tags/2026.12.2` 已同步更新。
 - **2026.12.1 → 2026.12.2 的变化**（升级后留意）：构建备注留空不再失败；`BUILD_ENV=none` 的环境无关包可以部署；审批人改为按全局名单 `RELEASE_APPROVERS` 认人（§2.6）；prod 回滚 Job 与紧急跳过通道可用，审批与确认有等待上限；`frontendConfigMode=build-time` 的组件构建时必须选 `BUILD_ENV`；制品扩展名与 appType 不符时构建失败；构建分支的默认值写进 Jenkinsfile；新增小程序 `miniapp-wechat`（§2.7）。部署/回滚/上传 Job 的 Pipeline 来自框架 SVN **主干**，所有项目马上生效；构建模板的修复与 `miniapp-upload.mjs` 这类新脚本，要项目把钉的版本升到 2026.12.2、重新生成 Jenkinsfile 并重新构建才用上。
 
 ### 2.6 Jenkins 作业与权限
@@ -125,7 +126,7 @@ FRAMEWORK_ROOT/
 | Job | Pipeline 来源 | 参数 | 作用 |
 |---|---|---|---|
 | `<project>-<component>-build` | 项目 SVN `ci/Jenkinsfile` | `BRANCH`、`REVISION`、`BUILD_ENV`（`none`/`test`/`prod`）、`REMARK` | 检出、测试、打包、生成 `release.json` + 两个 sha256、归档 |
-| `<project>-<component>-deploy` | 框架 SVN 主干 `pipelines/deploy.Jenkinsfile` | `PROJECT`、`COMPONENT`、`ENV`（test/prod）、`BUILD_NUMBER`、`TARGETS`、`REMARK`、`SKIP_TEST_GATE` | 取归档、校验、测试门槛、prod 四眼审批、逐目标执行 `deploy.sh`/`deploy.ps1` |
+| `<project>-<component>-deploy` | 框架 SVN 主干 `pipelines/deploy.Jenkinsfile` | `PROJECT`、`COMPONENT`、`ENV`（test/prod）、`BUILD_NUMBER`、`TARGETS`、`REMARK`、`SKIP_TEST_GATE` | 取归档、校验、测试门槛、prod 审批（默认四眼）、逐目标执行 `deploy.sh`/`deploy.ps1` |
 | `<project>-<component>-rollback` | 框架 SVN 主干 `pipelines/rollback.Jenkinsfile` | `PROJECT`、`COMPONENT`、`ENV`、`BUILD_NUMBER`（历史构建）、`REASON`（必填） | 回滚到历史构建号并健康检查 |
 | `<project>-<component>-upload`（仅 `miniapp-wechat`，没有 deploy / rollback） | 框架 SVN 主干 `pipelines/upload.Jenkinsfile` | `PROJECT`、`COMPONENT`、`ENV`、`BUILD_NUMBER`、`REMARK` | 核对归档、在构建节点解开制品、用上传密钥上传为小程序开发版本 |
 
@@ -138,14 +139,15 @@ FRAMEWORK_ROOT/
 
 权限（RBAC + 名单）：以下角色需在 Jenkins 里自行建立并分配（框架不创建角色）：`developers` 只能构建；`test-deployers` 可发 test；`release-engineers` 可触发 test/prod 与回滚；`release-approvers` 可审批 prod 部署；运维/管理员管理节点、凭据、受控框架目录与备份。
 
-**审批人按名单认人，不按角色。** Jenkins `input` 的 `submitter` 只和**用户名**或安全域里的**组**比对，Role-based Authorization Strategy 的角色不是组（用 Jenkins 自带用户库时也没有组），所以写成 `release-approvers` 不会有人匹配得上。发布 Pipeline 因此从 Jenkins 全局变量读两份名单：
+**审批人按名单认人，不按角色。** Jenkins `input` 的 `submitter` 只和**用户名**或安全域里的**组**比对，Role-based Authorization Strategy 的角色不是组（用 Jenkins 自带用户库时也没有组），所以写成 `release-approvers` 不会有人匹配得上。发布 Pipeline 因此从 Jenkins 全局变量读名单：
 
 | 全局变量 | 用途 | 谁维护 |
 |---|---|---|
 | `RELEASE_APPROVERS` | 正式发布审批人、紧急跳过门槛的确认人；prod 部署没配这份名单会直接失败，不会挂起审批 | 运维（`tool-jenkins-admin` 的 `roles ensure --approver-user …` 同时更新角色与名单） |
 | `RELEASE_ENGINEERS` | 与审批人名单一起构成 prod 回滚的确认人 | 运维（`roles ensure --release-user …`） |
+| `ALLOW_SELF_APPROVE_PROJECTS`（可选） | 自审白名单：列出的项目（逗号分隔的项目名）允许正式发布的触发人本人审批；没配置时所有项目都是四眼 | 运维（`globals ensure --set ALLOW_SELF_APPROVE_PROJECTS=<项目,…> --yes`；列入项目须经评审） |
 
-名单里的账号还必须是角色 `release-approvers`（或 `release-engineers`）的成员，否则没有 Job 权限、打不开审批页；`doctor` 会比对两处是否一致。接了 LDAP/AD 后名单里可以直接填组名，Pipeline 不用改。prod 部署审批要求四眼（触发人 ≠ 审批人）；prod 回滚需要确认但允许触发人本人确认（设置 `REQUIRES_TWO_PEOPLE=true` 可收紧为双人）。审批与确认都有等待上限：正式发布 2 小时、紧急跳过与回滚确认 30 分钟，超时按未批准中止构建（「到点中止、不能再批准」在本地试验台用 1 分钟的替身 Job 验证过；这两个时长本身没有实际等到过，试点时验证一次）。以上插件、凭据、角色、名单、节点、各 Job、框架版本与环境清单的创建/核对可由 `tool-jenkins-admin` 自动化（写操作先展示计划与差异、确认后执行，审批仍只在 Jenkins 页面由人点击）。
+名单里的账号还必须是角色 `release-approvers`（或 `release-engineers`）的成员，否则没有 Job 权限、打不开审批页；`doctor` 会比对两处是否一致。接了 LDAP/AD 后名单里可以直接填组名，Pipeline 不用改。prod 部署审批要求四眼（触发人 ≠ 审批人）。唯一的例外是自审白名单：项目列在 Jenkins 全局变量 `ALLOW_SELF_APPROVE_PROJECTS`（逗号分隔的项目名）里时，允许触发人本人审批——仍要在页面点批准，审批人仍须在 `RELEASE_APPROVERS` 里，构建描述带 `(self-approved)`、日志写一行自审说明；变量没配置或项目不在其中时规则不变。白名单默认不配置，要给某个项目开属于审批规则的变更，须经运维评审，名单尽量短并定期复核；prod 回滚需要确认但允许触发人本人确认（设置 `REQUIRES_TWO_PEOPLE=true` 可收紧为双人）。审批与确认都有等待上限：正式发布 2 小时、紧急跳过与回滚确认 30 分钟，超时按未批准中止构建（「到点中止、不能再批准」在本地试验台用 1 分钟的替身 Job 验证过；这两个时长本身没有实际等到过，试点时验证一次）。以上插件、凭据、角色、名单、节点、各 Job、框架版本与环境清单的创建/核对可由 `tool-jenkins-admin` 自动化（写操作先展示计划与差异、确认后执行，审批仍只在 Jenkins 页面由人点击）。
 
 ### 2.7 微信小程序（`appType=miniapp-wechat`）
 
@@ -170,7 +172,7 @@ FRAMEWORK_ROOT/
 3. **审批并部署正式**：
    - 环境无关后端/静态站点/运行时配置前端：`ENV=prod`，`BUILD_NUMBER` 填**同一个构建号**（不重新打包）。
    - 构建时配置前端（`frontendConfigMode=build-time`）：先用 `BUILD_ENV=prod` 重新构建，再 `ENV=prod` 填该 prod 构建号。门槛按**分支 + SVN 修订号**认定：同一分支同一修订号的 test 构建已部署成功即视为已测试。构建时选了 `BUILD_ENV` 的构建（`release.json.buildEnv` 非空）只能部署到同名环境，否则部署 Job 拒绝。
-   - 点击 Build 后，Job 先核对**测试门槛**，再提示审批；审批人必须是名单 `RELEASE_APPROVERS` 里的账号，身份由 `input` 的 `submitterParameter` 返回，与触发人相同则拒绝。审批消息里显示门槛依据（`passed (build N)`、`passed (test build M (branch@rev))` 或 `passed (testGateWaiver: 原因)`）。定时等自动触发的构建没有触发人，此时只要求审批人在名单里。
+   - 点击 Build 后，Job 先核对**测试门槛**，再提示审批；审批人必须是名单 `RELEASE_APPROVERS` 里的账号，身份由 `input` 的 `submitterParameter` 返回，与触发人相同则拒绝（项目列在自审白名单 `ALLOW_SELF_APPROVE_PROJECTS` 里时允许本人审批，构建描述带 `(self-approved)`，见 §2.6）。审批消息里显示门槛依据（`passed (build N)`、`passed (test build M (branch@rev))` 或 `passed (testGateWaiver: 原因)`）。定时等自动触发的构建没有触发人，此时只要求审批人在名单里。
    - 紧急跳过：`SKIP_TEST_GATE=true` 时多一步由审批人（同样要在名单里）填写原因的确认，谁跳过的、为什么都写入构建描述和目标机历史（`testGateSkipped by <账号>: <原因>`），随后的审批消息显示 `testGate: skipped`，事后必须补测。
 4. **多目标**：`TARGETS` 留空发该环境全部目标；填写逗号分隔目标名可只发部分机器（灰度/修复）。填的名字必须都在该环境清单里，否则在动任何目标机之前直接报错（`TARGETS 中的目标不在 ... 环境清单`）。逐台顺序发布，任一目标失败停止后续目标，失败机器自动回滚上一版，Job 标红。
 5. **发布后验收**：健康检查、关键页面/接口、日志、目标机 `state/<component>-history.jsonl`（含 `operator`、`approver`、`reason`、`result`）。
@@ -234,7 +236,7 @@ sudo tar -czf /opt/backup/jenkins-home-$STAMP.tar.gz -C <JENKINS_HOME> .
 | 部署 Job 报 `TARGETS 中的目标不在 ... 环境清单` | `TARGETS` 里的名字必须与 `inventory/<project>/<env>.json` 的 `targets[].name` 完全一致；留空则部署全部目标 |
 | 构建报 `请把 environment.PROJECT_BUILD_COMMANDS 替换为...` | 没改模板占位符（§2.1） |
 | 构建报 `框架标签 ... 的 VERSION 是 ...` 或找不到框架标签 | 检查框架 SVN 的 `tags/<frameworkVersion>` 目录存在，且其中的 `VERSION` 文件等于标签名 |
-| 四眼原则拒绝 | 触发人与审批人是同一人；换一位名单 `RELEASE_APPROVERS` 里的账号审批 |
+| 四眼原则拒绝 | 触发人与审批人是同一人；换一位名单 `RELEASE_APPROVERS` 里的账号审批。项目确需同一个人触发并审批的，经评审后由管理员 `globals ensure --set ALLOW_SELF_APPROVE_PROJECTS=<项目,…> --yes` 列入白名单（§2.6） |
 | prod 部署报「未配置审批人名单」或审批页提示 `You need to be <账号> to submit this` | 前者是 Jenkins 全局变量 `RELEASE_APPROVERS` 没设；后者是提交人不在名单里。名单由运维用 `roles ensure --approver-user …` 维护（§2.6）；名单里的账号还要是角色 `release-approvers` 的成员才打得开审批页 |
 | 审批一直没人处理 | 正式发布 2 小时、紧急跳过与回滚确认 30 分钟后构建自动中止（按未批准处理），重新触发即可 |
 | 构建报 `frontendConfigMode=build-time` 必须选 `BUILD_ENV` | 构建时注入环境差异的前端不能选 `none`；按目标环境选 `test` 或 `prod` 重新构建 |
@@ -260,7 +262,7 @@ sudo tar -czf /opt/backup/jenkins-home-$STAMP.tar.gz -C <JENKINS_HOME> .
 
 - [ ] 密钥/连接串/证书不进 SVN、构建产物、`release.json`、Jenkins Job 配置、命令日志或工单明文。
 - [ ] 目标机 `config/app.env` 权限 600；Windows 配置仅部署服务账号与管理员可读。
-- [ ] Jenkins 账号强认证；RBAC 区分 `developers`、`test-deployers`、`release-engineers`、`release-approvers`；审批人名单 `RELEASE_APPROVERS` 与角色成员一致；prod 部署四眼。
+- [ ] Jenkins 账号强认证；RBAC 区分 `developers`、`test-deployers`、`release-engineers`、`release-approvers`；审批人名单 `RELEASE_APPROVERS` 与角色成员一致；prod 部署四眼（自审白名单 `ALLOW_SELF_APPROVE_PROJECTS` 只列经评审的项目，或保持不配置）。
 - [ ] 小程序上传密钥只存 Jenkins「机密文件」凭据，不进 SVN；小程序后台开启 IP 白名单并只登记 Jenkins 构建节点的出口 IP。
 - [ ] Agent 以专用低权限账号运行（Linux 默认 `jenkins-agent`；Windows 传 `-ServiceAccount`），对目标根目录有必要权限即可；节点 secret 仅存目标机受限文件；离线下线及时删除节点并轮换。
 - [ ] Jenkins 归档制品保留策略与磁盘配额；备份加密保存并保留离线副本。
@@ -273,7 +275,7 @@ sudo tar -czf /opt/backup/jenkins-home-$STAMP.tar.gz -C <JENKINS_HOME> .
 
 - [ ] 构建成功，`release.json` 含实际 `svnRevision`、`frameworkVersion`、`artifact`/`deployBundle` 两个 sha256。
 - [ ] 测试环境部署成功，健康检查通过，`state` 与历史记录正确；`FRAMEWORK_ROOT/state/test-gate/` 出现 `<构建号>.test-ok` 且含分支与修订号。
-- [ ] 正式环境：审批人身份被正确捕获并写入构建描述与目标机历史；同一人触发并审批被拒绝（四眼）。
+- [ ] 正式环境：审批人身份被正确捕获并写入构建描述与目标机历史；同一人触发并审批被拒绝（四眼）；项目列入自审白名单时同一人可以完成，构建描述带 `(self-approved)`。
 - [ ] 测试门槛：同一构建号通过；构建时配置前端用同一分支 + 修订号的 prod 构建通过；换一个修订号被拒绝；`SKIP_TEST_GATE` 路径留痕。无测试环境的项目在 prod 环境清单顶层登记 `testGateWaiver` 后，审批消息显示 `passed (testGateWaiver: …)`。
 - [ ] 同构建号（或 build-time 前端的同源码修订 prod 构建）发布正式成功。
 - [ ] Jenkins 回滚到上一构建成功并健康检查通过；prod 回滚的确认人是名单里的账号，构建描述记录 `confirmedBy`。

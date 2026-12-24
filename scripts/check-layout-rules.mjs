@@ -264,6 +264,10 @@ const OLD_SKILL_NAMES = {
 const DATED_ROW = /^\s*\|\s*\d{4}-\d{2}-\d{2}\s*\|/
 // 历史记录行的另一种形态：日期在第二格（新人手册的「版本与更新记录」「适用版本」表，第一格是手册版本或订正名）
 const HISTORY_ROW = /^\s*\|(?:[^|\n]*\|)?\s*\d{4}-\d{2}-\d{2}/
+// 4.3.0「IP 黑名单」规则的两个构件：话题词与旧短语。旧短语用拼接写法——它们是发版验收要清零的旧口径，
+// 规则文件与测试夹具里都不留连写的字面量（验收的 grep 连脚本一起扫）
+const IP_BLACKLIST_TOPIC = '(?:BlackIpMiddleware|IP\\s*黑名单)'
+const IP_BLACKLIST_STALE = '(?:需显式接入中间' + '件管道|未自动' + '挂载)'
 const STALE_CLAIM_RULES = [
   { hit: /INSERT\s+INTO\s+admin\.t_sys_menu/i, exempt: null,
     why: '菜单是代码定义（Data/MenuSync.cs 的 BuildDefinitions，启动自动对账入库），不手写 INSERT INTO admin.t_sys_menu' },
@@ -363,6 +367,21 @@ const STALE_CLAIM_RULES = [
     exempt: new RegExp('0\\.0\\.7\\d|及更早|' + HISTORY_ROW.source),
     exemptBefore: true,
     why: '测试底座的规模与耗时随模板版本变（现行数字见 flow-test/references/ts-test-index.md 的快照）：旧的 500 / 506 / 666 / 660 条与 6 ~ 8 分钟不要再写' },
+  // ---- 4.3.0：对照框架仓 main 的校准——IP 黑名单由框架自动挂载、Mock 剥离插件的导入解析变了 ----
+  // IP 黑名单：UseThirdNetMvc 自动挂 BlackIpMiddleware（WebAPI 0.0.41 起，IpBlackList:Enabled 默认 true），项目里不要再手动接。
+  // 命中落在「要显式接入」那半句上（前后 80 字内出现 BlackIpMiddleware / IP 黑名单），豁免词须在命中之前——
+  // 两个旧短语用拼接写法：它们正是发版验收要清零的旧口径，规则文件里不留连写的字面量
+  { hit: new RegExp(`(?<=${IP_BLACKLIST_TOPIC}[^\\n]{0,80})${IP_BLACKLIST_STALE}|${IP_BLACKLIST_STALE}(?=[^\\n]{0,80}${IP_BLACKLIST_TOPIC})`),
+    exempt: /及更早|此前|旧口径|历史口径|原口径|已改|不再|不要/,
+    exemptBefore: true,
+    why: 'IP 黑名单由 UseThirdNetMvc 自动挂载（WebAPI 0.0.41 起：BlackIpMiddleware 排在 ForwardedHeaders 之后、RateLimiter 之前，IpBlackList:Enabled 默认 true），项目里不要手动再接；「要显式开启 / 接入」是 WebAPI 0.0.39 及更早的旧口径（默认关闭、要显式开启的是限流）' },
+  // Mock 剥离插件的导入解析（create-thirdnet-admin 0.0.52 起）：候选扩展名按 Vite 的顺序 .mjs / .js / .mts / .ts / .jsx / .tsx，
+  // 再试目录下的 index.*；读不到原文件即构建失败（[mock-data-strip] 开头的错误，列出导入与已试路径）。
+  // 0.0.51 及更早才是只试原路径 / .ts / .js、读不到回空对象——提旧口径把「0.0.51 及更早」写在命中之前
+  { hit: /原路径[^\n。；]{0,6}\.ts[^\n。；]{0,6}\.js|候选扩展名[^\n。；]{0,6}\.ts|(?:读不到|找不到)[^\n。；]{0,20}export \{\}/,
+    exempt: /及更早|此前|旧口径|历史口径|原口径|已改|不再|不要/,
+    exemptBefore: true,
+    why: '管理后台 Mock 剥离插件的导入解析（create-thirdnet-admin 0.0.52 起）：候选扩展名按 Vite 的顺序 .mjs / .js / .mts / .ts / .jsx / .tsx，再试 index.*；读不到原文件即构建失败（[mock-data-strip] 开头的错误，列出导入与已试路径）；只试 .ts / .js、读不到回 export {} 是 0.0.51 及更早的旧口径' },
   // ---- 同日：对照框架当前的 Mock 剥离实现。管理后台工程的桩按原导出的形状生成（create-thirdnet-admin 0.0.49 起）；
   // 「一律空对象桩」「桩值不影响正确性」是 0.0.48 及更早的旧口径，也是 2026-12-19 白屏回归的来由。
   // 豁免词须在命中之前：现行口径那一行常常自带「0.0.48 及更早一律 {}」的历史半句，整行豁免会把写错的现行口径一起放过 ----

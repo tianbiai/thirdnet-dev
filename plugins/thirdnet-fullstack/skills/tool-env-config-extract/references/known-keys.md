@@ -2,13 +2,13 @@
 
 本文只写「部署时怎么对待这个键」：必填还是可选、敏不敏感、换了值会不会出事、和别的键有什么约束。**键是什么、读到哪里、属于哪个配置节**以 `framework-guide` 手册的 admin-template.md「Admin 主工程 appsettings.json 配置节」与 service-template.md「配置文件管理」为准，这里不复述。
 
-对照框架仓源码整理（2026-12-23 复核，基线版本统一记在 framework-guide「校准基线」）。以项目实际代码为准——扫描出来的键在这里没有，就按「项目自定义键的判别」处理，不要硬套。
+对照框架仓源码整理（2026-12-24 复核，基线版本统一记在 framework-guide「校准基线」）。以项目实际代码为准——扫描出来的键在这里没有，就按「项目自定义键的判别」处理，不要硬套。
 
 ## 0　先判版本：这张表适不适用于手上的项目
 
 表里的键以现行 Admin 模板为准。框架版本老的项目可能没有其中一部分——**没有的键不要凭表加进清单**：列成「生产必填」，运维照着生成密钥填上去，应用根本不读；更糟的是让人以为迁移时必须带上一个并不存在的旧值。
 
-- **2026-11 之后才进框架的键**：`CryptoOptions:*` 与 `AppAuth:*`（随 App 用户认证体系进入，框架仓 `backend/changelog.md` 记在 Admin 模板 0.0.57；0.0.68 起 Admin 模板的开发配置带 `CryptoOptions` 并在启动时强校验）、`DisplayTimeZone` / `DisplayTimeZoneStrict`（2026-11-27 引入）、`ThirdNetGuard:*`（2026-12-01 引入）、`IpBlackList:Enabled`（WebAPI 0.0.41 / Admin 模板 0.0.81 起，Admin 模板的 `appsettings.json` 带这一节；Service 模板的配置文件没写，代码默认同样启用）。更早模板生成的项目多半没有这些键。
+- **2026-11 之后才进框架的键**：`CryptoOptions:*` 与 `AppAuth:*`（随 App 用户认证体系进入，框架仓 `backend/changelog.md` 记在 Admin 模板 0.0.57；0.0.68 起 Admin 模板的开发配置带 `CryptoOptions` 并在启动时强校验）、`DisplayTimeZone` / `DisplayTimeZoneStrict`（2026-11-27 引入）、`ThirdNetGuard:*`（2026-12-01 引入）。更早模板生成的项目多半没有这些键。`IpBlackList:Enabled` 是另一类：配置节早就有，WebAPI 0.0.41 / Admin 模板 0.0.81 起才真正拦截（见下表那一行的升级提醒）。
 - **怎么判**（按可靠程度排）：
   1. 看项目入库的 `appsettings.json` 模板里有没有这个键。模板随包下发的键都会写在里面，没有就不加。「模板文件里没写、代码读」的键（`ThirdNetGuard`、`SwaggerAuth`）与被项目删过的键除外，走第 2 步。
   2. 手上没有框架源码时看二进制：生成项目 `bin/` 下的 `ThirdNet.Vibe.Common.dll` 与 `ThirdNet.Vibe.WebAPI.dll` 里搜键名（.NET 的字符串字面量按 UTF-16 存，Options 类的属性名按 UTF-8 存，两种都搜）。两个 DLL 里都搜不到，这一版框架基本可以判定不读它：
@@ -72,7 +72,7 @@
 | `KnownProxies` / `KnownIPNetworks` | 空 = 只信任本机回环地址 | 网关 / 反代与应用**不同机**时必填，否则拿不到真实客户端 IP（限流按 IP 分桶会全算到网关头上）。非法值启动抛 `FormatException` |
 | `Cors:AllowedOrigins` | 空数组 = **不放行任何来源**（模板注释写「为空则允许所有来源」是错的，以代码为准） | 前后端不同源时设；支持 `*`、`*.example.com`、`192.168.1.*` |
 | `RateLimiting:Enabled` / `Times` | 框架默认 `false` / 500；Admin 模板文件写 5000、Service 写 1000（都没有 `Enabled`，即默认关闭） | 对外暴露时开；`/health*` 探活路径豁免 |
-| `IpBlackList:Enabled` | `true`（WebAPI 0.0.41 起；Admin 模板 0.0.78 及更早黑名单只有管理功能、不拦截） | 来源 IP 命中未过期封禁记录（精确地址或网段）的请求直接 403。从 0.0.78 及更早升上来时，旧库里已有的未过期封禁记录升级后立即被拦——上线前核对黑名单表，不想拦截就设 `false` |
+| `IpBlackList:Enabled` | 框架默认 `true`；Admin 模板文件写 `true`、Service 模板文件没写（两个宿主都启用）。WebAPI 0.0.41 起 `UseThirdNetMvc` 自动挂 `BlackIpMiddleware` | 一般不用动；要关设为 `false`（只保留管理功能、不拦截）。**升级提醒**：从 Admin 模板 0.0.78 及更早升上来，库里有未过期封禁记录的来源升级后立即被拦，上线前核对黑名单表。`/health*` 不豁免——封禁了探活来源时健康检查也会 403 |
 | `DisplayTimeZone` / `DisplayTimeZoneStrict` | `Asia/Shanghai` / `true` | 进程时区与它不一致且 Strict=true 时**拒绝启动**。容器里设 `TZ=Asia/Shanghai` 与它保持一致 |
 | `AppAuth:Enabled` | `true` | 关掉后所有 `/api/app/*` 返回 503 `app_auth_disabled` |
 | `AppAuth:access_ttl_minutes` / `refresh_ttl_days` | 120 / 7 | — |

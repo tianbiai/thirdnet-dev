@@ -7,7 +7,7 @@ description: >
   不连 Jenkins、不碰目标机、不提交 SVN；供给走 tool-jenkins-admin，提交走 tool-svn-release。
 license: MIT
 metadata:
-  version: "0.2.1"
+  version: "0.2.2"
   author: thirdnet
 ---
 

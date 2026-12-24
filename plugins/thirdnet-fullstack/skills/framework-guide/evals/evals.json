@@ -4,7 +4,7 @@
     {
       "id": 1,
       "prompt": "框架有没有现成的 IP 黑白名单能力？在哪个类、哪个命名空间？",
-      "expected_output": "技能因「框架有没有现成能力」被触发。按「怎么查」表定位到 backend-framework.md（框架数据库与实体里的 IpBlackList / IpWhiteList、中间件 BlackIpMiddleware 等节），用 Read 打开对应 references 读事实：有什么类、在哪个命名空间 / 文件、是否需要显式接入；只回答「提供了什么、在哪」，不在这里展开「必须怎么用」——用法指向 be-api / be-auth。",
+      "expected_output": "技能因「框架有没有现成能力」被触发。按「怎么查」表定位到 backend-framework.md（框架数据库与实体里的 IpBlackList / IpWhiteList、中间件 BlackIpMiddleware 等节），用 Read 打开对应 references 读事实：有什么类、在哪个命名空间 / 文件、是不是由框架自动挂载（`BlackIpMiddleware` 自 WebAPI 0.0.41 起由 `UseThirdNetMvc` 自动挂载，`IpBlackList:Enabled` 默认 `true`）；只回答「提供了什么、在哪」，不在这里展开「必须怎么用」——用法指向 be-api / be-auth。",
       "files": []
     },
     {

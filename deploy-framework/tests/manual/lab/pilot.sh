@@ -5,12 +5,13 @@
 #         框架版本、环境清单、项目 Job）→ 构建（钉修订号，BUILD_ENV=test）→ 部署 test → 门槛证据 → 环境无关包一次构建晋升 test/prod
 #         → 同修订号 BUILD_ENV=prod 重建 → 部署 prod（挂起审批）→ 审批后完成 → 再发一版 → 回滚（prod 回滚 Job、本地应急回滚、
 #         test 回滚 Job）→ 小程序构建与上传（test / prod 两个机器人）
-#   负向：同人触发并审批被拒（四眼）、非审批人提交批准被拒、门槛未过被拒、紧急跳过通道只对审批人开放、提交被密钥文件阻断
+#   负向：同人触发并审批被拒（四眼）、自审白名单（白名单里是别的项目仍被拒；列入本项目后放行并标 self-approved）、
+#         非审批人提交批准被拒、门槛未过被拒、紧急跳过通道只对审批人开放、提交被密钥文件阻断
 #   另：同级目录布局跑一遍提交与建分支
 #
 # 试验台专用辅助（技能里没有这个动作）：审批步骤由名单里的普通账号提交 input 表单——rel-approver 是审批人名单
 # （RELEASE_APPROVERS）里的账号，rel-eng 是发布工程师名单（RELEASE_ENGINEERS）里的账号，和真实环境里审批人在页面点击
-# 走的是同一条路径；只有四眼负向用例用管理员触发并批准。
+# 走的是同一条路径；只有四眼负向用例与自审白名单用例用管理员触发并批准。
 #
 #   bash pilot.sh            全部（可重复跑：每次提交新的修订号）
 #   bash pilot.sh positive   只跑正向
@@ -380,6 +381,35 @@ negative() {
   run jr_wait_build demo-site-deploy "$b" 300; expect_rc 2 "$RC" "同人审批后构建失败"
   run "${JR[@]}" console --job demo-site-deploy --build "$b" --tail 12
   expect_has "$OUT" "四眼原则" "日志含「四眼原则」拒绝"
+
+  step "N1b 自审白名单（别的项目）：ALLOW_SELF_APPROVE_PROJECTS 里没有本项目 → 同人触发并审批仍被拒"
+  run "${JA[@]}" globals ensure --set ALLOW_SELF_APPROVE_PROJECTS=not-demo --yes; show; expect_rc 0 "$RC" "globals ensure 写入自审白名单（不含 demo）"
+  expect_has "$OUT" "SET ALLOW_SELF_APPROVE_PROJECTS=not-demo" "自审白名单写入的值回显"
+  run env JENKINS_RELEASE_ENV_FILE="$both" "${JR[@]}" trigger --job demo-site-deploy --param PROJECT=demo --param COMPONENT=site --param ENV=prod --param "BUILD_NUMBER=$pb" --param "REMARK=lab whitelist: other project" --yes
+  show; expect_rc 0 "$RC" "管理员触发 prod 部署"
+  run env JENKINS_RELEASE_ENV_FILE="$both" "${JR[@]}" wait --job demo-site-deploy --queue "${OUT##*queue=}" --timeout 90
+  expect_rc 10 "$RC" "挂起审批"
+  b=$(last_build_of demo-site-deploy)
+  lab_approve admin demo-site-deploy "$b" PROD_APPROVAL APPROVAL_REASON "same person, other project whitelisted"
+  run jr_wait_build demo-site-deploy "$b" 300; expect_rc 2 "$RC" "白名单里是别的项目，同人审批后仍失败"
+  run "${JR[@]}" console --job demo-site-deploy --build "$b" --tail 12
+  expect_has "$OUT" "不在 ALLOW_SELF_APPROVE_PROJECTS 白名单中" "日志说明该项目不在白名单里"
+
+  step "N1c 自审白名单（本项目）：ALLOW_SELF_APPROVE_PROJECTS=demo → 同人触发并审批放行，构建描述标 (self-approved)"
+  run "${JA[@]}" globals ensure --set ALLOW_SELF_APPROVE_PROJECTS=demo --yes; show; expect_rc 0 "$RC" "globals ensure 把 demo 列入自审白名单"
+  run env JENKINS_RELEASE_ENV_FILE="$both" "${JR[@]}" trigger --job demo-site-deploy --param PROJECT=demo --param COMPONENT=site --param ENV=prod --param "BUILD_NUMBER=$pb" --param "REMARK=lab whitelist: demo" --yes
+  show; expect_rc 0 "$RC" "管理员触发 prod 部署"
+  run env JENKINS_RELEASE_ENV_FILE="$both" "${JR[@]}" wait --job demo-site-deploy --queue "${OUT##*queue=}" --timeout 90
+  expect_rc 10 "$RC" "自审也要人工点批准，仍挂起审批"
+  b=$(last_build_of demo-site-deploy)
+  lab_approve admin demo-site-deploy "$b" PROD_APPROVAL APPROVAL_REASON "same person, project whitelisted"
+  run jr_wait_build demo-site-deploy "$b" 300; show; expect_rc 0 "$RC" "白名单项目的自审发布完成"
+  run "${JR[@]}" status --job demo-site-deploy --build "$b"; expect_has "$OUT" "(self-approved)" "构建描述标记自审"
+  run "${JR[@]}" console --job demo-site-deploy --build "$b"; expect_has "$OUT" "自审说明" "日志写自审说明"
+  expect_has "$(last_history prod-1 prod)" "\"approver\":\"$(lab_user admin)\"" "目标机历史记录审批人是触发人本人"
+  expect_has "$(site_page prod-1)" "demo $pb rev" "prod-1 页面是构建 $pb"
+  # 用例跑完把白名单清空：后面的用例与重跑都回到默认四眼
+  run "${JA[@]}" globals ensure --set ALLOW_SELF_APPROVE_PROJECTS= --yes; show; expect_rc 0 "$RC" "清空自审白名单"
 
   step "N2 门槛未过被拒：新修订号只做 prod 构建、没有 test 部署记录"
   commit_change "新增 门槛负向用例的修订号 $(date +%H%M%S)" || return 1

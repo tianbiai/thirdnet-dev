@@ -3,6 +3,7 @@
 - 脚本单测：`node --test plugins/thirdnet-fullstack/skills/tool-jenkins-release/scripts/jenkins-release.test.mjs`（内置 mock Jenkins：`probe`、计划模式与必填守卫、中文参数按 UTF-8 到达、无参 Job 走 `/build`、`wait` 的 0/2/10/11、`status`、`console`、`pending-input`、用法错误）。
 - 本地试验台（`deploy-framework/tests/manual/lab/pilot.sh`，真实 Jenkins 2.541.3，框架 2026.12.2）：
   - 干净环境重建（`down.sh → up.sh full → pilot.sh all`）：121 项断言全部通过（2026-12-22，在最终代码上；此前一轮 120 项也全部通过）。
+  - 补入自审白名单后重建（2026-12-24，同一套 `down.sh → up.sh full → pilot.sh all`）：136 项断言全部通过——新增 N1b（白名单里是别的项目，同人审批仍被拒）与 N1c（列入本项目，管理员触发并自己批准后发布完成，构建描述带 `(self-approved)`、日志写自审说明、目标机历史记录审批人是本人）。
 
 | 操作 | 状态 | 记录 |
 |---|---|---|

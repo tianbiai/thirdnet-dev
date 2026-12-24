@@ -180,7 +180,9 @@
 
 #### 中间件（Middleware/）
 
-`AccountTokenCheckMiddleware`（Token `nbf` 与缓存失效时间比对，过期抛 `WebApiException(Unauthorized,"token_need_change")`）、`BlackIpMiddleware`（来源 IP 命中未过期的黑名单记录——精确地址或 CIDR 网段——直接 403；**由 `UseThirdNetMvc` 自动注册**（WebAPI 0.0.41 起），排在 `UseForwardedHeaders` 之后（看到的是代理还原后的客户端 IP）、限流之前；开关 `IpBlackList:Enabled` 默认 `true`，置 `false` 时黑名单只保留管理功能、不拦截请求；网段匹配只认 IPv4 来源，`IpWhiteListCache` 同）、`RequestLoggerMiddleware`（经 `IVisitLogger` 记访问日志）；配套 `IAccountTokenTimeCache`/`DefaultAccountTokenTimeCache`、`IGetAccountTokenKey`/`DefaultGetAccountTokenKey`。
+`AccountTokenCheckMiddleware`（Token `nbf` 与缓存失效时间比对，过期抛 `WebApiException(Unauthorized,"token_need_change")`）、`BlackIpMiddleware`（IP 黑名单：来源 IP 命中未过期的精确地址或 CIDR 网段〔网段只认 IPv4 来源〕时回 403、不写响应体；**由 `UseThirdNetMvc` 自动注册**——WebAPI 0.0.41 起排在 `UseForwardedHeaders` 之后（看到的是代理还原后的客户端 IP）、RateLimiter 之前；开关 `IpBlackList:Enabled` 默认 `true`，设为 `false` 时不注册、黑名单只保留管理功能；`/health*` 不豁免，`IpWhiteListCache` 同）、`RequestLoggerMiddleware`（经 `IVisitLogger` 记访问日志）；配套 `IAccountTokenTimeCache`/`DefaultAccountTokenTimeCache`、`IGetAccountTokenKey`/`DefaultGetAccountTokenKey`。
+
+**IP 黑名单（WebAPI 0.0.41 起真正拦截）**：名单来自 `IpBlackListCache`（框架注册的单例、兼作后台服务，从框架库加载），命中且未过期（`Time` 加 `Duration` 小时）时回 403、不写响应体；排在限流之前，被封禁的来源不占限流配额；**`/health*` 不豁免**——健康检查的豁免只在限流器里，封禁了探活来源时健康检查也会 403。管理接口在 Admin 模板：`api/manager/api-blacklist`（`list` / `create` / `update` / `delete/{ip}`，权限 `api:blacklist:list` / `add` / `edit` / `remove`）。项目里不要再手动 `UseMiddleware<BlackIpMiddleware>`。从 Admin 模板 0.0.78 及更早升级：库里有未过期封禁记录的来源升级后立即被拦，上线前核对黑名单表。
 
 #### 限流（ratelimit/）
 
@@ -203,7 +205,7 @@
 | 类 | 文件 | 用途 |
 |----|------|------|
 | `ThirdNetServiceCollectionExtensions` | `.../ThirdNetServiceCollectionExtensions.cs` | `AddThirdNetMvcWithPostgresql()`（MVC+认证+缓存 runner+过滤器+批量等一站式注册）、`AddThirdNetDefaultDatabaseAndCache()`、`AddThirdNetDefaultMvc()`。 |
-| `ThirdNetApplicationBuilderExtensions` | `.../ThirdNetApplicationBuilderExtensions.cs` | `UseThirdNetMvc()` 管线顺序：ForwardedHeaders → IpBlackList（`UseThirdNetIpBlackList`，默认启用，WebAPI 0.0.41 起）→ RateLimiter → ExceptionHandler → Routing → RequestLogger → Authentication → Authorization → AccountTokenCheck → MapControllers。 |
+| `ThirdNetApplicationBuilderExtensions` | `.../ThirdNetApplicationBuilderExtensions.cs` | `UseThirdNetMvc()` 管线顺序：ForwardedHeaders → IpBlackList（`UseThirdNetIpBlackList` / `BlackIpMiddleware`，WebAPI 0.0.41 起；`IpBlackList:Enabled` 为 `false` 时不注册）→ RateLimiter → ExceptionHandler → Routing → RequestLogger → Authentication → Authorization → AccountTokenCheck → MapControllers。 |
 | `HttpContextHelper` | `.../HttpContextHelper.cs` | `GetRemoteIp()`/`GetCurrentClientId()`/`GetCurrentUserName()`/`GetCurrentRoles()`/`GetCurrentIdentityProvider()`/`GetCurrentNameIdentifier()`。 |
 | `DatabaseMigrationExtensions` | Data/DatabaseMigrationExtensions.cs | EF Core 迁移辅助。 |
 | `CidrMatcher` | `.../CidrMatcher.cs` | CIDR 表示法 IP 匹配。 |

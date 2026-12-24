@@ -1,13 +1,13 @@
 # 验证状态
 
 - 脚本单测：
-  - `node --test plugins/thirdnet-fullstack/skills/tool-deploy-standard/scripts/framework-sync.test.mjs`（副本与 `deploy-framework/` 源一致，源不在时跳过；2 个用例）
+  - `node --test plugins/thirdnet-fullstack/skills/tool-deploy-standard/scripts/framework-sync.test.mjs`（副本与 `deploy-framework/` 源一致；框架目录不在时跳过，在的话源文件缺失直接报错；2 个用例）
   - `node --test plugins/thirdnet-fullstack/skills/tool-deploy-standard/scripts/scaffold.test.mjs`（6 个用例）
   - `node --test plugins/thirdnet-fullstack/skills/tool-deploy-standard/scripts/check-onboarding.test.mjs`（5 个用例）
 
 | 场景 | 状态 | 说明 |
 |---|---|---|
-| 副本同步 | 已实测 | Jenkinsfile 模板、project.json、deploy README、compose、config 示例、inventory 示例、两个框架脚本与 `deploy-framework/` 逐字节一致（框架 2026.12.2）；四份文档副本（框架 README、运维手册、迁移盘点表、设计文档）同样逐字节一致 |
+| 副本同步 | 已实测 | Jenkinsfile 模板、project.json、deploy README、compose、config 示例、inventory 示例、两个框架脚本与 `deploy-framework/` 逐字节一致（框架 2026.12.2）；四份文档副本（框架 README、运维手册、迁移盘点表、设计文档）同样逐字节一致；`tool-jenkins-admin` 里的部署 / 回滚 / 上传三个 Pipeline 副本与第二份 `VERSION` 也在比对范围内（2026-12-24 补入） |
 | scaffold 生成 | 已实测 | Jenkinsfile 5 个环境值 + `BRANCH` 默认值 + 构建节点标签替换、`deploy/project.json`、`ci/release-manifest.json`（含 `pipelineSvnUrl`、组件 `appType` 与按类型的 Job 名）、`config/README.md`、`deploy/ops-onboarding.md`（普通组件与小程序两套段落）；`up-full.sh` 用它生成 demo 静态站与 demo-miniapp 小程序并导入 lab SVN |
 | 单行 `--build-commands` 示例 | 已实测 | [build-recipes.md](build-recipes.md) 里可直接复制的例子按原样跑：生成 6 个文件、`check-onboarding` 通过、从生成的 Jenkinsfile 取出 `PROJECT_BUILD_COMMANDS` 模拟执行后产出 `site-<构建号>.tar.gz` 与 `deploy-<构建号>.tar.gz` |
 | 默认健康检查的提示 | 已覆盖 | 没给 `--healthcheck-url` / `--healthcheck-command` 时 `scaffold` 打印提示、`check-onboarding` 告警；手改 `deploy/project.json` 换成 url 型或命令型检查后不再提（单测） |

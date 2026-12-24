@@ -27,6 +27,7 @@
 ## 四眼与审批
 
 - prod 部署的触发人不能是审批人（四眼）；定时等自动触发的构建没有触发人时，只要求审批人在名单里。
+- 例外——自审白名单（框架 2026.12.2 补入，默认不配置）：项目列在 Jenkins 全局变量 `ALLOW_SELF_APPROVE_PROJECTS`（逗号分隔的项目名）里时，触发人可以本人审批；仍要在页面点批准，审批人仍须在 `RELEASE_APPROVERS` 里，测试门槛与 `SKIP_TEST_GATE` 不变，构建描述带 `(self-approved)`、日志写自审说明。要不要给某个项目开，由运维评审后管理员 `globals ensure --set ALLOW_SELF_APPROVE_PROJECTS=<项目,项目>` 决定；技能不替用户申请，也不替用户改。
 - prod 回滚需要确认，默认允许触发人本人确认（确认人取 `RELEASE_ENGINEERS` 与 `RELEASE_APPROVERS` 的并集）；设置了 Jenkins 全局变量 `REQUIRES_TWO_PEOPLE=true` 时收紧为双人。
 - `SKIP_TEST_GATE=true` 时多一步由审批人填写原因的确认，原因与确认人写进构建描述与目标机历史，事后必须补测。
 - 等待有上限（写在 Pipeline 顶部）：主审批 2 小时，跳过确认与回滚确认 30 分钟；超时按拒绝处理，Job 中止，服务器状态不变。
@@ -36,6 +37,7 @@
 
 - Pipeline 从 Jenkins 全局变量读名单：`RELEASE_APPROVERS`（审批 prod 部署的人）与 `RELEASE_ENGINEERS`（可发 prod 的发布工程师；prod 回滚的确认人是两份名单的并集）。两份都没配时，prod 部署与 prod 回滚直接失败，不放行。
 - 名单是逗号分隔的 Jenkins 用户名（或安全域里的组名），由管理员用 `tool-jenkins-admin` 的 `roles ensure --release-user … --approver-user …` 随角色成员一起写入（也可以 `globals ensure --set` 单独改）；角色策略里的角色不是组，不能当 `submitter` 用，所以名单与角色成员要保持一致，`doctor` 负责比对。
+- 可选的第三份是自审白名单 `ALLOW_SELF_APPROVE_PROJECTS`（项目名，不是账号）：只决定哪些项目允许触发人本人审批 prod 部署，不影响谁能批；由管理员 `globals ensure --set ALLOW_SELF_APPROVE_PROJECTS=<项目,项目> --yes` 设置，留空即关闭。
 - **审批只在 Jenkins 页面由人点击**：技能不调用 `input` 的批准接口，不持有审批人凭据，也不提供代点的命令。挂起时只把审批页地址告诉用户，然后继续轮询。
 
 ## 密钥

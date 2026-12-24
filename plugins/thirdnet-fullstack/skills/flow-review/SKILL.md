@@ -7,7 +7,7 @@ description: >
   默认只报告不改码（修复回 flow-backend / flow-frontend 后重审），不补用例跑回归（flow-test），不生成交付文档（flow-deliver）。
 license: MIT
 metadata:
-  version: "1.11.1"
+  version: "1.12.0"
   author: thirdnet
 ---
 

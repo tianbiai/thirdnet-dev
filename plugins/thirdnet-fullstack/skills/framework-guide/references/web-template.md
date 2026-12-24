@@ -325,7 +325,7 @@ API Key 页（`views/system/api-key/`）与应用管理页（`views/api/applicat
 |------|------|
 | `components/ScopeSelect.vue` | 下拉本体：可多选、可搜索、可手填（`allow-create`），`v-model` 是逗号串。不在候选里的值标「未声明」；选项副文字显示声明它的服务，两个及以上只写「多个服务声明」。候选没加载到或为空时不显示任何提示，降级为纯手填 |
 | `composables/useScopeCandidates.ts` | `load()` 拉候选（调 `apiKeyApi.getScopes()`，即 `GET /api/manager/api-key/scopes`，失败不向外抛）；`isDeclared(scope)`；`confirmUndeclared(scopes)`——表单里含未声明的值时弹一次确认（「以下 scope 没有任何接口声明，保存后不会生效」），可以选择仍然保存 |
-| `utils/scopes.ts` | 三个纯函数：`parseScopes`（拆逗号串，不去重）、`joinScopes`（拼回逗号串）、`normalizeScopes`（去空白、去空、去重、保序）。与后端 `ScopeResolver.ParseWhitelist` 同一口径 |
+| `utils/scopes.ts` | 三个纯函数：`parseScopes`（拆逗号串，不去重）、`joinScopes`（拼回逗号串）、`normalizeScopes`（去空白、去空、去重、保序）。与后端 `ScopeResolver.ParseWhitelist` 同一口径。`parseScopes` 的入参可空（`string \| null \| undefined`，按空串处理；`create-thirdnet-admin` 0.0.51 及更早直接 `.split(',')`，拿到 null 会抛 `TypeError`）；应用列表接口对库里为 NULL 的 `scopes` / `remark` 回空串 `""`（Admin 模板 0.0.83 起；0.0.82 及更早原样回 `null`，那时列表页的 Scope 单元格渲染失败、后面的列整体左移） |
 | `api/modules/manager/api-key.ts`、`api/types/api-key.ts` | `apiKeyApi.getScopes()` 与选项类型 `ApiKeyScopeOption`（`scope` + `domains`） |
 
 - 候选接口要 `api:key:list` / `api:key:add` / `api:key:edit` 任一权限；只管应用、没有 API Key 权限的账号在应用管理页同样降级为手填。前端先于后端发布时两个弹窗拉不到候选，也是降级为手填，保存不受影响。
@@ -385,7 +385,7 @@ mock/data/manager/{module}.ts       → 纯数据导出
 
 > Admin 模板属管理后台工程，URL 前缀固定为 `/api/manager/...`（由工程所属端决定）。契约层照模板既有布局：Real + 工厂、Mock 实现、Mock 数据都收在 `manager/` 子目录，接口契约与类型在 `api/interfaces/`、`api/types/`——新建模块照邻近模块的落点与命名，不要在 `api/modules/` 下直接放文件。
 
-通过 `VITE_MOCK_ENABLED` 环境变量切换 Real/Mock 实现。生产构建时由 `vite.config.ts` 的 `mockDataStripPlugin()`（实现在 `vite-plugins/` 下，与参考工程同一份）拦截 `/mock/data/**` 导入，按原导出的形状生成空桩（数组 → `[]`、对象 → `{}`、函数 / 类 → 空壳、`Map` / `Set` → 空容器；`create-thirdnet-admin` 0.0.49 起，0.0.44 ~ 0.0.48 一律 `{}`、0.0.43 及更早一律 `[]`），配合 `VITE_MOCK_ENABLED=false` + tree-shaking 彻底移除 Mock 代码；同一文件还配有 `stripMockPublicFilesPlugin`（Mock 关闭的构建删除 `dist/` 中来自 `public/` 的演示文件）与 `viteCompression`（详见 `fe-api` 技能「生产构建排除机制」与 [mock-stripping.md](../../fe-api/references/mock-stripping.md)）。
+通过 `VITE_MOCK_ENABLED` 环境变量切换 Real/Mock 实现。生产构建时由 `vite.config.ts` 的 `mockDataStripPlugin()`（实现在 `vite-plugins/` 下，与参考工程同一份）拦截 `/mock/data/**` 导入，按原导出的形状生成空桩（数组 → `[]`、对象 → `{}`、函数 / 类 → 空壳、`Map` / `Set` → 空容器；`create-thirdnet-admin` 0.0.49 起，0.0.44 ~ 0.0.48 一律 `{}`、0.0.43 及更早一律 `[]`；0.0.52 起交不出同形状的桩就让构建失败并点名这条导入——读不到原文件、`?raw` 以外的 query、`.json` 模块，0.0.51 及更早读不到原文件时静默回 `export {}`），配合 `VITE_MOCK_ENABLED=false` + tree-shaking 彻底移除 Mock 代码；同一文件还配有 `stripMockPublicFilesPlugin`（Mock 关闭的构建删除 `dist/` 中来自 `public/` 的演示文件）与 `viteCompression`（详见 `fe-api` 技能「生产构建排除机制」与 [mock-stripping.md](../../fe-api/references/mock-stripping.md)）。
 
 ### 动态路由
 

@@ -7,7 +7,7 @@ description: >
   只产出 .env.example 与配置说明，不改 compose、不部署、不写真实密钥；配置键是什么在 framework-guide，新增配置项的做法在 flow-backend。
 license: MIT
 metadata:
-  version: "0.1.2"
+  version: "0.1.3"
   author: thirdnet
 ---
 

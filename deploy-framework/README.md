@@ -1,6 +1,6 @@
 # deploy-framework — 通用前后端发布标准（Jenkins 替代 Octopus）实现
 
-框架版本：`2026.12.2`（见 `VERSION`）。相对 2026.12.1 的变化：构建备注留空不再失败；`BUILD_ENV=none` 的环境无关包可以部署；审批人改为按 Jenkins 全局名单 `RELEASE_APPROVERS` / `RELEASE_ENGINEERS` 认人（角色不被 `input` 认可）；prod 回滚与紧急跳过通道可用，审批/确认有等待上限；`frontendConfigMode=build-time` 的组件构建时必须选 `BUILD_ENV`；制品扩展名与 appType 不符时构建失败；构建分支默认值按项目填写；新增小程序 `miniapp-wechat`。
+框架版本：`2026.12.2`（见 `VERSION`）。2026-12-24 补入：prod 部署审批加可选的自审白名单 `ALLOW_SELF_APPROVE_PROJECTS`（默认关闭，见「Jenkins 侧接线」）；只改了 `pipelines/deploy.Jenkinsfile`，不改版本号，框架 SVN 的主干与 `tags/2026.12.2` 同步更新。相对 2026.12.1 的变化：构建备注留空不再失败；`BUILD_ENV=none` 的环境无关包可以部署；审批人改为按 Jenkins 全局名单 `RELEASE_APPROVERS` / `RELEASE_ENGINEERS` 认人（角色不被 `input` 认可）；prod 回滚与紧急跳过通道可用，审批/确认有等待上限；`frontendConfigMode=build-time` 的组件构建时必须选 `BUILD_ENV`；制品扩展名与 appType 不符时构建失败；构建分支默认值按项目填写；新增小程序 `miniapp-wechat`。
 
 - 设计文档：`docs/superpowers/specs/2026-12-21-通用前后端发布标准-Jenkins替代Octopus-design.md`（已批准）
 - 接入与运维手册：`docs/发布标准-接入与运维手册.md`
@@ -117,7 +117,7 @@ list.ps1 -Project P -Component C -Env E [-Root DIR]
 | Job | Pipeline | 说明 |
 |---|---|---|
 | `<project>-<component>-build` | 项目 SVN `ci/Jenkinsfile`（来自 `templates/project/ci/Jenkinsfile`） | 只构建、测试、打包、生成 `release.json` 并归档；`project`/`component`/`appType`/`frameworkVersion` 取自 `deploy/project.json`，框架从 `FRAMEWORK_SVN_URL/tags/<frameworkVersion>` 检出；构建命令可写一行 `build/version.txt` 作为 `release.json.version`（可选，没有则留空） |
-| `<project>-<component>-deploy` | `pipelines/deploy.Jenkinsfile` | 取归档 → 校验 → 测试门槛 → prod 四眼审批 → 逐目标部署 → 为成功的 test 部署留证据 |
+| `<project>-<component>-deploy` | `pipelines/deploy.Jenkinsfile` | 取归档 → 校验 → 测试门槛 → prod 审批（默认四眼） → 逐目标部署 → 为成功的 test 部署留证据 |
 | `<project>-<component>-rollback` | `pipelines/rollback.Jenkinsfile` | 用目标机上的运行时回滚到历史构建号 |
 | `<project>-<component>-upload`（仅 `miniapp-wechat`，没有 deploy / rollback） | `pipelines/upload.Jenkinsfile` | 核对归档完整性 → 在构建节点解开制品 → 用凭据绑定的上传密钥调用 `miniprogram-ci` 上传；不设审批、不走测试门槛（上传只产生开发版本） |
 
@@ -127,7 +127,7 @@ list.ps1 -Project P -Component C -Env E [-Root DIR]
 - **脚本批准**：取触发人用的 `currentBuild.getBuildCauses('hudson.model.Cause$UserIdCause')` 与序列化目标清单用的 `groovy.json.JsonOutput.toJson`，在非管理员保存 Pipeline 时需要管理员批准。
 - **Copy Artifact 授权**：Copy Artifact 1.44 起默认校验权限，构建 Job 需要授权部署 Job（小程序是上传 Job）复制制品。
 - **参数**：构建 Job `BRANCH`/`REVISION`/`BUILD_ENV`/`REMARK`；部署 Job `PROJECT`/`COMPONENT`/`ENV`/`BUILD_NUMBER`/`TARGETS`/`REMARK`/`SKIP_TEST_GATE`；回滚 Job `PROJECT`/`COMPONENT`/`ENV`/`BUILD_NUMBER`/`REASON`；上传 Job `PROJECT`/`COMPONENT`/`ENV`/`BUILD_NUMBER`/`REMARK`。
-- **审批人**：`input` 的 `submitter` 只认 Jenkins 用户名和安全域里的组，不认角色策略里的角色，所以审批人来自 Jenkins 全局变量 `RELEASE_APPROVERS`（逗号分隔的账号），prod 回滚的确认人是 `RELEASE_ENGINEERS` 与 `RELEASE_APPROVERS` 的并集；名单没配置时 prod 部署 / 回滚直接失败，不放行。身份由 `submitterParameter` 返回，与构建原因里的触发人相同时拒绝（四眼）。审批与确认有等待上限：正式发布 2 小时、紧急跳过与回滚确认 30 分钟。
+- **审批人**：`input` 的 `submitter` 只认 Jenkins 用户名和安全域里的组，不认角色策略里的角色，所以审批人来自 Jenkins 全局变量 `RELEASE_APPROVERS`（逗号分隔的账号），prod 回滚的确认人是 `RELEASE_ENGINEERS` 与 `RELEASE_APPROVERS` 的并集；名单没配置时 prod 部署 / 回滚直接失败，不放行。身份由 `submitterParameter` 返回，与构建原因里的触发人相同时拒绝（四眼）。审批与确认有等待上限：正式发布 2 小时、紧急跳过与回滚确认 30 分钟。可选的自审白名单（2026.12.2 补入）：Jenkins 全局变量 `ALLOW_SELF_APPROVE_PROJECTS`（逗号分隔的项目名）里列出的项目，允许正式发布的触发人本人审批——仍要在页面点批准，审批人仍须在名单里，构建描述带 `(self-approved)`、日志写一行自审说明；变量没配置或项目不在其中时四眼不变。默认不配置；列入项目属于审批规则的变更，须经运维评审。
 - **小程序上传密钥**：Jenkins「机密文件」凭据，只在 `withCredentials` 里以临时文件出现；上传脚本从 `MINIPROGRAM_CI_HOME`（其 `node_modules` 里有 `miniprogram-ci`）、Node 的常规解析路径、全局安装目录依次查找 `miniprogram-ci`。
 - **测试门槛**：证据 `GATE_DIR/<project>/<component>/<build>.test-ok`（默认 `FRAMEWORK_ROOT/state/test-gate/...`）。环境无关制品认同一构建号；构建时配置的前端（`release.json.buildEnv=prod`）认分支 + SVN 修订号都相同的证据；环境清单顶层登记 `testGateWaiver`（原因，运维批准）视为通过。都不满足时只能由审批人走 `SKIP_TEST_GATE`。
 - **TARGETS**：留空发该环境全部目标；填写的名字必须都在该环境清单里，否则在 Prepare 阶段直接失败。
@@ -163,7 +163,7 @@ bash deploy-framework/tests/run.sh
 
 ### 本地试验台（真实 Jenkins）
 
-`tests/manual/lab/` 是一套只跑在本机 Docker 里的环境（Jenkins 2.541.3 + SVN 服务 + 构建节点 + 两个目标节点 + nginx），`bash tests/manual/lab/pilot.sh` 把构建 → 测试 → 审批 → 正式 → 回滚整条链路在真实 Jenkins 上实际执行一遍（`linux-static` 一种目标机 appType，加小程序上传），并带负向用例（四眼、测试门槛、紧急跳过通道、密钥文件阻断）。审批由名单里的普通账号提交，与真实环境走同一条路径。用法、覆盖范围与不覆盖的内容见 `tests/manual/lab/README.md`。**改过 Pipeline 后必跑一遍**：自动化测试只做静态检查，拦不住运行时问题（2026.12.1 的四处缺陷都是它暴露的）。
+`tests/manual/lab/` 是一套只跑在本机 Docker 里的环境（Jenkins 2.541.3 + SVN 服务 + 构建节点 + 两个目标节点 + nginx），`bash tests/manual/lab/pilot.sh` 把构建 → 测试 → 审批 → 正式 → 回滚整条链路在真实 Jenkins 上实际执行一遍（`linux-static` 一种目标机 appType，加小程序上传），并带负向用例（四眼、自审白名单、测试门槛、紧急跳过通道、密钥文件阻断）。审批由名单里的普通账号提交，与真实环境走同一条路径。用法、覆盖范围与不覆盖的内容见 `tests/manual/lab/README.md`。**改过 Pipeline 后必跑一遍**：自动化测试只做静态检查，拦不住运行时问题（2026.12.1 的四处缺陷都是它暴露的）。
 
 ### 未在本机验证
 
@@ -171,6 +171,6 @@ bash deploy-framework/tests/run.sh
 
 - **符号链接切换路径**：`current` 的“新建临时软链再改名”分支只在真实 Linux 上执行；Git Bash 没有符号链接权限，本机跑的是“先复制到临时目录再换入”的降级分支。
 - **真实的 Docker / systemd / IIS / Windows 服务 / WinSW / appcmd** 行为，包括停 AppPool 时文件占用、目录联接改名在真实 IIS 下的表现。
-- **Jenkins Pipeline 的运行时行为**：`submitterParameter` 返回审批人、`getBuildCauses('...UserIdCause')` 取触发人及其脚本批准、`agent { label "${...}" }` 表达式、`stash`/`unstash`、`copyArtifacts`（含制品复制授权）、锁与测试门槛证据、按名单审批、prod 回滚确认、紧急跳过、`BUILD_ENV=none` 的包晋升、小程序上传 Pipeline，都已在本地试验台的真实 Jenkins 上按 `linux-static` 跑通（见 `tests/manual/lab/README.md`）。仍待确认的：审批等待上限只验证了机制（试验台 `timeout-check.sh` 用 1 分钟的替身 Job 确认到点中止、不能再批准），Pipeline 里的 2 小时 / 30 分钟时长本身没有等到过；多目标并发抢锁；Windows 节点分支。自动化测试本身仍只做关键约定的静态检查和括号配平，不编译或执行 Groovy。
+- **Jenkins Pipeline 的运行时行为**：`submitterParameter` 返回审批人、`getBuildCauses('...UserIdCause')` 取触发人及其脚本批准、`agent { label "${...}" }` 表达式、`stash`/`unstash`、`copyArtifacts`（含制品复制授权）、锁与测试门槛证据、按名单审批、自审白名单、prod 回滚确认、紧急跳过、`BUILD_ENV=none` 的包晋升、小程序上传 Pipeline，都已在本地试验台的真实 Jenkins 上按 `linux-static` 跑通（见 `tests/manual/lab/README.md`）。仍待确认的：审批等待上限只验证了机制（试验台 `timeout-check.sh` 用 1 分钟的替身 Job 确认到点中止、不能再批准），Pipeline 里的 2 小时 / 30 分钟时长本身没有等到过；多目标并发抢锁；Windows 节点分支。自动化测试本身仍只做关键约定的静态检查和括号配平，不编译或执行 Groovy。
 - **真实的小程序上传**：试验台用的是 `miniprogram-ci` 的替身（不联网），只验证了凭据绑定、解包、参数与留痕。真实上传需要一个小程序的 AppID 与上传密钥，尚未执行过；`privateKeyPath` 之外是否支持直接传密钥内容也没有核实，所以按官方文档的密钥文件方式实现。
 - 挂起健康命令的超时分支只在 Linux（GNU `timeout`）上测过；Windows 的子进程超时靠 `WaitForExit` 实现，未在本机触发过。

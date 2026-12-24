@@ -10,7 +10,7 @@
 | `credentials ensure-secret-file` | 已实测 | 创建机密文件凭据 `miniapp-upload-<p>-<c>`（XML 方式）；写入后用替身 `miniprogram-ci` 核对：凭据绑定出来的临时文件内容与录入文件的 sha256 一致；命令输出不含密钥内容 |
 | `ops-jobs ensure --yes` | 已实测 | 4 个 `ops-*` Job 创建与更新；更新 Job 需 `Content-Type: application/xml; charset=UTF-8` |
 | `roles ensure --release-user … --approver-user … --yes` | 已实测 | 幂等返回 `ROLES_OK`；角色成员与全局变量 `RELEASE_ENGINEERS` / `RELEASE_APPROVERS` 同时写入；快照里的角色成员（`sids`）是纯用户名；`doctor` 报「审批人名单与角色成员一致」；`NOT_ROLE_STRATEGY` 分支未验证 |
-| `globals ensure … --set NAME=VALUE --yes` | 已实测 | 写入 `MINIPROGRAM_CI_HOME` 后快照能读到（2.541 必须用 `getEnvVars()`，见 jenkins-admin-api） |
+| `globals ensure … --set NAME=VALUE --yes` | 已实测 | 写入 `MINIPROGRAM_CI_HOME` 后快照能读到（2.541 必须用 `getEnvVars()`，见 jenkins-admin-api）；2026-12-24 写入自审白名单 `ALLOW_SELF_APPROVE_PROJECTS`（别的项目 → 本项目 → 清空）三种取值都即时生效，见 `pilot.sh` 的 N1b、N1c |
 | `framework install --version --yes` | 已实测 | 触发 `ops-framework-install` 成功，`/opt/ci/deploy-framework/<版本>/` 出现 VERSION/scripts/pipelines；需先 `ops-jobs ensure` |
 | `inventory put --project --env --file --yes` | 已实测 | 触发 `ops-inventory-put` 写入 `inventory/<项目>/<环境>.json`；中文经 UTF-8 表单编码 |
 | `jobs apply --manifest --yes` | 已实测 | 普通组件生成并创建 `demo-site-build/deploy/rollback`，小程序组件只建 `demo-miniapp-shop-build/upload`（upload Job 的 Pipeline 是 `pipelines/upload.Jenkinsfile`，build Job 的 Copy Artifact 授权给 upload）；build 指向 `<projectSvnUrl><defaultBranch>`，其余指向 manifest 的 `pipelineSvnUrl` |

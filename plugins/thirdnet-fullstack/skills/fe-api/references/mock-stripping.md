@@ -42,7 +42,7 @@ export default defineConfig(({ command, mode }) => {
 
 ## mock-data-strip-plugin.ts 全文
 
-下面是 `frontend/web/vite-plugins/mock-data-strip-plugin.ts` 的全文。给新工程配备时连同 `mock-data-stub.ts` 一起拷进 `vite-plugins/`，不要重新实现：
+下面是 `frontend/web/vite-plugins/mock-data-strip-plugin.ts` 的全文（框架仓 `main` 当前版本，随 `create-thirdnet-admin` 0.0.52 下发）。给新工程配备时连同 `mock-data-stub.ts` 一起拷进 `vite-plugins/`，不要重新实现：
 
 ```typescript
 // ============================================================================
@@ -57,6 +57,10 @@ export default defineConfig(({ command, mode }) => {
 // 求值成 `[...{}]` 直接抛 TypeError，页面 chunk 加载失败白屏
 // （2026-12-19 回归，create-thirdnet-admin 0.0.44 起）。
 //
+// 交不出同形状的桩就让构建失败、点名这条导入（2026-12-24 起）：原文件找不到、带了 ?raw
+// 以外的 query、是 .json 模块。此前找不到时静默回 `export {}`，消费方的具名导入要到
+// Rollup 链接期才报「is not exported by」，报错落在消费方，指不到真正读不到的那个 mock 数据文件。
+//
 // 用法：plugins 里按需挂载——`command === 'build' && !mockEnabled ? mockDataStripPlugin(srcDir) : null`。
 // dev / 单测 / 开启 Mock 的构建都不经过本插件，种子数据照常加载。
 // ============================================================================
@@ -68,6 +72,19 @@ import type { Plugin } from 'vite'
 /** 虚拟模块 ID 前缀：每个数据模块对应一个唯一的桩模块 */
 const STUB_PREFIX = '\0mock-stub:'
 
+/** 导入路径末尾的 query / hash（`?raw` 这类后缀）：解析文件路径前先摘掉，原样留在虚拟 ID 末尾 */
+const SUFFIX_RE = /[?#].*$/
+
+/**
+ * 不带扩展名的导入补哪些扩展名：与 Vite 默认的 `resolve.extensions` 同一组、同一顺序
+ * （不含 `.json`，见 load 里的说明）。同名多个扩展名时 dev 下加载的也是排在前面的那个，桩要与它一致。
+ */
+const EXTENSIONS = ['.mjs', '.js', '.mts', '.ts', '.jsx', '.tsx']
+
+function isFile(file: string): boolean {
+  return fs.statSync(file, { throwIfNoEntry: false })?.isFile() ?? false
+}
+
 /**
  * @param srcDir 项目 src 目录绝对路径（`@` 别名指向的目录；importer 缺失时的解析基准）
  */
@@ -77,35 +94,70 @@ export function mockDataStripPlugin(srcDir: string): Plugin {
     enforce: 'pre',
     resolveId(source, importer) {
       if (!source.includes('/mock/data/')) return null
+      const suffix = SUFFIX_RE.exec(source)?.[0] ?? ''
       // 从 importer 推算真实路径，生成唯一虚拟 ID
-      const resolved = path.resolve(path.dirname(importer || srcDir), source.replace('@/', ''))
-      return STUB_PREFIX + resolved
+      const fileSource = source.slice(0, source.length - suffix.length)
+      const resolved = path.resolve(path.dirname(importer || srcDir), fileSource.replace('@/', ''))
+      return STUB_PREFIX + resolved + suffix
     },
     load: async (id) => {
       if (!id.startsWith(STUB_PREFIX)) return null
-      const realPath = id.slice(STUB_PREFIX.length)
+      const stubId = id.slice(STUB_PREFIX.length)
+      const suffix = SUFFIX_RE.exec(stubId)?.[0] ?? ''
+      const realPath = stubId.slice(0, stubId.length - suffix.length)
+      const query = suffix.split('#')[0]
 
-      // 尝试读取原 mock 文件
-      const candidates = [realPath, realPath + '.ts', realPath + '.js']
-      let content: string | null = null
-      for (const p of candidates) {
-        try {
-          content = fs.readFileSync(p, 'utf-8')
-          break
-        } catch {
-          /* next */
-        }
+      // 找原文件：原路径、补扩展名、目录下的 index.*
+      const candidates = [
+        realPath,
+        ...EXTENSIONS.map((ext) => realPath + ext),
+        ...EXTENSIONS.map((ext) => path.join(realPath, `index${ext}`)),
+      ]
+      const found = candidates.find(isFile)
+      if (!found) {
+        throw new Error(
+          `[mock-data-strip] 读不到 mock 数据模块，无法按原导出形状生成桩。\n  导入：${stubId}\n  已尝试：${candidates.join('、')}`,
+        )
       }
-      if (!content) return 'export {}'
+      const unsupported = (reason: string) =>
+        new Error(
+          `[mock-data-strip] ${reason}。本插件接管所有 /mock/data/ 下的导入，但只为脚本模块（.mjs / .js / .mts / .ts / .jsx / .tsx 与目录 index）和 ?raw 生成桩；请调整这条导入，或把文件挪出 mock/data/。\n  导入：${stubId}`,
+        )
+      if (query && query !== '?raw') {
+        throw unsupported(`不支持带 ${query} 的 mock 数据导入`)
+      }
+      // ?raw 模块的导出是 default 字符串（源码全文）：剥离后是空串
+      if (query) return "export default ''"
+      if (/\.json$/i.test(found)) {
+        throw unsupported(`不支持 JSON 形式的 mock 数据模块（${path.relative(srcDir, found)}）`)
+      }
 
       // 按原导出的形状生成空桩。TypeScript 只在这里按需加载——只在真正剥离数据的生产
       // 构建里付这份启动开销
       const { generateMockDataStub } = await import('./mock-data-stub')
-      return generateMockDataStub(content)
+      return generateMockDataStub(fs.readFileSync(found, 'utf-8'), found)
     },
   }
 }
 ```
+
+> 上文是框架仓 `main` 当前的文件（2026-12-24 对照，随 `create-thirdnet-admin` 0.0.52 下发）。头注释里的「Rollup 链接期」是框架仓原话——
+> Vite 8 的打包器是 Rolldown（工程里已经没有 `rollup` 依赖），本文其余地方只写「打包器」。导入路径的解析规则见下一节。
+
+
+
+## 导入路径怎么解析（`create-thirdnet-admin` 0.0.52 起）
+
+插件接管所有 `/mock/data/` 下的导入（`resolveId` 只看路径里有没有这个子串），`load` 里按下面的次序找原文件，找到了才按形状生成桩：
+
+1. 导入路径末尾的 query / hash（`?raw` 这类后缀）先摘掉，解析文件时不带它，原样留在虚拟模块 ID 的末尾。
+2. 候选文件依次是：原路径 → 补扩展名 `.mjs` / `.js` / `.mts` / `.ts` / `.jsx` / `.tsx`（与 Vite 默认的 `resolve.extensions` 同一组、同一顺序）→ 目录下的 `index.<扩展名>`。同名多个扩展名时 dev 下加载的也是排在前面的那个，桩要与它一致。
+3. 一个候选文件都找不到 → **构建失败**：抛 `[mock-data-strip] 读不到 mock 数据模块…`，报错里点名这条导入与已试过的全部路径——错误落在真正读不到的那个 mock 数据文件上，不在消费方。
+4. 带了 `?raw` 以外的 query（如 `?url`、`?inline`）→ 构建失败（`不支持带 ?xxx 的 mock 数据导入`），提示调整这条导入或把文件挪出 `mock/data/`。
+5. `?raw` → 桩是 `export default ''`（源码全文剥离后是空串）。
+6. 原文件是 `.json` → 构建失败（`不支持 JSON 形式的 mock 数据模块`）；扩展名候选里没有 `.json`，只有导入路径自己写了 `.json` 才会命中。
+
+版本差异：`create-thirdnet-admin` 0.0.51 及更早只试原路径、`.ts`、`.js` 三个候选，读不到原文件时静默回 `export {}`——消费方的具名导入要到链接期才报「is not exported by」，报错落在消费方、指不到真正读不到的那个文件；那时也不摘 query，带 `?raw` 的导入同样落到「读不到」。0.0.52 起按上面的口径解析与失败，脚手架模板随 `frontend/create-thirdnet-admin/overrides/vite.config.ts` 下发（Web 前端 v0.3.32）。
 
 ## 桩的形状规则（mock-data-stub.ts）
 
@@ -139,13 +191,13 @@ export function mockDataStripPlugin(srcDir: string): Plugin {
 插件**只拦截 `/mock/data/`**（Mock 数据文件），**不拦截 `/mock/api/`**。
 
 - `/mock/data/**`：被替换为空桩模块（管理后台工程保持原导出的形状；小程序工程每个具名导出的桩是 `{}`），真实 Mock 数据不进生产包。
-- `/mock/api/**`（`MockXxxApi` 类）：不靠本插件。它通过 `MOCK_ENABLED=false` 让工厂函数中 `new MockXxxApi()` 所在分支不可达，再由 Rollup tree-shaking 移除整个类。
+- `/mock/api/**`（`MockXxxApi` 类）：不靠本插件。它通过 `MOCK_ENABLED=false` 让工厂函数中 `new MockXxxApi()` 所在分支不可达，再由打包器 tree-shaking 移除整个类（Vite 8 的打包器是 Rolldown）。
 
 开发模式（`command !== 'build'`）插件不启用，Mock 模块正常加载。**Mock 开启的生产构建**（`command === 'build'` 且 `VITE_MOCK_ENABLED=true`，即原型/演示构建）也不启用——此时 Mock 分支存活，需保留真实 Mock 数据。
 
 ## 原理
 
-生产构建**且 Mock 关闭**时（`command === 'build' && !mockEnabled`），所有 `/mock/data/**` 的导入被 `mockDataStripPlugin` 拦截，替换为「每个具名导出 = 同形状空桩」的虚拟桩模块。由于 `MOCK_ENABLED` 静态为 `false`，工厂函数中 `new MockXxxApi()` 所在分支不可达，Rollup tree-shaking 移除该分支；Mock 数据本身已被桩替换，最终产物中不含真实 Mock 数据。若 Mock 开启（原型/演示构建），插件不挂载，`/mock/data/**` 原样保留供演示。
+生产构建**且 Mock 关闭**时（`command === 'build' && !mockEnabled`），所有 `/mock/data/**` 的导入被 `mockDataStripPlugin` 拦截，替换为「每个具名导出 = 同形状空桩」的虚拟桩模块。由于 `MOCK_ENABLED` 静态为 `false`，工厂函数中 `new MockXxxApi()` 所在分支不可达，打包器 tree-shaking 移除该分支；Mock 数据本身已被桩替换，最终产物中不含真实 Mock 数据。若 Mock 开启（原型/演示构建），插件不挂载，`/mock/data/**` 原样保留供演示。
 
 **切换流程**：通过环境变量 `VITE_MOCK_ENABLED`（开发期 `.env`）控制，无需手动改配置。工厂函数在模块初始化时执行一次，运行期间不再切换。
 
@@ -211,7 +263,7 @@ const helpContent = '本页面用于管理订单，支持筛选、导出和批�
 
 - `source.includes('/mock/data/')` 按路径子串拦截——任何模块只要数据放在 `mock/data/` 下都自动覆盖，**新增模块无需改插件**。
 - `srcDir` 由挂载处传入（`path.resolve(__dirname, 'src')`）：`@` 别名指向的目录，只在 importer 缺失时作解析基准；其余导入从 importer 所在目录推算。
-- 候选扩展名 `.ts` / `.js`；读不到原文件时桩为 `export {}`。
+- 候选扩展名按 Vite 默认的 `resolve.extensions` 同一组、同一顺序（`.mjs` / `.js` / `.mts` / `.ts` / `.jsx` / `.tsx`），再试目录下的 `index.*`；交不出同形状的桩（读不到原文件、`?raw` 以外的 query、`.json` 模块）就让构建失败并点名这条导入——见上文「导入路径怎么解析」（`create-thirdnet-admin` 0.0.52 起）。
 - `@/`→`src/` 是所有 ThirdNet 前端标准别名。
 
 唯一前提是项目布局约定：vite.config 在工程根、源码在 `src/`、mock 数据在 `src/mock/data/`、别名 `@/`→`src/`——这正是 `fe-api` 在「目录结构」中规定的标准布局，所有遵循该技能的项目都满足。

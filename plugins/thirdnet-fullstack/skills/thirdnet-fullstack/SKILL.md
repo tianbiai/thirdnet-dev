@@ -6,7 +6,7 @@ description: >
   或需要查「这件事该走哪几步、加载哪些技能」时使用。各环节的做法与编码规则在对应技能里，本技能不复述。
 license: MIT
 metadata:
-  version: "4.2.1"
+  version: "4.3.0"
   author: thirdnet
 ---
 

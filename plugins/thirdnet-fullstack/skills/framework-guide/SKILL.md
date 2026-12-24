@@ -7,7 +7,7 @@ description: >
   编码规则（必须怎么用）在 be-* / fe-* 模块技能与 flow-* 阶段技能的通用约定里，建项步骤在 flow-scaffold，本手册不复述。
 license: MIT
 metadata:
-  version: "1.3.0"
+  version: "1.3.1"
   author: thirdnet
 ---
 
@@ -87,9 +87,11 @@ metadata:
 
 ## 校准基线
 
-本手册搬迁自原各技能文档；2026-12-15 做过一次对照框架源码的整体校准（插件 3.7.3）。**2026-12-20 按框架仓 `feature/rbac-e2e-coverage` 分支源码做了第二次整体校准；2026-12-21 该分支合入 `main` 后按 `main` 复核了一遍；2026-12-23 框架发版后又按发版后的 `main` 订正了一遍**，基线是 WebAPI 0.0.41 / Admin 模板 0.0.81 / Service 模板 0.0.67 / Common 0.0.31 / `ThirdNet.Migrate` 0.0.33 / `create-thirdnet-admin` 0.0.51 / `create-thirdnet-uniapp` 0.0.10。发布状态（2026-12-23）：这一批已推送到 NuGet 与 npm，框架仓做过发布后验证（发布包生成 Admin 与 Service → Release 编译 → `thirdnet-migrate check`）；上一批停在 WebAPI 0.0.39 / Admin 模板 0.0.78 / Service 模板 0.0.65 / `create-thirdnet-admin` 0.0.49，中间准备过的 0.0.40 / 0.0.79 / 0.0.80 / 0.0.66 / 0.0.50 从未推送，是空号——写「X 起」一律用发布号。
+本手册搬迁自原各技能文档；2026-12-15 做过一次对照框架源码的整体校准（插件 3.7.3）。**2026-12-20 按框架仓 `feature/rbac-e2e-coverage` 分支源码做了第二次整体校准；2026-12-21 该分支合入 `main` 后按 `main` 复核了一遍；2026-12-23 框架发版后又按发版后的 `main` 订正了一遍；2026-12-24 框架再发两版后又对照 `main` 校准了一遍（插件 4.3.0），基线挪到新发布的号**：WebAPI 0.0.41 / Admin 模板 0.0.83 / Service 模板 0.0.67 / Common 0.0.31 / `ThirdNet.Migrate` 0.0.33 / `create-thirdnet-admin` 0.0.52 / `create-thirdnet-uniapp` 0.0.10。发布状态（2026-12-24）：这一批已推送到 NuGet 与 npm，框架仓做过发布后验证（12-23 的两版与 12-24 这一版，发版记录里都写了推送、服务器版本核对与发布后验证）；各项「X 起」按它实际下发的版本写：授权模型那一批随 WebAPI 0.0.41 / Admin 模板 0.0.81 / Service 模板 0.0.67；Admin 模板 0.0.82 只带一处编译警告修复与 E2E 底座的机器卫生预检；应用列表接口对库里 NULL 的 `scopes` / `remark` 回空串随 Admin 模板 0.0.83；`parseScopes` 容忍 null 与 Mock 剥离插件读不到原文件即构建失败随 `create-thirdnet-admin` 0.0.52。12-23 发版之前的上一批停在 WebAPI 0.0.39 / Admin 模板 0.0.78 / Service 模板 0.0.65 / `create-thirdnet-admin` 0.0.49，中间准备过的 0.0.40 / 0.0.79 / 0.0.80 / 0.0.66 / 0.0.50 从未推送，是空号——写「X 起」一律用发布号。
 
-**这次订正跟的是发版前后框架仓合入的几批修复**（框架仓 `backend/changelog.md` 2026-12-21 ~ 12-23 的条目）：只认应用签名的端点策略 `ApplicationSignature`（`AuthManagerController` 逐端点标注）、IP 黑名单开始真正拦截（`UseThirdNetMvc` 自动注册、`IpBlackList:Enabled` 默认启用）、需改密守卫先于模型校验、强退补上权限层级护栏、菜单权限标识的三条规则（内置按钮禁改 / 目录页面的标识归管理员 / 改自建按钮标识回写角色快照）、埋点上报前复查应用；事实分别落在 [backend-framework.md](references/backend-framework.md)、[admin-template.md](references/admin-template.md) 与 [service-template.md](references/service-template.md)。
+**12-23 那次订正跟的是发版前后框架仓合入的几批修复**（框架仓 `backend/changelog.md` 2026-12-21 ~ 12-23 的条目）：只认应用签名的端点策略 `ApplicationSignature`（`AuthManagerController` 逐端点标注）、IP 黑名单开始真正拦截（`UseThirdNetMvc` 自动注册、`IpBlackList:Enabled` 默认启用）、需改密守卫先于模型校验、强退补上权限层级护栏、菜单权限标识的三条规则（内置按钮禁改 / 目录页面的标识归管理员 / 改自建按钮标识回写角色快照）、埋点上报前复查应用；事实分别落在 [backend-framework.md](references/backend-framework.md)、[admin-template.md](references/admin-template.md) 与 [service-template.md](references/service-template.md)。
+
+**12-24 这次跟的是此后到 12-24 的两批发版**（框架仓变更记录 2026-12-23 ~ 12-24 的条目）：E2E 底座的「机器卫生」预检与逐步耗时（随 Admin 模板 0.0.82，规矩在 `flow-test` 技能）、应用列表接口对库里 NULL 的 `scopes` / `remark` 回空串与前端 `parseScopes` 容忍 null（[admin-template.md](references/admin-template.md) 的范例接口一节与 `be-auth`「范围授权」）、Mock 剥离插件读不到原文件即构建失败（随 `create-thirdnet-admin` 0.0.52，说明在 `fe-api` 技能与 [web-template.md](references/web-template.md)）；基线随之挪到新发布的 Admin 模板 0.0.83 / `create-thirdnet-admin` 0.0.52，各项「X 起」仍按它实际下发的版本写；测试底座的快照按 0.0.83 订正（数字只在 `flow-test` 的 ts-test-index.md）。
 
 **这次校准覆盖的八项**（原「待校准清单」的处置结果）：
 
@@ -106,7 +108,7 @@ metadata:
 
 **未验证项**（读了源码，没有实际运行确认）：
 
-- 没有在本机用发布包实际生成项目核对目录树与配置文件：目录树、配置节与计数都是对照框架仓源码得出的，框架仓发版记录里的发布后验证没有重做；实际生成结果以 `flow-scaffold` 记录的为准。
+- 没有在本机用发布包实际生成项目核对目录树与配置文件：目录树、配置节与计数都是对照框架仓源码得出的（2026-12-24 的校准只读了框架仓 `main` 的源码与变更记录，服务器上的版本号以框架仓发版记录为准，本机没有再查 NuGet 与 npm）；框架仓发版记录里的发布后验证没有重做；已发布模板的实际生成结果以 `flow-scaffold` 记录的为准。
 - 手册只描述授权模型，不含测试结论；测试底座（Admin 模板随包下发的 `e2e/`）的说明在 `flow-test` 技能里。
 - 状态码（401 / 403）、启动校验与升级顺序取自源码注释和框架仓变更记录，没有在本机起服务实测。
 - `Cors` 节整个缺失时的运行时表现没有实测（两个模板的 `Startup.Configure` 都调了 `app.UseCors()`）。

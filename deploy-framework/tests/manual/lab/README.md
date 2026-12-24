@@ -35,13 +35,13 @@ bash down.sh             # 收掉
 
 Jenkins 在 [http://127.0.0.1:18080](http://127.0.0.1:18080)，SVN 在 `svn://127.0.0.1:13690/<仓库>`（宿主）/ `svn://svn:3690/<仓库>`（容器内，账号在 `svn/passwd`）。第一次拉起需要能访问 `updates.jenkins.io`（镜像站偶发失败时 `lib.sh` 会同步再拉一次）。
 
-从干净环境留证：`bash down.sh && bash up.sh full && bash pilot.sh all`，末尾一行是 `==> 结果：通过 N 项，失败 M 项`。2026-12-22 在框架 2026.12.2 上：121 项全部通过。审批超时的机制另跑 `bash timeout-check.sh`（约 2 分钟，11 项）。停掉正在跑的 `pilot.sh` 时要确认子进程也结束了（Windows 上 Git Bash 的进程树不会跟着停），否则两个 pilot 会同时操作 Jenkins。
+从干净环境留证：`bash down.sh && bash up.sh full && bash pilot.sh all`，末尾一行是 `==> 结果：通过 N 项，失败 M 项`。2026-12-22 在框架 2026.12.2 上：121 项全部通过；2026-12-24 补入自审白名单后从干净环境重建：136 项全部通过（新增 N1b、N1c 共 15 项）。审批超时的机制另跑 `bash timeout-check.sh`（约 2 分钟，11 项）。停掉正在跑的 `pilot.sh` 时要确认子进程也结束了（Windows 上 Git Bash 的进程树不会跟着停），否则两个 pilot 会同时操作 Jenkins。
 
 账号（令牌在 `.secrets/*.env`，已被 `.gitignore` 排除）：
 
 | 账号 | 角色 / 名单 | 用途 |
 |---|---|---|
-| `admin` | 管理员 | `tool-jenkins-admin`；负向用例里兼任「同人触发并审批」的触发人 |
+| `admin` | 管理员 | `tool-jenkins-admin`；负向用例里兼任「同人触发并审批」的触发人（四眼用例与自审白名单用例） |
 | `rel-eng` | `release-engineers`；`RELEASE_ENGINEERS` | `tool-jenkins-release` 触发构建 / 部署 / 回滚；prod 回滚的确认人 |
 | `rel-approver` | `release-approvers`；`RELEASE_APPROVERS` | 审批人：prod 部署审批、紧急跳过确认（见下面「审批怎么提交」） |
 | `lab` | SVN 可写账号 | 导入与提交 |
@@ -67,6 +67,8 @@ Jenkins 在 [http://127.0.0.1:18080](http://127.0.0.1:18080)，SVN 在 `svn://12
 负向与另一种布局：
 
 - N1 同人触发并审批：管理员触发 prod 部署再自己批准 → `四眼原则` 拒绝
+- N1b 自审白名单（别的项目）：`globals ensure --set ALLOW_SELF_APPROVE_PROJECTS=not-demo` 后同人触发并审批 → 仍被拒，日志说明该项目不在白名单里
+- N1c 自审白名单（本项目）：`ALLOW_SELF_APPROVE_PROJECTS=demo` 后管理员触发并自己批准 → 仍挂起审批、批准后发布完成，构建描述带 `(self-approved)`、日志写自审说明、目标机历史记录审批人是本人；用例末尾把白名单清空
 - N2 门槛未过：新修订号只做 prod 构建、没有 test 证据 → `testGate 未通过` 拒绝
 - N2b 紧急跳过：`SKIP_TEST_GATE=true` 时发布工程师不能替审批人确认；审批人填原因后再主审批，发布完成，构建描述记 `testGateSkipped by <账号>: <原因>`
 - N3 提交被密钥阻断：新目录里放私钥（含小程序上传密钥 `private.<appid>.key`）、`deploy/` 下放生产配置 → `status` 提示、`commit plan` / `commit apply --yes` 都拒绝，修订号不变，输出不含密钥值

@@ -1,5 +1,70 @@
 # Changelog
 
+## 4.3.0 - 2026-12-24
+
+**自审白名单补齐，并把基线挪到框架 12-23 下午至 12-24 的发版**——本条是一次合并提交：本机的三个提交（`133f6da` 对照框架仓校准、`63a9781` 部署 Pipeline 的自审白名单、`e268d4a` 白名单的副本 / 文档 / 测试）与已发布的 4.2.1 对同一批事各做了一遍，合并时逐处取舍（见下面「与 4.2.1 合并时的取舍」）。结果：插件里的副本、文档、测试补齐自审白名单；校准基线从 Admin 模板 0.0.81 / `create-thirdnet-admin` 0.0.51 挪到 0.0.83 / 0.0.52（WebAPI 0.0.41、Service 模板 0.0.67、Common 0.0.31、`ThirdNet.Migrate` 0.0.33、`create-thirdnet-uniapp` 0.0.10 不变）。框架版本保持 **2026.12.2**，不打新版本号；公司 SVN 的主干与 `tags/2026.12.2` 同步成与 git 一致。
+
+### Added
+
+- **自审白名单的文档**（Pipeline 的改动是 git 提交 `63a9781`：Jenkins 全局变量 `ALLOW_SELF_APPROVE_PROJECTS`，逗号分隔的项目名；列入的项目允许触发人本人审批 prod 部署，仍要人工点批准、审批人仍须在 `RELEASE_APPROVERS` 里，构建描述带 `(self-approved)`、日志写自审说明）：
+  - `tool-jenkins-admin` 的 `globals ensure` 用法说明补一句：白名单用 `--set ALLOW_SELF_APPROVE_PROJECTS=<项目,项目>` 设置，默认不配置。
+  - 发布套写明用法、默认关闭与保留的约束：`flow-release`（`shared-rules.md` 的四眼与审批、审批人名单各加一条；`scenarios.md` 发正式的注意点与排障）、`tool-jenkins-release`（`SKILL.md` 发正式那一步、`jenkins-release-endpoints.md` 的构建描述格式与排障表）、`tool-release-maintain`（审计核对点——带 `(self-approved)` 的发布必须同时满足「项目在白名单里」和「审批人在名单里」，否则按违规记；排障、验收）。
+  - 框架文档（源在 `deploy-framework/README.md` 与 `docs/发布标准-接入与运维手册.md`，技能副本同步）：运维手册的全局变量表、审批规则、日常发布、排障、安全清单、验收各补一笔，并记一条「2026.12.2 的补入（2026-12-24，不改版本号）」——只改了 `pipelines/deploy.Jenkinsfile`，部署 Job 的 Pipeline 来自主干，所有项目马上可用，项目不必动 `frameworkVersion`。
+- **框架侧的测试**（`deploy-framework/`）：`tests/test-pipelines.sh` 钉住白名单逻辑——开关存在且默认按空处理、未列入项目的四眼报错仍在、审批人仍取 `RELEASE_APPROVERS`（名单缺失照样失败）、自审在构建描述里留痕；`tests/manual/lab/pilot.sh` 加两条用例——N1b 白名单里是别的项目时同人审批仍被拒，N1c 列入本项目后放行（仍挂起审批、批准后完成，构建描述带 `(self-approved)`、日志写自审说明、目标机历史记录审批人是本人），用例末尾把白名单清空。
+- **相对 4.2.1 新增的框架事实**（对照框架仓 `main` 的源码与变更记录）：
+  - `framework-guide`：`backend-framework.md` 加「IP 黑名单」一段（名单来源、403 无响应体、排在限流之前、`/health*` 不豁免、管理接口 `api/manager/api-blacklist`、升级注意），Admin / Service 两处配置键表的 `IpBlackList` 行写全；范例接口一节补「项目没有自己的 `[ProviderAuthorize]` 声明时，scope 目录表里只有范例接口的 `demo:echo`」；`utils/scopes.ts` 行补 `parseScopes` 入参可空与应用列表接口对 NULL 回空串（Admin 模板 0.0.83 起）；`Storage:Local:RootPath` 行写明模板值是模板作者的开发机路径、没有这个盘符的机器上以默认开发配置启动即崩（0.0.83 发布后验证发现，框架仓未修）。
+  - `fe-api`：`references/mock-stripping.md` 新增「导入路径怎么解析」一节，全文对齐框架仓当前文件（候选扩展名按 Vite 的顺序、目录导入看 `index.*`、`?raw` 与其它 query、读不到原文件即构建失败——`create-thirdnet-admin` 0.0.52 起；0.0.51 及更早读不到静默回 `export {}`）；点名 Rollup 的地方改为「打包器」（Vite 8 的打包器是 Rolldown；`tool-digital-twin` 同步一处术语）。
+  - `be-auth`「范围授权」的 scope 目录一段补：目录里只有各服务声明过的 scope，模板直接生成的项目里手填的其它 scope 都算「未声明」；`flow-backend`、`flow-review` 各补 IP 黑名单由框架自动挂载的细节与一条审查点；`tool-env-config-extract` 的 `known-keys.md` 把 `IpBlackList:Enabled` 的说法改准。
+  - `flow-test`：铁律 3 补「一轮在跑时本机不跑构建 / 单测 / lint / type-check」（起因见 4.2.1 的铁律 11）；快照 `ts-test-index.md` 订正到 Admin 模板 0.0.83（705 条，多一条 `FLOW-APPSCOPE-005`）。
+  - 发版断言（`STALE_CLAIM_RULES`）加两条：IP 黑名单由框架自动挂载——同一行出现 `BlackIpMiddleware` / IP 黑名单与「要显式接入」「未挂载」的旧说法即报；Mock 剥离插件的导入解析——「候选扩展名 .ts / .js」「读不到原文件回 `export {}`」是 `create-thirdnet-admin` 0.0.51 及更早的旧口径。两条的豁免词须写在命中之前；规则文件与测试夹具里的旧短语用拼接写法。
+
+### Changed
+
+- **副本同步**：`tool-jenkins-admin/assets/framework/pipelines/deploy.Jenkinsfile` 刷新成与 `deploy-framework/pipelines/deploy.Jenkinsfile` 逐字节一致（此前落后 19 行，没有任何测试比对它）。
+- **`tool-deploy-standard/scripts/framework-sync.test.mjs`**：把三个 Pipeline 副本与第二份 `VERSION` 纳入比对（14 → 18 对），并改成框架目录在仓库里时源文件缺失直接报错（以前逐对静默跳过）；另核对三处 `VERSION` 互相一致且与框架一致。`framework-location.md` 的副本清单更正（那里误写了不存在的 `miniapp-upload.mjs` 副本）。
+- **设计文档的指引保持原样**：`docs/superpowers/specs/2026-12-21-通用前后端发布标准-Jenkins替代Octopus-design.md` 在 4.2.1 已入库（本机克隆此前没有取到，一度以为缺失）。框架 README 与运维手册里指向它的行、`tests/test-docs.sh` 对它的核对、`framework-sync.test.mjs` 里那一对都照旧；技能里的 `tool-deploy-standard/references/design.md` 仍是它的副本。
+- **技能版本**：`framework-guide` 1.3.1、`flow-test` 1.7.1、`flow-backend` 1.11.2、`be-auth` 1.5.1、`fe-api` 2.8.2、`tool-env-config-extract` 0.1.3；`flow-review` 1.12.0（新增一条审查点）；发布套 `tool-deploy-standard` 0.2.2、`tool-jenkins-admin` 0.2.1、`tool-jenkins-release` 0.2.1、`flow-release` 1.1.1、`tool-release-maintain` 1.0.1；入口跟随插件 4.3.0。只替换术语的 `tool-digital-twin` 不升版本。
+- **文档**：仓库根 `README.md`、`CLAUDE.md`（版本行；「过期说法」说明加两条新规则）；《新手上路操作手册》1.6（第 5 章新写一段，见下）。
+
+### 与 4.2.1 合并时的取舍
+
+- **基线**：4.2.1（12-23 14:07 提交）写到 Admin 模板 0.0.81 / `create-thirdnet-admin` 0.0.51；本机同一天的校准写到 0.0.83 / 0.0.52。框架仓的变更记录里，0.0.82 是 12-23 的第二次发版，0.0.83 与 0.0.52 是 12-24 发版，都带推送与发布后验证——取新号。各项「X 起」仍按它实际下发的版本写（授权模型那一批随 Admin 模板 0.0.81）。4.2.1「顺带发现」里留给 0.0.82 的三处：它已发版（没有跳号，空号规则不用改），基线随 0.0.83 一起平移，机器卫生的规矩 4.2.1 自己已补。
+- **机器卫生**：两边各做了一套。保留 4.2.1 已发布的实现（编排器借底座自己的 `env/lib/machine-hygiene.mjs` 透传预检行，`start` 遇到本套件没登记的 Playwright 在派生前拦下；编排器仍是 0.8.0）；本机另写的 `e2e-machine-hygiene.mjs` 与它的单测没有并入。两点行为差别：本机那套在老底座没有机器卫生模块时用自带探测兜底，残留的 Playwright 只警告不拦。已装 4.2.1 的用户升级后编排器行为不变；新人手册第 5 章新写的「开跑前 AI 会先看一眼机器」按保留的实现写（上一轮的测试进程没退出时这一轮不开跑，电脑正忙只提醒）。
+- **易变数字**：沿用 4.2.1 的「不写死」——规模、耗时、清单计数只留在快照与校准基线；本机校准写进正文、编排器提示语与测试夹具的数字没有并入，「不写死」断言另拦下一处本机带入的清单计数（「四个范例接口」），已改成不带计数的说法。快照文件里总数与 0.0.83 的增量取本机的核对，逐目录条数取 4.2.1 的实跑口径（静态数 `test(` 声明与实际收集数有出入），`12-security` 的说明两边合一；「D15 ~ D22 都已修复」按框架仓 `e2e/README.md`「产品缺陷记录」改准。
+- **手册**：《全栈开发手册》正文与 4.2.1 相同，没有另出版本。
+
+### 测试
+
+- `node scripts/check-layout.mjs` 全过：版本五处（thirdnet-fullstack 4.3.0，目录清单 0.113.1 的引用同步）、34 个自有技能、七组结构断言、过期说法（含新加的两条）、不写死。
+- `node --test scripts/check-layout.test.mjs` 80 → 83：新加两条规则的纯规则正反夹具（命中、版本限定与「此前」写在命中之前才豁免、豁免词跟在命中后面的反例、没有话题词的「未挂载」不报）与两条仓库副本变异（往 `flow-backend` 写回「IP 黑名单要显式接入」、往 `fe-api` 写回「读不到回 `export {}`」，各自 FAIL 且退出码 1）；「真实技能文档行」回归组随正文同步。
+- `node --test plugins/thirdnet-fullstack/hooks/skill-gate.test.mjs` 79 通过。`node --test …/e2e-orchestrator.test.mjs` 106 通过（4.2.1 记的「本机 1 条失败」在这次的环境里没有出现）。
+- 其余套件：`e2e-coverage` 20、`e2e-isolation` 17、`e2e-shared-infra` 7、`scan-config-usage` 43、发布套 57（`release-status` 12、`svn-release` 14、`config-export` 7、`scaffold` 6 + `check-onboarding` 5 + `framework-sync` 2、`jenkins-admin` 4 + `job-config` 5、`jenkins-release` 2）。
+- `bash deploy-framework/tests/run.sh`：14 个测试文件全部通过（`test-*.sh` 9 个、`*.test.mjs` 3 个共 21 条、PowerShell 2 个）；`test-docs.sh` 含对设计文档的核对（合并后文件在仓库里）。
+- 本地试验台（真实 Jenkins 2.541.3，只连本机 Docker）：从干净环境 `down → up full → pilot all`，136 项断言全部通过（此前 121 项，新增 N1b、N1c 共 15 项）。这一轮跑在 git 提交 `e268d4a` 上；本版本的 `pipelines/` 与试验台脚本相对它逐字节相同。
+- 《新手上路操作手册》：`python docs/new-hire-manual/tools/build.py --root docs/new-hire-manual` 通过（1843 行），`python -m unittest discover -s docs/new-hire-manual/tools -p "test_*.py"` 17 通过。
+
+### 未验证
+
+- 公司 Jenkins 上的实际效果没有验证（本任务不连接 Jenkins）：主干已是含白名单的版本，`ALLOW_SELF_APPROVE_PROJECTS` 由运维另行设置。
+- 自审白名单只在试验台的 `linux-static` 一种目标类型上实跑；多目标、Windows 节点与其它适配器没有覆盖。
+- 没有在本机用发布包实际生成项目复核本次校准的事实（目录树、配置节、中间件顺序、`parseScopes` 与 Mock 剥离的行为都是对照框架仓源码与变更记录得出的）；服务器上的版本号以框架仓发版记录为准，本机没有查 NuGet 与 npm。
+- 快照的逐目录条数没有重跑 `npx playwright test --list`；逐目录相加与按项目的实跑数差 1 条（admin 少 1、minigram 多 1），没有找到静态可证的原因。
+- 编排器的机器卫生（保留的 4.2.1 实现）没有在真实套件上跑过一轮全量——4.2.1 的未验证项，原样保留；本机做过的那次机器卫生实跑验收针对的是没有并入的那套模块，对本版本不成立。
+- 改后的技能没有在真实项目上不带上下文地走过；技能冒烟没有做。
+
+### 待跟进
+
+- 框架仓 `e2e-tests/playwright.config.ts` 的注释写「`business/minigram/**` 归 minigram 项目」，但示例 `sample-minigram.spec.ts` 不被任何项目收集——属框架仓的问题，本仓只在快照里注明。
+- Admin 模板随包下发的 `appsettings.json` 把 `Storage:Local:RootPath` 写死为模板作者的开发机路径——框架修复后复核 `admin-template.md` 的 `Storage` 行。
+- `flow-review` 的运行校验会跑 `dotnet build` / `npm run build`：只在 `flow-test` 的铁律里写明轮次期间不跑，`flow-review` 侧没有加「先问有没有 E2E 轮次在跑」的检查。
+
+### 升级指引
+
+- 已接入的项目不用动：部署 Job 的 Pipeline 来自主干，`frameworkVersion` 仍是 2026.12.2。
+- 要给某个项目开自审：运维评审后由管理员执行 `globals ensure --set ALLOW_SELF_APPROVE_PROJECTS=<项目,项目> --yes`，留空即关闭。审计时构建描述带 `(self-approved)` 的发布必须同时满足「项目在白名单里」和「审批人在 `RELEASE_APPROVERS` 名单里」。
+- 从 4.2.1 升级：编排器与钩子没有行为变化（机器卫生沿用 4.2.1 的实现）；`framework-guide` 的校准基线挪到 Admin 模板 0.0.83 / `create-thirdnet-admin` 0.0.52，各技能里「X 起」的版本号随之更新。
+- `create-thirdnet-admin` 0.0.52 起 Mock 剥离读不到原文件即构建失败：生产构建报 `[mock-data-strip] 读不到 mock 数据模块…` 时按报错点名的导入与已试路径处理（此前静默回 `export {}`，错误落在消费方）。
+
 ## 4.2.1 - 2026-12-23
 
 **基线挪到框架 2026-12-23 发版**——插件上一次整体校准停在 12-21 的框架 `main`（WebAPI 0.0.40 / Admin 模板 0.0.80 / Service 模板 0.0.66 / `create-thirdnet-admin` 0.0.50）。此后框架仓又合入几批修复并在 12-23 发版：WebAPI 0.0.41 / Admin 模板 0.0.81 / Service 模板 0.0.67 / `create-thirdnet-admin` 0.0.51（Common 0.0.31、`ThirdNet.Migrate` 0.0.33、`create-thirdnet-uniapp` 0.0.10 不变），已推送 NuGet 与 npm；原先那四个号准备过、从未推送，是空号——按「没发布过的中间版本不得写成『起』」，全部平移到发布号。本次逐条回到框架源码复核，订正三类不一致：两处会让模型照着做错的旧说法（`AuthManagerController` 的授权标注、IP 黑名单的接入方式）、一批缺失的新事实（具名策略 `ApplicationSignature`、菜单权限标识三条规则、强退的权限层级护栏、Admin `appsettings.json` 第 19 个顶层键 `IpBlackList`、管线第 10 个中间件），以及测试底座的规模与形态（全量 666 → 704 条、约 25 → 约 26 分钟；底座已无框架 `test.fixme`）。同批并入（会话后半）：`flow-test` 铁律加「自己起的后台进程自己收」、编排器透传底座的「机器卫生」预检行并修「有退出码但无可用结果仍定 P3」的分级口子、结果附录按项目拆耗时、全量提示改为运行时现算（`--list` 条数 + 上一轮归档耗时）；再发一组「不写死」断言，把随发版变的规模、基线与清单计数收敛到 `ts-test-index.md` 快照与 `framework-guide`「校准基线」两处。对照后与框架一致、未动的：前端技能（`fe-*`、`flow-frontend`）、脚手架 CLI 与 override 清单、`thirdnet-migrate` 子命令、小程序模板、`be-dict` / `be-job`、`routing.json`、两个子代理与 `skill-gate.mjs`。

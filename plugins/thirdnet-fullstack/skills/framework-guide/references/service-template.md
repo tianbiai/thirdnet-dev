@@ -114,7 +114,7 @@ public void ConfigureServices(IServiceCollection services)
 | 序号 | 中间件 | 说明 |
 |-----|-------|------|
 | 1 | `UseForwardedHeaders` | 处理反向代理头 |
-| 2 | `UseThirdNetIpBlackList`（`BlackIpMiddleware`） | IP 黑名单拦截（WebAPI 0.0.41 起）：来源 IP 命中未过期的封禁记录（精确地址或 CIDR 网段）直接 403。**默认启用**，`IpBlackList:Enabled=false` 时关闭（黑名单只保留管理功能）；排在 ForwardedHeaders 之后，代理后面拦的是还原出来的客户端 IP |
+| 2 | `UseThirdNetIpBlackList`（`BlackIpMiddleware`） | IP 黑名单拦截（WebAPI 0.0.41 起）：来源 IP 命中未过期的精确地址或 CIDR 网段时回 403、不写响应体，`/health*` 不豁免；`IpBlackList:Enabled` 默认 `true`，设为 `false` 时不注册（黑名单只保留管理功能）。排在 ForwardedHeaders 之后（代理后面拦的是还原出来的客户端 IP）、限流之前——被封禁的来源不占限流配额 |
 | 3 | `UseRateLimiter` | 限流中间件（消费 `AddThirdNetIpAndApplicationPathRateLimiting` 注册的策略；`RateLimiting:Enabled` 默认 `false`，显式开启后全局生效，或端点加 `[EnableRateLimiting]` 消费） |
 | 4 | `UseThirdNetUseExceptionHandler` | 全局异常处理 |
 | 5 | `UseRouting` | 路由匹配 |
@@ -124,7 +124,7 @@ public void ConfigureServices(IServiceCollection services)
 | 9 | `AccountTokenCheckMiddleware` | Token 有效性检查 |
 | 10 | `MapControllers` | 映射控制器路由 |
 
-**注意**：不要在 `UseThirdNetMvc` 外部手动添加认证/授权中间件，会导致重复执行。
+**注意**：不要在 `UseThirdNetMvc` 外部手动添加认证/授权中间件，会导致重复执行；IP 黑名单同理（WebAPI 0.0.41 起框架已自动挂载 `BlackIpMiddleware`，不要再手动 `UseMiddleware`）。
 
 ## Redis 配置
 
@@ -279,6 +279,7 @@ Admin 模板 0.0.72 起，解决方案根自带 `.gitignore`（模式不带前�
 | `HelpPage` | `Title` / `Description` / `CompanyName` / `Url` / `ConfigFiles` | Swagger 文档标题、描述、公司名、服务基地址、额外的 XML 注释文件 |
 | `HelpPage` | `Versions` | Swagger 分组（分组名 → 显示名，如 `service`），`SwaggerHelper` 据此生成分组端点 |
 | `RateLimiting` | `Enabled` / `Times` | 全局限流开关与每客户端每分钟上限（模板值 `false` / 1000）；`/health*` 豁免 |
+| `IpBlackList` | `Enabled` | IP 黑名单拦截开关：框架默认 `true`，WebAPI 0.0.41 起 `UseThirdNetMvc` 自动挂 `BlackIpMiddleware`（Admin / Service 宿主一样）。Service 模板的 `appsettings.json` 没有写这一节，取默认即启用；要关掉才加 `"IpBlackList": { "Enabled": false }`（关掉后不拦截，只保留 Admin 的管理功能 `api/manager/api-blacklist`）。`/health*` **不**豁免。从 Admin 模板 0.0.78 及更早升级：框架库里有未过期封禁记录的来源升级后立即被拦，上线前核对黑名单表 |
 | `Cors` | `AllowedOrigins` | 允许的跨域来源（字符串数组，支持通配符 `*.example.com`、`192.168.1.*`、`*`）；数组为空不放行任何来源，未配置 `Cors` 节时不注册 CORS 策略 |
 | `VisitLog` | `CleanupStrategy` / `CleanupEnabled` / `CleanupRetentionDays` | 访问日志自动清理：归档或删除、是否启用、保留天数（模板值 30） |
 | 顶层 | `AdminSecret` | 系统级管理密钥（`X-Admin-Secret`）；未配置时管理密钥接口拒绝所有请求 |
