@@ -1,5 +1,56 @@
 # Changelog
 
+## 4.3.0 - 2026-12-24
+
+**对照框架仓校准**——框架同事提出五处与本仓说法不符的地方，逐条回框架仓 `main` 的源码核实后订正：版本号口径（本仓一直按框架仓没推送过的空号写「X 起」）、IP 黑名单的挂载方式、测试编排器缺「机器卫生」、Mock 剥离插件的导入解析、scope 目录与用例台账。另按用户确认一并订正校准中发现的过期说法：底座自带的 9 条 `test.fixme` 隔离已归零、Admin 主工程配置节 18 → 19 个顶层键、IP 黑名单的升级注意、旧的用例数 666 条进过期说法规则。
+
+### Added
+
+- **机器卫生探测**（`skills/flow-test/scripts/e2e-machine-hygiene.mjs`，编排器 0.7.0 → 0.8.0）：`detect` / `start` 起跑前看一眼机器——本套件上一轮还在跑的 Playwright（命令行带本套件目录的 `@playwright/test` `cli.js test` 或 worker 的 `workerProcessEntry.js`）、CPU 基线（`os.cpus()` 两次取样，2 秒窗口）与最吃 CPU 的 5 个进程。只探测、绝不结束进程；只警告不阻断（Admin 模板 0.0.82 及以上的底座预检遇到残留 Playwright 会拦下 `env:up`）。与底座只有契约层：项目带 `e2e/env/lib/machine-hygiene.mjs`（Admin 模板 0.0.82 及以上）就在子进程里复用它导出的 `probeMachine` / `assessMachine`，没有这个模块或子进程失败时回退到编排器自带的同口径探测；与底座预检不同的是，最吃 CPU 的进程无论基线高低都带在 `detect` 输出的 `machineHygiene` 里（底座只在基线达到 50% 时列，机器空闲时由编排器按同一份快照与占用率补出）。`detectProject` 新增可注入的 `machineHygiene`（不传不探测，现有单测不受影响）；`start` 的提示语抽成纯函数 `startHints`（机器空闲只带基线那一行，基线到阈值连最吃 CPU 的进程一起带出）；`main` 的 `detect` / `start` 两个入口传探测（`deploy` 不传，预检由底座自己做）。
+- **发版断言**（`STALE_CLAIM_RULES`）加两条：IP 黑名单由框架自动挂载——同一行出现 `BlackIpMiddleware` / IP 黑名单与「要显式接入」「未挂载」的旧说法即报；Mock 剥离插件的导入解析——「候选扩展名 .ts / .js」「读不到原文件回 `export {}`」是 `create-thirdnet-admin` 0.0.51 及更早的旧口径。两条的豁免词（及更早 / 此前 / 旧口径…）须写在命中之前；规则文件与测试夹具里的旧短语用拼接写法，发版验收的 grep 连脚本一起扫。
+- `flow-review` 的审查点加一条：IP 黑名单由 `UseThirdNetMvc` 自动挂载，项目里不手动再接 `BlackIpMiddleware`。
+- `framework-guide`：`backend-framework.md` 加「IP 黑名单」一段（名单来源、403 无响应体、排在限流之前、`/health*` 不豁免、管理接口 `api/manager/api-blacklist`、升级注意），管线顺序加 IpBlackList；`service-template.md` 的中间件表 9 → 10 行；Admin / Service / `tool-env-config-extract` 三处配置键表各加 `IpBlackList:Enabled` 一行。
+- `flow-test`：铁律 3 补轮次期间的规矩（不跑 `dotnet build` / 单测 / `npm run build` / lint / type-check 与别的重负载；临时起的后台进程由起它的同一个脚本按进程树收、PID 记每次调用唯一的文件；中止后台任务后先列进程确认无残留；微信运行时同一时刻只跑一轮；中断恢复先 `detect` 再 `cleanup`）；阶段 0 表加两行（上一轮的 Playwright 还在跑、CPU 基线达到 50%）；`references/fix-loop.md`「环境与负载」行补这两类信号、证据与处置。
+
+### Changed
+
+- **版本号口径**：全仓把框架仓没推送过的空号改成已发布的号（WebAPI 0.0.40 → 0.0.41、Admin 模板 0.0.79 / 0.0.80 → 0.0.81、Service 模板 0.0.66 → 0.0.67、`create-thirdnet-admin` 0.0.50 → 0.0.51；本文件的旧条目与带日期的历史行不动），共 32 个文件；`framework-guide` 的校准基线改写（基线 WebAPI 0.0.41 / Admin 模板 0.0.83 / Service 模板 0.0.67 / Common 0.0.31 / `create-thirdnet-admin` 0.0.52 / `create-thirdnet-uniapp` 0.0.10，各项「X 起」按它实际下发的版本写）。发版断言的版本空号规则扩到 Admin 模板的 0.0.80（日期写在中间几格的表格行豁免）。
+- **IP 黑名单**（`flow-backend`、`framework-guide` 及其评测）：原文写「`BlackIpMiddleware` 要显式接入、现行模板没有挂」——源码是 `UseThirdNetMvc` 自动挂载（WebAPI 0.0.41 起，排在 ForwardedHeaders 之后、RateLimiter 之前；`IpBlackList:Enabled` 默认 `true`，设 `false` 只保留管理功能）；命中未过期的精确地址或 CIDR 网段回 403、不写响应体，`/health*` 不豁免；从 Admin 模板 0.0.78 及更早升上来后库里的存量封禁立即生效。Admin 主工程配置节 18 → 19 个顶层键（`IpBlackList`）；`tool-upgrade` 补升级提醒。
+- **Mock 剥离说明**（`fe-api/references/mock-stripping.md` 及 `fe-api`、`web-template`）：插件全文换成框架仓当前文件（94 行，脚本核对逐字一致）；新增「导入路径怎么解析」一节——候选扩展名按 Vite 的顺序 `.mjs` / `.js` / `.mts` / `.ts` / `.jsx` / `.tsx` 再试 `index.*`、`?raw` 回 `export default ''`、其它 query 与 `.json` 报错、读不到原文件即构建失败并点名导入与已试路径（`create-thirdnet-admin` 0.0.52 起；0.0.51 及更早只试原路径 / `.ts` / `.js`，读不到静默回 `export {}`）；点名 Rollup 的三处改为「打包器」（Vite 8 是 Rolldown；框架原文头注释里的「Rollup 链接期」照录并加注）。
+- **scope 说明**（`be-auth`、`web-template`、`admin-template`）：项目没有自己的 `[ProviderAuthorize]` 声明时目录表只有四个范例接口的 `demo:echo`，手填的其它 scope 都算未声明（保存前确认、保存了也不生效，设计如此）；`parseScopes` 入参可空（`create-thirdnet-admin` 0.0.52 起），应用列表接口对库里为 NULL 的 `scopes` / `remark` 回空串（Admin 模板 0.0.83 起）。
+- **用例台账**（`flow-test/references/ts-test-index.md`）按框架仓 `main` 的 `e2e-tests` 重数：137 个 spec、705 条用例（Admin 模板 0.0.81 / 0.0.82 是 704 条，0.0.83 多一条 `FLOW-APPSCOPE-005`）；`13-api-management` 是 87 条（85 + 0.0.81 的 `TC16-028` + 0.0.83 的 `FLOW-APPSCOPE-005`）；按项目的条数取框架仓实跑记录（H5 下 admin 611 / minigram 67，微信运行时下 610 / 68）。全仓的测试规模与耗时同步为「Admin 模板 0.0.81 起 704 条（0.0.83 起 705 条），微信运行时下 Playwright 约 26 ~ 33 分钟、H5 下 11 ~ 15 分钟」，底座规模规则加 666 条。
+- **底座自带的隔离已归零**：D15 ~ D21 于 2026-12-21 全部修复，Admin 模板 0.0.81 起标准档没有 `test.fixme` 隔离——`flow-test`（铁律 6、轮次结果、`fix-loop.md` 第 0 节、`report-format.md`）、`flow-review`、`tool-upgrade`、Stop 提示词与编排器的注释同步（分类逻辑不动：项目还在旧模板时仍认这类隔离）。
+- **技能版本**：入口 4.3.0；`framework-guide` 1.3.0、`flow-test` 1.7.0、`flow-review` 1.12.0（新增规则 / 表行 / 模块）；`flow-backend` 1.11.1、`be-auth` 1.4.2、`fe-api` 2.8.2、`tool-env-config-extract` 0.1.2、`tool-upgrade` 0.13.8。只换版本号的 `be-api`、`be-data`、`tool-mcp` 与只替换术语的 `tool-digital-twin` 不升版本。
+- **文档**：仓库根 `README.md`、`CLAUDE.md`（过期说法规则、常用命令补机器卫生单测、模块清单）、`全栈开发手册.md`（V2.18）、《新手上路操作手册》1.5（第 5 章加「开跑前 AI 会先看一眼机器」，测试规模与耗时；成品已重建）。
+
+### 测试
+
+- `node scripts/check-layout.mjs` 通过（版本五处一致、CHANGELOG 首标题 4.3.0、过期说法零命中）。
+- `node --test scripts/check-layout.test.mjs` 77 → 80：版本空号用例重写（0.0.80 写「起」命中、带日期的表格行不报、带日期的非表格行照样报、同一行踩两条规则各报一次）；新增 IP 黑名单与 Mock 剥离解析两条规则的用例（命中、版本限定与「此前」写在命中之前才豁免、豁免词跟在命中后面的反例、没有话题词的「未挂载」不报）；副本变异加两条（往 `flow-backend` 写回 IP 黑名单要显式接入、往 `fe-api` 写回读不到回 `export {}`，各自 FAIL 且退出码 1）；「真实技能文档行」回归组 22 → 41 行（随正文同步 14 行，加本次改出的 19 行）。
+- `node --test plugins/thirdnet-fullstack/skills/flow-test/scripts/e2e-machine-hygiene.test.mjs` 18 通过（新增）：本套件 Playwright 的判定、CPU 基线与各进程占用的折算、两种进程清单的解析、自带探测（Windows 两次快照 / 非 Windows 的 ps）、复用底座模块的两条路径（基线高时不再探、底座空闲时不列 top 由编排器补出）、模块不是约定形态时抛错、没有底座模块不起子进程、子进程契约（临时目录里的假底座模块，真起一个 node 子进程）、统一入口的回退与跳过、输出行与警告。
+- `node --test plugins/thirdnet-fullstack/skills/flow-test/scripts/e2e-orchestrator.test.mjs` 96 → 99：`detectProject` 传了探测函数才探测（结论与要打印的行原样带出，残留的 Playwright 进 warnings、不进 blocking，探测抛异常只记 skipped）；`startHints`（空闲只带基线一行、基线高带进程列表、没有探测不带）；`main detect` 的输出带 `machineHygiene`。覆盖对账 20、隔离 17、共享基础设施 7 不变。
+- `node --test plugins/thirdnet-fullstack/hooks/skill-gate.test.mjs` 79 通过（Stop 提示词只改了事实陈述，钉着的「底座自带的隔离不算」与 `permission-matrix.mjs` 都在）。
+- 《新手上路操作手册》：`python docs/new-hire-manual/tools/build.py --root docs/new-hire-manual` 通过（1840 行），`python -m unittest discover -s docs/new-hire-manual/tools -p "test_*.py"` 17 通过。
+- **机器卫生实跑验收**（2026-12-24，本机 Windows、12 逻辑核，不动框架仓与真项目）：临时目录里搭两个最小底座，A 组不放底座模块、B 组只读拷入框架仓的 `machine-hygiene.mjs`；起两个 45 秒自毁的忙循环与两个带本套件路径的自毁替身进程，真跑 `node e2e-orchestrator.mjs detect <临时根>`。A 组 `source` = builtin、用时 3.3 秒，B 组 `source` = base、用时 5.3 秒；两组的 CPU 基线分别是 23% / 19%，最吃 CPU 的进程列表里两个忙循环各约 1 核，替身进程被认出并进了 `warnings`（只警告、退出码仍只看阻断项）；4 个子进程全部自行退出，编排器没有结束任何进程，临时目录已清。首轮实跑查出「复用底座时 top 为空」（底座只在基线达到阈值时列），修正后复跑通过。
+
+### 未验证
+
+- 本次校准只读了框架仓 `main` 的源码与变更记录（`backend/changelog.md`、`docs/test-cases-integration.md`），没有用发布包实际生成项目复核；Admin 模板 0.0.83 / `create-thirdnet-admin` 0.0.52 的说明以其发版记录为准（框架仓 2026-12-24 的条目写了推送、服务器版本核对与发布后验证）。
+- 用例数 705 是静态清点（数 `test(` 声明，`12-security` 的 10 项参数化按展开计），与框架仓发版前门的 704 / 705 对得上；逐目录相加与按项目的实跑数差 1 条（admin 少 1、minigram 多 1），没有找到静态可证的原因，以项目内 `npx playwright test --list` 为准。
+- 机器卫生只在本机 Windows 上实跑过；非 Windows 的 `ps` 路径、CPU 基线真达到 50% 的负载、真实的 Playwright 残留进程没有实跑，由单测覆盖。
+- 技能冒烟（用真实提示语在新会话里触发、与用户一起看结果再修订）没有做。
+
+### 待跟进
+
+- 框架仓 `e2e-tests/playwright.config.ts` 的注释写「`business/minigram/**` 归 minigram 项目」，但 `minigram` 项目的 `testMatch` 只认 `minigram/**`、admin 又排除了它——示例 `business/minigram/sample-minigram.spec.ts` 不被任何项目收集（不计入 704 / 705）。属框架仓的问题，本仓只在台账里注明，没有改。
+- Admin 模板随包下发的 `appsettings.json` 把 `Storage:Local:RootPath` 写死为模板作者的开发机路径（`e:\test\pic`），没有这个盘符的机器上以默认开发配置启动即崩（`DirectoryNotFoundException`）——框架仓 0.0.83 的发布后验证发现、未修。本仓已在 `framework-guide` 的 `admin-template.md` 的 `Storage` 行写明；框架修复后复核这一行。
+- `flow-review` 的运行校验会跑 `dotnet build` / `npm run build`：本次只在 `flow-test` 的铁律里写明轮次期间不跑，`flow-review` 侧没有加「先问有没有 E2E 轮次在跑」的检查。
+
+### 升级指引
+
+- 从 Admin 模板 0.0.78 及更早升到 0.0.81 及以上的项目：IP 黑名单开始真正拦截（`IpBlackList:Enabled` 默认启用），库里有未过期封禁记录的来源升级后立即被拦——上线前核对黑名单表；项目里若曾手动挂过 `BlackIpMiddleware`，升级后是重复注册，删掉。
+- `create-thirdnet-admin` 0.0.52 起 Mock 剥离读不到原文件即构建失败：生产构建报 `[mock-data-strip] 读不到 mock 数据模块…` 时按报错点名的导入与已试路径处理（此前静默回 `export {}`，错误落在消费方）。
+- 用本编排器的项目升级插件后，`detect` 多 3 ~ 5 秒（机器卫生探测）；输出多了 `machineHygiene` 一节，`warnings` 里可能多出「上一轮的 Playwright 还在跑」与「机器不空闲」两条，都不改变退出码口径。
 ## 4.2.0 - 2026-12-22
 
 **发布套：全栈流程加第 8 个环节「发布」**——⑦ 文档与交付之后，代码一直留在工作副本：`svn commit` 靠人手动执行，发布分支、Jenkins 构建与部署、上线前的配置交接都没有技能承接。本次按仓库根的通用前后端发布标准（`deploy-framework/`，Jenkins 替代 Octopus）补齐：一个阶段技能 `flow-release` 做协调入口，六个工具技能各管一段；提交在用户确认计划后由技能执行，审批只在 Jenkins 页面由人点击，目标机上的操作只出命令清单。自有技能 27 → 34 个（阶段 7 → 8、工具 7 → 13），任务 13 → 19 条。

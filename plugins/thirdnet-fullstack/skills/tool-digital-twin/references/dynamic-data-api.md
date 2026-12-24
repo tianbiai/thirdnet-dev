@@ -166,7 +166,7 @@ VITE_MOCK_ENABLED=true       VITE_MOCK_ENABLED=false
 VITE_API_BASE_URL=           VITE_API_BASE_URL=
 ```
 
-生产剥离靠 `VITE_MOCK_ENABLED=false` 让 `createDigitalTwinApi()` 的 Mock 分支成为死代码，被 Rollup tree-shaking 移除。
+生产剥离靠 `VITE_MOCK_ENABLED=false` 让 `createDigitalTwinApi()` 的 Mock 分支成为死代码，被打包器 tree-shaking 移除。
 
 > **环境变量是 `VITE_MOCK_ENABLED`**（字符串 `"true"`/`"false"`），**不是** `VITE_USE_MOCK`（后者在本插件不存在）。
 

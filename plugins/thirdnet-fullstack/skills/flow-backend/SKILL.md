@@ -7,7 +7,7 @@ description: >
   接口 / 实体 / 权限 / 缓存 / 任务 / 字典的写法规则在 be-* 模块技能里，建项在 flow-scaffold，类清单与启动管道在 framework-guide。
 license: MIT
 metadata:
-  version: "1.11.0"
+  version: "1.11.1"
   author: thirdnet
 ---
 
@@ -169,7 +169,7 @@ metadata:
 
 > 命名校准：生成项目中类命名空间以 `{ProjectName}` 前缀（由模板 `sourceName` 替换而来）；描述文件位置时一律用生成路径 `Admin/{ProjectName}.Admin.APIService/...`、`Tools/{ProjectName}.Common/...`。
 
-分页（`ToPageListAsync`）、文件上传（`MultipartData`）、访问日志（`RequestLoggerMiddleware`）、分布式锁（`RedisLock`）等框架已内置，遇到对应需求直接用，不要自己实现；模板升级用 `thirdnet-migrate`（**非数据库迁移工具**，流程在 `tool-upgrade`）。限流（`RateLimiting:Enabled` 默认 `false`）与 IP 黑名单（`BlackIpMiddleware` 需显式接入中间件管道，现行模板未自动挂载）要显式开启 / 接入——**不要把它们当成默认已生效的防护**。各项的命名空间、签名与开关见 `framework-guide` 手册的 [backend-framework.md](../framework-guide/references/backend-framework.md)。
+分页（`ToPageListAsync`）、文件上传（`MultipartData`）、访问日志（`RequestLoggerMiddleware`）、分布式锁（`RedisLock`）等框架已内置，遇到对应需求直接用，不要自己实现；模板升级用 `thirdnet-migrate`（**非数据库迁移工具**，流程在 `tool-upgrade`）。IP 黑名单由框架自动挂载（WebAPI 0.0.41 起：`UseThirdNetMvc` 在 ForwardedHeaders 之后、RateLimiter 之前注册 `BlackIpMiddleware`，`IpBlackList:Enabled` 默认 `true`；命中未过期的精确地址或 CIDR 网段回 403、无响应体，`/health*` 不豁免），项目里不要再手动 `UseMiddleware<BlackIpMiddleware>`（框架已挂，再挂是重复注册）；限流（`RateLimiting:Enabled` 默认 `false`）仍要显式开启——**限流不要当成默认已生效的防护**。从 Admin 模板 0.0.78 及更早升上来的项目注意：库里有未过期封禁记录的来源，升级后立即被拦，上线前核对黑名单表（管理端「IP 黑名单」，`api/manager/api-blacklist`）。各项的命名空间、签名与开关见 `framework-guide` 手册的 [backend-framework.md](../framework-guide/references/backend-framework.md)。
 
 Admin 使用框架数据库（`ThirdNetDbContext`，public schema）+ 业务数据库（`AdminDbContext`，admin schema）双库；Service 用 `ServiceDbContext` 替代 `AdminDbContext` 并自定义 schema。完整对照见 be-data「双数据库上下文区别」。
 

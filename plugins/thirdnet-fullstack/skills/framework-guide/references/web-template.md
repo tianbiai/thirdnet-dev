@@ -83,7 +83,7 @@ src/
 │   ├── TagsView.vue        # 标签页导航
 │   └── components/         # 布局子组件（修改密码/个人资料/设置面板）
 │
-├── components/             # 公共组件（create-thirdnet-admin 0.0.50 起 11 个；0.0.49 及更早 10 个、没有 ScopeSelect）
+├── components/             # 公共组件（create-thirdnet-admin 0.0.51 起 11 个；0.0.49 及更早 10 个、没有 ScopeSelect）
 │   ├── HelpBubble.vue      # 帮助气泡（演示模式专用，给开发人员看）
 │   ├── ModuleHelp.vue      # 模块帮助气泡（非 Mock 模式渲染，给后台使用者讲模块用途与场景）
 │   ├── IconSelect.vue      # 图标选择器
@@ -92,11 +92,11 @@ src/
 │   ├── RichTextEditorCore.vue  # 富文本核心（只经 RichTextEditor 加载，不要直接引用）
 │   ├── FileUpload.vue      # 文件 / 图片上传（封装 el-upload，经 fileApi 上传，v-model 绑定返回的 url）
 │   ├── ResetPwdResultDialog.vue  # 重置密码结果弹层（新密码一次性展示 + 一键复制，关闭即焚毁）
-│   ├── ScopeSelect.vue     # Scope 下拉（0.0.50 起）：API Key 管理与应用管理两个弹窗共用，可多选、可搜索、可手填，值是逗号串
+│   ├── ScopeSelect.vue     # Scope 下拉（0.0.51 起）：API Key 管理与应用管理两个弹窗共用，可多选、可搜索、可手填，值是逗号串
 │   ├── TableEmpty.vue      # 表格空状态
 │   └── TableSkeleton.vue   # 表格骨架屏
 │
-├── composables/            # 14 个组合式函数（0.0.50 起；0.0.49 及更早 13 个、没有 useScopeCandidates）
+├── composables/            # 14 个组合式函数（0.0.51 起；0.0.49 及更早 13 个、没有 useScopeCandidates）
 │   ├── useActionLoading.ts
 │   ├── useBreadcrumb.ts
 │   ├── useBreakpoint.ts
@@ -110,7 +110,7 @@ src/
 │   ├── useMenuItems.ts
 │   ├── usePagination.ts
 │   ├── usePermission.ts
-│   └── useScopeCandidates.ts # scope 候选（0.0.50 起）：加载候选、判断是否已声明、保存前对未声明的值做确认
+│   └── useScopeCandidates.ts # scope 候选（0.0.51 起）：加载候选、判断是否已声明、保存前对未声明的值做确认
 │
 ├── stores/                 # Pinia Store（5 个）
 │   ├── app.ts              # 应用全局状态（loading、菜单折叠等）
@@ -167,7 +167,7 @@ src/
 │   ├── password.ts          # 随机密码生成（App 用户页口径）
 │   ├── passwordGen.ts       # 随机默认密码生成（用户管理页口径；与 password.ts 字母表不同，不可互相替换）
 │   ├── redirect.ts          # 重定向路径安全校验（防开放重定向）
-│   └── scopes.ts            # scope 串工具（0.0.50 起）：parseScopes / joinScopes / normalizeScopes，与后端 ScopeResolver.ParseWhitelist 同一口径
+│   └── scopes.ts            # scope 串工具（0.0.51 起）：parseScopes / joinScopes / normalizeScopes，与后端 ScopeResolver.ParseWhitelist 同一口径
 ```
 
 ## 本地启动
@@ -298,7 +298,7 @@ src/
 | analytics | `analytics.ts` | `AppAnalyticsManagerController`（埋点数据分析） |
 | track | `track.ts` | `AppTrackManagerController`（埋点明细） |
 
-## Composable 清单（14 个，`create-thirdnet-admin` 0.0.50 起；0.0.49 及更早 13 个、没有 useScopeCandidates）
+## Composable 清单（14 个，`create-thirdnet-admin` 0.0.51 起；0.0.49 及更早 13 个、没有 useScopeCandidates）
 
 | Composable | 文件 | 用途 |
 |------------|------|------|
@@ -315,9 +315,9 @@ src/
 | useMenuItems | `useMenuItems.ts` | 菜单项构建工具 |
 | usePagination | `usePagination.ts` | 分页逻辑封装 |
 | usePermission | `usePermission.ts` | 编程式权限检查 |
-| useScopeCandidates | `useScopeCandidates.ts` | scope 候选（0.0.50 起）：加载各服务已声明的 scope、判断某个值是否已声明、保存前对未声明的值弹一次确认；见下文「Scope 候选下拉」 |
+| useScopeCandidates | `useScopeCandidates.ts` | scope 候选（0.0.51 起）：加载各服务已声明的 scope、判断某个值是否已声明、保存前对未声明的值弹一次确认；见下文「Scope 候选下拉」 |
 
-## Scope 候选下拉（`create-thirdnet-admin` 0.0.50 起）
+## Scope 候选下拉（`create-thirdnet-admin` 0.0.51 起）
 
 API Key 页（`views/system/api-key/`）与应用管理页（`views/api/application/`）的 Scope 字段共用同一套候选下拉；0.0.49 及更早没有这套候选下拉。
 
@@ -325,7 +325,7 @@ API Key 页（`views/system/api-key/`）与应用管理页（`views/api/applicat
 |------|------|
 | `components/ScopeSelect.vue` | 下拉本体：可多选、可搜索、可手填（`allow-create`），`v-model` 是逗号串。不在候选里的值标「未声明」；选项副文字显示声明它的服务，两个及以上只写「多个服务声明」。候选没加载到或为空时不显示任何提示，降级为纯手填 |
 | `composables/useScopeCandidates.ts` | `load()` 拉候选（调 `apiKeyApi.getScopes()`，即 `GET /api/manager/api-key/scopes`，失败不向外抛）；`isDeclared(scope)`；`confirmUndeclared(scopes)`——表单里含未声明的值时弹一次确认（「以下 scope 没有任何接口声明，保存后不会生效」），可以选择仍然保存 |
-| `utils/scopes.ts` | 三个纯函数：`parseScopes`（拆逗号串，不去重）、`joinScopes`（拼回逗号串）、`normalizeScopes`（去空白、去空、去重、保序）。与后端 `ScopeResolver.ParseWhitelist` 同一口径 |
+| `utils/scopes.ts` | 三个纯函数：`parseScopes`（拆逗号串，不去重）、`joinScopes`（拼回逗号串）、`normalizeScopes`（去空白、去空、去重、保序）。与后端 `ScopeResolver.ParseWhitelist` 同一口径。`parseScopes` 的入参可空（`string \| null \| undefined`，按空串处理；`create-thirdnet-admin` 0.0.51 及更早直接 `.split(',')`，拿到 null 会抛 `TypeError`）；应用列表接口对库里为 NULL 的 `scopes` / `remark` 回空串 `""`（Admin 模板 0.0.83 起；0.0.82 及更早原样回 `null`，那时列表页的 Scope 单元格渲染失败、后面的列整体左移） |
 | `api/modules/manager/api-key.ts`、`api/types/api-key.ts` | `apiKeyApi.getScopes()` 与选项类型 `ApiKeyScopeOption`（`scope` + `domains`） |
 
 - 候选接口要 `api:key:list` / `api:key:add` / `api:key:edit` 任一权限；只管应用、没有 API Key 权限的账号在应用管理页同样降级为手填。前端先于后端发布时两个弹窗拉不到候选，也是降级为手填，保存不受影响。
@@ -385,7 +385,7 @@ mock/data/manager/{module}.ts       → 纯数据导出
 
 > Admin 模板属管理后台工程，URL 前缀固定为 `/api/manager/...`（由工程所属端决定）。契约层照模板既有布局：Real + 工厂、Mock 实现、Mock 数据都收在 `manager/` 子目录，接口契约与类型在 `api/interfaces/`、`api/types/`——新建模块照邻近模块的落点与命名，不要在 `api/modules/` 下直接放文件。
 
-通过 `VITE_MOCK_ENABLED` 环境变量切换 Real/Mock 实现。生产构建时由 `vite.config.ts` 的 `mockDataStripPlugin()`（实现在 `vite-plugins/` 下，与参考工程同一份）拦截 `/mock/data/**` 导入，按原导出的形状生成空桩（数组 → `[]`、对象 → `{}`、函数 / 类 → 空壳、`Map` / `Set` → 空容器；`create-thirdnet-admin` 0.0.49 起，0.0.44 ~ 0.0.48 一律 `{}`、0.0.43 及更早一律 `[]`），配合 `VITE_MOCK_ENABLED=false` + tree-shaking 彻底移除 Mock 代码；同一文件还配有 `stripMockPublicFilesPlugin`（Mock 关闭的构建删除 `dist/` 中来自 `public/` 的演示文件）与 `viteCompression`（详见 `fe-api` 技能「生产构建排除机制」与 [mock-stripping.md](../../fe-api/references/mock-stripping.md)）。
+通过 `VITE_MOCK_ENABLED` 环境变量切换 Real/Mock 实现。生产构建时由 `vite.config.ts` 的 `mockDataStripPlugin()`（实现在 `vite-plugins/` 下，与参考工程同一份）拦截 `/mock/data/**` 导入，按原导出的形状生成空桩（数组 → `[]`、对象 → `{}`、函数 / 类 → 空壳、`Map` / `Set` → 空容器；`create-thirdnet-admin` 0.0.49 起，0.0.44 ~ 0.0.48 一律 `{}`、0.0.43 及更早一律 `[]`；0.0.52 起交不出同形状的桩就让构建失败并点名这条导入——读不到原文件、`?raw` 以外的 query、`.json` 模块，0.0.51 及更早读不到原文件时静默回 `export {}`），配合 `VITE_MOCK_ENABLED=false` + tree-shaking 彻底移除 Mock 代码；同一文件还配有 `stripMockPublicFilesPlugin`（Mock 关闭的构建删除 `dist/` 中来自 `public/` 的演示文件）与 `viteCompression`（详见 `fe-api` 技能「生产构建排除机制」与 [mock-stripping.md](../../fe-api/references/mock-stripping.md)）。
 
 ### 动态路由
 

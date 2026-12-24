@@ -6,7 +6,7 @@ description: >
   只管后端 C# 侧：按钮级权限与登录页按 fe-admin/fe-miniapp，类清单在 framework-guide。
 license: MIT
 metadata:
-  version: "1.4.1"
+  version: "1.4.2"
   author: thirdnet
 ---
 
@@ -21,7 +21,7 @@ metadata:
 
 认证（你是谁）与授权（你能做什么）本就是一个安全域，合并为一份技能。
 
-> 基线：授权口径按框架仓 `main` 源码校准（WebAPI 0.0.40 / Admin 模板 0.0.80 起，2026-12-21 复核）。涉及行为差异的地方写明「X 起」与「及更早」各自的行为；类清单、四个范例接口与未验证项见 framework-guide 手册。
+> 基线：授权口径按框架仓 `main` 源码校准（WebAPI 0.0.41 / Admin 模板 0.0.81 起；2026-12-21 复核，2026-12-24 随第三次校准复核）。涉及行为差异的地方写明「X 起」与「及更早」各自的行为；类清单、四个范例接口与未验证项见 framework-guide 手册。
 
 > 类的归属：授权相关类（`[PermissionAuthorize]`/`[ProviderAuthorize]`/`PermissionMatcher`/`IPermissionProvider`）命名空间在框架库 `ThirdNet.Vibe.WebAPI`；`OperatorContext`/`CachePermissionProvider` 在模板生成层 `{ProjectName}.Cache.*`（即 `Tools/{ProjectName}.Cache`，命名空间**无 `.Admin.` 中缀**）。完整可复用类清单见 framework-guide 手册的 [backend-framework.md](../framework-guide/references/backend-framework.md)（框架库）与 [admin-template.md](../framework-guide/references/admin-template.md)（模板生成层）。
 
@@ -70,7 +70,7 @@ Authorization: Basic base64(application:base64(HMacSM3(url,key)))
 Authorization: Bearer {api_key}
 ```
 
-- 请求头（WebAPI 0.0.40 起）：`Authorization: Bearer sk-…`，值为明文 API Key（如 `sk-a1b2c3d4...`）。JWT 的 `OnMessageReceived` 遇到 `sk-` 前缀就跳过，由 `ApiKeyAuthenticationHandler.TryExtractBearerApiKey` 从 Bearer 里取 Key；`X-API-Key` 请求头已停收，还发旧请求头的调用方按未带凭据处理（Key 不用重新生成）。令牌、Key、应用签名都走 `Authorization` 头，一个请求只能带一种凭据。
+- 请求头（WebAPI 0.0.41 起）：`Authorization: Bearer sk-…`，值为明文 API Key（如 `sk-a1b2c3d4...`）。JWT 的 `OnMessageReceived` 遇到 `sk-` 前缀就跳过，由 `ApiKeyAuthenticationHandler.TryExtractBearerApiKey` 从 Bearer 里取 Key；`X-API-Key` 请求头已停收，还发旧请求头的调用方按未带凭据处理（Key 不用重新生成）。令牌、Key、应用签名都走 `Authorization` 头，一个请求只能带一种凭据。
 - 验证器先把明文 Key 做 SHA256 哈希再查库（Admin 模板的 `CachedApiKeyValidator`，带 Redis 缓存）；认证不出结果时返回 `NoResult`，不阻断其他认证方式。
 
 验证流程：
@@ -98,7 +98,7 @@ Authorization: Bearer {api_key}
 | `ApiKeyCache` | `{ProjectName}.Cache.Domain` | 缓存域：key `admin.apikey.hash.{hash[:16]}`，TTL 8h |
 | `ApiKeyAuthenticationHandler` | `ThirdNet.Vibe.WebAPI` | 认证处理器（Scheme "ApiKey"，从 `Authorization: Bearer sk-…` 取 Key） |
 
-**API Key 能调哪些接口**（WebAPI 0.0.40 起）：默认策略（不带参数的 `[Authorize]`）不再收 API Key，继承 `AdminControllerBase` 的管理端业务控制器对 API Key 一律拒绝。Key 只能到达两类接口——
+**API Key 能调哪些接口**（WebAPI 0.0.41 起）：默认策略（不带参数的 `[Authorize]`）不再收 API Key，继承 `AdminControllerBase` 的管理端业务控制器对 API Key 一律拒绝。Key 只能到达两类接口——
 
 - 动作标了 `[ProviderAuthorize("scope")]`：Key 的 scope 命中声明才放行（四种组合见下文「范围授权」）；
 - 标了 `ApiKey` 策略（`[Authorize(Policy = ThirdNetPolicies.ApiKey)]`）：任何有效 Key 都放行，不带 `[ProviderAuthorize]` 时不查 scope。
@@ -179,7 +179,7 @@ Web 前端**只走** `public-login` / `public-refresh`（浏览器无法保密�
 |------|------|------|------|------|
 | `/api/manager/auth/captcha-status` | GET | AllowAnonymous | 匿名豁免 | 验证码启用状态 |
 | `/api/manager/auth/captcha` | GET | AllowAnonymous | 匿名豁免 | 验证码图片 |
-| `/api/manager/auth/public-login` | POST | AllowAnonymous | 匿名豁免 | **浏览器直登**（Web 前端唯一登录路径）：`client_id` 取请求体，缺省用 `PublicAuth:DefaultClientId`，须为框架已知应用，否则 400 `invalid_client`；可选 `scope`（逗号分隔）按该应用配置的 scope 白名单严格校验——为空授予默认 `offline_access`，任一项不在白名单 400 `invalid_scope`。校验顺序「验证码 → scope → 账号密码」（WebAPI 0.0.40 起），scope 不合法不进入密码校验、不计入登录失败次数 |
+| `/api/manager/auth/public-login` | POST | AllowAnonymous | 匿名豁免 | **浏览器直登**（Web 前端唯一登录路径）：`client_id` 取请求体，缺省用 `PublicAuth:DefaultClientId`，须为框架已知应用，否则 400 `invalid_client`；可选 `scope`（逗号分隔）按该应用配置的 scope 白名单严格校验——为空授予默认 `offline_access`，任一项不在白名单 400 `invalid_scope`。校验顺序「验证码 → scope → 账号密码」（WebAPI 0.0.41 起），scope 不合法不进入密码校验、不计入登录失败次数 |
 | `/api/manager/auth/public-refresh` | POST | AllowAnonymous | 匿名豁免（声明随新令牌透传） | 公开刷新令牌（令牌安全由 refresh_token 自身保证：签名校验 + jti 一次性消费 + 用户状态 / 失效时间检查；新令牌保持原令牌的 scope，按当前白名单取交集） |
 | `/api/manager/auth/login` | POST | Basic（HMAC-SM3） | 白名单 `[AllowDuringPasswordChange]` | 机对机登录：请求头带 Basic Auth + HMAC-SM3 签名 |
 | `/api/manager/auth/refresh` | POST | Basic（HMAC-SM3） | 白名单（声明自旧令牌透传） | 机对机刷新，行为与 `public-refresh` 一致 |
@@ -230,7 +230,7 @@ Web 前端**只走** `public-login` / `public-refresh`（浏览器无法保密�
 - **应用凭证复用框架表**：appkey 即关联的框架应用标识（= `t_applicationinfo.application`），签名密钥为框架表的 `Key`；密钥维护（含重置）走框架「API 应用管理」页，`t_app` 不存密钥。appkey 不存在 / 应用禁用 / 框架 Key 缺失 → 401。与管理员 Basic scheme（框架 `BasicAuthenticationHandler`）相互独立。
 - **模块总开关**：appsettings `AppAuth:Enabled=false` → 所有 `/api/app/*` 返回 503 `app_auth_disabled`（`AppAuthGateAttribute`，类级标注在 App 端控制器）。
 - **令牌时长**：`AppAuth:access_ttl_minutes` 默认 120、`AppAuth:refresh_ttl_days` 默认 7（`AppAuthOptions`）；refresh_token 一次性轮换（使用即作废换新，跨应用拒收，`t_app.status` 现值复查——中途禁用在 refresh 时生效）。
-- **与管理员体系双向隔离**（WebAPI 0.0.40 起）：管理端业务控制器继承 `AdminControllerBase`，类上的 `ManagerUser` 策略只收管理端登录令牌（Bearer，`user_type` 缺省或为 admin）——小程序令牌打这类端点是 403，API Key 与管理端应用签名是 401；不继承该基类、走默认策略的管理端接口（如 `AuthManagerController`）对小程序令牌也是 403——拦它的是默认策略的应用角色检查（读令牌的应用角色声明，小程序令牌没有），授权层拒绝的响应体为空，0.0.39 及更早同样如此；只标 `[ProviderAuthorize]` 的接口按 scope 判定，带该 scope 的小程序令牌放行（见下文「范围授权」）；匿名端点带小程序令牌访问照常放行（WebAPI 0.0.39 及更早带小程序令牌访问管理端的匿名端点，由全局动作过滤器 `ManagerUserTypeGuardAttribute` 拦下，403 `invalid_user_type`；该过滤器与放行标记 `[AllowMiniAppUser]` 已删除；现在只有刷新接口在「请求体里的刷新令牌属于另一个终端」时仍返回 401 `invalid_user_type`）。manager 令牌打 `/api/app/*` 拒收（refresh 链路校验 `user_type=miniapp` + `app_id` 归属）。微服务宿主同理：管理端业务控制器继承自带 Common 副本里的 `AdminControllerBase`。约定：管理端业务控制器必须继承 `AdminControllerBase`。
+- **与管理员体系双向隔离**（WebAPI 0.0.41 起）：管理端业务控制器继承 `AdminControllerBase`，类上的 `ManagerUser` 策略只收管理端登录令牌（Bearer，`user_type` 缺省或为 admin）——小程序令牌打这类端点是 403，API Key 与管理端应用签名是 401；不继承该基类、走默认策略的管理端接口（如 `AuthManagerController`）对小程序令牌也是 403——拦它的是默认策略的应用角色检查（读令牌的应用角色声明，小程序令牌没有），授权层拒绝的响应体为空，0.0.39 及更早同样如此；只标 `[ProviderAuthorize]` 的接口按 scope 判定，带该 scope 的小程序令牌放行（见下文「范围授权」）；匿名端点带小程序令牌访问照常放行（WebAPI 0.0.39 及更早带小程序令牌访问管理端的匿名端点，由全局动作过滤器 `ManagerUserTypeGuardAttribute` 拦下，403 `invalid_user_type`；该过滤器与放行标记 `[AllowMiniAppUser]` 已删除；现在只有刷新接口在「请求体里的刷新令牌属于另一个终端」时仍返回 401 `invalid_user_type`）。manager 令牌打 `/api/app/*` 拒收（refresh 链路校验 `user_type=miniapp` + `app_id` 归属）。微服务宿主同理：管理端业务控制器继承自带 Common 副本里的 `AdminControllerBase`。约定：管理端业务控制器必须继承 `AdminControllerBase`。
 - **密码失败分层防护**（`AppPasswordThrottle`，按 login_name 计连续失败）：≥3 次下次登录必带有效验证码（缺失 400 `captcha_required`、错码 400 `captcha_invalid`）；≥5 次叠加退避 `1s × 2^(failures−5)`（上限 30s，只延迟不拒绝）；成功登录清零。
 - **登录方法扩展点**：`IAppAuthMethodHandler` 按 `method` 字典分发（`password` / `wechat_openid`，`sms` 预留；渠道未配置报 `channel_not_configured`）；处理器只负责「验证凭据、产出渠道用户标识」，匹配级联与令牌签发由 `AppAuthService` 统一处理。
 - **微信服务端统一出口**：App 侧所有微信服务端调用只经 `IWeChatClient`（`Services/AppAuth/WeChatClient.cs`）——不新建 `HttpClient` 直连微信，不另写 access_token 缓存；方法与约定见下「微信服务端统一出口」。
@@ -257,7 +257,7 @@ App 端认证与用户端点（`/api/app/auth`、`/api/app/user`）：
 |------|------|------|------|------|
 | `/api/app/auth/methods` | GET | AppBasic + AppAuthGate | 不涉及（无 Bearer 用户身份） | 当前应用启用的登录方式（登录前渲染入口形态用） |
 | `/api/app/auth/captcha` | GET | 匿名 + AppAuthGate | 匿名豁免 | 防暴破验证码（4 位、一次性 id，5 分钟 TTL） |
-| `/api/app/auth/login` | POST | AppBasic + AppAuthGate | 签发点 | 通用登录（`method` + `credential` 按处理器分发，可选 `scope` 与 `method` 并列；返回令牌对 + `login_methods` + `phone_bound`；password 方式连续失败 ≥3 次后须带 `captcha_id` / `captcha_code`；password 方式且 `password_changed_time` 为 null **或超过 `app_password_expiry_days` 天** → `must_change_password=true` 且令牌带 `pwd_change_required`，微信静默登录不签入）。scope 口径（WebAPI 0.0.40 起）：校验先于凭据校验，不合法 400 `invalid_scope`、不消耗微信一次性 code、不进入密码比对与失败计数；白名单取当前应用关联的框架应用的 `scopes`；不带 scope 得默认 `offline_access`。新签发的令牌带 `client_id` 声明（值是 appkey；升级前签发的老令牌没有它，属正常现象） |
+| `/api/app/auth/login` | POST | AppBasic + AppAuthGate | 签发点 | 通用登录（`method` + `credential` 按处理器分发，可选 `scope` 与 `method` 并列；返回令牌对 + `login_methods` + `phone_bound`；password 方式连续失败 ≥3 次后须带 `captcha_id` / `captcha_code`；password 方式且 `password_changed_time` 为 null **或超过 `app_password_expiry_days` 天** → `must_change_password=true` 且令牌带 `pwd_change_required`，微信静默登录不签入）。scope 口径（WebAPI 0.0.41 起）：校验先于凭据校验，不合法 400 `invalid_scope`、不消耗微信一次性 code、不进入密码比对与失败计数；白名单取当前应用关联的框架应用的 `scopes`；不带 scope 得默认 `offline_access`。新签发的令牌带 `client_id` 声明（值是 appkey；升级前签发的老令牌没有它，属正常现象） |
 | `/api/app/auth/refresh` | POST | AppBasic + AppAuthGate | 不涉及（无 Bearer 用户身份） | 刷新令牌（一次性轮换，响应与登录同构；需改密声明自旧令牌透传，scope 保持原令牌的、按当前白名单取交集） |
 | `/api/app/auth/bind_phone` | POST | AppUserPolicy + AppAuthGate | 403 `password_change_required` | 绑定手机号（`source=wechat_phone_code` + `credential=phone_code`；查重合并，统一重签，scope 保持原令牌的） |
 | `/api/app/user/profile` | POST | AppUserPolicy + AppAuthGate | 白名单 `[AllowDuringPasswordChange]` | 用户信息（手机号密文 / 哈希 / unionid 不下发） |
@@ -385,16 +385,16 @@ if (result.Count == 0) { context.Fail(); return; }  // 没有任何应用角色�
 
 **scope 名规则**（构造特性时校验）：按逗号拆、去空白后至少一项；每项只含 ASCII 字母、数字与 `: _ - .`；不得为 `offline_access`（登录令牌默认都带它，声明它等于对所有登录用户开放）。不合法抛 `ArgumentException`——写错在启动构建控制器时就暴露，不会留到运行时每个请求都被拒。
 
-**登录取 scope 的口径**（`ScopeResolver`，管理端与小程序的登录 / 重签共用一份实现；WebAPI 0.0.40 起）：
+**登录取 scope 的口径**（`ScopeResolver`，管理端与小程序的登录 / 重签共用一份实现；WebAPI 0.0.41 起）：
 
 - 登录严格：请求的每一项都必须在应用配置的白名单内（管理端按 `client_id`、小程序按 appkey 对应到框架应用，白名单是框架应用表的 `scopes` 列），否则 400 `invalid_scope`；请求为空默认 `offline_access`；白名单含 `*` 时全部允许。
 - 重签宽松：刷新、绑手机号、改密三条重签路径保持原令牌的 scope，按当前白名单取交集、静默丢弃不在白名单里的项。
 - 校验顺序：管理端登录「验证码 → scope → 账号密码」，小程序登录 scope 先于凭据——scope 不合法不进入密码比对、不计入登录失败次数，也不消耗微信一次性 code。
 - 登录令牌默认只带 `offline_access`，而 `offline_access` 不允许出现在 `[ProviderAuthorize]` 里——所以调「只标 Provider」的接口，令牌须在登录时申请到对应 scope（应用的白名单里得有它），或者用带 scope 的 API Key。
 
-**scope 目录**（WebAPI 0.0.40 / Admin 模板 0.0.80 起）：`[ProviderAuthorize]` 声明的 scope 不用手工登记——各服务启动时 `InitializeScopeCatalogTableAsync()` 反射收集本服务的 `[ProviderAuthorize]`，按服务域（进程名小写）同步进框架库的 `t_scope_catalog(domain, scope)`（只增删本域的行；表结构与升级顺序见 framework-guide [backend-framework.md](../framework-guide/references/backend-framework.md)「scope 目录」）。候选接口 `GET /api/manager/api-key/scopes`（`api:key:list` / `api:key:add` / `api:key:edit` 任一权限）返回按 scope 去重的候选与所属服务域，按 scope 升序、不缓存；前端的 API Key 管理与应用管理两个弹窗的候选下拉读它，未声明的值可手填、保存前确认（见 framework-guide [web-template.md](../framework-guide/references/web-template.md)）。
+**scope 目录**（WebAPI 0.0.41 / Admin 模板 0.0.81 起）：`[ProviderAuthorize]` 声明的 scope 不用手工登记——各服务启动时 `InitializeScopeCatalogTableAsync()` 反射收集本服务的 `[ProviderAuthorize]`，按服务域（进程名小写）同步进框架库的 `t_scope_catalog(domain, scope)`（只增删本域的行；表结构与升级顺序见 framework-guide [backend-framework.md](../framework-guide/references/backend-framework.md)「scope 目录」）。候选接口 `GET /api/manager/api-key/scopes`（`api:key:list` / `api:key:add` / `api:key:edit` 任一权限）返回按 scope 去重的候选与所属服务域，按 scope 升序、不缓存；前端的 API Key 管理与应用管理两个弹窗的候选下拉读它，未声明的值可手填、保存前确认（见 framework-guide [web-template.md](../framework-guide/references/web-template.md)）。目录里只有各服务 `[ProviderAuthorize]` 声明过的 scope：模板直接生成的项目没有业务声明，目录表里只有四个范例接口的 `demo:echo`——这时手填的其它 scope 都算「未声明」，保存前弹一次确认，保存了也不会放开任何接口（设计如此，不是缺陷；四个范例接口是 E2E 权限矩阵的被测对象，不要为了「目录太空」删掉）。API Key 的 scope 不必填（`ApiKeyCreateMap.scopes` 没有必填校验）；接入应用页的候选把 `offline_access` 与 `*` 按约定值豁免，不算未声明。
 
-**四种组合与 401 / 403**（WebAPI 0.0.40 起；Admin 模板 0.0.80 随包带四个范例接口，见 framework-guide 手册 [admin-template.md](../framework-guide/references/admin-template.md)「范例接口」）：
+**四种组合与 401 / 403**（WebAPI 0.0.41 起；Admin 模板 0.0.81 随包带四个范例接口，见 framework-guide 手册 [admin-template.md](../framework-guide/references/admin-template.md)「范例接口」）：
 
 | 动作上的标注 | 哪类凭据能调通 | API Key 访问时 |
 |---|---|---|
@@ -524,7 +524,7 @@ var visibleDeptIds = await _operatorContext.GetVisibleDeptIds();
 
 4. **分配权限给角色**：通过管理后台的角色管理界面，将菜单/按钮权限分配给角色。
 
-   > 菜单管理里有一道防提权护栏（Admin 模板 0.0.80 起）：非通配符操作者新增或修改菜单时，权限标识必须是自己持有的码（清空不受影响），否则 403「不能设置自己不具备的权限标识」（`SysMenuService`）。否则只有 `sys:menu:edit` 的操作者可以把菜单标识改成自己没有的权限、再把角色存一遍就拿到它。
+   > 菜单管理里有一道防提权护栏（Admin 模板 0.0.81 起）：非通配符操作者新增或修改菜单时，权限标识必须是自己持有的码（清空不受影响），否则 403「不能设置自己不具备的权限标识」（`SysMenuService`）。否则只有 `sys:menu:edit` 的操作者可以把菜单标识改成自己没有的权限、再把角色存一遍就拿到它。
 
 5. **Service 层使用 OperatorContext**（需要范围校验时）：
 
@@ -538,7 +538,7 @@ var visibleDeptIds = await _operatorContext.GetVisibleDeptIds();
 
 - [ ] 需要权限的端点标了 `[PermissionAuthorize]`，权限串是全小写的 `module:entity:action`（模块前缀按项目实际，特例 action 以控制器实际标注为准）
 - [ ] App 端（`/api/app/*`）控制器继承 `ControllerBase`，类级 `[Authorize(Policy = AppAuthSchemes.AppUserPolicy)]` + `[AppAuthGate]` + `[AppUserActive]`，业务端点不用权限串；scheme / 策略名引用 `AppAuthSchemes` 常量，不写字面量
-- [ ] 管理端业务控制器继承 `AdminControllerBase`——终端隔离靠它类上的 `ManagerUser` 策略（WebAPI 0.0.40 起；不再有 `[AllowMiniAppUser]` 与用户类型守卫），给 API Key 调的接口放在不继承它的控制器上并标 `[ProviderAuthorize]` 或 `ApiKey` 策略
+- [ ] 管理端业务控制器继承 `AdminControllerBase`——终端隔离靠它类上的 `ManagerUser` 策略（WebAPI 0.0.41 起；不再有 `[AllowMiniAppUser]` 与用户类型守卫），给 API Key 调的接口放在不继承它的控制器上并标 `[ProviderAuthorize]` 或 `ApiKey` 策略
 - [ ] `[ProviderAuthorize]` 声明的 scope 名合法（ASCII 字母、数字与 `: _ - .`，不是 `offline_access`）；scope 的取法走 `ScopeResolver`，没有自己写交集
 - [ ] 没有在 Startup 重复注册全局守卫（`PasswordChangeRequiredAttribute` 由框架默认注册）；要在强制改密期间可用的端点标 `[AllowDuringPasswordChange]`，没有用 `[AllowAnonymous]` 规避守卫
 - [ ] Admin 注册了 `IAccountValidator`；接受 API Key 的微服务自行注册了 `IApiKeyValidator`（不开放的无需注册），调用方用 `Authorization: Bearer sk-…` 而不是已停收的 `X-API-Key`

@@ -9,7 +9,9 @@
 //            直接给 testing/ 目录也行）。
 // 用法：
 //   node e2e-orchestrator.mjs detect  <项目根>
-//       只读探测：走哪条通道、底座与项目布局是否完整、依赖是否就绪、有没有上一轮的残留。
+//       只读探测：走哪条通道、底座与项目布局是否完整、依赖是否就绪、有没有上一轮的残留，
+//       外加机器卫生（e2e-machine-hygiene.mjs：CPU 基线、最吃 CPU 的 5 个进程、本套件上一轮还在跑的
+//       Playwright——只警告、不阻断，起跑前先结束不该在跑的进程）。
 //       输出 JSON，零副作用。
 //   node e2e-orchestrator.mjs start   <项目根> [--grep 文本]... [--project 名]... [--workers N]
 //                                            [--with-service] [--force] [-- <playwright 参数>]
@@ -62,7 +64,9 @@
 // 与底座的接口只有契约层的几样（e2e/README.md），不做代码级共享：
 //   e2e/package.json 的 test:isolated / env:down 脚本、e2e/env/e2e-env.mjs、e2e/env/base-capabilities.json、
 //   e2e/.e2e-runtime/{e2e.local.env, e2e.isolated.env, meta/meta.json, processes.json}、e2e/test-results/results.json、
-//   用例标题开头的编号（数字后可跟一个小写字母，基号后可跟字母后缀）。
+//   用例标题开头的编号（数字后可跟一个小写字母，基座后可跟字母后缀）。
+//   机器卫生另算一类：e2e/env/lib/machine-hygiene.mjs 是可选的（Admin 模板 0.0.82 及以上带），有就在子进程里
+//   调它导出的 probeMachine / assessMachine，没有用编排器自带的同口径探测（e2e-machine-hygiene.mjs）。
 //   任何一样对不上都按「底座版本不匹配」报出来，不猜。
 // ============================================================================
 
@@ -90,8 +94,9 @@ import {
   writeRunLease,
 } from './e2e-isolation.mjs'
 import { ensureSharedInfra, sharedInfraStatus, stopSharedInfra } from './e2e-shared-infra.mjs'
+import { hygieneLines, hygieneWarnings, probeMachineHygiene } from './e2e-machine-hygiene.mjs'
 
-export const VERSION = '0.7.0'
+export const VERSION = '0.8.0'
 
 /** 底座的固定测试端口（契约默认值；e2e.local.env 里的 E2E_*_PORT 会覆盖） */
 const DEFAULT_PORTS = { backend: 5100, web: 3100, minigram: 5273, pg: 55432, redis: 56379 }
@@ -253,7 +258,7 @@ function skipKindOf(testCase) {
 }
 
 /**
- * 底座两种「本轮没纳入」的跳过，原因的前缀是底座契约（Admin 模板 0.0.80 起）：
+ * 底座两种「本轮没纳入」的跳过，原因的前缀是底座契约（Admin 模板 0.0.81 起）：
  *   未带 --with-service —— helpers/service.ts 的 requireService()：只在连了微服务时才成立的用例，没连就带原因跳过
  *   仅微信运行时       —— minigram/runtime 的 wechatOnly()：仅微信的用例在 H5 运行时下带原因跳过
  */
@@ -456,7 +461,7 @@ export async function resolvePythonInterpreter(suiteDir, custom = '', run = capt
  *   未分级：这一轮没跑到测试（notRun），或退出码异常（abnormalExit——不是 0/1，说明环境或
  *   用法出了问题，哪怕有一份结果文件也不可信，两通道同判），全是 0 不等于通过
  * baseIsolated（底座自带的隔离）与 scopedSkips（本轮没纳入的专用档 / 运行时分支）不参与定级：
- * 前者是框架已登记的已知缺陷（Admin 模板 0.0.80 起每轮全量都有，项目修不了），后者本轮范围本来就不含——
+ * 前者是框架已登记的已知缺陷（Admin 模板 0.0.81 起每轮全量都有，项目修不了），后者本轮范围本来就不含——
  * 都只在理由里交代条数，报告里单列。
  */
 export function classifyRisk({ notRun = false, abnormalExit = false, failures = 0, didNotRun = 0, unexplainedSkips = 0, explainedSkips = 0, baseIsolated = 0, scopedSkips = 0 } = {}) {
@@ -1665,8 +1670,10 @@ function describeLeftovers(leftovers) {
 // ----------------------------------------------------------------------------
 
 /** 只读探测。返回 JSON 结构；blocking 非空表示不能开跑。
- * deps 可注入（单测）：sharedInfraStatus 换掉对共享基础设施的真实探测，stateDir 换掉机器级状态目录 */
-export async function detectProject(projectRoot, { python: customInterpreter = '', sharedInfraStatus: probe = sharedInfraStatus, stateDir: stateDirPath } = {}) {
+ * deps 可注入（单测）：sharedInfraStatus 换掉对共享基础设施的真实探测，stateDir 换掉机器级状态目录；
+ * machineHygiene 是机器卫生的探测函数——入口的 detect / start 传（缺省真实探测），单测与 deploy 不传（输出里 machineHygiene 为 null，
+ * deploy 的预检由底座自己做）。机器卫生只警告不阻断，探测自身失败也不挡一轮 */
+export async function detectProject(projectRoot, { python: customInterpreter = '', sharedInfraStatus: probe = sharedInfraStatus, stateDir: stateDirPath, machineHygiene: machineHygieneProbe = null } = {}) {
   const info = inspectProject(projectRoot)
   const { root, paths, scripts, baseComplete, target, layout, channel } = info
   const blocking = []
@@ -1833,6 +1840,18 @@ export async function detectProject(projectRoot, { python: customInterpreter = '
   }
   notes.push(...mp.notes)
 
+  // 机器卫生：CPU 基线、最吃 CPU 的进程、本套件上一轮还在跑的 Playwright。只警告不阻断；
+  // 探测函数自己不抛异常，这里再兜一层——它出任何问题都只记成 skipped，不能挡住 detect
+  let machineHygiene = null
+  if (typeof machineHygieneProbe === 'function') {
+    try {
+      machineHygiene = await machineHygieneProbe({ e2eDir: channel === 'ts' ? paths.e2eDir : null, suiteDir: info.suiteDir })
+    } catch (error) {
+      machineHygiene = { source: null, state: 'skipped', reason: `机器卫生探测出错（${error?.message ?? String(error)}）`, cpu: null, top: [], strayPlaywright: [] }
+    }
+    warnings.push(...hygieneWarnings(machineHygiene))
+  }
+
   const marker = info.marker
   return {
     orchestratorVersion: VERSION,
@@ -1896,6 +1915,10 @@ export async function detectProject(projectRoot, { python: customInterpreter = '
       vcs,
     },
     leftovers,
+    // 机器卫生的结论与要打印的行（没有探测时为 null）：cpu.percent 是基线占用率，cpu.high 表示到了阈值
+    machineHygiene: machineHygiene === null
+      ? null
+      : { ...machineHygiene, lines: hygieneLines(machineHygiene) },
     blocking,
     warnings,
     notes,
@@ -1972,15 +1995,15 @@ function stamp() {
 }
 
 /** 开跑前的检查（detect 的阻断项 + 残留）。返回提示与探测结果——后者供 --mp-runtime 的能力校验 */
-async function checkBeforeStart(projectRoot, options) {
-  const detected = await detectProject(projectRoot, { python: options.python })
-  if (detected.blocking.length > 0) {
-    throw new Error(`项目还不具备开跑条件，先处理下面 ${detected.blocking.length} 项：\n- ${detected.blocking.join('\n- ')}`)
-  }
-  if (!detected.leftovers.empty && !options.force) {
-    throw new Error(`开跑前先清理残留——${describeLeftovers(detected.leftovers)}。执行 cleanup 后重试；确认那些进程、端口与本项目的测试无关，可以加 --force。`)
-  }
+/** start 起跑后随 runId 一起返回的提示语。纯函数（供单测）：detect 的 warnings / notes，机器卫生的几行，再按通道与选项补全量 / 子集的提醒。
+ * 机器卫生：机器空闲时只带基线那一行；基线到了阈值把最吃 CPU 的进程一起带出——start 的输出里没有 detect 的完整结果 */
+export function startHints(detected, options) {
   const hints = [...detected.warnings, ...detected.notes]
+  const hygiene = detected.machineHygiene
+  if (hygiene) {
+    const lines = hygiene.lines ?? hygieneLines(hygiene)
+    hints.push(...(hygiene.cpu?.high ? lines : lines.slice(0, 1)))
+  }
   if (detected.channel === 'ts') {
     if (options.grep.length > 0 && options.project.length === 0) {
       hints.push('只给了 --grep：命中的用例只要落在 admin-config / minigram-config 里（标题多含「登录」），Playwright 会把它们依赖的 admin / minigram 整体拉进来，等于全量。只想跑子集请加 --project=admin 或 --project=minigram。')
@@ -1988,8 +2011,8 @@ async function checkBeforeStart(projectRoot, options) {
     if (options.project.length === 0 && options.grep.length === 0) {
       // 支持隔离的项目：别的项目可以并行（编排器隔离 + worker 分摊）；老底座仍是一台机器一轮
       hints.push(detected.isolation?.enabled
-        ? '这一轮是全量：框架用例 666 条上下，微信运行时下约 25 分钟（H5 下更短）。同一套件目录同一时间只跑一轮；其他项目的 E2E 可由编排器隔离后并行（worker 自动分摊）。跑的期间不要在本机跑构建、单测，否则界面用例会因等待超时而假失败。'
-        : '这一轮是全量：框架用例 666 条上下，微信运行时下约 25 分钟（H5 下更短）。跑的期间同一台机器上不要再跑构建、单测或另一轮 E2E，否则界面用例会因等待超时而假失败。')
+        ? '这一轮是全量：框架用例 704 条上下（Admin 模板 0.0.83 的底座 705 条），微信运行时下 Playwright 约 26 ~ 33 分钟（H5 下 11 ~ 15 分钟）。同一套件目录同一时间只跑一轮；其他项目的 E2E 可由编排器隔离后并行（worker 自动分摊）。跑的期间不要在本机跑构建、单测，否则界面用例会因等待超时而假失败。'
+        : '这一轮是全量：框架用例 704 条上下（Admin 模板 0.0.83 的底座 705 条），微信运行时下 Playwright 约 26 ~ 33 分钟（H5 下 11 ~ 15 分钟）。跑的期间同一台机器上不要再跑构建、单测或另一轮 E2E，否则界面用例会因等待超时而假失败。')
     }
   } else if (detected.channel === 'python') {
     if ((options.stage != null && options.stage > 1) || options.only) {
@@ -1999,7 +2022,20 @@ async function checkBeforeStart(projectRoot, options) {
       hints.push('这一轮是全量（E2E_MODE=3 一气跑完）。跑的期间同一台机器上不要再跑构建、单测或另一轮 E2E。')
     }
   }
-  return { hints, detected }
+  return hints
+}
+
+/** start 起跑前的预检：detect 的全部检查，外加「有残留先清理」。
+ * deps 可注入（单测）：machineHygiene 换掉机器卫生的真实探测（startRun 把自己的 deps 透传过来） */
+async function checkBeforeStart(projectRoot, options, { machineHygiene = probeMachineHygiene } = {}) {
+  const detected = await detectProject(projectRoot, { python: options.python, machineHygiene })
+  if (detected.blocking.length > 0) {
+    throw new Error(`项目还不具备开跑条件，先处理下面 ${detected.blocking.length} 项：\n- ${detected.blocking.join('\n- ')}`)
+  }
+  if (!detected.leftovers.empty && !options.force) {
+    throw new Error(`开跑前先清理残留——${describeLeftovers(detected.leftovers)}。执行 cleanup 后重试；确认那些进程、端口与本项目的测试无关，可以加 --force。`)
+  }
+  return { hints: startHints(detected, options), detected }
 }
 
 /** compose 命令的两种形态：先 docker compose 插件，退回独立版 docker-compose。都不可用返回 null */
@@ -2205,7 +2241,8 @@ function isolationRecord(identity, info, moved) {
 
 /** 后台起一轮：派生进程、输出重定向到文件、登记 run.json，立即返回。
  * deps 可注入（单测）：check 换掉 detect 预检，spawnImpl / runCompose 换掉真进程与 compose 命令，
- * ensureInfra / isPortBusy / stateDir 换掉共享基础设施与机器级状态目录。 */
+ * ensureInfra / isPortBusy / stateDir 换掉共享基础设施与机器级状态目录；
+ * machineHygiene 透传给真实的预检（换掉机器卫生的真实探测；注入了 check 时用不到）。 */
 export async function startRun(projectRoot, options, deps = {}) {
   const { check = checkBeforeStart, spawnImpl = spawn } = deps
   let info = inspectProject(projectRoot)
@@ -2216,7 +2253,7 @@ export async function startRun(projectRoot, options, deps = {}) {
     isolation = await prepareIsolation(info, { isPortBusy: deps.isPortBusy, stateDirPath: deps.stateDir })
     info = inspectProject(projectRoot)
   }
-  const { hints, detected } = await check(projectRoot, options)
+  const { hints, detected } = await check(projectRoot, options, deps)
   // --mp-runtime 的四条校验要探测结果（底座能力、开发者工具状态），detect 之后补做；
   // 不做完整探测（那会启动开发者工具）——登录与端口由底座 up 的预检负责
   validateOptionsForChannel(info.channel, options, detected)
@@ -2579,7 +2616,8 @@ export function nextStepOf(status) {
           + '等约 1 分钟重新 start（不要用 --force）；别的报错先修环境再重新 start。'
     }
   } else if (onlyAsideSkips(status)) {
-    // 「有跳过」只因为底座自带的隔离 / 本轮未纳入的用例（Admin 模板 0.0.80 起每轮全量都有）：不是本轮的问题，不进修复闭环
+    // 「有跳过」只因为底座自带的隔离 / 本轮未纳入的用例（后者每轮都有：没带 --with-service 的微服务用例、H5 下的仅微信用例；
+    // 前者 Admin 模板 0.0.81 起已归零，旧模板才会有）：不是本轮的问题，不进修复闭环
     const counts = countSkips(status.skipped)
     const parts = []
     if (counts.base > 0) parts.push(`${counts.base} 条底座自带的隔离`)
@@ -2712,7 +2750,8 @@ export async function runInfraAction({ action, purge = false }, { runCompose, is
 // 入口
 // ----------------------------------------------------------------------------
 
-export async function main(argv, { stdout = emit } = {}) {
+/** 入口。第二参数可注入（单测）：stdout 收输出，machineHygiene 换掉机器卫生的真实探测（detect / start 用；deploy 不探测） */
+export async function main(argv, { stdout = emit, machineHygiene = probeMachineHygiene } = {}) {
   // deploy 在 parseArgs 之前分流：它的 --mp-runtime 认 auto（按 wechat 处理），与 start 的取值校验不同
   if ((argv[0] ?? '') === 'deploy') {
     const deploy = parseDeployArgs(argv)
@@ -2731,7 +2770,7 @@ export async function main(argv, { stdout = emit } = {}) {
   }
   const options = parseArgs(argv)
   if (options.command === 'detect') {
-    const detected = await detectProject(options.projectRoot, { python: options.python })
+    const detected = await detectProject(options.projectRoot, { python: options.python, machineHygiene })
     stdout(detected)
     process.exitCode = detected.blocking.length > 0 ? 2 : 0
     return detected
@@ -2744,7 +2783,7 @@ export async function main(argv, { stdout = emit } = {}) {
   }
   const paths = inspectProject(options.projectRoot).paths
   if (options.command === 'start') {
-    const { run, hints } = await startRun(options.projectRoot, options)
+    const { run, hints } = await startRun(options.projectRoot, options, { machineHygiene })
     const started = {
       ...run,
       state: 'running',

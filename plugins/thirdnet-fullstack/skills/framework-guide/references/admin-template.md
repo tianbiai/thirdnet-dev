@@ -12,7 +12,7 @@
 
 | 类 | 命名空间 | 参考文件 | 用途 |
 |----|---------|---------|------|
-| `AdminControllerBase` | `{ProjectName}.Common.Controllers` | `Tools/{ProjectName}.Common/Controllers/AdminControllerBase.cs` | 抽象 `[ApiController]` + `[Authorize(Policy = ThirdNetPolicies.ManagerUser)]`（Admin 模板 0.0.80 起；Admin 模板 0.0.78 及更早，对应 WebAPI 0.0.39 及更早，是不带策略的 `[Authorize]`——默认策略收 API Key（ApiKey 身份跳过角色检查），API Key 与管理端应用签名能进管理端业务接口；小程序令牌过不了默认策略的应用角色检查，另由全局过滤器 `ManagerUserTypeGuardAttribute` 按控制器命名空间拒收（403 `invalid_user_type`；该过滤器与放行标记 `[AllowMiniAppUser]` 已随 WebAPI 0.0.40 删除））。`ManagerUser` 只接受管理端登录令牌（Bearer 方案，`user_type` 缺省或为 admin），小程序令牌、API Key、管理端应用签名在授权层被拒。属性 `CurrentUserId`/`CurrentUserName`/`CurrentDeptId`；`IActionFilter` 在 Action 前自动 `IOperatorContext.Initialize(CurrentUserId, User.GetUserType())`。 |
+| `AdminControllerBase` | `{ProjectName}.Common.Controllers` | `Tools/{ProjectName}.Common/Controllers/AdminControllerBase.cs` | 抽象 `[ApiController]` + `[Authorize(Policy = ThirdNetPolicies.ManagerUser)]`（Admin 模板 0.0.81 起；Admin 模板 0.0.78 及更早，对应 WebAPI 0.0.39 及更早，是不带策略的 `[Authorize]`——默认策略收 API Key（ApiKey 身份跳过角色检查），API Key 与管理端应用签名能进管理端业务接口；小程序令牌过不了默认策略的应用角色检查，另由全局过滤器 `ManagerUserTypeGuardAttribute` 按控制器命名空间拒收（403 `invalid_user_type`；该过滤器与放行标记 `[AllowMiniAppUser]` 已随 WebAPI 0.0.41 删除））。`ManagerUser` 只接受管理端登录令牌（Bearer 方案，`user_type` 缺省或为 admin），小程序令牌、API Key、管理端应用签名在授权层被拒。属性 `CurrentUserId`/`CurrentUserName`/`CurrentDeptId`；`IActionFilter` 在 Action 前自动 `IOperatorContext.Initialize(CurrentUserId, User.GetUserType())`。 |
 | `IOperatorContext` | `{ProjectName}.Common.Interfaces` | `.../Interfaces/IOperatorContext.cs` | `Initialize(long operatorId)` / `Initialize(long operatorId, string userType)`（缺省用户类型按 admin）。 |
 | `OperatorContext` | `{ProjectName}.Cache.Context` | `Tools/{ProjectName}.Cache/Context/OperatorContext.cs` | Scoped，基于 `AsyncMemo`。`GetPermissions()`/`HasWildcardPermission()`/`GetUserInfo()`/`GetUserRoleIds()`/`GetVisibleDeptIds()`。 |
 | `ClaimsPrincipalExtensions` | `{ProjectName}.Common.Extensions` | `.../Extensions/ClaimsPrincipalExtensions.cs` | `GetUserId()`/`GetUserName()`/`GetDeptId()`（从 JWT claim 取）。 |
@@ -168,7 +168,7 @@
 
 ## Admin 主工程 `appsettings.json` 配置节
 
-`Admin/{ProjectName}.Admin.APIService/appsettings.json`（入库；敏感值是说明性占位串）有 18 个顶层键，对照 Admin 模板 0.0.80 的源码：
+`Admin/{ProjectName}.Admin.APIService/appsettings.json`（入库；敏感值是说明性占位串）有 19 个顶层键，对照 Admin 模板 0.0.83 的源码：
 
 | 配置键 | 子项 | 说明 |
 |---|---|---|
@@ -180,6 +180,7 @@
 | `JwtOptions` | `public_key` / `private_key` / `type` | JWT 国密 SM2 密钥对；模板固定按国密注册签名器（`AddThirdNetJwt(config, CryptoStandard.NationalStandard)`，`JwtHelper.cs` 按传入标准选 `SM2Signer` / `RSASigner`），`type` 配置没有读取点、不参与算法选择 |
 | `HelpPage` | `CompanyName` / `ConfigFiles` / `Description` / `Title` / `Url` / `Versions` | Swagger 帮助页；`Versions` 是「路由前缀 → 版本标识」分组（模板值 `admin`），访问地址 `/swagger/{key}/swagger.json` |
 | `RateLimiting` | `Enabled` / `Times` | 全局限流开关与每个客户端每分钟的请求上限（模板值 `false` / 5000）；`/health*` 探活路径豁免 |
+| `IpBlackList` | `Enabled` | IP 黑名单拦截开关（模板值 `true`，与框架默认一致；WebAPI 0.0.41 起 `UseThirdNetMvc` 自动挂 `BlackIpMiddleware`，排在限流之前，命中未过期的精确地址或 CIDR 网段回 403、无响应体）。设为 `false` 时不拦截、只保留管理功能（`api/manager/api-blacklist`）。`/health*` **不**豁免——限流豁免探活路径，黑名单不豁免 |
 | `DisplayTimeZone` / `DisplayTimeZoneStrict` | — | 页面时间口径的时区（模板值 `Asia/Shanghai`）。进程时区与它不一致时默认拒绝启动（`Program.cs` 的 `DisplayTimeZoneValidator`），`DisplayTimeZoneStrict=false` 降级为告警 |
 | `Cors` | `AllowedOrigins` | 允许跨域的前端来源数组，支持 `*` 通配符（`*.example.com`）。**空数组不放行任何来源**；没有 `Cors` 节时 `AddThirdNetCors` 不注册任何策略——模板文件里「为空则允许所有来源」的注释与代码相反，以代码为准 |
 | `VisitLog` | `CleanupStrategy` / `CleanupEnabled` / `CleanupRetentionDays` | 访问日志自动清理：`Archive`（归档后删除）或 `Delete`、是否启用、保留天数（模板值 30） |
@@ -187,7 +188,7 @@
 | `PublicAuth` | `DefaultClientId` | `public-login` 请求未传 `client_id` 时用的默认应用标识（模板值 `swkj_web`）；置空则登录请求必须显式传 |
 | `AppAuth` | `Enabled` / `access_ttl_minutes` / `refresh_ttl_days` | App 用户认证模块总开关（关闭时所有 `/api/app/*` 返回 503 `app_auth_disabled`）与两种令牌有效期（模板值 120 分钟 / 7 天） |
 | `CryptoOptions` | `sm4_key` / `sm3_pepper` | SM4 数据加密密钥（手机号密文与渠道凭据共用）与 SM3 查重哈希 pepper；占位串未替换时启动守卫拒绝启动 |
-| `Storage` | `Provider` / `Local` / `Ftp` | 文件存储引擎（`AddThirdNetStorage`，实现在 `Tools/{ProjectName}.Common`）：`local`（`RootPath` 留空为项目内 `ContentRoot/uploads`，`BaseUrl` 留空为同源 `/uploads/...`；模板 `appsettings.json` 里 `RootPath` 的模板值是开发机路径 `e:\test\pic`，上线前改成实际路径或清空）或 `ftp`（`Host` / `Port` / `User` / `Password` / `BasePath` / `BaseUrl`，模板里整段注释掉） |
+| `Storage` | `Provider` / `Local` / `Ftp` | 文件存储引擎（`AddThirdNetStorage`，实现在 `Tools/{ProjectName}.Common`）：`local`（`RootPath` 留空为项目内 `ContentRoot/uploads`，`BaseUrl` 留空为同源 `/uploads/...`；模板 `appsettings.json` 里 `RootPath` 的模板值是模板作者的开发机路径 `e:\test\pic`：没有这个盘符的机器上以默认开发配置启动即崩——`Startup.Configure` 创建上传目录时抛 `DirectoryNotFoundException`（Admin 模板 0.0.83 发布后验证发现，框架仓未修），生成项目后先把这一项清空或改成实际路径）或 `ftp`（`Host` / `Port` / `User` / `Password` / `BasePath` / `BaseUrl`，模板里整段注释掉） |
 
 - **代码还读、模板文件里没写的键**：`AppAuth:WeChatApiBase`（微信网关基址，缺省 `https://api.weixin.qq.com`；Production 环境配了非默认值时启动即失败，非生产环境可指向 E2E 的微信接口桩）；`ThirdNetGuard` 节（可选，只剩 `EnablePasswordChangeGuard` / `PasswordChangeRequiredErrorCode` / `PasswordChangeRequiredMessage` 三项，未配置的取默认值，见 [backend-framework.md](backend-framework.md)「过滤器」）。
 - 随包的 `appsettings.Development.json` 指向解决方案根 `docker-compose.yml` 的本地库与 Redis；占位串怎么替换、开发配置怎么改的约定见 `flow-scaffold`「配置口径」与 `flow-backend`「配置文件约定」，这里不重复。
@@ -211,7 +212,7 @@ thirdnet-migrate --version      # 查看升级工具自身版本（唯一参数�
 
 ## 内置模块对照
 
-ThirdNet Admin 模板 0.0.80 起内置 29 个 Manager 控制器（26 个业务 + 3 个范例）与 7 个 App 控制器（6 个业务 + 1 个范例）；0.0.78 及更早没有范例控制器（Manager 26 个、App 6 个）。管理后台工程 `frontend/web/` 的 `src/api/modules/manager/` 与后端 `Controllers/Manager/` 基本一一对应（URL 走 `/api/manager/...`）；小程序工程 `frontend/minigram/` 的 `{entity}Api.ts` 契约模块对应后端 `Controllers/App/`（URL 走 `/api/app/...`）。下表用于新增业务模块时的命名参考；四个范例接口单列在后。
+ThirdNet Admin 模板 0.0.81 起内置 29 个 Manager 控制器（26 个业务 + 3 个范例）与 7 个 App 控制器（6 个业务 + 1 个范例）；0.0.78 及更早没有范例控制器（Manager 26 个、App 6 个）。管理后台工程 `frontend/web/` 的 `src/api/modules/manager/` 与后端 `Controllers/Manager/` 基本一一对应（URL 走 `/api/manager/...`）；小程序工程 `frontend/minigram/` 的 `{entity}Api.ts` 契约模块对应后端 `Controllers/App/`（URL 走 `/api/app/...`）。下表用于新增业务模块时的命名参考；四个范例接口单列在后。
 
 ### 管理端（`Controllers/Manager/` ↔ `frontend/web/src/`）
 
@@ -257,13 +258,13 @@ ThirdNet Admin 模板 0.0.80 起内置 29 个 Manager 控制器（26 个业务 +
 | `AppAnnouncementController` | `/api/app/announcement` | `api/modules/announcementApi.ts` |
 | `AppConfigController` | `/api/app/config` | `api/modules/appConfigApi.ts` |
 | `AppTrackController` | `/api/app/track` | 不走契约模块：`tracker/tracker.ts` 直发 `track/batch` |
-| `AppScopeDemoController` | `/api/app/scope-demo` | 不走契约模块：范例接口（Admin 模板 0.0.80 起，见下文「范例接口」） |
+| `AppScopeDemoController` | `/api/app/scope-demo` | 不走契约模块：范例接口（Admin 模板 0.0.81 起，见下文「范例接口」） |
 
 App 端业务端点只有 POST + JSON body（列表、详情也是）；两端的认证、模块开关与用户域隔离见 `be-auth`「App 用户认证体系」，控制器写法见 `be-api`「App 端（用户端）端点模板」。
 
-### 范例接口（Admin 模板 0.0.80 起，四个）
+### 范例接口（Admin 模板 0.0.81 起，四个）
 
-随模板下发的四个 `POST …/echo` 接口，动作都声明 `demo:echo`，分别演示 `[ProviderAuthorize]` 的四种组合，是框架仓 E2E 的被测对象——升级模板时不要删。0.0.78 及更早的模板没有它们。
+随模板下发的四个 `POST …/echo` 接口，动作都声明 `demo:echo`，分别演示 `[ProviderAuthorize]` 的四种组合，是框架仓 E2E 的被测对象——升级模板时不要删。0.0.78 及更早的模板没有它们。项目没有自己的 `[ProviderAuthorize]` 声明时，scope 目录表（`t_scope_catalog`）里只有这四个接口声明的 `demo:echo`：API Key / 应用管理里手填的其它 scope 都算「未声明」（保存前确认一次，保存了也不放开任何接口），这是设计如此，详见 `be-auth`「范围授权」。
 
 | 控制器 | 继承 | 动作上的标注 | 哪类凭据能调通 |
 |---|---|---|---|

@@ -48,6 +48,7 @@ import {
   resolvePythonInterpreter,
   resolvePorts,
   runInfraAction,
+  startHints,
   startRun,
   stripAnsi,
   summarizePythonResults,
@@ -274,7 +275,7 @@ test('classifySkip / countSkips：跑过但跳过的按「说明 + 用例所在�
   // 本项目的隔离：business/ 里带说明的 test.fixme（绝对路径的落点也认）
   assert.equal(classifySkip({ ran: true, kind: 'fixme', reason: '产品缺陷 PD1', location: 'business/order.spec.ts:12' }), 'isolated')
   assert.equal(classifySkip({ ran: true, kind: 'fixme', reason: '产品缺陷 PD1', location: 'D:\\proj\\e2e\\business\\order.spec.ts:12' }), 'isolated')
-  // 底座自带的隔离：框架用例里的 test.fixme（Admin 模板 0.0.80 起每轮全量 9 条）
+  // 底座自带的隔离：框架用例里的 test.fixme（Admin 模板 0.0.81 起已归零，这里按旧模板底座还会出现的情形测）
   assert.equal(classifySkip({ ran: true, kind: 'fixme', reason: '产品缺陷 D15（2026-12-20 实测）：…', location: '09-permission-matrix/endpoint-matrix-auth.spec.ts:77' }), 'base')
   // 本轮未纳入：没带 --with-service 的微服务用例、H5 下的仅微信用例（底座契约的原因前缀）
   assert.equal(classifySkip({ ran: true, kind: 'skip', reason: '未带 --with-service：本轮环境没有连入 Service 微服务', location: '13-api-management/service-report.spec.ts:20' }), 'scoped')
@@ -319,8 +320,8 @@ test('classifyRisk：四级只看客观结果', () => {
   assert.equal(classifyRisk({ failures: 1, didNotRun: 10 }).level, 'P0')
 })
 
-test('classifyRisk：底座自带的隔离与本轮未纳入的用例不参与定级（Admin 模板 0.0.80 起每轮全量都有），只在理由里交代条数', () => {
-  // 只有底座自带的 9 条隔离 + 没带 --with-service 的 10 条：0.0.80 底座上一轮干净的全量就是这个形态 → P3
+test('classifyRisk：底座自带的隔离与本轮未纳入的用例不参与定级（后者每轮都有；前者 Admin 模板 0.0.81 起已归零），只在理由里交代条数', () => {
+  // 只有底座自带的 9 条隔离 + 没带 --with-service 的 10 条：升到 Admin 模板 0.0.81 之前的旧底座，上一轮干净的全量就是这个形态 → P3
   const clean = classifyRisk({ baseIsolated: 9, scopedSkips: 10 })
   assert.equal(clean.level, 'P3')
   assert.equal(clean.reason, '全部按预期通过；另有9 条底座自带的隔离（框架已登记的缺陷，见附录第 5 节）、10 条本轮未纳入的用例（专用档 / 运行时分支），不计入分级')
@@ -741,7 +742,7 @@ test('nextStepOf / onlyAsideSkips：有跳过只因为底座自带的隔离或�
   assert.ok(h5Text.includes('按本轮范围算全绿') && h5Text.includes('未在产品的最终形态上验证小程序界面'))
 })
 
-test('writeReport：0.0.80 底座上干净的全量（9 条底座自带的隔离 + 10 条微服务用例未纳入）定 P3，附录第 5 节分三类标注', async () => {
+test('writeReport：旧底座（Admin 模板 0.0.81 之前）上干净的全量（带 9 条底座自带的隔离 + 10 条微服务用例未纳入）定 P3，附录第 5 节分三类标注', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-orchestrator-test-'))
   const paths = {
     e2eDir: dir,
@@ -782,7 +783,7 @@ test('writeReport：0.0.80 底座上干净的全量（9 条底座自带的隔离
 
     // ① 有本项目的隔离：P2，条数只数它（底座 3 条、未纳入 1 条不计）
     fs.writeFileSync(paths.results, JSON.stringify(report))
-    fs.writeFileSync(paths.meta, JSON.stringify({ mode: 'project', templates: { admin: '0.0.80' }, excluded: ['90-env-specific'] }))
+    fs.writeFileSync(paths.meta, JSON.stringify({ mode: 'project', templates: { admin: '0.0.78' }, excluded: ['90-env-specific'] }))
     fs.writeFileSync(logFile, ['  6 skipped', '  494 passed', '[test:isolated] Playwright 退出码：0'].join('\r\n'))
     setMtime(logFile, 26 * 60_000)
     setMtime(paths.results, 25 * 60_000)
@@ -1110,6 +1111,94 @@ test('detectProject：老底座（没有能力标记）不启用隔离；手工�
 })
 
 // ---- overlayProcessEnv：进程环境里的 E2E_* 覆盖本地文件 ----
+
+// ---- 机器卫生（e2e-machine-hygiene.mjs）：detect / start 的接入——探测函数全部注入，不跑 PowerShell ----
+
+const hygieneOk = (extra = {}) => ({
+  source: 'builtin',
+  state: 'ok',
+  cpu: { busyRatio: 0.2, percent: 20, windowMs: 2000, threshold: 0.5, high: false },
+  top: [{ pid: 4242, name: 'node.exe', commandLine: 'node server.js', cores: 1.5 }],
+  strayPlaywright: [],
+  ...extra,
+})
+const hygieneLinesOf = result => [
+  `机器卫生：CPU 基线 ${result.cpu.percent}%（2 秒窗口，编排器自带探测）`,
+  '  最吃 CPU 的进程：',
+  '  - PID 4242 node.exe 占 1.5 核  node server.js',
+]
+const absentInfra = async () => ({ state: 'absent', ready: false, detail: '' })
+
+test('detectProject：传了机器卫生的探测函数才探测——结论与要打印的行原样带出，残留的 Playwright 进 warnings、不进 blocking；不传时为 null', async () => {
+  const base = makeIsolationCapableBase()
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-detect-state-'))
+  try {
+    const plain = await detectProject(base.root, { stateDir: state, sharedInfraStatus: absentInfra })
+    assert.equal(plain.machineHygiene, null)
+
+    const probes = []
+    const detected = await detectProject(base.root, {
+      stateDir: state,
+      sharedInfraStatus: absentInfra,
+      machineHygiene: async target => {
+        probes.push(target)
+        return hygieneOk({ strayPlaywright: [{ pid: 77, name: 'node.exe', commandLine: 'x' }] })
+      },
+    })
+    assert.equal(probes.length, 1)
+    assert.equal(path.resolve(probes[0].e2eDir), path.resolve(base.e2e))
+    assert.equal(path.resolve(probes[0].suiteDir), path.resolve(detected.suiteDir))
+    assert.equal(detected.machineHygiene.cpu.percent, 20)
+    assert.deepEqual(detected.machineHygiene.lines, [
+      ...hygieneLinesOf(hygieneOk()),
+      '  本套件上一轮的 Playwright 还在跑：PID 77 node.exe  x',
+    ])
+    assert.deepEqual(detected.blocking, plain.blocking, '机器卫生只警告不阻断')
+    assert.deepEqual(detected.warnings.slice(0, -1), plain.warnings)
+    assert.match(detected.warnings.at(-1), /PID 77.*抢同一个测试库.*只警告不阻断/)
+
+    // 探测函数自己抛了异常：只记成 skipped，detect 照常出结果
+    const crashed = await detectProject(base.root, { stateDir: state, sharedInfraStatus: absentInfra, machineHygiene: async () => { throw new Error('boom') } })
+    assert.equal(crashed.machineHygiene.state, 'skipped')
+    assert.match(crashed.machineHygiene.reason, /boom/)
+    assert.deepEqual(crashed.blocking, plain.blocking)
+    assert.deepEqual(crashed.warnings, plain.warnings)
+  } finally {
+    base.cleanup()
+    fs.rmSync(state, { recursive: true, force: true })
+  }
+})
+
+test('startHints：机器空闲只带基线那一行，基线到阈值把最吃 CPU 的进程一起带出；没有探测时不带', () => {
+  const options = { grep: [], project: [] }
+  const detected = hygiene => ({ channel: 'ts', warnings: [], notes: ['一条 note'], machineHygiene: hygiene, isolation: { enabled: true } })
+  const idle = startHints(detected({ ...hygieneOk(), lines: hygieneLinesOf(hygieneOk()) }), options)
+  assert.deepEqual(idle.slice(0, 2), ['一条 note', '机器卫生：CPU 基线 20%（2 秒窗口，编排器自带探测）'])
+  assert.equal(idle.length, 3)
+  assert.match(idle.at(-1), /这一轮是全量：框架用例 704 条上下.*0\.0\.83 的底座 705 条.*26 ~ 33 分钟/)
+
+  const high = hygieneOk({ cpu: { busyRatio: 0.8, percent: 80, windowMs: 2000, threshold: 0.5, high: true } })
+  const busy = startHints(detected({ ...high, lines: hygieneLinesOf(high) }), options)
+  assert.equal(busy.length, 5)
+  assert.deepEqual(busy.slice(1, 4), hygieneLinesOf(high))
+  assert.equal(startHints(detected(null), options).some(line => line.includes('机器卫生')), false)
+  assert.equal(startHints(detected({ ...hygieneOk() }), options)[1], '机器卫生：CPU 基线 20%（2 秒窗口，编排器自带探测）', '没有预先生成的 lines 时现算')
+})
+
+test('main detect：输出带 machineHygiene（探测函数可注入），退出码仍只看阻断项', async () => {
+  const base = makeIsolationCapableBase()
+  try {
+    const printed = []
+    await main(['detect', base.root], { stdout: value => printed.push(value), machineHygiene: async () => hygieneOk() })
+    assert.equal(printed.length, 1)
+    assert.equal(printed[0].machineHygiene.cpu.percent, 20)
+    assert.deepEqual(printed[0].machineHygiene.lines, hygieneLinesOf(hygieneOk()))
+    assert.equal(process.exitCode, printed[0].blocking.length > 0 ? 2 : 0)
+  } finally {
+    base.cleanup()
+    process.exitCode = 0
+  }
+})
 
 test('overlayProcessEnv：进程环境覆盖文件值，空字符串不算设置', () => {
   const merged = overlayProcessEnv(

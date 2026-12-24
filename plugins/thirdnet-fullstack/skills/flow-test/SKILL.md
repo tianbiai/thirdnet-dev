@@ -8,7 +8,7 @@ description: >
   只编排不改产品代码（修复回 flow-backend / flow-frontend），不做代码审查与交付用测试文档（flow-review / flow-deliver）。
 license: MIT
 metadata:
-  version: "1.6.2"
+  version: "1.7.0"
   author: thirdnet
 ---
 
@@ -37,10 +37,10 @@ metadata:
 1. **只编排，不重写套件**。TS 通道：`e2e/` 下除 `business/` 与 `target.json` 外全部归模板所有——要改框架用例、
    页面对象、`env/` 时停手，把问题记进报告「被动发现」；项目合理改了框架行为时，把对应用例写进 `target.json`
    的 `exclude`，不删不改用例文件。项目端点登记在 `business/permission-matrix.mjs`，不去改框架的端点表
-   `helpers/perm-matrix.mjs`（Admin 模板 0.0.80 起）。Python 通道：`lib/` 通用骨架只在生成时拷入，迭代改适配层（`selectors.py`、
+   `helpers/perm-matrix.mjs`（Admin 模板 0.0.81 起）。Python 通道：`lib/` 通用骨架只在生成时拷入，迭代改适配层（`selectors.py`、
    `web_crud.py`、用例文件），不改通用层的运行语义。
-2. **后台执行 + 轮询 + 结束必清理**（两通道）。一轮全量 666 条上下（Admin 模板 0.0.80 的底座，`npx playwright test --list` 的数；含小程序），
-   微信运行时下实测 25 分钟上下、H5 下短得多，超过执行环境单条命令的时限。`start` 立即返回，`wait` 放进后台任务，结束后依次 `report` → `coverage`（覆盖对账，只读、秒级）→ `cleanup`——
+2. **后台执行 + 轮询 + 结束必清理**（两通道）。一轮全量 704 条上下（Admin 模板 0.0.81 / 0.0.82 的底座，`npx playwright test --list` 的数；0.0.83 起 705 条；含小程序），
+   微信运行时下 Playwright 实测 26 ~ 33 分钟、H5 下 11 ~ 15 分钟，超过执行环境单条命令的时限。`start` 立即返回，`wait` 放进后台任务，结束后依次 `report` → `coverage`（覆盖对账，只读、秒级）→ `cleanup`——
    任何一步失败或会话被中断，恢复后第一件事是 `detect` 看残留。不在前台阻塞着等一轮跑完。嫌一轮慢，看 `report` 输出里的
    `timings`（整轮拆成起环境 / Playwright 运行段 / 收尾）：实测一轮里时间多半花在用例本身，想少等就缩范围
    （子集、`--grep`），不是加并发；整轮远大于运行段才是底座的环境阶段慢，归模板
@@ -51,11 +51,17 @@ metadata:
    由编排器管理的 PostgreSQL / Redis（在跑就复用，没有就创建），默认 worker 数按「其他项目在跑几轮」自动分摊
    （总预算 4），不需要人协调。未升级的老底座仍是默认端口 + `thirdnet_e2e`，同一台机器上一次只能有它这一轮。
    要测多个模块，同一项目仍合并成一轮、用多个 `--grep`；同机并行的项目多、机器吃紧时酌情缩范围（子集、`--grep`）或
-   错开跑。一轮在跑时也不要在本机跑构建、单测（含 `flow-review` 的 `dotnet build` / `npm run build`）——
-   环境整体变慢的几秒里，界面用例会因等待超时而假失败。`cleanup` 只关本项目自己的环境，不停共享的
-   PostgreSQL / Redis（别的项目可能正在用）；确认所有项目都跑完了，再用 `infra down` 停它。
+   错开跑。一轮在跑时，本机也不要跑 `dotnet build` / 单测 / `npm run build` / lint / type-check（含 `flow-review` 的运行校验），
+   也不要起别的重负载——环境整体变慢的几秒里，界面用例会因等待超时而假失败；框架仓 2026-12-22 一批没人收的负载进程
+   （9 个 node、约 10 个核）让连续六轮全量慢 2 ~ 3 倍、逐轮出假失败，机器卫生这一项就是为此加的。
+   `cleanup` 只关本项目自己的环境，不停共享的 PostgreSQL / Redis（别的项目可能正在用）；确认所有项目都跑完了，再用 `infra down` 停它。
    注意端口变了：编排器接管的项目从槽位 1 起跑，应用端口 = 底座默认值 + 槽位 × 10（后端 5110、管理后台 3110 …），
    与升级前手跑 `npm run env:up` 的 5100 / 3100 不同——`detect` 输出的 `env.ports` 与 `start` 的 `hints` 里有本轮实际端口。
+   **轮次期间的机器卫生**（`detect` 的 `machineHygiene` 起跑前会看一眼，只警告不阻断；处置见阶段 0 表）：你临时起的后台进程
+   （负载、探针）由起它的同一个脚本负责收——退出时按进程树结束，PID 记在每次调用唯一的文件里（不要每次清空同一个文件
+   再写，后一次会覆盖前一批的 PID）；中止过后台任务，先列一遍进程确认没有残留再继续；微信运行时同一时刻只能跑一轮；
+   会话中断后恢复，第一件事是 `detect` 看残留（含 `machineHygiene.strayPlaywright`），必要时 `cleanup`，再开新一轮——
+   上一轮的 Playwright 是不经登记的普通子进程，父进程被杀后它会留下来，和新一轮抢同一个测试库。
 4. **被测项目零改动**（两通道）。不改项目源码、配置、依赖；TS 底座会在 `Admin/**/` 下写 `bin/`、`obj/`（正常
    构建产物），发布物、日志、报告都落 `e2e/` 下的运行产物目录。TS 测试库只能是 `thirdnet_e2e` 或受控后缀的
    项目测试库 `thirdnet_e2e_<后缀>`（多项目并行时每个项目一个），任何模式下不碰开发库；Python 套件只写带
@@ -65,8 +71,8 @@ metadata:
    永不 `down` / `-v`。任何组件都必须是测试专用——决策树与各组件的具体要求见 `references/environment.md`。
 6. **失败不许消音**（两通道）。不放宽断言、不写 `test.skip()`、不删用例。自动修复模式下，TS 查出产品缺陷按套件惯例
    `test.fixme(true, '<原因，日期，缺陷编号>')` 隔离并记进 `e2e/business/README.md`（只测不修不隔离，见铁律 9）；
-   没写原因的跳过与未执行在风险分级里一律按 P1 起算。**底座自带的跳过不是本轮查出的**（Admin 模板 0.0.80 起每轮全量都有）：
-   框架用例里 `test.fixme` 的 9 条是框架已登记的缺陷 D15 ~ D21（记在 `e2e/README.md`「产品缺陷记录」），没带 `--with-service` 时
+   没写原因的跳过与未执行在风险分级里一律按 P1 起算。**底座自带的跳过不是本轮查出的**：框架用例里的 `test.fixme`（框架已登记缺陷的回归用例，记在 `e2e/README.md`「产品缺陷记录」；
+   D15 ~ D21 已全部修复，Admin 模板 0.0.81 起标准档里这类隔离已归零，项目还在旧模板或框架新登记了缺陷时才会出现），没带 `--with-service` 时
    微服务用例、H5 下的仅微信用例会带原因跳过——不修、不解除、不登记、不计入分级，报告里单列交代（见 `references/fix-loop.md` 第 0 节）。
 7. **先归因，再动手，每轮修复前过确认门**。两种模式都先归因，失败分三类（用例自身 / 产品缺陷 / 环境与负载）；
    自动修复模式下产品代码的修复回 `flow-backend` / `flow-frontend`（Write / Edit 要过合规门），不在本技能里
@@ -171,6 +177,8 @@ node ${CLAUDE_PLUGIN_ROOT}/skills/flow-test/scripts/e2e-orchestrator.mjs detect 
 | `blocking`：没找到管理后台前端目录（TS） | 先核对前端已建、且在底座的识别范围内（识别范围随模板版本不同，见 `flow-scaffold`「步骤 → 测试底座接线」）；位置特殊才在 `e2e/target.json` 写 `webDir`（小程序同 `minigramDir`）后重跑 `detect`。旧模板（≤ 0.0.71）没有这条回退——`detect` 过了、起环境时仍会报，同样写键后重新 `start` |
 | 起环境报 `E2E_WEB_DIR` / `E2E_MINIGRAM_DIR 指向的目录不存在` | `target.json` 目录写错或小程序没建就写了：核对路径（相对 Admin 解决方案根），不存在的项删掉——`minigramDir` 这项 `detect` 不拦、起环境才报 |
 | `warnings`：有上一轮的残留 | 先 `cleanup`；清不掉的按输出里的进程号、端口名确认与本项目无关，再考虑 `start --force` |
+| `warnings`：本套件上一轮的 Playwright 还在跑（`machineHygiene.strayPlaywright` 非空） | 不阻断，但先处理再起跑：它是上一轮 `run-isolated` 的普通子进程、不经登记，父进程被杀后留了下来，新一轮会和它抢同一个测试库。按 `machineHygiene.strayPlaywright` 里的 PID 结束它（Windows `taskkill /PID <PID> /T /F`，Git Bash 里写成 `taskkill //PID <PID> //T //F`；其它平台 `kill <PID>`），再重跑 `detect` 确认。不碰测试库的 `show-report` 不算；Admin 模板 0.0.82 及以上的底座预检遇到它会直接拦下 `env:up` |
+| `machineHygiene.cpu.high` = `true`（CPU 基线达到 50%） | 只警告不阻断。`machineHygiene.top` 是最吃 CPU 的 5 个进程（PID、占几个核、命令行）——多半是不该在跑的构建、单测或别的负载：确认后请用户结束再开一轮（本技能只探测，不结束任何进程）；确实要带着负载跑可以继续，归因失败时把这一条记下来。`machineHygiene` 为 `null` 是这次没有探测，`state` = `skipped` 是读不到进程清单，都不影响开跑 |
 | `features.mpRuntime` = `false` 且 `layout.minigram` 非空 | 底座版本不含微信小程序运行时：提示用 `tool-upgrade` 升级模板获得，不手工拷入；没有小程序前端的项目不用管 |
 | `prerequisites.wechatDevtools.state` = `not-installed` | 真未安装。小程序工程默认跑微信运行时，不会悄悄退到 H5：`start` 会以退出码 2 拒绝（除非显式 `--mp-runtime h5`，或本地配置指定了 `h5`）。用 AskUserQuestion 先问用户：① 按 `references/wechat-devtools.md` 引导安装（下载页、扫码登录、开服务端口），装好重新 `detect` 再跑；② 这一轮改用 `--mp-runtime h5`（用户主动提出或确认后）。**只有这个状态给下载页/安装选项**，`notes` 里已有同样的一条 |
 | `prerequisites.wechatDevtools.state` = `installed-cli-missing` / `port-closed` | **不是未安装，不要按未安装处理或建议重装**（无下载链接、不用 AskUserQuestion 问装不装）。按 `references/wechat-devtools.md` 分步引导：打开工具完成初始化/扫码登录 → 设置 → 安全设置 → 开启服务端口 → 重跑 `detect`；`installed-cli-missing` 还可在非默认路径时配 `E2E_MP_CLI_PATH`。`start` 不在编排器层拦，交给底座完整预检按状态提示 |
@@ -221,7 +229,7 @@ node ${CLAUDE_PLUGIN_ROOT}/skills/flow-test/scripts/e2e-orchestrator.mjs detect 
 - **TS**：输入是前端、后端两个环节带回的「可测清单」（端点 + 权限串 + 有校验的字段）、项目的 `spec.md` /
   `specs/{页面}.md`、Controller 权限标注与 Service 分支。新增 / 变更功能写进 `e2e/business/`：每端点至少
   一条正向，带权限串的加「不授该权限」，有校验的字段加负向；**新增 / 变更的端点同时登记进 `e2e/business/permission-matrix.mjs`**
-  （`PROJECT_MATRIX_ROWS`，Admin 模板 0.0.80 起的对账用例 `PERM-LEDGER-002` 对没登记的项目端点会红）。推导方法、编号、登记行的写法、骨架、
+  （`PROJECT_MATRIX_ROWS`，Admin 模板 0.0.81 起的对账用例 `PERM-LEDGER-002` 对没登记的项目端点会红）。推导方法、编号、登记行的写法、骨架、
   写法约定见 `references/case-design.md`。写完先过静态检查：`cd e2e && npx tsc --noEmit -p tsconfig.json`（0 错误）与
   `node --test env/test-id-uniqueness.test.mjs`（编号唯一性；用例平铺在 `business/` 与 `business/minigram/`，
   不要再分子目录）。
@@ -256,8 +264,9 @@ node $ORCH start <项目根> --compose [--compose-service db,redis]
   `--run-id` 时取最近一轮）。
 - `wait` 退出码：0 全绿；1 没全绿（接着 `report`）；3 还在跑（执行环境没有后台任务时用前台
   `wait --timeout 540` 反复轮询，见到 3 就再执行一次，**不要重复 `start`**）；2 用法或环境错误。
-- **底座自带的跳过会让整轮显示为「有跳过」**（Admin 模板 0.0.80 起，`wait` / `report` 退出码 1）：只要跳过的全是底座自带的隔离
-  与本轮未纳入的用例，`report` 输出的「下一步」会写明「按本轮范围算全绿，不进修复闭环」——照它走，附录第 5 节已给这两类打了标签；
+- **本轮未纳入的用例与底座自带的隔离会让整轮显示为「有跳过」**（`wait` / `report` 退出码 1）：没带 `--with-service` 时微服务用例、
+  H5 下的仅微信用例每轮都会带原因跳过，旧模板底座自带的 `test.fixme` 隔离同理（Admin 模板 0.0.81 起已归零）；只要跳过的全是这两类，
+  `report` 输出的「下一步」会写明「按本轮范围算全绿，不进修复闭环」——照它走，附录第 5 节已给这两类打了标签；
   怎么辨认、报告里怎么交代见 `references/fix-loop.md` 第 0 节。
 - **整轮累计失败 10 条就提前中止**（底座的 `E2E_MAX_FAILURES`，默认 10）：附录里有一批未执行，环境脚本的输出会补一行说明（怎么调大
   或关掉上限）——没跑的不算失败，也不代表通过；要看全就在 `--` 之后带 `--max-failures=0` 再跑一轮。
@@ -321,7 +330,7 @@ Python 套件不记录分段，只有整轮）。多项目并行的一轮，环�
 
 | 子命令 | 作用 | 退出码 |
 |---|---|---|
-| `detect <项目根>` | 只读探测：通道、套件完整性、依赖、Docker 三态、外部模式配置、残留、多项目并行的隔离身份（`isolation`）与共享基础设施状态（`sharedInfra`） | 0 正常；2 有阻断项 |
+| `detect <项目根>` | 只读探测：通道、套件完整性、依赖、Docker 三态、外部模式配置、残留、多项目并行的隔离身份（`isolation`）、共享基础设施状态（`sharedInfra`）与机器卫生（`machineHygiene`：CPU 基线、最吃 CPU 的 5 个进程、本套件上一轮还在跑的 Playwright——只警告不阻断） | 0 正常；2 有阻断项 |
 | `start <项目根> [选项]` | 预检后后台起一轮，立即返回 `runId`；TS 子集 `--grep/--project`，连 Service 微服务 `--with-service`（默认不连，微服务用例带原因跳过）；默认 4 个 worker，其他项目有 E2E 在跑时自动下调（`--workers` 覆盖）；支持隔离的底座先定槽位、写 `e2e.isolated.env`、拉起 / 复用共享的 PostgreSQL / Redis；小程序工程默认跑微信运行时，用户主动提出或确认用 H5 时加 `--mp-runtime h5`；Python `--stage/--only/--compose/--env` | 0；2 不具备条件（阻断项、残留、选项与通道不匹配，没装微信开发者工具且没显式选 h5，或共享基础设施拉不起来） |
 | `deploy <项目根> [--mp-runtime]` | 一键部署：同步转调底座（起环境 + 测试数据 + 在开发者工具打开小程序），不跑用例，环境保持运行，卡片原样转出；支持隔离的底座同样先定槽位、备好共享实例 | 0 成功；2 用法或前置不满足（老底座、未安装）；其余为底座退出码 |
 | `status / wait` | 查一轮状态 / 阻塞到结束 | 3 在跑；0 / 1 已结束；2 出错 |
@@ -330,6 +339,10 @@ Python 套件不记录分段，只有整轮）。多项目并行的一轮，环�
 | `cleanup <项目根>` | TS 关本项目环境并确认无残留（不停共享的 PostgreSQL / Redis）；Python 停本轮接管的 compose 服务 | 0 干净；1 仍有残留（含本轮起的 compose 服务没停成，notes 说明原因） |
 | `env external <项目根> …` | 写入外部模式凭据（密码打码、`--force` 备份合并）；项目已被编排器隔离过时一并移走 `e2e.isolated.env` 的数据层配置 | 0；2 校验或前置不满足 |
 | `infra [status\|up\|down] [--purge]` | 多项目并行的共享测试基础设施（`thirdnet-e2e-shared`，`127.0.0.1:55450` / `56395`）：`status` 只读查看（缺省）；`up` 拉起并等就绪；`down` 停掉（保留数据卷），`down --purge` 连数据卷一起删。日常不用碰——`start` / `deploy` 自动拉起，`cleanup` 从不停它 | 0 成功；2 状态未知 / 停止失败 / 用法错误 |
+
+`detect` 与 `start` 起跑前会看一眼机器卫生（`scripts/e2e-machine-hygiene.mjs`，约 3 ~ 5 秒）：底座带 `e2e/env/lib/machine-hygiene.mjs`
+（Admin 模板 0.0.82 及以上）就在子进程里复用它，没有就用编排器自带的同口径探测。结论在 `detect` 输出的 `machineHygiene`
+（`start` 的 `hints` 里带基线那一行，基线高时连最吃 CPU 的进程一起带）；残留的 Playwright 与过高的基线同时进 `warnings`。
 
 产物都在 `<套件目录>/.e2e-runtime/orchestrator/<runId>/` 下（已被忽略）：`run.json`（多项目并行的一轮带 `isolation`：
 槽位、端口、测试库、Redis 前缀）、`output.log`、
