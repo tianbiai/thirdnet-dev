@@ -22,6 +22,10 @@
 //         Authorization Strategy）里的角色。所以正式发布的审批人是 Jenkins 全局变量 RELEASE_APPROVERS
 //         里的名单（逗号分隔的账号；内置用户库下由运维维护，接了 LDAP/AD 时可以填组名）。
 //         名单没配置时 prod 部署直接失败，不放行。角色仍然用来控制谁能打开、触发这些 Job。
+//         默认要求四眼（审批人 ≠ 本次触发人）。可选的自审白名单：在 Jenkins 全局变量
+//         ALLOW_SELF_APPROVE_PROJECTS 里列出项目名（逗号分隔），列出的项目允许发布与审核为同一人
+//         （仍保留人工点批准这一步，且审批人必须在 RELEASE_APPROVERS 里）；未列入的项目默认四眼不变。
+//         2026-12-24 按 AI-Q 用户要求加入（内网小型项目流程简化），保持默认关闭以不影响其它项目。
 //
 // 目标清单：TARGETS 留空 = 环境清单里全部目标；填了就必须都是该环境清单里的名字，否则在动目标机前拒绝。
 
@@ -119,6 +123,8 @@ pipeline {
           if (params.ENV == 'prod' && !env.REL_APPROVERS) {
             error('未配置审批人名单：请在 Jenkins 全局属性里设置 RELEASE_APPROVERS（逗号分隔的账号），或用 tool-jenkins-admin 的 roles ensure 写入')
           }
+          // 允许自审的项目白名单：默认空字符串，不在名单里的项目全部强制四眼
+          env.SELF_APPROVE_PROJECTS = nameList(env.ALLOW_SELF_APPROVE_PROJECTS ?: '')
 
           // 版本的源码身份：分支 + SVN 修订号。测试门槛靠它认“同一段源码”的 test 证据。
           env.REL_SVN_REVISION = release.svnRevision.toString()
@@ -192,15 +198,20 @@ pipeline {
               parameters: [string(name: 'APPROVAL_REASON', defaultValue: '', description: '审批说明')])
             approvedBy = inputField(approval, 'APPROVED_BY')
           }
-          if (!approvedBy) { error('无法获取审批人身份（input 未返回 APPROVED_BY）；为满足四眼原则拒绝发布') }
-          if (env.DEPLOY_OPERATOR != 'jenkins' && approvedBy == env.DEPLOY_OPERATOR) {
-            error("四眼原则：正式发布的触发人（${env.DEPLOY_OPERATOR}）不能同时是审批人")
+          if (!approvedBy) { error('无法获取审批人身份（input 未返回 APPROVED_BY）；为满足审批约束拒绝发布') }
+          def selfApproveProject = (env.SELF_APPROVE_PROJECTS ?: '').split(',').findAll { it }.contains(params.PROJECT)
+          if (env.DEPLOY_OPERATOR != 'jenkins' && approvedBy == env.DEPLOY_OPERATOR && !selfApproveProject) {
+            error("四眼原则：正式发布的触发人（${env.DEPLOY_OPERATOR}）不能同时是审批人（该项目不在 ALLOW_SELF_APPROVE_PROJECTS 白名单中）")
+          }
+          def selfApproved = (env.DEPLOY_OPERATOR != 'jenkins' && approvedBy == env.DEPLOY_OPERATOR)
+          if (selfApproved) {
+            echo "自审说明：项目 ${params.PROJECT} 在白名单 ALLOW_SELF_APPROVE_PROJECTS 中，本次发布由 ${env.DEPLOY_OPERATOR} 触发并自审"
           }
           env.DEPLOY_APPROVER = approvedBy
           if (skipReason) {
             env.DEPLOY_REMARK = "(testGateSkipped by ${skippedBy}: ${skipReason}) ${env.DEPLOY_REMARK}".trim()
           }
-          currentBuild.description += " | approvedBy=${approvedBy}" +
+          currentBuild.description += " | approvedBy=${approvedBy}" + (selfApproved ? "(self-approved)" : '') +
             (skipReason ? " | testGateSkipped by ${skippedBy}: ${skipReason.replaceAll(/[\r\n]+/, ' ')}" : '')
         }
       }

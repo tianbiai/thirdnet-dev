@@ -25,7 +25,7 @@
 - 前提：test 部署成功，且用户验收通过；Jenkins 配了审批人名单 `RELEASE_APPROVERS`（没配时 prod 部署直接失败，找管理员 `roles ensure`）。
 - 步骤：构建时配置前端先以 `BUILD_ENV=prod` 在同分支、同修订号上重建（环境无关组件沿用 test 的构建号 N）→ `trigger --job <p>-<c>-deploy … --param ENV=prod --param BUILD_NUMBER=N` → `wait --queue` → 返回 10 时把 `pending-input` 地址给用户，提醒审批人在 Jenkins 页面点击 → `wait --job <p>-<c>-deploy --build <n>` → 返回 0。
 - 完成：构建描述里有 `approvedBy`；目标机历史有新记录；回执列齐。
-- 注意：审批人不能是本次的触发人（四眼）；审批挂起超过 2 小时会被中止，服务器状态不变，需要时重新触发。
+- 注意：审批人不能是本次的触发人（四眼；项目在自审白名单 `ALLOW_SELF_APPROVE_PROJECTS` 里时可以是本人，构建描述带 `(self-approved)`）；审批挂起超过 2 小时会被中止，服务器状态不变，需要时重新触发。
 
 ## 上传微信小程序
 
@@ -75,7 +75,7 @@
 | 部署 Job 提示待脚本批准 | 控制台里的待批准签名 | 管理员用 `tool-jenkins-admin` 的 `approvals approve` |
 | `testGate 未通过`（prod） | 审批前的控制台 | 同构建号（构建时配置前端：同分支同修订号）的 test 部署是否成功；紧急时由用户明确提出 `SKIP_TEST_GATE=true`（审批人填原因确认后仍要主审批） |
 | `未配置审批人名单` | 控制台 | Jenkins 没配 `RELEASE_APPROVERS`：管理员用 `roles ensure --approver-user <账号[,账号]>` 写入名单与角色 |
-| 四眼原则拒绝 | 控制台 | 触发人与审批人是同一人：换一位审批人 |
+| 四眼原则拒绝 | 控制台 | 触发人与审批人是同一人：换一位审批人；项目确需同人触发并审批的，走运维评审后由管理员 `globals ensure --set ALLOW_SELF_APPROVE_PROJECTS=<项目,项目>` 列入白名单 |
 | 审批人提交批准被拒 | Jenkins 页面的提示 | 该账号不在 `RELEASE_APPROVERS` 名单里：管理员核对全局变量与角色成员 |
 | 审批等了很久后 Job 中止 | 控制台的 `Timeout` | 主审批 2 小时、跳过确认与回滚确认 30 分钟没处理，按拒绝处理；服务器状态不变，需要时重新触发 |
 | 上传 Job 失败（小程序） | `console --job <p>-<c>-upload --build <n> --tail 60` | `upload Pipeline 只用于 miniapp-wechat`（普通组件走 deploy）；`buildEnv=test 不能上传到 ENV=prod`（用 `BUILD_ENV=prod` 重建）；`没有安装 miniprogram-ci`（上传节点安装或配 `MINIPROGRAM_CI_HOME`）；上传被微信拒绝时请项目负责人核对上传密钥与 IP 白名单，密钥内容不进对话 |

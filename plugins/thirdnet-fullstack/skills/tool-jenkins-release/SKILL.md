@@ -6,7 +6,7 @@ description: >
   把某个修订号发到测试或正式环境、查发布进度、回滚、上传小程序时使用；只提醒审批、不代点，不管理 Job、不改配置。
 license: MIT
 metadata:
-  version: "0.2.0"
+  version: "0.2.1"
   author: thirdnet
 ---
 
@@ -57,7 +57,7 @@ metadata:
    - 环境无关组件（后端服务、运行时配置的前端等）：`BUILD_ENV=none`，同一个构建号 N 先发 test 再发 prod。
    - 构建时配置的前端：测试用 `BUILD_ENV=test` 的构建号，正式用同修订号 `BUILD_ENV=prod` 重建出的构建号；两者不能互换（部署 Job 会拒绝 `buildEnv` 与 `ENV` 不一致的包），测试门槛按「分支 + 修订号」认证据。
 3. 测试：`trigger --job <p>-<c>-deploy --param ENV=test --param BUILD_NUMBER=N ...`，`wait` 到成功；门槛证据由这次成功部署自动留下。
-4. 正式：`trigger ... --param ENV=prod --param BUILD_NUMBER=N ...`，`wait` 返回 **10** 时把 `pending-input` 地址告诉用户，**提醒审批人在 Jenkins 页面点击**；之后 `wait --job <p>-<c>-deploy --build <n>` 继续等结果。只有 Jenkins 名单 `RELEASE_APPROVERS` 里的账号能批，且不能是本次的触发人；审批等待超过 2 小时按拒绝处理，要发就重新触发。
+4. 正式：`trigger ... --param ENV=prod --param BUILD_NUMBER=N ...`，`wait` 返回 **10** 时把 `pending-input` 地址告诉用户，**提醒审批人在 Jenkins 页面点击**；之后 `wait --job <p>-<c>-deploy --build <n>` 继续等结果。只有 Jenkins 名单 `RELEASE_APPROVERS` 里的账号能批，且默认不能是本次的触发人（项目列在自审白名单 `ALLOW_SELF_APPROVE_PROJECTS` 里时可以是本人，构建描述带 `(self-approved)`）；审批等待超过 2 小时按拒绝处理，要发就重新触发。
 5. 小程序（`appType=miniapp-wechat`，没有部署 Job）：构建成功后 `trigger --job <p>-<c>-upload --param ENV=test --param BUILD_NUMBER=N ...`，`wait` 到成功；上传不设审批、不会挂起。`ENV=test` 与 `ENV=prod` 只是 robot 编号不同，上传后的提审与发布由项目负责人在微信公众平台后台完成。
 6. 失败：`console --job <job> --build <n> --tail 60` 读日志定位；需要回滚用 `trigger --job <p>-<c>-rollback ...`（prod 回滚会弹确认，由 `RELEASE_ENGINEERS` 或 `RELEASE_APPROVERS` 名单里的账号提交，可以是触发人本人）。
 

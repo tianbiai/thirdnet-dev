@@ -6,7 +6,7 @@ description: >
   Jenkins 首次准备、新增项目 Job、增减节点、框架升级、巡检和漂移比对时使用。写操作先出计划并需 --yes，不触发项目发布、不审批。
 license: MIT
 metadata:
-  version: "0.2.0"
+  version: "0.2.1"
   author: thirdnet
 ---
 
@@ -38,7 +38,7 @@ metadata:
 | `users ensure --user <id> --full-name <name> [--password-stdin] [--yes]` | 确保用户存在（可选设初始密码） |
 | `tokens create --user <id> --write-file <path> [--force]` | 生成 API Token 并写一次凭据文件（600），不回显 |
 | `roles ensure [--admin-user <账号[,账号]>] [--release-user ...] [--approver-user ...] [--dev-user ...] [--yes]` | 增量补齐手册 §2.6 的角色与分配（成员可多个，逗号分隔），同时把 `RELEASE_ENGINEERS`、`RELEASE_APPROVERS` 两份名单写进 Jenkins 全局变量——发布 Pipeline 的 `input` 按名单认人（role-strategy 角色不算）；不删角色、不切策略 |
-| `globals ensure [--framework-root <dir>] ... [--set NAME=VALUE]... [--yes]` | 设置 Jenkins 全局环境变量（`FRAMEWORK_ROOT`、`CONTROLLER_AGENT_LABEL`、`INVENTORY_ROOT`、`GATE_DIR`、`REQUIRES_TWO_PEOPLE`，其它用 `--set`，如 `MINIPROGRAM_CI_HOME`、`MINIAPP_UPLOAD_AGENT_LABEL`） |
+| `globals ensure [--framework-root <dir>] ... [--set NAME=VALUE]... [--yes]` | 设置 Jenkins 全局环境变量（`FRAMEWORK_ROOT`、`CONTROLLER_AGENT_LABEL`、`INVENTORY_ROOT`、`GATE_DIR`、`REQUIRES_TWO_PEOPLE`，其它用 `--set`，如 `MINIPROGRAM_CI_HOME`、`MINIAPP_UPLOAD_AGENT_LABEL`；自审白名单用 `--set ALLOW_SELF_APPROVE_PROJECTS=<项目,项目>` 设置，默认不配置，列入的项目允许正式发布的触发人本人审批） |
 | `ops-jobs ensure [--yes]` | 创建/更新 4 个运维供给 Job：`ops-framework-install`、`ops-inventory-put`、`ops-backup`、`ops-inspect` |
 | `nodes register --name <n> --label <label> [--executors 1] [--remote-fs <dir>] [--yes]` / `nodes secret --name <n>` / `nodes remove --name <n> --confirm-name <n> --yes` | 节点管理；secret 交给运维放到目标机受限文件 |
 | `jobs apply --manifest <ci/release-manifest.json> [--project-dir <dir>] [--yes]` | 按 manifest 与组件 `appType` 生成并创建/更新 Job：普通组件 build/deploy/rollback，微信小程序 build/upload；参数预置、Subversion SCM、Copy Artifact 授权；build 指向项目 SVN 的默认分支，其余指向 manifest 的 `pipelineSvnUrl`（缺省 `<frameworkSvnUrl>/trunk`） |

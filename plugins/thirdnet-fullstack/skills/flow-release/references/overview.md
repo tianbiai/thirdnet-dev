@@ -57,7 +57,7 @@ Jenkins 是构建历史、审批记录与归档制品的权威来源，纳入备
 |---|---|
 | 各技能脚本单测（假 svn 桩、mock Jenkins、桩兄弟脚本） | 通过（57 条）；命令与用例见各技能的 `references/verification.md` |
 | 技能冒烟（2026-12-22：子代理不带上下文、只读各 SKILL.md，在本机临时 SVN 仓库的静态站项目上走「接入 → 提交 → 导出配置」） | 三件事都做成（接入自检通过、两次提交拿到修订号、test 配置 `check` 通过并导出交接单）；暴露 18 个卡点（高 4 / 中 6 / 低 8，其中 2 条是终端环境问题），脚本与文档已按此修订并补单测；**用真实提示语在新会话里触发尚未做** |
-| 整条链路在本地试验台（真实 Jenkins 2.541.3 + SVN + 构建节点 + test / prod 目标机，`linux-static`，加小程序示例项目与 `miniprogram-ci` 替身；框架 2026.12.2） | 干净环境重建 `down → up full → pilot all`：121 项断言全部通过——提交 → 分支 → 配置交接 → Jenkins 供给 → 构建 → test 部署 → 环境无关包同构建号晋升 → prod 部署挂起审批 → 名单内账号审批 → prod 回滚与本地回滚 → 小程序上传，另有四条负向用例与同级目录布局；记录见 `tool-jenkins-release/references/verification.md` 与 `deploy-framework/tests/manual/lab/README.md`。技能冒烟的修订之后在既有试验台上重跑一遍，120 项全部通过 |
+| 整条链路在本地试验台（真实 Jenkins 2.541.3 + SVN + 构建节点 + test / prod 目标机，`linux-static`，加小程序示例项目与 `miniprogram-ci` 替身；框架 2026.12.2） | 干净环境重建 `down → up full → pilot all`：121 项断言全部通过——提交 → 分支 → 配置交接 → Jenkins 供给 → 构建 → test 部署 → 环境无关包同构建号晋升 → prod 部署挂起审批 → 名单内账号审批 → prod 回滚与本地回滚 → 小程序上传，另有四条负向用例与同级目录布局；记录见 `tool-jenkins-release/references/verification.md` 与 `deploy-framework/tests/manual/lab/README.md`。2026-12-24 补入自审白名单后从干净环境重建：136 项断言全部通过（新增两条白名单用例）。技能冒烟的修订之后在既有试验台上重跑一遍，120 项全部通过 |
 | 审批等待上限 | 机制已实测（1 分钟的替身 Job：到点中止、不能再批准）；框架里的 2 小时 / 30 分钟时长本身没有等到过 |
 | 真实的小程序上传、多目标并发抢锁 | 未验证（试验台用替身、单目标） |
 | 其它 appType（Docker / systemd / IIS / Windows 服务）、Windows 节点 | 未在试验台验证 |

@@ -9,6 +9,6 @@
   - `assets/templates/inventory/env.json.example`
   - `assets/framework/scripts/validate-project-config.mjs`、`write-release-meta.mjs`
 - 技能根的 `VERSION` 是新项目默认钉的 `frameworkVersion`，必须与 `assets/framework/VERSION` 一致。
-- `scripts/framework-sync.test.mjs` 校验这些副本与 `deploy-framework/` 源文件一致、版本一致；改框架时先改源，再刷新副本（副本只在 repo 内测试时比较；技能被单独拷出时跳过）。
-- 部署 / 回滚 / 上传 Pipeline 与 `miniapp-upload.mjs` 的副本在 `tool-jenkins-admin/assets/framework/`（Job 指向框架 SVN 的 `trunk`，Pipeline 每次运行读主干当前版本；目标侧脚本按构建钉的 `frameworkVersion` 从 `FRAMEWORK_ROOT/<版本>` 取）。
-- `references/` 下的 `deploy-framework-README.md`、`ops-manual.md`、`octopus-migration-checklist.md`、`design.md` 也是副本，供技能脱离仓库时查阅；源在仓库根 `deploy-framework/README.md` 与 `docs/`。
+- `scripts/framework-sync.test.mjs` 校验这些副本与 `deploy-framework/` 源文件一致、版本一致；改框架时先改源，再刷新副本（框架目录在仓库里时逐对比较，源文件缺失直接报错；技能被单独拷出、框架目录不在时跳过）。它还比对 `tool-jenkins-admin` 里的三个 Pipeline 副本与第二份 `VERSION`。
+- 部署 / 回滚 / 上传三个 Pipeline 与第二份 `VERSION` 的副本在 `tool-jenkins-admin/assets/framework/`（Job 指向框架 SVN 的 `trunk`，Pipeline 每次运行读主干当前版本；目标侧脚本按构建钉的 `frameworkVersion` 从 `FRAMEWORK_ROOT/<版本>` 取）。
+- `references/` 下的 `deploy-framework-README.md`、`ops-manual.md`、`octopus-migration-checklist.md` 也是副本，供技能脱离仓库时查阅；源在仓库根 `deploy-framework/README.md` 与 `docs/`。

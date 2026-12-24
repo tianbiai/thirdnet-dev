@@ -1,5 +1,37 @@
 # Changelog
 
+## 4.3.1 - 2026-12-24
+
+**补全自审白名单**——框架的部署 Pipeline 给 prod 部署审批加了一个默认关闭的例外（git 提交 63a9781：Jenkins 全局变量 `ALLOW_SELF_APPROVE_PROJECTS`，逗号分隔的项目名；列入的项目允许触发人本人审批，仍要人工点批准、审批人仍须在 `RELEASE_APPROVERS` 里，构建描述带 `(self-approved)`）。本次把插件里的副本、文档、测试补齐。框架版本保持 **2026.12.2**，不打新版本号；公司 SVN 的主干与 `tags/2026.12.2` 同步成与 git 一致。
+
+### Added
+
+- `tool-jenkins-admin` 的 `globals ensure` 用法说明补一句：自审白名单用 `--set ALLOW_SELF_APPROVE_PROJECTS=<项目,项目>` 设置，默认不配置。
+- 发布套文档写明这个开关的用法、默认关闭与保留的约束：`flow-release` 的 `shared-rules.md`（四眼与审批、审批人名单各加一条）、`scenarios.md`（发正式的注意点与排障）；`tool-jenkins-release`（`SKILL.md` 发正式那一步、`jenkins-release-endpoints.md` 的构建描述格式与排障表）；`tool-release-maintain`（审计核对点——白名单项目的自审发布不算违规，否则按违规记；排障、验收）。
+- 框架侧（`deploy-framework/`，随主干与标签同步）：`tests/test-pipelines.sh` 钉住白名单逻辑——开关存在且默认按空处理、未列入项目的四眼报错仍在、审批人仍取 `RELEASE_APPROVERS`（名单缺失照样失败）、自审在构建描述里留痕；`tests/manual/lab/pilot.sh` 加两条用例——N1b 白名单里是别的项目时同人审批仍被拒，N1c 列入本项目后放行（仍挂起审批、批准后完成，构建描述带 `(self-approved)`、日志写自审说明、目标机历史记录审批人是本人），用例末尾把白名单清空。
+
+### Changed
+
+- **副本同步**：`tool-jenkins-admin/assets/framework/pipelines/deploy.Jenkinsfile` 刷新成与 `deploy-framework/pipelines/deploy.Jenkinsfile` 逐字节一致（此前落后 19 行，没有任何测试比对它）。`scripts/framework-sync.test.mjs` 把三个 Pipeline 副本与第二份 `VERSION` 纳入比对，并改成框架目录在仓库里时源文件缺失直接报错（以前逐对静默跳过）。
+- **框架文档**（源在 `deploy-framework/README.md` 与 `docs/发布标准-接入与运维手册.md`，技能副本同步）：写明 `ALLOW_SELF_APPROVE_PROJECTS` 的用法与约束，运维手册的全局变量表、审批规则、日常发布、排障、安全清单、验收各补一笔，并记一条「2026.12.2 的补入（2026-12-24，不改版本号）」——只改了 `pipelines/deploy.Jenkinsfile`，部署 Job 的 Pipeline 来自主干，所有项目马上可用，项目不必动 `frameworkVersion`。
+- **去掉设计文档的引用**：`docs/superpowers/specs/2026-12-21-通用前后端发布标准-Jenkins替代Octopus-design.md` 从未入库。框架 README 与运维手册里指向它的两行、`tests/test-docs.sh` 对它的核对、`framework-sync.test.mjs` 里那一对一并删除，`test-docs.sh` 不再因此失败。技能里的 `tool-deploy-standard/references/design.md` 保留，它是这份设计现存唯一的一份，不再称作副本；`framework-location.md` 的副本清单同步更正（那里还误写了 `miniapp-upload.mjs` 的副本）。
+- **技能版本**：`tool-deploy-standard` 0.2.2、`tool-jenkins-admin` 0.2.1、`tool-jenkins-release` 0.2.1、`flow-release` 1.1.1、`tool-release-maintain` 1.0.1；入口跟随插件 4.3.1。
+
+### 测试
+
+- `bash deploy-framework/tests/run.sh`：14 个测试文件全部通过（`test-*.sh` 10 个、`*.test.mjs` 3 个共 21 条、PowerShell 2 个）；去掉设计文档核对后 `test-docs.sh` 不再失败
+- 本地试验台（真实 Jenkins，只连本机 Docker）：Jenkins 2.541.3，从干净环境 `down → up full → pilot all`：136 项断言全部通过（此前 121 项，新增 N1b、N1c 共 15 项）——白名单里是别的项目时同人审批被拒；列入本项目后仍挂起审批、批准后发布完成，构建描述带 `(self-approved)`、日志写自审说明、目标机历史记录审批人是本人
+- 插件自带测试：`node scripts/check-layout.mjs` 通过（版本五处 4.3.1、CHANGELOG 首标题 4.3.1）；`node --test`：布局 80、hooks 79、flow-test 161、`tool-svn-release` 14、`tool-config-export` 7、`tool-deploy-standard` 13（scaffold 6、check-onboarding 5、framework-sync 2）、`tool-jenkins-admin` 9、`tool-jenkins-release` 2、`flow-release` 的 release-status 12，全部通过
+
+### 未验证
+
+- 公司 Jenkins 上的实际效果没有验证（本任务不连接 Jenkins）：主干已是含白名单的版本，`ALLOW_SELF_APPROVE_PROJECTS` 由运维另行设置。
+- 自审白名单只在试验台的 `linux-static` 一种目标类型上实跑；多目标、Windows 节点与其它适配器没有覆盖。
+
+### 升级指引
+
+- 已接入的项目不用动：部署 Job 的 Pipeline 来自主干，`frameworkVersion` 仍是 2026.12.2。
+- 要给某个项目开自审：运维评审后由管理员执行 `globals ensure --set ALLOW_SELF_APPROVE_PROJECTS=<项目,项目> --yes`，留空即关闭。审计时构建描述带 `(self-approved)` 的发布必须同时满足「项目在白名单里」和「审批人在 `RELEASE_APPROVERS` 名单里」。
 ## 4.3.0 - 2026-12-24
 
 **对照框架仓校准**——框架同事提出五处与本仓说法不符的地方，逐条回框架仓 `main` 的源码核实后订正：版本号口径（本仓一直按框架仓没推送过的空号写「X 起」）、IP 黑名单的挂载方式、测试编排器缺「机器卫生」、Mock 剥离插件的导入解析、scope 目录与用例台账。另按用户确认一并订正校准中发现的过期说法：底座自带的 9 条 `test.fixme` 隔离已归零、Admin 主工程配置节 18 → 19 个顶层键、IP 黑名单的升级注意、旧的用例数 666 条进过期说法规则。

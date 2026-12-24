@@ -98,6 +98,17 @@ assert_absent "$DEPLOY" 'unzip'
 # input returns a bare value (not a Map) when it has a single entry: never read fields off it directly.
 assert_absent "$DEPLOY" 'approval.APPROVED_BY'
 assert_absent "$DEPLOY" 'skip.SKIP_REASON'
+# Self-approval whitelist (added 2026-12-24 to 2026.12.2): off unless the Jenkins global variable ALLOW_SELF_APPROVE_PROJECTS
+# lists the project. Four eyes must stay in place for every other project, the approver must still come from
+# RELEASE_APPROVERS, and a self-approved release has to be visible in the build description.
+assert_contains "$DEPLOY" "env.SELF_APPROVE_PROJECTS = nameList(env.ALLOW_SELF_APPROVE_PROJECTS ?: '')"
+assert_contains "$DEPLOY" 'approvedBy == env.DEPLOY_OPERATOR && !selfApproveProject'
+assert_contains "$DEPLOY" 'submitter: env.REL_APPROVERS'
+assert_contains "$DEPLOY" '(self-approved)'
+# What the whitelist must not weaken: approvers still come from RELEASE_APPROVERS (a missing list fails the
+# build before the approval page), and the four-eyes error is still there for every project not whitelisted.
+assert_contains "$DEPLOY" '未配置审批人名单'
+assert_contains "$DEPLOY" '四眼原则：正式发布的触发人'
 assert_absent "$DEPLOY" 'release.buildEnv &&'
 
 # ---- rollback pipeline ----

@@ -53,7 +53,7 @@ df -h <root>
 
 核对点：
 
-- prod 部署都有审批人，且审批人不是触发人（四眼）。
+- prod 部署都有审批人，且审批人不是触发人（四眼）；例外只有自审白名单——构建描述带 `(self-approved)` 的发布，项目必须在 `ALLOW_SELF_APPROVE_PROJECTS` 里、审批人仍在 `RELEASE_APPROVERS` 名单里，否则按违规记。
 - prod 的构建号先有成功的 test 部署（构建时配置前端：同分支同修订号）。
 - `SKIP_TEST_GATE=true` 的每一次都有原因、留了痕，且事后补测了。
 - 构建的 `BUILD_ENV` 与部署的环境一致（环境无关制品是 `none`，同一个构建号 test → prod）。

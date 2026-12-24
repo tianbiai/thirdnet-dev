@@ -7,7 +7,7 @@ description: >
   不连 Jenkins、不碰目标机、不提交 SVN；供给走 tool-jenkins-admin，提交走 tool-svn-release。
 license: MIT
 metadata:
-  version: "0.2.1"
+  version: "0.2.2"
   author: thirdnet
 ---
 
@@ -85,7 +85,7 @@ metadata:
 - [deploy-framework-README.md](references/deploy-framework-README.md)：框架 README 副本（2026.12.2）。
 - [ops-manual.md](references/ops-manual.md)：接入与运维手册副本。
 - [octopus-migration-checklist.md](references/octopus-migration-checklist.md)：Octopus 迁移盘点表副本。
-- [design.md](references/design.md)：标准设计文档副本（2026-12-22 修订，含 §17 修订记录）。
+- [design.md](references/design.md)：标准设计文档（2026-12-22 修订，含 §17 修订记录）。
 - [verification.md](references/verification.md)：测试与试验台验证状态。
 
 ## 完成判据

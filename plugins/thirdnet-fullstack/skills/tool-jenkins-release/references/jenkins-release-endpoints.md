@@ -12,7 +12,7 @@
 | 队列 | `GET /queue/item/<id>/api/json?tree=executable[number],cancelled` | 带 `[]` 的 tree 查询 curl 要加 `-g`；`executable` 出现即已开始构建 |
 | 构建状态 | `GET /job/<job>/<n>/api/json?tree=building,result,url,displayName`、`…/lastBuild/api/json` | `result` 在结束后才有值；从没构建过的 Job `lastBuild` 返回 404 |
 | 构建参数 | 同上，`actions[parameters[name,value]]` | 用于核对这次实际用的参数 |
-| 构建描述 | 同上，`description` | 部署 Job 记 `approvedBy=<账号>`、`testGateSkipped by <账号>: <原因>`，回滚 Job 记 `confirmedBy=<账号>`，上传 Job 记 `uploaded appid=… robot=… version=…` |
+| 构建描述 | 同上，`description` | 部署 Job 记 `approvedBy=<账号>`（自审时带 `(self-approved)`）、`testGateSkipped by <账号>: <原因>`，回滚 Job 记 `confirmedBy=<账号>`，上传 Job 记 `uploaded appid=… robot=… version=…` |
 | 控制台日志 | `GET /job/<job>/<n>/consoleText` | 纯文本；失败原因在末尾的 `ERROR:` 行 |
 | 归档的 release.json | `GET /job/<job>/<n>/artifact/build/release-<n>.json/*view*/` | 核对 `svnRevision`、`buildEnv`、`version`、两个 sha256 |
 | 删除/停止构建 | 未实现 | 本技能不提供 |
@@ -38,6 +38,7 @@
 | `E160013: File not found … '/pipelines/deploy.Jenkinsfile'` | deploy/rollback/upload Job 的 SCM 指向了框架仓库根，而框架仓库是 `trunk + tags` 布局 | manifest 的 `pipelineSvnUrl` 指向 `<frameworkSvnUrl>/trunk`，重新 `jobs apply` |
 | `PROJECT 只能是小写字母、数字、'_'、'-'` | Job 运行后 Pipeline 的 `parameters` 声明覆盖了预填的默认值，`PROJECT` 变成空串 | `trigger` 强制显式传参 |
 | `未配置审批人名单：请在 Jenkins 全局属性里设置 RELEASE_APPROVERS…` | Jenkins 没配 `RELEASE_APPROVERS`（框架 2026.12.2 起名单缺失直接失败，不会变成谁都能批） | 管理员跑 `tool-jenkins-admin roles ensure --approver-user <账号> --yes` |
+| `四眼原则：正式发布的触发人（<账号>）不能同时是审批人（该项目不在 ALLOW_SELF_APPROVE_PROJECTS 白名单中）` | 触发人与审批人是同一人，且项目不在自审白名单里 | 换一位名单里的账号审批；项目确需同人触发并审批的，经运维评审后由管理员 `globals ensure --set ALLOW_SELF_APPROVE_PROJECTS=<项目,项目> --yes` 列入白名单 |
 | `框架版本 2026.12.x 不在 /opt/ci/deploy-framework 下` | 项目钉的框架版本没装到控制器 | `tool-jenkins-admin framework install --version <v> …` |
 | `upload Pipeline 只用于 appType=miniapp-wechat 的制品` | 对普通组件触发了 upload Job | 普通组件走 deploy Job |
 | `构建时配置的前端 buildEnv=test 不能上传到 ENV=prod` | 拿 test 构建上传正式环境 | 用同修订号 `BUILD_ENV=prod` 的构建 |

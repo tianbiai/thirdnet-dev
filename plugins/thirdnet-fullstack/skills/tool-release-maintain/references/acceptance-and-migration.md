@@ -8,7 +8,7 @@
 
 - [ ] **构建**：走 `flow-release`「发到测试环境」的构建一步。通过标志：`status` 显示成功；`console` 里 `release.json` 含实际的 `svnRevision`、`frameworkVersion`、`artifact` 与 `deployBundle` 两个 sha256。
 - [ ] **测试环境部署**：健康检查通过；目标机历史由运维用 `list.sh` 确认；控制器的 `FRAMEWORK_ROOT/state/test-gate/<p>/<c>/` 出现 `<构建号>.test-ok` 且含分支与修订号（用运维 Job `ops-inspect` 看）。
-- [ ] **正式环境审批**：发正式时审批人身份被写入构建描述与目标机历史；同一人触发并审批被拒绝（四眼）。
+- [ ] **正式环境审批**：发正式时审批人身份被写入构建描述与目标机历史；同一人触发并审批被拒绝（四眼）；项目列入自审白名单 `ALLOW_SELF_APPROVE_PROJECTS` 时同一人可以完成，构建描述带 `(self-approved)`。
 - [ ] **测试门槛**：同一构建号通过；构建时配置前端用同一分支加修订号的 prod 构建通过；换一个修订号被拒绝；`SKIP_TEST_GATE` 路径留痕。没有 test 环境的项目登记 `testGateWaiver` 后，审批消息显示 `passed (testGateWaiver: …)`。
 - [ ] **正式发布**：同构建号（构建时配置前端为同源码修订的 prod 构建）发布成功。
 - [ ] **Jenkins 回滚**：回滚到上一构建成功并健康检查通过；prod 回滚的确认人被记录（`confirmedBy=`），触发人本人可以确认。
