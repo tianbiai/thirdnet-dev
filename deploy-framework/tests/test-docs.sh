@@ -33,14 +33,17 @@ need "$README" 'bash deploy-framework/tests/run.sh' 'linux-docker' 'windows-iis'
   'HEALTH_ATTEMPT_TIMEOUT' 'sha256' 'DEPLOY_ALLOW_ANY_ROOT' 'FRAMEWORK_ROOT' 'Pipeline Utility Steps' \
   '未在本机验证' 'exit 0' 'deployBundleSha256' 'testGateWaiver' 'COMPONENT_DIR' 'ci/release-manifest.json' \
   'RELEASE_APPROVERS' 'miniapp-wechat' 'upload.Jenkinsfile' 'miniapp-upload-' 'Credentials Binding' \
-  'MINIPROGRAM_CI_HOME' 'build/version.txt' '2026.12.2' 'ALLOW_SELF_APPROVE_PROJECTS' 'self-approved'
+  'MINIPROGRAM_CI_HOME' 'build/version.txt' 'ALLOW_SELF_APPROVE_PROJECTS' 'self-approved' \
+  '2026.12.3' 'svn upgrade' 'MSYS_NO_PATHCONV=1' 'E155036' \
+  'Git for Windows' 'Exclusive' 'Agent 账号' 'NuGet.Config' '首次运行被沙箱拒绝'
 need "$MANUAL" 'init-target' 'rollback-local' 'Jenkins 备份' 'BUILD_ENV' 'Pipeline Utility Steps' \
   '脚本批准' 'submitterParameter' '/tags/' 'SKIP_TEST_GATE' '.test-ok' 'CONTROLLER_AGENT_LABEL' \
   'FRAMEWORK_SVN_URL' 'PROJECT_BUILD_COMMANDS' 'COMPONENT_DIR' 'ci/release-manifest.json' \
   'REQUIRES_TWO_PEOPLE' 'testGateWaiver' \
   'TARGETS 中的目标不在' 'testGateWaiver: 原因' 'HEALTH_ATTEMPT_TIMEOUT' 'systemctl restart' \
   'RELEASE_APPROVERS' 'RELEASE_ENGINEERS' 'roles ensure' 'miniapp-wechat' 'ensure-secret-file' \
-  'MINIPROGRAM_CI_HOME' 'IP 白名单' 'build/version.txt' '2026.12.2' 'ALLOW_SELF_APPROVE_PROJECTS'
+  'MINIPROGRAM_CI_HOME' 'IP 白名单' 'build/version.txt' '2026.12.3' 'ALLOW_SELF_APPROVE_PROJECTS' \
+  'svn upgrade' 'MSYS_NO_PATHCONV=1' 'E155036' 'Git for Windows' 'Exclusive' 'Agent 账号' 'NuGet.Config' '首次运行被沙箱拒绝'
 need "$CHECKLIST" '网络方向' '变量' '不抄密钥值' 'Pipeline Utility Steps'
 need "$SPEC" 'RELEASE_APPROVERS' 'miniapp-wechat' 'inventory/<project>/<env>.json' '## 17. 修订记录' 'build/version.txt'
 

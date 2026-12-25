@@ -2,7 +2,8 @@
 // “Build and test”里的构建命令和构建节点标签。本 Job 只构建、测试、打包、生成元数据并归档，不部署。
 //
 // 必需插件：Pipeline、Subversion、Pipeline Utility Steps（readJSON、findFiles）
-// 构建节点需要有：svn 命令行（记录实际修订号）、node（框架脚本）、以及项目自己的构建工具。
+// 构建节点需要有：svn 命令行（记录实际修订号）、node（框架脚本）、tar（打包）、以及项目自己的构建工具；
+// Windows 构建节点另需 Git for Windows（Pipeline 的 sh 步骤靠它提供 POSIX shell）。完整清单见接入与运维手册。
 //
 // 规则：
 //  - 构建 Job 是版本的唯一来源：BUILD_NUMBER 对应一个不可变的制品和一个 release.json。
@@ -80,8 +81,10 @@ pipeline {
     stage('Record revision') {
       steps {
         script {
-          // HEAD 是移动目标：版本记录必须是实际检出的修订号。
-          env.ACTUAL_REVISION = sh(script: 'svn info --show-item revision', returnStdout: true).trim()
+          // HEAD 是移动目标：版本记录必须是实际检出的修订号。Subversion 插件导出的 SVN_REVISION 是该路径「最后变更」
+          // 的修订号，不是检出的修订号，所以不能用它。Jenkins 可能按全局 workspace Format 检出旧格式的工作副本，
+          // 节点上的 svn 1.9+ 读它会报 E155036：先尝试升级工作副本格式（失败不影响，已是新格式或没有写权限时照常往下走）。
+          env.ACTUAL_REVISION = sh(script: 'svn upgrade >/dev/null 2>&1 || true; svn info --show-item revision', returnStdout: true).trim()
           if (!(env.ACTUAL_REVISION ==~ /[0-9]+/)) { error("无法取得 SVN 修订号: '${env.ACTUAL_REVISION}'") }
           currentBuild.displayName = "#${env.BUILD_NUMBER} ${params.BRANCH}@${env.ACTUAL_REVISION}"
           currentBuild.description = "${env.PROJECT_NAME}/${env.COMPONENT_NAME} rev=${env.ACTUAL_REVISION} buildEnv=${params.BUILD_ENV} ${params.REMARK}"
@@ -125,7 +128,10 @@ pipeline {
           def buildEnvArg = params.BUILD_ENV == 'none' ? '' : "--build-env ${params.BUILD_ENV}"
           // 版本号是自由文本，文件名来自构建产物：都经环境变量传给脚本，不拼进命令行。
           def version = fileExists('build/version.txt') ? readFile('build/version.txt').replaceAll(/[\r\n]+/, ' ').trim() : ''
+          // Windows 构建节点上 Git Bash 会把以 / 开头的参数值（如分支名 /trunk）改写成 Git 安装目录下的路径，
+          // 写进 release.json 的分支就是错的；MSYS_NO_PATHCONV=1 让它原样传递。Linux 节点上这个变量没有作用。
           withEnv([
+            "MSYS_NO_PATHCONV=1",
             "BRANCH_PARAM=${params.BRANCH}",
             "BUILD_ENV_ARG=${buildEnvArg}",
             "ARTIFACT_PATH=${artifacts[0].path}",

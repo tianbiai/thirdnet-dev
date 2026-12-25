@@ -2,7 +2,7 @@
 
 一套只跑在本机的 Docker 环境，把发布标准整条链路在**真实 Jenkins**（2.541.3）上走一遍：Jenkins 控制器 + SVN 服务 + 构建节点 + 两个目标节点（test-1 / prod-1）+ 两个静态站点 nginx，外加一个微信小程序示例项目（上传到 `miniprogram-ci` 的替身）。所有端口只绑 `127.0.0.1`，Agent 走出站 WebSocket 连 Jenkins，凭据都是本机临时值。
 
-> 边界：目标机只覆盖 `linux-static` 一种 appType，小程序用替身不联网；不碰公司的 Jenkins / SVN / 目标机；Docker / systemd / IIS / Windows 适配器与 Windows 节点不在这里跑。当前框架版本 `2026.12.2`。
+> 边界：目标机只覆盖 `linux-static` 一种 appType，小程序用替身不联网；不碰公司的 Jenkins / SVN / 目标机；Docker / systemd / IIS / Windows 适配器与 Windows 节点不在这里跑。当前框架版本 `2026.12.3`。
 
 ## 目录
 

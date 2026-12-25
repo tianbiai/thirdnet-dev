@@ -67,6 +67,23 @@ assert_absent "$BUILD" "APP_TYPE = '"
 assert_absent "$BUILD" "COMPONENT = '"
 # An empty value must not reach the shell as an unset variable (Jenkins drops empty env values).
 assert_absent "$BUILD" '--remark "$RELEASE_REMARK"'
+# 2026.12.3: Jenkins may check out an old-format working copy (global workspace Format); the svn on the node is 1.9+ and
+# cannot read it (E155036). The upgrade attempt must come first and must not fail the build. SVN_REVISION from the plugin
+# is the last-changed revision, not the checked-out one, so it must not replace svn info.
+assert_contains "$BUILD" "sh(script: 'svn upgrade >/dev/null 2>&1 || true; svn info --show-item revision', returnStdout: true).trim()"
+assert_absent "$BUILD" 'env.SVN_REVISION'
+# On Windows build nodes Git Bash rewrites values that start with / (branch names like /trunk) into paths under the Git
+# installation. MSYS_NO_PATHCONV=1 has to be in the very withEnv block that passes BRANCH_PARAM to the shell, because that
+# is the only place a leading-slash value reaches an sh step (every other path there is relative).
+MSYS_BLOCK=$(node -e '
+  const src = require("fs").readFileSync(process.argv[1], "utf8");
+  const i = src.indexOf("BRANCH_PARAM=");
+  if (i < 0) { console.error("BRANCH_PARAM not found"); process.exit(1); }
+  const start = src.lastIndexOf("withEnv([", i);
+  const end = src.indexOf("]) {", i);
+  const block = src.slice(start, end);
+  process.exit(block.includes("\"MSYS_NO_PATHCONV=1\"") ? 0 : 1);' "$BUILD") \
+  || fail "templates/project/ci/Jenkinsfile: the withEnv block with BRANCH_PARAM must also set MSYS_NO_PATHCONV=1"
 
 # ---- deploy pipeline ----
 for token in PROJECT COMPONENT ENV BUILD_NUMBER TARGETS SKIP_TEST_GATE 'submitterParameter' 'RELEASE_APPROVERS' \

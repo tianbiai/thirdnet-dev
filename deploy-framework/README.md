@@ -1,6 +1,6 @@
 # deploy-framework — 通用前后端发布标准（Jenkins 替代 Octopus）实现
 
-框架版本：`2026.12.2`（见 `VERSION`）。2026-12-24 补入：prod 部署审批加可选的自审白名单 `ALLOW_SELF_APPROVE_PROJECTS`（默认关闭，见「Jenkins 侧接线」）；只改了 `pipelines/deploy.Jenkinsfile`，不改版本号，框架 SVN 的主干与 `tags/2026.12.2` 同步更新。相对 2026.12.1 的变化：构建备注留空不再失败；`BUILD_ENV=none` 的环境无关包可以部署；审批人改为按 Jenkins 全局名单 `RELEASE_APPROVERS` / `RELEASE_ENGINEERS` 认人（角色不被 `input` 认可）；prod 回滚与紧急跳过通道可用，审批/确认有等待上限；`frontendConfigMode=build-time` 的组件构建时必须选 `BUILD_ENV`；制品扩展名与 appType 不符时构建失败；构建分支默认值按项目填写；新增小程序 `miniapp-wechat`。
+框架版本：`2026.12.3`（见 `VERSION`）。相对 2026.12.2 的变化：构建模板 `templates/project/ci/Jenkinsfile` 改了两处——记录修订号前先 `svn upgrade`（Jenkins 按 Subversion 插件的全局 workspace Format 检出旧格式工作副本时，节点上的 svn 1.9+ 读不了，报 `E155036`）；把分支传给 shell 的 `withEnv` 加 `MSYS_NO_PATHCONV=1`（Windows 构建节点上 Git Bash 会把 `/trunk` 这类分支名改写成 Git 安装目录下的路径）。部署/回滚/上传 Pipeline 与目标侧脚本没有变化。构建模板属于项目层，已接入的项目要按原参数加 `--force` 重新生成 Jenkinsfile（`check-onboarding` 逐行比对模板）。2026-12-24 补入（2026.12.2，不改版本号）：prod 部署审批加可选的自审白名单 `ALLOW_SELF_APPROVE_PROJECTS`（默认关闭，见「Jenkins 侧接线」）；只改了 `pipelines/deploy.Jenkinsfile`，框架 SVN 的主干与 `tags/2026.12.2` 同步更新。相对 2026.12.1 的变化：构建备注留空不再失败；`BUILD_ENV=none` 的环境无关包可以部署；审批人改为按 Jenkins 全局名单 `RELEASE_APPROVERS` / `RELEASE_ENGINEERS` 认人（角色不被 `input` 认可）；prod 回滚与紧急跳过通道可用，审批/确认有等待上限；`frontendConfigMode=build-time` 的组件构建时必须选 `BUILD_ENV`；制品扩展名与 appType 不符时构建失败；构建分支默认值按项目填写；新增小程序 `miniapp-wechat`。
 
 - 设计文档：`docs/superpowers/specs/2026-12-21-通用前后端发布标准-Jenkins替代Octopus-design.md`（已批准）
 - 接入与运维手册：`docs/发布标准-接入与运维手册.md`
@@ -124,7 +124,7 @@ list.ps1 -Project P -Component C -Env E [-Root DIR]
 - **多组件同库**：构建 Jenkinsfile `environment` 里的 `COMPONENT_DIR` 指出本组件在检出根下的子目录（空 = 检出根就是组件，单组件项目不用管）。它是 `environment` 里项目要填的第 5 个值，其余 4 个是 `PROJECT_SVN_URL`、`FRAMEWORK_SVN_URL`、`SVN_CREDENTIALS_ID`、`PROJECT_BUILD_COMMANDS`；此外 `BRANCH` 参数的默认值也按项目布局填写（Pipeline 头部的 `parameters` 声明在 Job 第一次运行后会覆盖 Jenkins 里预填的默认值）。`deploy/project.json` 从 `COMPONENT_DIR` 下读取，部署包里装的是该组件 `deploy/` 的内容；构建命令仍在检出根执行。根组件用 `ci/Jenkinsfile`，其余组件各用一份 `ci/Jenkinsfile.<component>`（Job 的 Script Path 指过去），每个组件仍是三个 Job（小程序是 build 与 upload 两个）。
 
 - **必需插件**：Pipeline、Subversion、Copy Artifact、Lockable Resources、Pipeline Utility Steps（`readJSON`、`findFiles`）、Credentials Binding、Role-based Authorization Strategy。
-- **脚本批准**：取触发人用的 `currentBuild.getBuildCauses('hudson.model.Cause$UserIdCause')` 与序列化目标清单用的 `groovy.json.JsonOutput.toJson`，在非管理员保存 Pipeline 时需要管理员批准。
+- **脚本批准**：取触发人用的 `currentBuild.getBuildCauses('hudson.model.Cause$UserIdCause')` 与序列化目标清单用的 `groovy.json.JsonOutput.toJson`，在非管理员保存 Pipeline 时需要管理员批准。部署 Job 首次运行被沙箱拒绝属于预期：签名要先运行一次才会进入待批准列表，先跑一次，看到待批准后执行 `tool-jenkins-admin approvals approve --yes`，再重试。
 - **Copy Artifact 授权**：Copy Artifact 1.44 起默认校验权限，构建 Job 需要授权部署 Job（小程序是上传 Job）复制制品。
 - **参数**：构建 Job `BRANCH`/`REVISION`/`BUILD_ENV`/`REMARK`；部署 Job `PROJECT`/`COMPONENT`/`ENV`/`BUILD_NUMBER`/`TARGETS`/`REMARK`/`SKIP_TEST_GATE`；回滚 Job `PROJECT`/`COMPONENT`/`ENV`/`BUILD_NUMBER`/`REASON`；上传 Job `PROJECT`/`COMPONENT`/`ENV`/`BUILD_NUMBER`/`REMARK`。
 - **审批人**：`input` 的 `submitter` 只认 Jenkins 用户名和安全域里的组，不认角色策略里的角色，所以审批人来自 Jenkins 全局变量 `RELEASE_APPROVERS`（逗号分隔的账号），prod 回滚的确认人是 `RELEASE_ENGINEERS` 与 `RELEASE_APPROVERS` 的并集；名单没配置时 prod 部署 / 回滚直接失败，不放行。身份由 `submitterParameter` 返回，与构建原因里的触发人相同时拒绝（四眼）。审批与确认有等待上限：正式发布 2 小时、紧急跳过与回滚确认 30 分钟。可选的自审白名单（2026.12.2 补入）：Jenkins 全局变量 `ALLOW_SELF_APPROVE_PROJECTS`（逗号分隔的项目名）里列出的项目，允许正式发布的触发人本人审批——仍要在页面点批准，审批人仍须在名单里，构建描述带 `(self-approved)`、日志写一行自审说明；变量没配置或项目不在其中时四眼不变。默认不配置；列入项目属于审批规则的变更，须经运维评审。
@@ -133,7 +133,7 @@ list.ps1 -Project P -Component C -Env E [-Root DIR]
 - **TARGETS**：留空发该环境全部目标；填写的名字必须都在该环境清单里，否则在 Prepare 阶段直接失败。
 - **传值方式**：Jenkins 参数和 `release.json` 的值只经环境变量（`REL_*`、`DEPLOY_*`）传给目标脚本，不拼进 shell / PowerShell 文本。
 - **网络场景**：部署 Pipeline 按目标机上的 inbound agent 实现（Jenkins 能否主动连到目标机都适用）。只能 SSH/WinRM 推送、或目标机只能拉取的场景，需要在同一套目标侧脚本上补充承载方式；离线拷贝 + 人工校验 + 本地执行 `deploy.sh`/`deploy.ps1` 现在就可用。
-- **构建节点**需要 `svn` 命令行与 `node`；`FRAMEWORK_ROOT`、`inventory`、`state/test-gate` 所在的节点由 `CONTROLLER_AGENT_LABEL` 指定（默认 `built-in`）。
+- **构建节点**的完整准备清单见接入与运维手册 §2.1：Java 17（Agent）、`svn` 命令行（1.9+）、`node`、`tar`、`sh`；Windows 构建节点另需 Git for Windows；.NET 项目另需 .NET SDK，并把 NuGet 源配到 **Agent 账号**的 `~/.nuget/NuGet/NuGet.Config`（内网 HTTP 源带 `allowInsecureConnections`，地址向发布管理员索取）。`FRAMEWORK_ROOT`、`inventory`、`state/test-gate` 所在的节点由 `CONTROLLER_AGENT_LABEL` 指定（默认 `built-in`）。接入时建的节点设为「只运行标签匹配的 Job」（Exclusive），控制器上不带节点约束的老 Job 才不会被派到新节点上失败。
 
 ## 安装与升级
 
@@ -169,6 +169,7 @@ bash deploy-framework/tests/run.sh
 
 以下是这套自动化测试覆盖不到、需要在试点（真实 Linux 服务器、真实 Jenkins）上确认的：
 
+- **Windows 构建节点上的两处修复（2026.12.3）**：Git Bash 的路径改写（分支名 `/trunk` 被改写成 Git 安装目录下的路径）与 Jenkins 检出旧格式工作副本后 `svn upgrade` 的兼容性，都来自共享 Jenkins 上的实际运行，本地试验台是 Linux 节点、按新格式检出，复现不了。前者靠模板里固定的 `MSYS_NO_PATHCONV=1`，后者靠 `svn upgrade` 尽力升级——升级后 Subversion 插件（SVNKit）下次更新工作副本是否正常，取决于插件版本，试点时在 Windows 构建节点上确认一次；若插件拒绝升级后的工作副本，删掉该 Job 的工作区让它重新检出即可，不需要改 Pipeline。
 - **符号链接切换路径**：`current` 的“新建临时软链再改名”分支只在真实 Linux 上执行；Git Bash 没有符号链接权限，本机跑的是“先复制到临时目录再换入”的降级分支。
 - **真实的 Docker / systemd / IIS / Windows 服务 / WinSW / appcmd** 行为，包括停 AppPool 时文件占用、目录联接改名在真实 IIS 下的表现。
 - **Jenkins Pipeline 的运行时行为**：`submitterParameter` 返回审批人、`getBuildCauses('...UserIdCause')` 取触发人及其脚本批准、`agent { label "${...}" }` 表达式、`stash`/`unstash`、`copyArtifacts`（含制品复制授权）、锁与测试门槛证据、按名单审批、自审白名单、prod 回滚确认、紧急跳过、`BUILD_ENV=none` 的包晋升、小程序上传 Pipeline，都已在本地试验台的真实 Jenkins 上按 `linux-static` 跑通（见 `tests/manual/lab/README.md`）。仍待确认的：审批等待上限只验证了机制（试验台 `timeout-check.sh` 用 1 分钟的替身 Job 确认到点中止、不能再批准），Pipeline 里的 2 小时 / 30 分钟时长本身没有等到过；多目标并发抢锁；Windows 节点分支。自动化测试本身仍只做关键约定的静态检查和括号配平，不编译或执行 Groovy。
