@@ -88,10 +88,33 @@ if (cmd === 'doctor') {
   const offline = (snap.nodes || []).filter(n => n.name !== 'built-in' && n.offline);
   if (offline.length) warn(`离线节点：${offline.map(n => n.name).join('、')}`);
   else ok(`节点在线：${(snap.nodes || []).filter(n => n.name !== 'built-in').map(n => n.name).join('、') || '无（仅 built-in）'}`);
+  // FRAMEWORK_ROOT 的可写性是在控制器上测的。Prepare 阶段不在控制器上（CONTROLLER_AGENT_LABEL 不是 built-in）时，
+  // 快照把它记为 null——控制器上测不出那个节点的情况，这不是「不可写」，降为告警并说明去哪里验证。
+  const controllerLabel = String(Object.fromEntries((snap.globals || []).map(g => [g.name, g.value ?? ''])).CONTROLLER_AGENT_LABEL || 'built-in').trim();
   if (snap.frameworkRootWritable === false) fail(`FRAMEWORK_ROOT ${snap.frameworkRoot} 对 Jenkins 不可写`);
-  else ok(`FRAMEWORK_ROOT ${snap.frameworkRoot} 可写；已装框架版本：${(snap.frameworkVersions || []).join('、') || '无'}`);
-  if (!(snap.credentials || []).includes('svn-readonly')) fail('缺少 SVN 只读凭据 ID svn-readonly（credentials ensure-username-password 创建）');
-  else ok('SVN 只读凭据 svn-readonly 已存在');
+  else if (snap.frameworkRootWritable === true) ok(`FRAMEWORK_ROOT ${snap.frameworkRoot} 可写；已装框架版本：${(snap.frameworkVersions || []).join('、') || '无'}`);
+  else warn(`FRAMEWORK_ROOT ${snap.frameworkRoot} 的可写性未检查：Prepare 阶段跑在节点「${controllerLabel}」上，控制器上测不出来；请到该节点以运行 Agent 的账号验证它可写（测试门槛证据写在这里）`);
+  // SVN 只读凭据：给了 manifest 就查清单里登记的 svnCredentialsId（项目可能改过 ID），没给才退回约定值 svn-readonly
+  let manifest = null;
+  if (manifestFile) {
+    try { manifest = readJson(manifestFile); } catch (e) { fail(`manifest 无法读取：${e.message}`); }
+  }
+  const svnCredentialId = String((manifest && manifest.svnCredentialsId) || 'svn-readonly');
+  if (!(snap.credentials || []).includes(svnCredentialId)) fail(`缺少 SVN 只读凭据 ID ${svnCredentialId}（credentials ensure-username-password 创建${manifest ? '；ID 取自 manifest 的 svnCredentialsId' : ''}）`);
+  else ok(`SVN 只读凭据 ${svnCredentialId} 已存在${manifest ? '（ID 取自 manifest）' : ''}`);
+  // 脚本批准：框架的部署 / 回滚 Pipeline 要用 getBuildCauses 取触发人、JsonOutput.toJson 序列化目标清单。沙箱里
+  // 首次运行后签名才进入待批准列表，之前没有可批的；全新接入时 doctor 报一条告警，告诉管理员先跑一次再放行。
+  const approvals = snap.scriptApprovals;
+  if (Array.isArray(approvals && approvals.pending) && Array.isArray(approvals.approved)) {
+    const frameworkSigs = s => /^method hudson\.model\.Run getBuildCauses |^staticMethod groovy\.json\.JsonOutput toJson /.test(s);
+    const pendingFramework = approvals.pending.filter(frameworkSigs);
+    const approvedFramework = approvals.approved.filter(frameworkSigs);
+    if (pendingFramework.length) {
+      warn(`框架 Pipeline 的脚本签名待批准（首次运行后的预期状态）：${pendingFramework.join('、')}；执行 approvals approve --yes 放行后重试`);
+    }
+    if (approvedFramework.length) ok(`框架 Pipeline 的脚本签名已批准：${approvedFramework.join('、')}`);
+    else if (!pendingFramework.length) warn('框架 Pipeline 的脚本签名尚未批准也不在待批准列表：这是全新接入的正常状态——先运行一次 deploy Job（会被脚本安全拒绝），再执行 approvals approve --yes 放行');
+  }
   // Jenkins 的 input 只认用户名和组、不认角色：发布 Pipeline 从两份全局名单里找审批人 / 确认人。
   const globals = Object.fromEntries((snap.globals || []).map(g => [g.name, String(g.value ?? '')]));
   const names = key => (globals[key] || '').split(/[\s,]+/).filter(Boolean);
@@ -110,10 +133,8 @@ if (cmd === 'doctor') {
   if (approvers.length && !unreachable.length && !outside.length) ok('审批人名单与角色 release-approvers 的成员一致');
   const engOutside = engineers.filter(m => !roleEngineers.includes(m));
   if (engOutside.length) warn(`名单 RELEASE_ENGINEERS 里的账号不是角色 release-engineers 的成员：${engOutside.join('、')}`);
-  if (manifestFile) {
-    let manifest;
-    try { manifest = readJson(manifestFile); } catch (e) { fail(`manifest 无法读取：${e.message}`); }
-    if (manifest) {
+  if (manifest) {
+    {
       const projectDir = path.dirname(path.dirname(path.resolve(manifestFile)));
       const jobs = new Map((snap.jobs || []).map(j => [j.name, j]));
       const credentialIds = snap.credentials || [];

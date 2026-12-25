@@ -40,17 +40,23 @@ load_env() {
 load_env
 
 require_creds() {
-  # 令牌走 HTTP Basic：非本机地址必须 HTTPS，否则令牌在网络上明文传输
+  # 只检查、不 exit：这个函数会在 $(...) 命令替换里被 rel_curl 调到，那里的 exit 只结束子 shell，外层会带着
+  # 错误的地址继续发请求。所以这里只返回非零，由调用处决定怎么办；主流程在分发命令前会先调一次，那里才 die。
+  local problem=""
+  # 允许 HTTP（内网 Jenkins 常用）：令牌走 HTTP Basic，明文传输的风险由使用方承担。只拒绝写错的协议（ftp://、漏写协议等）。
   case "$JENKINS_URL" in
-    http://localhost*|http://127.0.0.1*|http://[::1]*|https://*) ;;
-    http://*) die "JENKINS_URL 不是本机地址时必须用 HTTPS：$JENKINS_URL" ;;
+    http://*|https://*) ;;
+    *) problem="JENKINS_URL 必须是 http:// 或 https:// 地址：$JENKINS_URL" ;;
   esac
-  if [ -z "${JENKINS_USER:-}" ] || [ -z "${JENKINS_TOKEN:-}" ]; then
-    die "缺少 JENKINS_USER / JENKINS_TOKEN（环境变量或 ${JENKINS_RELEASE_ENV_FILE:-$HOME/.config/thirdnet/jenkins-release.env}；使用 release-engineers 账号的 API Token）"
+  if [ -z "$problem" ] && { [ -z "${JENKINS_USER:-}" ] || [ -z "${JENKINS_TOKEN:-}" ]; }; then
+    problem="缺少 JENKINS_USER / JENKINS_TOKEN（环境变量或 ${JENKINS_RELEASE_ENV_FILE:-$HOME/.config/thirdnet/jenkins-release.env}；使用 release-engineers 账号的 API Token）"
   fi
+  [ -z "$problem" ] && return 0
+  echo "错误：$problem" >&2
+  return 1
 }
 rel_curl() {
-  require_creds
+  require_creds || return 1
   printf 'user = "%s:%s"\n' "$JENKINS_USER" "$JENKINS_TOKEN" | curl -sS -K - "$@"
 }
 api_code() { local out=$1; shift; rel_curl -o "$out" -w '%{http_code}' "$@" || true; }
@@ -141,6 +147,8 @@ cmd_trigger() {
     note "加 --yes 才会触发构建（写操作；先向用户确认）"
     return 0
   fi
+  # 真正要发请求了：在主流程里校验（与上面分发处的理由相同）
+  require_creds || die "凭据或 JENKINS_URL 有问题，未发出任何请求"
   local headers="$TMP_WORK/trigger.headers" body="$TMP_WORK/trigger.body" form code endpoint
   # 没有参数的 Job 调 buildWithParameters 会被 2.541 拒绝（400 "is not parameterized"），改走 /build
   if [ ${#params[@]} -gt 0 ]; then
@@ -276,12 +284,17 @@ TXT
 
 cmd=${1:-}; [ -n "$cmd" ] && shift || true
 case "$cmd" in
-  probe) cmd_probe "$@" ;;
-  trigger) cmd_trigger "$@" ;;
-  wait) cmd_wait "$@" ;;
-  status) cmd_status "$@" ;;
-  console) cmd_console "$@" ;;
-  pending-input) cmd_pending_input "$@" ;;
   help|-h|--help|'') usage ;;
-  *) echo "未知命令：$cmd" >&2; usage >&2; exit 1 ;;
+  trigger) cmd_trigger "$@" ;;   # 计划模式不需要凭据，由 cmd_trigger 在带 --yes 时自己校验
+  *)
+    # 其余命令一定发请求：在主流程里先校验一次，协议或凭据有问题时干净地退出（子 shell 里的 die 拦不住后续请求）
+    case "$cmd" in probe|wait|status|console|pending-input) ;; *) echo "未知命令：$cmd" >&2; usage >&2; exit 1 ;; esac
+    require_creds || die "凭据或 JENKINS_URL 有问题，未发出任何请求"
+    case "$cmd" in
+      probe) cmd_probe "$@" ;;
+      wait) cmd_wait "$@" ;;
+      status) cmd_status "$@" ;;
+      console) cmd_console "$@" ;;
+      pending-input) cmd_pending_input "$@" ;;
+    esac ;;
 esac

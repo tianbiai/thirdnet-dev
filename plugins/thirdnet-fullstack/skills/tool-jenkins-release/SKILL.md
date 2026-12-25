@@ -6,7 +6,7 @@ description: >
   把某个修订号发到测试或正式环境、查发布进度、回滚、上传小程序时使用；只提醒审批、不代点，不管理 Job、不改配置。
 license: MIT
 metadata:
-  version: "0.2.1"
+  version: "0.2.2"
   author: thirdnet
 ---
 
@@ -17,7 +17,7 @@ metadata:
 ## 凭据与安全
 
 - 发布凭据：`JENKINS_URL` / `JENKINS_USER` / `JENKINS_TOKEN`，环境变量优先于 `~/.config/thirdnet/jenkins-release.env`（可用 `JENKINS_RELEASE_ENV_FILE` 指定）。用只属于 `release-engineers` 的专用账号的 API Token（HTTP Basic，免 CSRF crumb）；令牌经 `curl -K -` 的标准输入传入，不出现在命令行参数、日志与对话里。
-- 非本机 `JENKINS_URL` 必须是 HTTPS。技能不持有审批人凭据：挂起在审批时只把地址告诉用户，由审批人在 Jenkins 页面点击，然后继续 `wait`。
+- `JENKINS_URL` 支持 `http://` 与 `https://`，内网可用 HTTP（令牌明文传输的风险由使用方接受）。技能不持有审批人凭据：挂起在审批时只把地址告诉用户，由审批人在 Jenkins 页面点击，然后继续 `wait`。
 - 中文参数（备注、原因）由 node 按 UTF-8 编码后再发给 Jenkins；不要自己拼 `curl --data-urlencode "REMARK=中文"`（Git Bash 下会变成乱码）。
 - 共享规则（三档凭据、确认、四眼、密钥）以 [flow-release 的 shared-rules](../flow-release/references/shared-rules.md) 为准。
 

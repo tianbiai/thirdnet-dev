@@ -20,11 +20,12 @@
 - `deploy/` 目录 `svn:ignore`：`.env`。
 - `config/` 目录 `svn:ignore`：`env`（各环境填写件 `config/env/<env>/...` 不入库；`config/` 需先在版本库中，项目用 `config/README.md` 占位）。
 - 只增不删：`ensure` 保留已有条目，只补缺的；`check` 发现缺失退出码 1。不带 `--yes` 的 `ensure` 只出计划（列出要补什么、哪些目录还没入库），退出码 2。
-- **新接入项目的顺序**（`deploy/`、`config/` 是刚生成的，还没进版本库，属性设不上）：
+- **新接入项目的顺序**（`deploy/`、`config/` 是刚生成的，还没进版本库，属性设不上；`commit apply` 会在把它们加入版本库的同一次提交里顺带设好 `svn:ignore`，所以一次提交就够）：
   1. `ignores ensure --yes`：先写能写的（版本库根的 `svn:global-ignores`），把 `config/`、`deploy/` 列为待办，退出码 2 是预期的；
-  2. `commit plan` → 确认 → `commit apply --yes`：第一次提交，把 `ci/`、`deploy/`、`config/README.md` 与根上的属性改动一起入库；
-  3. `ignores ensure --yes`：这次补上 `deploy/`、`config/` 的 `svn:ignore`，退出码 0；
-  4. `commit plan` → 确认 → `commit apply --yes`：只有属性改动，没给 `--message` 时提交说明是 `chore: 补齐 SVN 忽略规则`。
+  2. `commit plan` → 确认 → `commit apply --yes`：把 `ci/`、`deploy/`、`config/README.md` 与根上的属性改动一起入库，同时给新加入的 `deploy/`、`config/` 设好 `svn:ignore`（属性改动随这次提交入库）；
+  3. `ignores check`：确认显示「忽略规则已齐全」。
+
+  已经按老顺序提交过、只差属性改动的存量项目：`ignores ensure --yes` → `commit plan` → 确认 → `commit apply --yes`（只有属性改动且没给 `--message` 时，提交说明默认 `chore: 补齐 SVN 忽略规则`）。
   两个目录早已入库的既有项目只有第 3、4 步。
 
 ## 提交

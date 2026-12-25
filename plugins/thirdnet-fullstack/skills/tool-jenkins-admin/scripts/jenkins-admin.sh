@@ -115,15 +115,23 @@ opt_value() { # opt_value <flag> <args...>
 cmd_doctor() {
   local manifest="" a
   while [ $# -gt 0 ]; do case "$1" in --manifest) manifest=$2; shift 2 ;; *) shift ;; esac; done
+  # 协议校验放在最前面：任何带管理员令牌的请求发出之前就拦住写错的地址。内网 Jenkins 常用 HTTP，
+  # 令牌明文传输的风险由使用方接受，所以 http:// 与 https:// 都放行，只拒绝其它协议（ftp://、漏写协议等）。
+  case "$JENKINS_URL" in
+    http://*|https://*) ;;
+    *) echo "FAIL JENKINS_URL 必须是 http:// 或 https:// 地址：$JENKINS_URL"; return 1 ;;
+  esac
+  # 凭据也在主流程里先查：require_admin 的 die 发生在 $(...) 子 shell 里时只结束子 shell，外层会带着空凭据
+  # 把请求发出去，再报一句「认证失败（HTTP ）」。这里没有凭据就直接说明，不发请求。
+  if [ -z "${JENKINS_ADMIN_USER:-}" ] || [ -z "${JENKINS_ADMIN_TOKEN:-}" ]; then
+    echo "FAIL 缺少 JENKINS_ADMIN_USER / JENKINS_ADMIN_TOKEN（环境变量或 ${JENKINS_ADMIN_ENV_FILE:-$HOME/.config/thirdnet/jenkins-admin.env}；先准备管理员 API Token）；未发出任何请求"
+    return 1
+  fi
   local who="$TMP_WORK/who.json" pm="$TMP_WORK/pm.json" snap="$TMP_WORK/snap.json"
   local code; code=$(api_code "$who" "$JENKINS_URL/whoAmI/api/json") || true
   if [ "$code" != "200" ]; then echo "FAIL 管理员认证失败（/whoAmI HTTP $code）"; return 1; fi
   local user; user=$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(String(j.name||""))' "$who")
   note "OK   管理员认证通过：$user（$JENKINS_URL）"
-  case "$JENKINS_URL" in
-    http://localhost*|http://127.0.0.1*|http://[::1]*|https://*) ;;
-    http://*) echo "FAIL JENKINS_URL 不是本机地址时必须用 HTTPS：$JENKINS_URL"; return 1 ;;
-  esac
   local rootCode; rootCode=$(api_code "$TMP_WORK/root.json" "$JENKINS_URL/api/json") || true
   [ "$rootCode" = "200" ] || { echo "FAIL Jenkins 根 /api/json HTTP $rootCode"; return 1; }
   code=$(api_code "$pm" "$JENKINS_URL/pluginManager/api/json?depth=1") || true
@@ -212,7 +220,12 @@ cmd_approvals() {
         # 其它待批准签名（例如 decodeBase64）一律不碰，要看清单就自己 --signature <sig> 指定。
         targets=$(printf '%s\n' "$pending" | grep -E '^method hudson\.model\.Run getBuildCauses |^method hudson\.model\.Run getCause |^staticMethod groovy\.json\.JsonOutput toJson ' || true)
       fi
-      if [ -z "$targets" ]; then note "没有匹配的待批准签名"; return 0; fi
+      if [ -z "$targets" ]; then
+        note "没有匹配的待批准签名"
+        # 沙箱里的 Pipeline 首次运行后签名才进入待批准列表：全新 Jenkins 上第一次来批，列表本来是空的
+        note "全新接入时这属于预期：先运行一次 deploy Job（会被脚本安全拒绝），再回到这里 approvals approve --yes 放行，然后重试"
+        return 0
+      fi
       if [ "$yes" != 1 ]; then
         printf '%s\n' "$targets" | sed 's/^/将批准：/'
         note "加 --yes 才会批准（--all 批准全部待批准签名；--signature 指定单个）"
@@ -516,11 +529,18 @@ cmd_nodes() {
   local action=${1:-}; shift || true
   case "$action" in
     register)
-      local name="" label="" executors=1 remote_fs="/home/jenkins/agent" yes=0
-      while [ $# -gt 0 ]; do case "$1" in --name) name=${2:-}; shift 2 ;; --label) label=${2:-}; shift 2 ;; --executors) executors=${2:-}; shift 2 ;; --remote-fs) remote_fs=${2:-}; shift 2 ;; --yes) yes=1; shift ;; *) shift ;; esac; done
+      local name="" label="" executors=1 remote_fs="/home/jenkins/agent" yes=0 mode="EXCLUSIVE"
+      while [ $# -gt 0 ]; do case "$1" in --name) name=${2:-}; shift 2 ;; --label) label=${2:-}; shift 2 ;; --executors) executors=${2:-}; shift 2 ;; --remote-fs) remote_fs=${2:-}; shift 2 ;; --allow-shared) mode="NORMAL"; shift ;; --yes) yes=1; shift ;; *) shift ;; esac; done
       [ -n "$name" ] && [ -n "$label" ] || die "缺少 --name 或 --label"
       [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "节点名不合法"
-      if [ "$yes" != 1 ]; then note "将注册 inbound 节点：name=$name label=$label executors=$executors remoteFS=$remote_fs（已存在则跳过）"; note "加 --yes 才会执行"; return 0; fi
+      if [ "$yes" != 1 ]; then
+        note "将注册 inbound 节点：name=$name label=$label executors=$executors remoteFS=$remote_fs（已存在则跳过）"
+        if [ "$mode" = EXCLUSIVE ]; then
+          note "用法：EXCLUSIVE（只运行标签匹配的 Job）——控制器上不带节点约束的 Job 可以在任一节点上跑，新节点若为 NORMAL 会被派去执行它们并因缺少环境而失败；确要共享时加 --allow-shared"
+        else
+          note "用法：NORMAL（--allow-shared：与不带节点约束的 Job 共用）——确认该节点具备那些 Job 需要的环境"
+        fi
+        note "加 --yes 才会执行"; return 0; fi
       local script="$TMP_WORK/node.groovy"
       cat > "$script" <<EOF
 import jenkins.model.Jenkins
@@ -530,7 +550,7 @@ import hudson.slaves.JNLPLauncher
 import hudson.slaves.RetentionStrategy
 def j = Jenkins.get()
 if (j.getNode('$(groovy_quote "$name")') != null) { println 'NODE_EXISTS'; return }
-def node = new DumbSlave('$(groovy_quote "$name")', 'registered by tool-jenkins-admin', '$(groovy_quote "$remote_fs")', '$(groovy_quote "$executors")', Node.Mode.NORMAL, '$(groovy_quote "$label")', new JNLPLauncher(true), new RetentionStrategy.Always())
+def node = new DumbSlave('$(groovy_quote "$name")', 'registered by tool-jenkins-admin', '$(groovy_quote "$remote_fs")', '$(groovy_quote "$executors")', Node.Mode.$(groovy_quote "$mode"), '$(groovy_quote "$label")', new JNLPLauncher(true), new RetentionStrategy.Always())
 j.addNode(node); j.save(); println 'NODE_CREATED ' + node.nodeName
 EOF
       local res; res=$(groovy_file "$script") || { rm -f "$script"; printf '%s\n' "$res" >&2; return 1; }
@@ -606,7 +626,11 @@ cmd_jobs() {
           note "已$([ "$ex" = 1 ] && echo "更新" || echo "创建") Job：$name"
         fi
       done < <(node -e 'const a=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));for(const j of a)console.log(j.kind+"\t"+j.name+"\t"+j.file)' "$summary")
-      if [ "$yes" != 1 ]; then note "共 $count 个 Job；加 --yes 才会写入"; fi
+      if [ "$yes" != 1 ]; then note "共 $count 个 Job；加 --yes 才会写入"; return 0; fi
+      # 沙箱里的 Pipeline 首次运行后签名才进入待批准列表，之前没有可批的；所以只能先跑一次再放行
+      if node -e 'process.exit(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).some(j=>j.kind==="deploy")?0:1)' "$summary"; then
+        note "下一步：首次运行 deploy Job 会被脚本安全拒绝，这属于预期——先运行一次，看到待批准后执行 approvals approve --yes 放行，再重试"
+      fi
       ;;
     delete)
       local job="" confirm="" yes=0
@@ -657,13 +681,28 @@ trigger_and_wait() { # trigger_and_wait <job> <timeout_seconds> <param=value...>
 
 cmd_framework() {
   local action=${1:-}; shift || true
-  [ "$action" = "install" ] || die "用法：framework install --version <v> --framework-svn-url <url> [--svn-credentials-id svn-readonly] [--yes]"
-  local version="" fwurl="" cred="svn-readonly" yes=0
-  while [ $# -gt 0 ]; do case "$1" in --version) version=${2:-}; shift 2 ;; --framework-svn-url) fwurl=${2:-}; shift 2 ;; --svn-credentials-id) cred=${2:-}; shift 2 ;; --yes) yes=1; shift ;; *) shift ;; esac; done
+  [ "$action" = "install" ] || die "用法：framework install --version <v> --framework-svn-url <url> [--manifest <ci/release-manifest.json>] [--svn-credentials-id <id>] [--yes]"
+  # 凭据 ID 的优先级：--svn-credentials-id > --manifest 里的 svnCredentialsId > svn-readonly。
+  # 写死默认值时，项目清单里改过凭据 ID 的项目装框架会用到它没有的那个凭据而失败。
+  local version="" fwurl="" cred="" cred_given=0 manifest="" yes=0
+  while [ $# -gt 0 ]; do case "$1" in --version) version=${2:-}; shift 2 ;; --framework-svn-url) fwurl=${2:-}; shift 2 ;; --svn-credentials-id) cred=${2:-}; cred_given=1; shift 2 ;; --manifest) manifest=${2:-}; shift 2 ;; --yes) yes=1; shift ;; *) shift ;; esac; done
   [ -n "$version" ] || die "缺少 --version"
   [[ "$version" =~ ^[0-9]{4}\.[0-9]{2}\.[0-9]+$ ]] || die "版本不合法：$version"
   [ -n "$fwurl" ] || die "缺少 --framework-svn-url"
-  if [ "$yes" != 1 ]; then note "将通过 ops-framework-install 安装框架 $version 到控制器 FRAMEWORK_ROOT（检出 $fwurl/tags/$version）；加 --yes 才执行"; return 0; fi
+  if [ "$cred_given" != 1 ]; then
+    cred="svn-readonly"
+    if [ -n "$manifest" ]; then
+      [ -f "$manifest" ] || die "manifest 不存在：$manifest"
+      local from_manifest; from_manifest=$(node -e 'try{const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(j.svnCredentialsId?String(j.svnCredentialsId):"")}catch(e){process.stderr.write("manifest 无法解析："+e.message+"\n");process.exit(1)}' "$(native_path "$manifest")") || die "manifest 无法读取：$manifest"
+      [ -n "$from_manifest" ] || die "manifest 里没有 svnCredentialsId：$manifest（或显式给 --svn-credentials-id）"
+      cred=$from_manifest
+    fi
+  fi
+  if [ "$yes" != 1 ]; then
+    note "将通过 ops-framework-install 安装框架 $version 到控制器 FRAMEWORK_ROOT（检出 $fwurl/tags/$version，凭据 $cred）；加 --yes 才执行"
+    if [ -n "$manifest" ] && [ "$cred_given" != 1 ]; then note "凭据 ID 取自 manifest 的 svnCredentialsId"; fi
+    return 0
+  fi
   job_exists ops-framework-install || die "缺少 ops-framework-install Job（先 ops-jobs ensure --yes）"
   trigger_and_wait ops-framework-install 90 "FRAMEWORK_VERSION=$version" "FRAMEWORK_SVN_URL=$fwurl" "SVN_CREDENTIALS_ID=$cred"
 }
@@ -731,7 +770,13 @@ cmd_prereqs() {
     return 0
   fi
   local snap="$TMP_WORK/snap.json"; snapshot_to "$snap"
-  node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(j.frameworkRootWritable===false?1:0)' "$snap" || die "FRAMEWORK_ROOT 对 Jenkins 不可写，请运维先创建/授权 $DEFAULT_FRAMEWORK_ROOT"
+  # frameworkRootWritable 为 null：Prepare 阶段不在控制器上（CONTROLLER_AGENT_LABEL 不是 built-in），
+  # 控制器上的快照测不出 FRAMEWORK_ROOT 在那个节点上是否可写——不阻断，提示到该节点上验证。false 才是真的不可写。
+  local writable; writable=$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(j.frameworkRootWritable===false?"false":j.frameworkRootWritable===true?"true":"unknown")' "$snap")
+  case "$writable" in
+    false) die "FRAMEWORK_ROOT 对 Jenkins 不可写，请运维先创建/授权 $DEFAULT_FRAMEWORK_ROOT" ;;
+    unknown) note "FRAMEWORK_ROOT 可写性未检查：Prepare 阶段在 CONTROLLER_AGENT_LABEL 指定的节点上，请到该节点以 Agent 账号验证 $DEFAULT_FRAMEWORK_ROOT 可写" ;;
+  esac
   local code; code=$(api_code "$TMP_WORK/exec.out" -X POST --data-urlencode 'script=Jenkins.get().setNumExecutors(Math.max(1, Jenkins.get().getNumExecutors())); Jenkins.get().save(); println "EXECUTORS=" + Jenkins.get().getNumExecutors()' "$JENKINS_URL/scriptText") || true
   if [ "$code" = "200" ] && grep -q 'EXECUTORS=' "$TMP_WORK/exec.out"; then cat "$TMP_WORK/exec.out"; else die "调整控制器执行器失败（HTTP $code）"; fi
 }
@@ -753,13 +798,13 @@ usage() {
       （同时把两份名单写入全局变量 RELEASE_ENGINEERS / RELEASE_APPROVERS，发布 Pipeline 的审批按名单认人）
     globals ensure [--framework-root <dir>] [--controller-agent-label <label>] [--inventory-root <dir>] [--gate-dir <dir>] [--requires-two-people true] [--set NAME=VALUE]... [--yes]
     ops-jobs ensure [--yes]
-    nodes register --name <n> --label <label> [--executors 1] [--remote-fs <dir>] [--yes]
+    nodes register --name <n> --label <label> [--executors 1] [--remote-fs <dir>] [--allow-shared] [--yes]   （默认 EXCLUSIVE：只运行标签匹配的 Job）
     nodes secret --name <n>
     nodes remove --name <n> --confirm-name <n> --yes
   project:
     jobs apply --manifest <ci/release-manifest.json> [--project-dir <dir>] [--yes]
     jobs delete --job <name> --confirm-name <name> --yes
-    framework install --version <v> --framework-svn-url <url> [--svn-credentials-id svn-readonly] [--yes]
+    framework install --version <v> --framework-svn-url <url> [--manifest <ci/release-manifest.json>] [--svn-credentials-id <id>] [--yes]
     inventory put --project <p> --env <env> --file <inventory.json> [--yes]
   maintenance:
     backup setup | run [--backup-dir <dir>] [--yes] | status

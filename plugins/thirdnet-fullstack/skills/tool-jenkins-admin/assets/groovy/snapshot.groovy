@@ -80,9 +80,22 @@ def globalMap = out.globals.collectEntries { [it.name, it.value] }
 def root = globalMap['FRAMEWORK_ROOT'] ?: '/opt/ci/deploy-framework'
 out.frameworkRoot = root
 def rootDir = new File(root)
-out.frameworkRootWritable = rootDir.canWrite()
+// 可写性只能在控制器上测。Prepare 阶段（写测试门槛证据的那一步）不在控制器上时，控制器上测出的结果说明不了
+// 那个节点的情况：记 null（= 未检查），doctor 据此降为告警并提示到该节点验证；false 留给「确实不可写」。
+def controllerLabel = String.valueOf(globalMap['CONTROLLER_AGENT_LABEL'] ?: 'built-in').trim() ?: 'built-in'
+out.frameworkRootWritable = (controllerLabel == 'built-in') ? rootDir.canWrite() : null
 out.frameworkVersions = []
 try { rootDir.listFiles()?.findAll { it.isDirectory() && new File(it, 'VERSION').isFile() }?.each { out.frameworkVersions << it.name } } catch (e) {}
+// 脚本批准：框架 Pipeline 用到的两类签名是否已批准。沙箱里首次运行后签名才进入待批准列表；这里只读，不批准。
+// script-security 插件不存在（或被禁用）时整段跳过，快照里不带这个字段，doctor 也不查。
+out.scriptApprovals = null
+try {
+  def sa = Class.forName('org.jenkinsci.plugins.scriptsecurity.scripts.ScriptApproval').get()
+  out.scriptApprovals = [
+    pending:  sa.getPendingSignatures().collect { String.valueOf(it.signature) }.sort(),
+    approved: sa.getApprovedSignatures().collect { String.valueOf(it) }.sort(),
+  ]
+} catch (e) {}
 def invRoot = new File(globalMap['INVENTORY_ROOT'] ?: "${root}/inventory")
 out.inventories = []
 try {

@@ -71,6 +71,66 @@ test('admin-helpers doctor：健康通过；缺插件 / 控制器执行器为 0 
   assert.match(r.stdout, /FAIL 缺少 Job：demo-site-build/);
 });
 
+test('admin-helpers doctor：SVN 凭据 ID 带 manifest 时取自清单的 svnCredentialsId，没带时仍是 svn-readonly', (t) => {
+  const d = tmpDir(t);
+  const write = (name, obj) => { const f = path.join(d, name); fs.writeFileSync(f, JSON.stringify(obj)); return f; };
+  const pm = write('pm.json', pluginManager());
+  // 清单里登记的是项目自己起的凭据 ID：快照里只有它、没有 svn-readonly，按清单查才算对
+  const m = write('m.json', { ...manifest(), svnCredentialsId: 'proj-svn-ro' });
+  const credSnap = write('s1.json', snapshot({ credentials: ['proj-svn-ro'] }));
+  let r = run(['doctor', credSnap, pm, m]);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /OK   SVN 只读凭据 proj-svn-ro 已存在（ID 取自 manifest）/);
+  // 快照里只有约定的 svn-readonly、清单里却是另一个 ID：缺的是清单里那个，报错要点名它
+  r = run(['doctor', write('s2.json', snapshot()), pm, m]);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /FAIL 缺少 SVN 只读凭据 ID proj-svn-ro.*svnCredentialsId/);
+  // 不带 manifest：行为不变
+  r = run(['doctor', write('s3.json', snapshot()), pm]);
+  assert.equal(r.status, 0, r.stdout);
+  assert.match(r.stdout, /OK   SVN 只读凭据 svn-readonly 已存在/);
+  // 带了 manifest 但清单没写 svnCredentialsId：退回约定值
+  r = run(['doctor', write('s4.json', snapshot()), pm, write('m2.json', { ...manifest(), svnCredentialsId: undefined })]);
+  assert.equal(r.status, 0, r.stdout);
+  assert.match(r.stdout, /OK   SVN 只读凭据 svn-readonly 已存在/);
+});
+
+test('admin-helpers doctor：FRAMEWORK_ROOT 可写性按 CONTROLLER_AGENT_LABEL 分级；脚本签名按批准状态提示', (t) => {
+  const d = tmpDir(t);
+  const write = (name, obj) => { const f = path.join(d, name); fs.writeFileSync(f, JSON.stringify(obj)); return f; };
+  const pm = write('pm.json', pluginManager());
+  const fw = '/opt/ci/deploy-framework';
+  const agentLabel = { name: 'CONTROLLER_AGENT_LABEL', value: 'ctrl-1' };
+  const APPROVED = ['method hudson.model.Run getBuildCauses java.lang.String', 'staticMethod groovy.json.JsonOutput toJson java.lang.Object'];
+  // 先套 over（其中可以带整份 globals），再追加额外的全局变量
+  const snap2 = (over, extraGlobals = []) => { const s = { ...snapshot(), ...over }; s.globals = [...s.globals, ...extraGlobals]; return s; };
+
+  // Prepare 在控制器上（默认）：可写 true → OK；false → FAIL（不变）
+  let r = run(['doctor', write('a1.json', snap2({ frameworkRootWritable: true, scriptApprovals: { pending: [], approved: APPROVED } })), pm]);
+  assert.equal(r.status, 0, r.stdout);
+  assert.match(r.stdout, /OK   FRAMEWORK_ROOT \/opt\/ci\/deploy-framework 可写/);
+  assert.match(r.stdout, /OK   框架 Pipeline 的脚本签名已批准/);
+  r = run(['doctor', write('a2.json', snap2({ frameworkRootWritable: false })), pm]);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /FAIL FRAMEWORK_ROOT .* 对 Jenkins 不可写/);
+  // Prepare 在 agent 上：快照记 null（控制器上测不出）→ 降为 WARN、不中断、退出码 0，并点名该节点
+  r = run(['doctor', write('a3.json', snap2({ frameworkRootWritable: null }, [agentLabel])), pm]);
+  assert.equal(r.status, 0, r.stdout);
+  assert.match(r.stdout, /WARN FRAMEWORK_ROOT .*可写性未检查.*节点「ctrl-1」/);
+  // 待批准（首次运行后的预期状态）：WARN 并给出放行命令
+  r = run(['doctor', write('a4.json', snap2({ scriptApprovals: { pending: APPROVED, approved: [] } })), pm]);
+  assert.equal(r.status, 0, r.stdout);
+  assert.match(r.stdout, /WARN 框架 Pipeline 的脚本签名待批准.*approvals approve --yes/);
+  // 全新接入：既没批准也不在待批准里 → WARN 说明先跑一次
+  r = run(['doctor', write('a5.json', snap2({ scriptApprovals: { pending: [], approved: [] } })), pm]);
+  assert.equal(r.status, 0, r.stdout);
+  assert.match(r.stdout, /WARN 框架 Pipeline 的脚本签名尚未批准.*先运行一次 deploy Job/);
+  // 旧快照没有 scriptApprovals 字段：跳过不报
+  const legacy = snapshot();
+  r = run(['doctor', write('a6.json', legacy), pm]);
+  assert.doesNotMatch(r.stdout, /脚本签名/);
+});
+
 test('admin-helpers snapshot-diff：无差异退出 0，有差异列出并退出 2', (t) => {
   const d = tmpDir(t);
   const a = path.join(d, 'a.json'), b = path.join(d, 'b.json');

@@ -6,8 +6,8 @@
 //   node svn-release.mjs status [--path <wc>] [--layout trunk|sibling] [--json]
 //   node svn-release.mjs ignores check [--path <wc>]
 //   node svn-release.mjs ignores ensure [--path <wc>] [--yes]
-//   node svn-release.mjs commit plan [--path <wc>] [--message <msg>] [--allow-no-changelog] [--json]
-//   node svn-release.mjs commit apply --yes [--path <wc>] [--message <msg>] [--allow-no-changelog]
+//   node svn-release.mjs commit plan [--path <wc>] [--paths <路径,路径>] [--message <msg>] [--allow-no-changelog] [--json]
+//   node svn-release.mjs commit apply --yes [--path <wc>] [--paths <路径,路径>] [--message <msg>] [--allow-no-changelog]
 //   node svn-release.mjs branch list [--path <wc>] [--layout ...]
 //   node svn-release.mjs branch create [--path <wc>] [--name release-YYYYMMDD] [--from main|<branch>] [--rev N] [--yes]
 //   node svn-release.mjs merge plan --from <branch|url> [--path <wc>] [--json]
@@ -55,7 +55,7 @@ export function formatDate(date = new Date()) {
 function parseArgv(argv) {
   const positional = [];
   const opts = {};
-  const valueFlags = new Set(['path', 'layout', 'message', 'name', 'from', 'rev', 'to', 'out']);
+  const valueFlags = new Set(['path', 'paths', 'layout', 'message', 'name', 'from', 'rev', 'to', 'out']);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a.startsWith('--')) {
@@ -255,7 +255,9 @@ export function scanSecretText(text, relPath) {
       if (!m) continue;
       const key = m[1], val = m[2].trim();
       if (!/(PASSWORD|SECRET|TOKEN|PRIVATE|CONNECTION|API_KEY|SIGNING)/i.test(key)) continue;
-      if (!val || /^<[^>]*>$/.test(val) || /^<.*>$/.test(val) || /^CHANGE_ME$/i.test(val)) continue;
+      // 占位：空值、CHANGE_ME，或值里任何位置带 <…>。后者是连接串的写法——
+      // Host=postgres;Port=5432;Password=<DB_PASSWORD> 整体不是占位，但其中的密码是，不能当成明文拦下。
+      if (!val || /^CHANGE_ME$/i.test(val) || /<[^<>]*>/.test(val)) continue;
       hits.push(`键 ${key} 有非占位值`);
     }
   }
@@ -329,16 +331,42 @@ function readTextCapped(full, limit = 2 * 1024 * 1024) {
   } finally { fs.closeSync(fd); }
 }
 
-export function buildCommitPlan({ changes, rootDir, readFile, message, allowNoChangelog = false }) {
+// --paths a,b：只提交这些路径（及其子路径）下的改动。归一成相对工作副本根的形式，并挡住越界与空值。
+export function parsePathFilter(raw, wcRoot) {
+  if (raw === undefined || raw === null || String(raw).trim() === '') return null;
+  const root = path.resolve(wcRoot);
+  const list = [];
+  for (const piece of String(raw).split(',')) {
+    const p = piece.trim();
+    if (!p) continue;
+    const abs = path.resolve(root, p);
+    const rel = path.relative(root, abs).replace(/\\/g, '/');
+    if (rel === '' || rel.startsWith('../') || path.isAbsolute(rel)) throw new SvnError(`--paths 里有超出工作副本的路径：${p}`);
+    list.push(rel.replace(/\/+$/, ''));
+  }
+  if (!list.length) throw new SvnError('--paths 后面没有有效的路径');
+  return list;
+}
+
+// 一条相对路径是否落在所选路径之下（本身或子路径）
+export function underAny(rel, prefixes) {
+  const r = normalizeRel(rel);
+  return prefixes.some(p => r === p || r.startsWith(`${p}/`));
+}
+
+export function buildCommitPlan({ changes, rootDir, readFile, message, allowNoChangelog = false, paths = null }) {
   const add = [], modify = [], remove = [], propOnly = [], rejected = [], secrets = [], blockers = [];
   let changelogText = '';
   const pending = [];
   // 未纳管的新目录在 svn status 里只有一条目录项；记下它里面的文件，计划里给用户看清楚 svn add 会加进去什么
   const newFiles = {};
+  let skipped = 0;
   for (const c of changes || []) {
     const rel = normalizeRel(c.path);
     const item = c.item || 'none';
     if (item === 'ignored' || item === 'external' || item === 'none') continue;
+    // 只提交指定路径：其余改动不进计划、不参与阻断判断（它们这次不提交，轮不到它们拦）
+    if (paths && !underAny(rel, paths)) { if (item !== 'normal' || c.props === 'modified') skipped++; continue; }
     if (item === 'conflicted' || item === 'tree-conflicted' || c.treeConflicted) {
       blockers.push(`存在冲突：${rel}`);
       continue;
@@ -388,7 +416,7 @@ export function buildCommitPlan({ changes, rootDir, readFile, message, allowNoCh
   catch (e) { blockers.push(e.message); commitMessage = String(message ?? '').trim(); }
   // 只有忽略规则这类属性改动：不拿 changelog 的第一条当提交说明（会和上一次提交撞成同一句）
   if (!String(message ?? '').trim() && !add.length && !modify.length && !remove.length && propOnly.length) commitMessage = 'chore: 补齐 SVN 忽略规则';
-  return { message: commitMessage, add, modify, remove, props: propOnly, rejected, secrets, blockers, newFiles, clean: blockers.length === 0 };
+  return { message: commitMessage, add, modify, remove, props: propOnly, rejected, secrets, blockers, newFiles, skipped, paths, clean: blockers.length === 0 };
 }
 
 // ---- 命令实现 ----
@@ -429,15 +457,19 @@ function resolveWcRoot(run, p) {
   return { info, wcRoot: info.wcRoot || path.resolve(p) };
 }
 
-function toRelPath(wcRoot, p) {
-  // svn 对未纳管文件可能报绝对路径、对已纳管文件报相对当前目录的路径：统一成相对工作副本根的路径
-  const rel = path.relative(path.resolve(wcRoot), path.resolve(String(p ?? ''))).replace(/\\/g, '/');
-  return rel;
+function toRelPath(wcRoot, p, base = '.') {
+  // svn status --xml <目标> 报的路径：已纳管的是相对于「目标参数」的路径，未纳管的可能是绝对路径。
+  // 所以相对路径要按目标参数（base）解析，不能按进程的当前目录——--path 指到别处时按 cwd 解析会算出
+  // 跨盘的「相对路径」（../../../../../别处/ci），svn add 就会去加错的东西。统一成相对工作副本根的路径。
+  const s = String(p ?? '');
+  const abs = path.isAbsolute(s) ? s : path.resolve(base, s);
+  return path.relative(path.resolve(wcRoot), abs).replace(/\\/g, '/');
 }
 
 function printPlan(plan, json) {
   if (json) { console.log(JSON.stringify(plan, null, 2)); return; }
   console.log(`提交计划：${plan.clean ? '可提交' : '有阻断项'}`);
+  if (plan.paths) console.log(`  只提交：${plan.paths.join('、')}${plan.skipped ? `（其余 ${plan.skipped} 项改动不在范围内，本次不提交）` : ''}`);
   console.log(`  提交说明：${plan.message}`);
   if (plan.add.length) console.log(`  新增：${plan.add.map(a => { const f = plan.newFiles && plan.newFiles[a]; return f && f.length ? `${a}（${f.length} 个文件：${fileList(f)}）` : a; }).join('、')}`);
   if (plan.modify.length) console.log(`  修改：${plan.modify.join('、')}`);
@@ -451,7 +483,7 @@ function cmdStatus(run, opts) {
   const p = opts.path || '.';
   const { info, wcRoot } = resolveWcRoot(run, p);
   const layout = detectLayout(info.url, opts.layout);
-  const changes = statusEntries(run, p).map(c => ({ ...c, path: toRelPath(wcRoot, c.path) }));
+  const changes = statusEntries(run, p).map(c => ({ ...c, path: toRelPath(wcRoot, c.path, p) }));
   // 待提交 = 内容有改动的条目 + 只有属性改动的条目（svn status 对后者报 item="normal" props="modified"）
   const pending = changes.filter(c => !['none', 'ignored', 'external'].includes(c.item) || c.props === 'modified');
   const conflicts = pending.filter(c => c.item === 'conflicted' || c.treeConflicted);
@@ -496,7 +528,7 @@ function cmdStatus(run, opts) {
     console.log(`  ${c.item === 'normal' ? 'props' : c.item}\t${c.path}${inner.length ? `（${inner.length} 个文件）` : ''}`);
   }
   if (rejected.length) for (const r of rejected) console.log(`  拒绝：${r.path}（${r.reason}）`);
-  if (outdated && outdated.length) for (const o of outdated) console.log(`  远端有更新\t${toRelPath(wcRoot, o)}`);
+  if (outdated && outdated.length) for (const o of outdated) console.log(`  远端有更新\t${toRelPath(wcRoot, o, p)}`);
   return conflicts.length || behind ? 2 : 0;
 }
 
@@ -524,7 +556,7 @@ function cmdIgnores(run, mode, opts) {
     const dir = path.join(p, dirName);
     const dinfo = wcInfo(run, dir, { allowFail: true });
     if (!dinfo || !dinfo.url) {
-      issues.push(`${dirName}/ 还没提交进版本库：先把 ${dirName}/README.md 随第一次提交入库，再跑一次 ignores ensure 给它设 svn:ignore`);
+      issues.push(`${dirName}/ 还没提交进版本库：不用先单独提交一次——commit apply 会在把它加入版本库的同一次提交里顺带设好 svn:ignore（--paths ${Object.keys(DIR_IGNORES).join(',')} 可只提交这几个目录），之后再跑 ignores ensure 应当显示齐全`);
       continue;
     }
     const existing = propGet(run, dir, 'svn:ignore').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
@@ -550,19 +582,41 @@ function cmdIgnores(run, mode, opts) {
 
 function changeListForCommit(run, p, wcRoot) {
   const entries = statusEntries(run, p, true);
-  return entries.map(e => ({ ...e, path: toRelPath(wcRoot, e.path) }));
+  return entries.map(e => ({ ...e, path: toRelPath(wcRoot, e.path, p) }));
 }
 
 function makePlan(run, p, opts) {
   const { info, wcRoot } = resolveWcRoot(run, p);
   const changes = changeListForCommit(run, p, wcRoot);
-  const plan = buildCommitPlan({ changes, rootDir: wcRoot, message: opts.message, allowNoChangelog: Boolean(opts['allow-no-changelog']) });
-  return { info, wcRoot, plan };
+  const paths = parsePathFilter(opts.paths, wcRoot);
+  const plan = buildCommitPlan({ changes, rootDir: wcRoot, message: opts.message, allowNoChangelog: Boolean(opts['allow-no-changelog']), paths });
+  return { info, wcRoot, plan, paths };
+}
+
+// 首次接入时 deploy/、config/ 还没入库，svn:ignore 设不上（属性只能挂在已纳管的目录上），以前要先提交一次再回来补，
+// 形成两次提交的先后依赖。这里在本次提交把这两个目录（根级、新加入版本库的）纳管后、提交前直接把 svn:ignore 设好，
+// 属性改动随同一次提交入库。已入库的目录不动（它们的忽略规则归 ignores ensure 管）。
+function setIgnoresOnNewDirs(run, wcRoot, addList) {
+  const done = [];
+  for (const [dirName, wanted] of Object.entries(DIR_IGNORES)) {
+    if (!addList.includes(dirName)) continue;
+    const dir = path.join(wcRoot, dirName);
+    try {
+      if (!fs.statSync(dir).isDirectory()) continue;
+    } catch { continue; }
+    const existing = propGet(run, dir, 'svn:ignore').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    const add = wanted.filter(x => !existing.includes(x));
+    if (add.length) {
+      propSet(run, dir, 'svn:ignore', [...existing, ...add].join('\n'));
+      done.push(`${dirName}/（${add.join('、')}）`);
+    }
+  }
+  return done;
 }
 
 function cmdCommit(run, mode, opts) {
   const p = opts.path || '.';
-  const { info, wcRoot, plan } = makePlan(run, p, opts);
+  const { info, wcRoot, plan, paths } = makePlan(run, p, opts);
   if (mode === 'plan') { printPlan(plan, opts.json); return plan.clean ? 0 : 2; }
   if (!opts.yes) { printPlan(plan, opts.json); console.log('加 --yes 才会执行提交'); return plan.clean ? 2 : 2; }
   if (!plan.clean) { printPlan(plan, opts.json); return 2; }
@@ -574,16 +628,20 @@ function cmdCommit(run, mode, opts) {
     // 不加 --force：忽略规则里的文件不应被顺带加入版本库
     runSvn(run, ['add', '--parents', path.join(wcRoot, rel)]);
   }
+  const newDirIgnores = setIgnoresOnNewDirs(run, wcRoot, afterUpdate.plan.add);
+  // 提交目标：不带 --paths 时是整个工作副本根（行为不变）；带了就只提交所选路径，其余改动留在工作副本里。
+  // 属性改动（svn:ignore）挂在目录上，所以目标用路径而不是只列文件。
+  const targets = afterUpdate.paths ? afterUpdate.paths.map(rel => path.join(wcRoot, rel)) : [wcRoot];
   const msgFile = path.join(os.tmpdir(), `svn-release-msg-${process.pid}-${Date.now()}.txt`);
   try {
     fs.writeFileSync(msgFile, `${afterUpdate.plan.message}\n`, { encoding: 'utf8', mode: 0o600 });
     // 提交说明文件按 UTF-8 写入，显式告诉 svn 编码：Windows 中文系统默认按 GBK 解读，中文说明会变成乱码
-    const r = runSvn(run, ['commit', '--non-interactive', '--encoding', 'UTF-8', '-F', msgFile, wcRoot]);
+    const r = runSvn(run, ['commit', '--non-interactive', '--encoding', 'UTF-8', '-F', msgFile, ...targets]);
     // 修订号：先取提交输出里的「Committed revision N」，认不出（本地化输出）就查这条路径在版本库里最后被改动的修订号。
     // 不能拿 svn info <工作副本根> 的修订号：update 后工作副本是混合修订号，只改子文件时根目录的修订号不会前进。
     const head = wcInfo(run, afterUpdate.info.url, { rev: 'HEAD', allowFail: true });
     const rev = committedRevision(r.stdout) || (head && head.lastChanged) || '';
-    if (opts.json) console.log(JSON.stringify({ committed: true, revision: rev, message: afterUpdate.plan.message }));
+    if (opts.json) console.log(JSON.stringify({ committed: true, revision: rev, message: afterUpdate.plan.message, paths: afterUpdate.paths, ignoresSetOn: newDirIgnores }));
     else console.log(`已提交修订号 r${rev}：${afterUpdate.plan.message}${r.stdout.trim() ? `\n${r.stdout.trim()}` : ''}`);
     return 0;
   } finally {

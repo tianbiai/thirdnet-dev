@@ -104,13 +104,34 @@ test('jenkins.sh：probe / trigger 计划模式与必填守卫 / 中文参数编
   r = await sh(['probe'], { JENKINS_TOKEN: 'wrong' });
   assert.equal(r.status, 1);
   assert.match(r.stderr, /发布账号认证失败/);
-  // 非本机地址走 HTTP：令牌会明文传输，任何需要认证的命令都直接拒绝
-  r = await sh(['probe'], { JENKINS_URL: 'http://jenkins.example.com' });
+  // 协议校验：内网 Jenkins 常用 HTTP，http:// 与 https:// 都放行（令牌明文的风险由使用方承担）；只拒写错的协议。
+  // 校验在主流程里做：协议不对时只报一次错、退出 1，之后不再发任何请求（以前 die 困在 $(...) 子 shell 里，拦不住）
+  r = await sh(['probe'], { JENKINS_URL: 'ftp://jenkins.example.com' });
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /必须用 HTTPS/);
-  r = await sh(['trigger', '--job', 'demo-site-build', '--param', 'REMARK=x', '--yes'], { JENKINS_URL: 'http://jenkins.example.com' });
+  const lines = r.stderr.trim().split('\n');
+  assert.equal(lines.length, 2, '协议不对时只报原因与结论两行，不应带出后续请求的错误：' + JSON.stringify(r.stderr));
+  assert.match(lines[0], /JENKINS_URL 必须是 http:\/\/ 或 https:\/\/ 地址：ftp:\/\/jenkins\.example\.com/);
+  assert.match(lines[1], /未发出任何请求/);
+  assert.doesNotMatch(r.stderr, /HTTPS|无法访问 Jenkins/);
+  r = await sh(['trigger', '--job', 'demo-site-build', '--param', 'REMARK=x', '--yes'], { JENKINS_URL: 'jenkins.example.com' });
   assert.equal(r.status, 1);
+  assert.match(r.stderr, /必须是 http:\/\/ 或 https:\/\/ 地址/);
   assert.equal(state.received.length, 0);
+  // 缺凭据同样是主流程里拦：只报一次，不带出「无法访问 Jenkins（HTTP ）」这种二次错误
+  r = await sh(['probe'], { JENKINS_USER: '', JENKINS_TOKEN: '' });
+  assert.equal(r.status, 1);
+  const credLines = r.stderr.trim().split('\n');
+  assert.equal(credLines.length, 2, JSON.stringify(r.stderr));
+  assert.match(credLines[0], /缺少 JENKINS_USER \/ JENKINS_TOKEN/);
+  assert.match(credLines[1], /未发出任何请求/);
+  // 非回环的 http:// 地址不再被协议校验拦下。用 localhost 代替真实内网主机名：测试不依赖网络，
+  // 且它与 mock 监听的 127.0.0.1 等价，能证明放行后请求照常完成
+  r = await sh(['probe'], { JENKINS_URL: `http://localhost:${port}` });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  // trigger 的计划模式不需要凭据，也不受协议校验影响（本来就不发请求）
+  r = await sh(deployArgs, { JENKINS_URL: 'ftp://jenkins.example.com', JENKINS_USER: '', JENKINS_TOKEN: '' });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /加 --yes 才会触发构建/);
 
   // 计划模式：只打印，不发请求
   r = await sh(deployArgs);

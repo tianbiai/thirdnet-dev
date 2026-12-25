@@ -9,7 +9,7 @@ import {
   detectLayout, branchUrlFor, resolveBranchUrl, parseSvnInfoXml, parseSvnStatusXml,
   parseSvnListXml, parseSvnLogXml, classifyRejected, scanSecretText, buildCommitPlan,
   deriveCommitMessage, formatDate, validateBranchName, committedRevision, expandUnversioned, svnAuthArgs,
-  outdatedFromStatus, CODE_EXT,
+  outdatedFromStatus, CODE_EXT, parsePathFilter, underAny,
 } from './svn-release.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -94,6 +94,131 @@ test('classifyRejected 与 scanSecretText：拒绝名单、私钥、明文敏感
   assert.ok(hits.some(h => h.includes('Database__Password')));
   assert.ok(!JSON.stringify(hits).includes(secret), '扫描结果不能包含密钥值');
   assert.deepEqual(scanSecretText('Database__Password=<DB_PASSWORD>\nTZ=Asia/Shanghai\n', 'deploy/.env.example'), []);
+  // 连接串：整体不是占位，但密码部分是 <…>——值里任何位置带占位就不算明文
+  assert.deepEqual(scanSecretText('ConnectionStrings__Default=Host=postgres;Port=5432;Database=app;Username=app;Password=<DB_PASSWORD>\n', 'deploy/.env.example'), []);
+  assert.deepEqual(scanSecretText('API_KEY=<在此填写>=', 'config/env/example.env'), []);
+  // 真正的明文（含尖括号的 HTML 片段、SQL 片段）仍然拦：尖括号里必须有占位的样子（不含空白之外的锚定不做限制，只要求成对）
+  assert.ok(scanSecretText('DB_PASSWORD=pa55w0rd!<x>\n', 'deploy/.env.example').length === 0, '成对尖括号一律视为占位（宁可放过也不回显）');
+  assert.ok(scanSecretText('DB_PASSWORD=hunter2\n', 'deploy/.env.example').some(h => h.includes('非占位值')));
+  assert.ok(scanSecretText('DB_PASSWORD=a < b\n', 'deploy/.env.example').some(h => h.includes('非占位值')), '不成对的 < 不算占位');
+});
+
+test('parsePathFilter / underAny：归一成相对根、越界与空值报错、子路径命中', () => {
+  const root = path.resolve('/wc');
+  assert.equal(parsePathFilter(undefined, root), null);
+  assert.equal(parsePathFilter('', root), null);
+  assert.deepEqual(parsePathFilter('ci, deploy/,src/app/', root), ['ci', 'deploy', 'src/app']);
+  assert.deepEqual(parsePathFilter(path.join(root, 'ci', 'Jenkinsfile'), root), ['ci/Jenkinsfile']);
+  assert.throws(() => parsePathFilter('../outside', root), /超出工作副本/);
+  assert.throws(() => parsePathFilter(',', root), /没有有效的路径/);
+  assert.equal(underAny('ci/Jenkinsfile', ['ci']), true);
+  assert.equal(underAny('ci', ['ci']), true);
+  assert.equal(underAny('cix/a', ['ci']), false, '前缀相同但不是子路径');
+  assert.equal(underAny('src/a', ['ci']), false);
+});
+
+test('buildCommitPlan --paths：范围外的改动不进计划、不参与阻断；范围只提交所选路径', (t) => {
+  const dir = tmpDir(t);
+  const read = f => fs.readFileSync(f, 'utf8');
+  const mk = (rel, text) => { const f = path.join(dir, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return f; };
+  mk('changelog.md', '# changelog\n\n- 新增活动管理\n');
+  mk('src/a.cs', 'class A {}\n');
+  mk('src/b.cs', 'class B {}\n');
+  mk('docs/x.md', 'x\n');
+  const changes = [
+    { path: 'src/a.cs', item: 'modified' }, { path: 'src/b.cs', item: 'modified' },
+    { path: 'changelog.md', item: 'modified' }, { path: 'docs/x.md', item: 'modified' },
+    // 范围外的冲突与明文密钥：不提交它们，所以不该拦这次提交
+    { path: 'docs/y.md', item: 'conflicted' },
+    { path: 'deploy/.env', item: 'modified' },
+  ];
+  mk('deploy/.env', 'DB_PASSWORD=hunter2\n');
+  const full = buildCommitPlan({ changes, rootDir: dir, readFile: read });
+  assert.ok(!full.clean, '整库提交时范围外的冲突/密钥应当阻断');
+  const part = buildCommitPlan({ changes, rootDir: dir, read, paths: ['src'] });
+  assert.deepEqual(part.modify.sort(), ['src/a.cs', 'src/b.cs']);
+  // 范围外的四项：changelog.md、docs/x.md、冲突的 docs/y.md、deploy/.env
+  assert.equal(part.skipped, 4);
+  assert.deepEqual(part.blockers, ['改了代码但没有更新 changelog.md / spec（确认无需更新可加 --allow-no-changelog）']);
+  // 把 changelog 带进范围就干净了；或者确认无需更新时用 --allow-no-changelog 放行
+  const both = buildCommitPlan({ changes, rootDir: dir, read, paths: ['src', 'changelog.md'] });
+  assert.equal(both.clean, true, both.blockers.join(';'));
+  assert.equal(buildCommitPlan({ changes, rootDir: dir, read, paths: ['src'], allowNoChangelog: true }).clean, true);
+  // 范围内的密钥照拦（参数名是 readFile：传错键名会让函数退回到「文件存在才读」，测试里必须用对）
+  const leak = buildCommitPlan({ changes: [{ path: 'src/secret.env', item: 'modified' }], rootDir: dir, readFile: () => 'DB_PASSWORD=hunter2\n', paths: ['src'] });
+  assert.ok(!leak.clean, JSON.stringify(leak));
+  assert.match(leak.blockers.join(';'), /src\/secret\.env：键 DB_PASSWORD 有非占位值/);
+  // --paths 不能成为绕过拒绝名单的后门：拒绝文件（deploy/.env）只要落在所选范围内就照拦，不论范围写成
+  // 它的上级目录（deploy）还是和别的目录并列（ci,deploy）；只有范围明确不含它时它才不在计划里——那时它也不会被提交
+  const withReject = [{ path: 'ci', item: 'unversioned' }, { path: 'deploy/.env', item: 'unversioned' }, { path: 'deploy/README.md', item: 'unversioned' }];
+  for (const paths of [['ci', 'deploy'], ['deploy']]) {
+    const r = buildCommitPlan({ changes: withReject, rootDir: null, paths });
+    assert.equal(r.clean, false, `--paths ${paths.join(',')}：范围内的拒绝文件必须拦`);
+    assert.deepEqual(r.rejected.map(x => x.path), ['deploy/.env']);
+  }
+  const onlyCi = buildCommitPlan({ changes: withReject, rootDir: null, paths: ['ci'] });
+  assert.equal(onlyCi.clean, true);
+  assert.deepEqual(onlyCi.add, ['ci'], '只提交 ci：deploy 下的东西不进计划');
+  // 前面几处也都把 readFile 写成了 read：那些断言依赖的是磁盘上真实存在的文件（走默认读取分支），恰好成立；
+  // 这里改成正确的键名，让它们走注入的读取器
+});
+
+test('CLI：commit --paths 只提交所选路径；新加入的 deploy/、config/ 在同一次提交里设好 svn:ignore', (t) => {
+  const dir = tmpDir(t);
+  const wc = path.join(dir, 'wc');
+  const w = (rel, text) => { const f = path.join(wc, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return f; };
+  w('changelog.md', '# changelog\n\n- 新增活动管理\n');
+  w('src/a.cs', 'class A {}\n');
+  w('docs/x.md', 'x\n');
+  w('ci/Jenkinsfile', 'pipeline { agent any }\n');
+  w('deploy/README.md', 'deploy\n');
+  w('deploy/project.json', '{}\n');
+  w('config/README.md', 'config\n');
+  const state = { ...baseState(wc), status: [
+    { path: 'src/a.cs', item: 'modified' }, { path: 'changelog.md', item: 'modified' }, { path: 'docs/x.md', item: 'modified' },
+    { path: 'ci', item: 'unversioned' }, { path: 'deploy', item: 'unversioned' }, { path: 'config', item: 'unversioned' },
+  ] };
+  const fake = makeFakeSvn(dir, state);
+  // plan：显示只提交的范围与其余未纳入的数量
+  let r = fake.cli(['commit', 'plan', '--path', wc, '--paths', 'ci,deploy,config', '--message', 'feat: 接入发布标准']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /只提交：ci、deploy、config/);
+  assert.match(r.stdout, /其余 3 项改动不在范围内/);
+  assert.doesNotMatch(r.stdout, /新增：src/);
+  // apply：commit 的目标是三个目录，不是工作副本根；svn:ignore 在 add 之后、commit 之前设到 deploy/ 与 config/
+  r = fake.cli(['commit', 'apply', '--path', wc, '--paths', 'ci,deploy,config', '--message', 'feat: 接入发布标准', '--yes', '--json']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const out = JSON.parse(r.stdout);
+  assert.deepEqual(out.paths, ['ci', 'deploy', 'config']);
+  const cmds = fake.readLog().map(a => a[0]);
+  const iAdd = cmds.lastIndexOf('add'), iPropset = cmds.indexOf('propset'), iCommit = cmds.lastIndexOf('commit');
+  assert.ok(iAdd >= 0 && iCommit > iAdd, cmds.join(','));
+  assert.ok(iPropset > iAdd && iPropset < iCommit, `propset 应在 add 之后、commit 之前：${cmds.join(',')}`);
+  const commitCall = fake.readLog().filter(a => a[0] === 'commit').at(-1);
+  assert.ok(commitCall.includes(path.join(wc, 'ci')) && commitCall.includes(path.join(wc, 'deploy')) && commitCall.includes(path.join(wc, 'config')), commitCall.join(' '));
+  assert.ok(!commitCall.includes(path.join(wc, 'src')), '范围外的路径不应出现在 commit 目标里');
+  const props = JSON.parse(fs.readFileSync(fake.stateFile, 'utf8')).props || {};
+  assert.equal(props['svn:ignore@' + path.join(wc, 'deploy')], '.env');
+  assert.equal(props['svn:ignore@' + path.join(wc, 'config')], 'env');
+  // 不带 --paths：提交目标仍是工作副本根（向后兼容）——目标里有 wc 根，且不带任何子目录
+  const fake2 = makeFakeSvn(dir, state);
+  r = fake2.cli(['commit', 'apply', '--path', wc, '--message', 'feat: 接入发布标准', '--yes', '--json']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const commit2 = fake2.readLog().filter(a => a[0] === 'commit').at(-1);
+  assert.ok(commit2.includes(wc), commit2.join(' '));
+  assert.ok(!commit2.some(a => a.startsWith(wc + path.sep)), '不带 --paths 时不应出现子目录目标：' + commit2.join(' '));
+});
+
+test('CLI：ignores ensure——目录未入库时提示可以用 commit 一次搞定，不必先提交两次', (t) => {
+  const dir = tmpDir(t);
+  const wc = path.join(dir, 'wc');
+  fs.mkdirSync(wc, { recursive: true });
+  const fake = makeFakeSvn(dir, { ...baseState(wc), failInfo: path.join(wc, 'config') });
+  let r = fake.cli(['ignores', 'ensure', '--path', wc, '--yes']);
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stdout, /待办：config\/ 还没提交进版本库/);
+  assert.match(r.stdout, /commit apply 会在把它加入版本库的同一次提交里顺带设好 svn:ignore/);
+  assert.match(r.stdout, /--paths deploy,config/);
 });
 
 test('buildCommitPlan：干净计划、冲突、缺 changelog、密钥阻断、allowNoChangelog', () => {

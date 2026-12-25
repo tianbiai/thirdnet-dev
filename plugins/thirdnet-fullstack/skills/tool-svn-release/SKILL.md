@@ -6,7 +6,7 @@ description: >
   不触发 Jenkins、不审批、不管理 Job；发布编排走 flow-release，原型分支（.Proto）走 tool-prototype。
 license: MIT
 metadata:
-  version: "0.2.0"
+  version: "0.3.0"
   author: thirdnet
 ---
 
@@ -26,11 +26,11 @@ metadata:
 `<技能目录>` 指本技能目录（`plugins/thirdnet-fullstack/skills/tool-svn-release`）。Windows / Git Bash 下 `--path` 用 `C:/...` 形式的路径；以 `/` 开头的参数值（如 `--from` 后面的 `/trunk`）会被 Git Bash 改写成本机路径，命令前加 `MSYS_NO_PATHCONV=1`。直接运行 `svn log` 时中文可能显示成 `?`（终端代码页问题，只影响显示），要发布说明素材用 `log --json`。
 
 1. **看状态**：`node <技能目录>/scripts/svn-release.mjs status --path <工作副本> [--json]`。确认 URL、修订号、布局（trunk / 同级目录）、待提交（未纳管的新目录会标出里面的文件数）、冲突、拒绝文件名、是否落后于远端。是否落后按 `svn status -u` 判断：有冲突或落后时退出码 `2`；远端连不上时写明「未检查是否落后」。刚提交过的工作副本是混合修订号，这里会显示「本地是混合修订号，不是落后」——`svn update` 一次即可对齐，要发布的修订号以 `commit apply` 回报的为准。
-2. **核对忽略规则**（新项目或首次提交前）：`ignores check`；有缺用 `ignores ensure --yes` 补齐，再把属性改动随提交一起入库。新接入的项目 `config/` 还没提交进版本库时，`ensure --yes` 只写能写的（版本库根、已入库的 `deploy/`），把 `config/` 列为待办并退出码 `2`，这是正常现象：先把 `config/README.md` 随第一次提交入库，再跑一次 `ensure --yes`，然后用第 3 步把属性改动再提交一次（只有属性改动且没给 `--message` 时，提交说明默认 `chore: 补齐 SVN 忽略规则`）。
+2. **核对忽略规则**（新项目或首次提交前）：`ignores check`；有缺用 `ignores ensure --yes` 补齐，再把属性改动随提交一起入库。新接入的项目 `config/`、`deploy/` 还没提交进版本库时，`ensure --yes` 只写能写的（版本库根的 `svn:global-ignores`），把这两个目录列为待办并退出码 `2`，这是正常现象：不必先提交一次再回来补——第 3 步的 `commit apply` 会在把它们加入版本库的同一次提交里顺带设好 `svn:ignore`，之后 `ignores check` 应显示齐全。
 3. **提交**：
-   - `commit plan --path <wc> [--message "<类型>: <概要>"] [--allow-no-changelog]`：看清单、阻断项与提交说明；有阻断先处理（冲突、拒绝文件、密钥命中、缺 changelog/spec）。
+   - `commit plan --path <wc> [--paths <路径,路径>] [--message "<类型>: <概要>"] [--allow-no-changelog]`：看清单、阻断项与提交说明；有阻断先处理（冲突、拒绝文件、密钥命中、缺 changelog/spec）。`--paths` 只提交所选路径（及其子路径）下的改动，其余改动留在工作副本、不进计划也不参与阻断——首次接入被整库的阻断项挡住时，用它分批提交（如 `--paths ci,deploy,config`）。
    - 把计划（文件清单 + 提交说明）给用户确认。
-   - `commit apply --yes ...`：执行 `svn update` → `svn add`（不加 `--force`）→ `svn commit -F`，回报新修订号。
+   - `commit apply --yes ...`：执行 `svn update` → `svn add`（不加 `--force`）→ 给本次新加入版本库的 `deploy/`、`config/` 设 `svn:ignore` → `svn commit -F`，回报新修订号。新加入的这两个目录的忽略规则随同一次提交入库，不必再跑一遍 `ignores ensure`。
 4. **发布分支**（按需）：
    - `branch create [--name release-YYYYMMDD] [--from main|<分支名>] [--rev N]` 先看计划，确认后加 `--yes`。
    - `branch list` 看现有分支。
@@ -43,7 +43,7 @@ metadata:
 |---|---|---|
 | `status` | 工作副本状态、布局、待提交、冲突、拒绝文件、落后远端（按 `svn status -u`） | 只读（冲突或落后时退出码 2） |
 | `ignores check\|ensure [--yes]` | 核对/补齐 `svn:global-ignores`、`deploy/.env`、`config/env` | 计划；`--yes` 写属性 |
-| `commit plan` / `commit apply --yes` | 提交计划（新目录展开到文件）/ 执行提交并回报修订号 | 计划；`--yes` 提交 |
+| `commit plan` / `commit apply --yes` | 提交计划（新目录展开到文件；`--paths` 限定范围）/ 执行提交并回报修订号 | 计划；`--yes` 提交 |
 | `branch list` / `branch create ... [--yes]` | 列出 / 创建发布分支（`svn copy --parents`） | 计划；`--yes` 建分支 |
 | `merge plan\|apply [--yes]` | 合并预演 / 应用到工作副本（不提交） | 计划；`--yes` 改工作副本 |
 | `tag create --name ... [--yes]` | 仅 trunk 布局打标签 | 计划；`--yes` 打标签 |
@@ -54,7 +54,7 @@ metadata:
 ## 安全与确认
 
 - 提交前必须展示计划并经用户确认（对话里确认，脚本用 `--yes` 执行）；合并后的提交同样先确认。
-- 阻断项不能绕过：冲突、`deploy/.env`、`config/env/**`、开发配置、证书/私钥、私钥块/访问令牌/明文敏感键都拒绝提交（新目录里的文件逐个扫描）；`--allow-no-changelog` 只放行「改了代码没动 changelog/spec」这一条。「改了代码」只认源文件扩展名（`cs ts tsx js jsx mjs cjs vue html htm wxml wxss cshtml razor css scss less py sql ps1 sh`），清单、锁文件、文档不算。
+- 阻断项不能绕过：冲突、`deploy/.env`、`config/env/**`、开发配置、证书/私钥、私钥块/访问令牌/明文敏感键都拒绝提交（新目录里的文件逐个扫描；值里带 `<…>` 占位的算占位，连接串 `Password=<DB_PASSWORD>` 不算明文）；`--allow-no-changelog` 只放行「改了代码没动 changelog/spec」这一条。「改了代码」只认源文件扩展名（`cs ts tsx js jsx mjs cjs vue html htm wxml wxss cshtml razor css scss less py sql ps1 sh`），清单、锁文件、文档不算。
 - 密钥值绝不输出、绝不写日志；SVN 认证默认用客户端缓存，需要显式用户时从环境变量读 `SVN_USERNAME`，密码只经标准输入传给脚本（`--password-from-stdin`），不进参数、不落盘。
 - 不做：不自动触发 Jenkins、不审批、不删除分支（原型功能分支的删除约定见 `tool-prototype`）。
 
