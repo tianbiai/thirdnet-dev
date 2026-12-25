@@ -7,7 +7,7 @@ description: >
   只读检查复用发布工具的脚本，写操作先出计划再确认，目标机上的操作只出命令清单、不代为执行。
 license: MIT
 metadata:
-  version: "1.0.1"
+  version: "1.0.2"
   author: thirdnet
 ---
 
@@ -39,7 +39,7 @@ metadata:
 
 其余四件事的步骤在各参考文件里。
 
-1. 用 Skill 工具加载 `tool-jenkins-admin`，跑 `doctor [--manifest <ci/release-manifest.json>]`：管理员认证、HTTPS、插件、执行器、节点、`FRAMEWORK_ROOT`、凭据、Job 与参数、环境清单一次看完。
+1. 用 Skill 工具加载 `tool-jenkins-admin`，跑 `doctor [--manifest <ci/release-manifest.json>]`：`JENKINS_URL` 协议、管理员认证、插件、执行器、节点、`FRAMEWORK_ROOT`、凭据、Job 与参数、环境清单一次看完。
 2. `export snapshot --out <文件>` 导出当前配置快照，与上次的基线比对：`export diff --baseline <文件>`（有差异退出码 2）。
 3. 用 Skill 工具加载 `tool-jenkins-release`：`status --job <p>-<c>-build` 看最近构建，`pending-input --job <p>-<c>-deploy` 看有没有挂起的审批。
 4. 目标机状态：把 `list.sh` 命令清单交给运维执行并反馈。

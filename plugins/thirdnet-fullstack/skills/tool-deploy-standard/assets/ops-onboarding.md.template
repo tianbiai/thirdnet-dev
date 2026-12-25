@@ -39,6 +39,8 @@ bash deploy-framework/scripts/init-target.sh --project {{PROJECT}} --env prod
 # 目标根目录非默认值时加 --root /opt/apps/{{PROJECT}}/<env>
 ```
 
+- [ ] **构建节点**（标签 `build`，构建 Job 在它上面跑）按 `docs/发布标准-接入与运维手册.md` §2.1「构建节点准备清单」准备：Java 17（Agent）、`svn` 命令行（1.9+）、`node`、`tar`、`sh`；Windows 构建节点另需 Git for Windows；.NET 项目另需 .NET SDK，并把 NuGet 源配到 **Agent 账号**的 `~/.nuget/NuGet/NuGet.Config`（内网 HTTP 源带 `allowInsecureConnections`，地址向发布管理员索取）。以运行 Agent 的账号逐项验证。
+- [ ] Jenkins 节点设为「只运行标签匹配的 Job」（Exclusive）：控制器上不带节点约束的 Job 可以在任一节点上跑，新节点若为普通（Normal）模式会被派去执行它们并失败。`tool-jenkins-admin nodes register` 默认就建 Exclusive 节点。
 - [ ] 目标机前置工具与权限按 `docs/发布标准-接入与运维手册.md` §2.2（按 appType 需要 docker / systemctl / AppPool 等；Agent 账号可读写目标根目录）
 - [ ] 安装 Jenkins inbound agent（WebSocket，Linux 示例；secret 只留在目标机受限文件）：
 
@@ -70,7 +72,7 @@ bash <tool-jenkins-admin>/scripts/jenkins-admin.sh credentials ensure-secret-fil
 
 - [ ] 管理员凭据准备好（环境变量或 `~/.config/thirdnet/jenkins-admin.env`）
 - [ ] `tool-jenkins-admin doctor` 通过（或按报告补齐）
-- [ ] 插件、控制器执行器、`FRAMEWORK_ROOT`、SVN 只读凭据 `svn-readonly`、角色与审批人名单（`roles ensure` 随角色成员写入 `RELEASE_ENGINEERS` / `RELEASE_APPROVERS`）、全局变量、运维供给 Job（`ops-*`）
+- [ ] 插件、控制器执行器、`FRAMEWORK_ROOT`、SVN 只读凭据（约定 ID `svn-readonly`；`ci/release-manifest.json` 的 `svnCredentialsId` 登记的是项目实际用的那个，`doctor --manifest` 与 `framework install --manifest` 都以它为准）、角色与审批人名单（`roles ensure` 随角色成员写入 `RELEASE_ENGINEERS` / `RELEASE_APPROVERS`）、全局变量、运维供给 Job（`ops-*`）
 - [ ] 框架版本 `{{FRAMEWORK_VERSION}}` 已安装到控制器 `FRAMEWORK_ROOT/{{FRAMEWORK_VERSION}}/`
 {{#NOT_MINIAPP}}
 - [ ] 环境目标清单（运维在控制器维护，每环境一份 `inventory/{{PROJECT}}/<env>.json`）：

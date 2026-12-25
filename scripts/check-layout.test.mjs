@@ -10,7 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { externalSourceError, skillCountErrors, duplicateJsonKeys, frontmatterNameError, frontmatterDuplicateKeyError, markdownDocLinks, readmeSkillVersionErrors, versionRefErrors, changelogVersionErrors, staleClaimErrors, singleSourceErrors, volatileFactErrors, routingErrors, brainTableErrors, releaseFlowErrors, writingConventionErrors, executionRuleSyncErrors, orphanReferenceErrors, pluginReadmeLayerErrors } from './check-layout-rules.mjs'
+import { externalSourceError, skillCountErrors, duplicateJsonKeys, frontmatterNameError, frontmatterDuplicateKeyError, markdownDocLinks, readmeSkillVersionErrors, versionRefErrors, changelogVersionErrors, staleClaimErrors, singleSourceErrors, volatileFactErrors, envInfoErrors, inEnvScan, routingErrors, brainTableErrors, releaseFlowErrors, writingConventionErrors, executionRuleSyncErrors, orphanReferenceErrors, pluginReadmeLayerErrors } from './check-layout-rules.mjs'
 
 const SCRIPT = fileURLToPath(new URL('./check-layout.mjs', import.meta.url))
 const repoRoot = path.resolve(path.dirname(SCRIPT), '..')
@@ -468,7 +468,108 @@ test('不写死：规模与耗时、「现行基线」说法、清单计数—�
   assert.deepEqual(volatileFactErrors({ 'a.md': '新增一个顶层键时同步登记' }), [])
   assert.deepEqual(volatileFactErrors({ 'a.md': '三个具名策略与两个终端策略' }), [])
   assert.deepEqual(volatileFactErrors({ 'a.md': '| 1.2 | 2026-12-21 | 对照 Admin 模板 0.0.80 订正 29 个控制器 |' }), [])
-  })
+})
+
+test('过期说法：Jenkins 地址「非本机必须 HTTPS」是旧口径（4.3.1 起 http:// 与 https:// 都放行）；现行口径、豁免说明与测试替身的报错文案不报', () => {
+  const src = { 'a.md': '' }
+  const catches = text => staleClaimErrors({ ...src, 'a.md': text }).some(e => e.includes('a.md:1') && e.includes('协议'))
+  // 原文档里的几种写法（含省略成「非本机 HTTPS」的）
+  assert.ok(catches('- 非本机 `JENKINS_URL` 必须是 HTTPS。'))
+  assert.ok(catches('- 非本机 `JENKINS_URL` 必须是 HTTPS。技能不持有审批人凭据'))
+  assert.ok(catches('| `doctor` | 体检：管理员认证、非本机 HTTPS、7 个必需插件'))
+  assert.ok(catches('JENKINS_URL 不是本机地址时必须用 HTTPS：http://x'))
+  // 现行口径、带「已改 / 不再 / 旧口径」的说明、带版本号的迁移说明
+  assert.deepEqual(staleClaimErrors({ 'a.md': '- `JENKINS_URL` 支持 `http://` 与 `https://`，内网可用 HTTP（令牌明文传输的风险由使用方接受）。' }), [])
+  assert.deepEqual(staleClaimErrors({ 'a.md': '| `doctor` | 体检：`JENKINS_URL` 协议、管理员认证、' }), [])
+  assert.deepEqual(staleClaimErrors({ 'a.md': '非本机地址不再要求 HTTPS（4.3.1 起放行 http://）' }), [])
+  assert.deepEqual(staleClaimErrors({ 'a.md': '「非本机必须 HTTPS」是旧口径，已改' }), [])
+  // 与 Jenkins 地址无关的「必须是 http(s) 地址」是格式说明，不归这条管（框架小程序模板的 --api-target 说明）；其它 HTTPS（NuGet、agent 出站）同理
+  assert.deepEqual(staleClaimErrors({ 'a.md': '| `--api-target` | 必须是 http(s) 地址，不含空白与控制字符 |' }), [])
+  assert.deepEqual(staleClaimErrors({ 'a.md': 'NuGet 源是 HTTP：.NET 10 SDK 下要带 --allow-insecure-connections，否则报「NuGet 需要 HTTPS 源」' }), [])
+  // 测试替身伪造 jenkins.sh 的报错文案（flow-release 的 release-status.test.mjs）；agent 出站要求不是 JENKINS_URL 的协议要求
+  assert.deepEqual(staleClaimErrors({ 'a.test.mjs': '  down) echo "错误：JENKINS_URL 不是 HTTPS" >&2; exit 1 ;;' }), [])
+  assert.deepEqual(staleClaimErrors({ 'a.md': 'Agent 离线：出站 443/HTTPS 到 Jenkins、代理/证书' }), [])
+})
+
+test('环境信息：私网与公网 IP 字面量、具体项目名不进技能与发布框架；回环、占位示例段、掩码与组播、通配符写法、版本号与登记的已知项不报', () => {
+  const doc = { 'plugins/thirdnet-fullstack/skills/x/SKILL.md': '' }
+  const sk = text => envInfoErrors({ ...doc, 'plugins/thirdnet-fullstack/skills/x/SKILL.md': text })
+  const catches = (text, why) => sk(text).some(e => e.includes('SKILL.md:1') && e.includes(why))
+  // 私网地址：三类网段都认；第二行报第二行的行号（夹具地址都是合成的）
+  assert.ok(catches('内部 Jenkins 在 http://192.168.10.20:8080 上', '私网地址'))
+  assert.ok(catches('目标机是 10.20.1.11', '私网地址'))
+  assert.ok(catches('172.16.0.5 / 172.31.255.1 / 169.254.1.1', '私网地址'))
+  assert.ok(sk('正常一行\n192.168.10.21').some(e => e.includes('SKILL.md:2')), '报的行号要是命中的那一行')
+  // 公网 IP 字面量：不按前缀认，写成 URL、带端口、表格里单列、括号里都算（RFC 5737 文档段是合成的公网地址）
+  assert.ok(catches('外网源 http://203.0.113.10:8088/nuget', '真实 IP'))
+  assert.ok(catches('npm --registry http://203.0.113.10:14873/', '真实 IP'))
+  assert.ok(catches('| 备用源 | 203.0.113.20 | 平时不用 |', '真实 IP'))
+  assert.ok(catches('资料见（203.0.113.20）', '真实 IP'))
+  assert.ok(catches('备用源 198.51.100.7', '真实 IP'))
+  // 私网地址在 URL / 带端口路径里也归「私网地址」
+  assert.ok(catches('NuGet 源 http://192.168.10.21:8088/nuget', '私网地址'))
+  // 边界：私网示例段的边沿、掩码与组播、全零、超过 255 的四段编号与五段串都不报
+  assert.deepEqual(sk('JENKINS_URL=${JENKINS_URL:-http://127.0.0.1:8080}'), [])
+  assert.deepEqual(sk('"KnownProxies": ["10.0.0.1"]  prod 172.28.0.0/16  备用 172.29.1.1'), [])
+  assert.deepEqual(sk('掩码 255.255.255.0，组播 224.0.0.1，任意 0.0.0.0'), [])
+  assert.deepEqual(sk('构建号 2026.12.25.1，版本串 1.2.3.4.5'), [])
+  assert.ok(catches('172.30.0.1', '私网地址'), '172.30 起不在示例段里')
+  assert.ok(catches('10.1.0.1', '私网地址'), '10.x 只有 10.0.0.x 是示例段')
+  assert.deepEqual(sk('支持通配符（*.example.com、192.168.1.*）'), [])
+  assert.deepEqual(sk('框架版本 2026.12.3，Jenkins 2.541.3'), [])
+  // 具体项目名（后面不能再跟字母数字，AI-Quality 这种不算）
+  assert.ok(catches('按 AI-Q 的要求加入', '具体项目名'))
+  assert.deepEqual(sk('AI-Quality 是另一个词'), [])
+  // 放行：取值方法本身（占位符、本机配置文件路径）
+  assert.deepEqual(sk('source ~/.config/thirdnet/registries.env 后用 $NUGET_INTERNAL；地址向发布管理员索取'), [])
+  // 放行：登记的已知项——更新日志的历史行、全栈开发手册的内部资料链接（处理方式待定，见规则里的说明）、设计文档里的网段规划
+  assert.deepEqual(envInfoErrors({ 'plugins/thirdnet-fullstack/.claude-plugin/CHANGELOG.md': '统一到 internal-registry.md（含 npm 外网端口 14873）' }), [])
+  assert.deepEqual(envInfoErrors({ '全栈开发手册.md': '- 介绍视频：<http://203.0.113.20:9876/manager/x.mp4>' }), [])
+  assert.deepEqual(envInfoErrors({ 'plugins/thirdnet-fullstack/skills/tool-deploy-standard/references/design.md': '| 端口/网段 | prod 8080/172.28.0.0/16 |' }), [])
+  // deploy-framework 本身也在范围内：Pipeline 注释里不得出现具体项目名
+  assert.ok(envInfoErrors({ 'deploy-framework/pipelines/deploy.Jenkinsfile': '// 2026-12-24 按 AI-Q 用户要求加入' }).some(e => e.includes('具体项目名')))
+})
+
+test('环境信息扫描范围（inEnvScan）：技能目录与 deploy-framework 的脚本、模板、Pipeline、文档都扫；测试夹具、更新日志、隐藏目录与二进制不扫', () => {
+  for (const rel of [
+    'plugins/thirdnet-fullstack/skills/x/SKILL.md',
+    'plugins/thirdnet-fullstack/skills/tool-jenkins-admin/scripts/jenkins-admin.sh',
+    'plugins/thirdnet-fullstack/skills/tool-jenkins-admin/assets/groovy/snapshot.groovy',
+    'deploy-framework/README.md',
+    'deploy-framework/templates/project/ci/Jenkinsfile',
+    'deploy-framework/pipelines/deploy.Jenkinsfile',
+    'deploy-framework/scripts/release-status.sh',
+    'docs/发布标准-接入与运维手册.md',
+  ]) assert.equal(inEnvScan(rel), true, rel)
+  for (const rel of [
+    'plugins/thirdnet-fullstack/.claude-plugin/CHANGELOG.md',
+    'plugins/thirdnet-fullstack/skills/y/CHANGELOG.md',
+    'plugins/thirdnet-fullstack/skills/y/scripts/a.test.mjs',
+    'deploy-framework/tests/test-pipelines.sh',
+    'deploy-framework/tests/manual/lab/README.md',
+    'deploy-framework/tests/manual/lab/.tmp/state.json',
+    'plugins/thirdnet-fullstack/skills/y/.secrets/admin.env',
+    'plugins/thirdnet-fullstack/skills/y/node_modules/a/index.js',
+    'deploy-framework/templates/logo.png',
+    'deploy-framework/scripts/a.spec.mjs',
+  ]) assert.equal(inEnvScan(rel), false, rel)
+})
+
+test('环境信息扫描接入 check-layout：写在 deploy-framework 文档或技能脚本里的真实 IP 会 FAIL，写在测试夹具里的不报', (t) => {
+  // 变异的地址用 RFC 5737 文档段，仓库里的夹具同样不留真实地址
+  let dir = copyRepo(t)
+  fs.appendFileSync(path.join(dir, 'deploy-framework/README.md'), '\n内部源：http://203.0.113.10:8088/nuget\n')
+  fs.appendFileSync(path.join(dir, 'plugins/thirdnet-fullstack/skills/tool-jenkins-admin/scripts/jenkins-admin.sh'), '\n# 备用源 203.0.113.20\n')
+  let r = run(dir)
+  assert.equal(r.status, 1, r.out + r.err)
+  assert.match(r.err, /FAIL 环境信息: deploy-framework\/README\.md:\d+ 真实 IP/)
+  assert.match(r.err, /FAIL 环境信息: plugins\/thirdnet-fullstack\/skills\/tool-jenkins-admin\/scripts\/jenkins-admin\.sh:\d+ 真实 IP/)
+  dir = copyRepo(t)
+  fs.appendFileSync(path.join(dir, 'deploy-framework/tests/manual/lab/README.md'), '\n内部源：http://203.0.113.10:8088/nuget\n')
+  r = run(dir)
+  assert.equal(r.status, 0, r.out + r.err)
+  assert.doesNotMatch(r.err, /FAIL 环境信息/)
+})
 
 test('过期说法：IP 黑名单写成「要显式接入 / 未挂载」、Mock 剥离写成「只试 .ts / .js」「读不到回空对象」命中即报；自动挂载与 0.0.52 起的现行口径、带版本限定的历史说法不报', () => {
   // 两个旧短语用拼接写法：验收的 grep 连测试文件一起扫，夹具里不留连写的字面量

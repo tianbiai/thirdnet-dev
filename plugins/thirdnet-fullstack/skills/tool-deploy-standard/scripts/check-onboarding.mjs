@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // tool-deploy-standard：接入自检。子进程跑框架校验脚本副本，逐行比对 Jenkinsfile 模板（只允许 5 个环境值、BRANCH 参数
 // 默认值与构建节点标签不同），检查占位符、制品扩展名、Job 命名、compose 变量与非空密码。只读，不改项目文件。
+// 默认还做 SVN 连通性检查（svn ls 项目默认分支与框架标签）：地址写错时自检不再全绿。--no-svn 跳过。
 //
-// 用法：node check-onboarding.mjs [--dir <项目根>] [--project-json <path>] [--json]
+// 用法：node check-onboarding.mjs [--dir <项目根>] [--project-json <path>] [--no-svn] [--json]
 // 退出码：0 通过（可有告警）；1 有错误。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,7 +11,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { isDefaultHealthcheck } from './scaffold.mjs';
 
-export const VERSION = '0.1.0';
+export const VERSION = '0.2.0';
 const SKILL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SKILL_VERSION = fs.readFileSync(path.join(SKILL_DIR, 'VERSION'), 'utf8').trim();
 const ENV_KEYS = ['PROJECT_SVN_URL', 'FRAMEWORK_SVN_URL', 'SVN_CREDENTIALS_ID', 'PROJECT_BUILD_COMMANDS', 'COMPONENT_DIR'];
@@ -21,6 +22,62 @@ const BRANCH_LINE = /^\s*string\(name: 'BRANCH', defaultValue: '((?:\\.|[^'\\])*
 
 const read = f => fs.readFileSync(f, 'utf8');
 const normalize = text => String(text).replace(/\r\n/g, '\n');
+
+// ---- SVN 连通性 ----
+
+// 默认的 svn 调用：node 的 spawnSync 跑本机 svn。--non-interactive：认证缺失时直接报错而不是卡在提示上
+export const defaultSvnRunner = (args, cwd) => spawnSync('svn', ['--non-interactive', ...args], { encoding: 'utf8', cwd, timeout: 30000 });
+
+// 把一次 svn ls 的结果归类：
+//   ok            — 路径存在
+//   not-found     — 版本库里没有这条路径（E160013 / E170000 / W160013…）：几乎总是地址写错，按错误处理
+//   auth          — 需要认证或凭据不对（E170001 / E215004）：本机没缓存凭据，不是地址问题，按告警处理
+//   unreachable   — 连不上（E170013 / E7300xx / E670002… 或进程根本起不来）：告警
+//   no-svn        — 本机没有 svn 命令：告警
+//   timeout       — 超时：告警
+export function classifySvnLs(result) {
+  if (result.error && result.error.code === 'ENOENT') return 'no-svn';
+  const text = `${result.stderr || ''}\n${result.stdout || ''}`;
+  if (result.status === 0) return 'ok';
+  if (result.error && result.error.code === 'ETIMEDOUT') return 'timeout';
+  if (/\bE170001\b|\bE215004\b|\bE215003\b/.test(text)) return 'auth';
+  if (/\bE160013\b|\bE170000\b|\bW160013\b|\bE200009\b|path not found/i.test(text)) return 'not-found';
+  if (/\bE7[0-9]{5}\b|\bE6[0-9]{5}\b|Unable to connect|Can't connect|Could not resolve|Connection refused|timed out/i.test(text) || result.error) return 'unreachable';
+  // 认不出的失败（本地化输出、别的错误码）：当作连不上，按告警处理而不是误报成「地址写错」
+  return 'unreachable';
+}
+
+// 连通性检查：返回 { errors, warnings }。每一项检查一个 URL；任一失败只记一条，detail 是 svn 的原始错误行（便于定位）
+export function svnReachability(manifest, cfg, runSvn = defaultSvnRunner) {
+  const errors = [], warnings = [];
+  const targets = [];
+  if (manifest && manifest.projectSvnUrl) {
+    const base = String(manifest.projectSvnUrl).replace(/\/+$/, '');
+    const branch = manifest.defaultBranch ? String(manifest.defaultBranch) : '';
+    // defaultBranch 的写法与 Jenkinsfile 一致：以 / 开头的分支路径拼在地址后面；没有就以项目地址本身为准
+    targets.push({ label: '项目 SVN 地址', url: branch ? `${base}${branch.startsWith('/') ? '' : '/'}${branch}` : base, isProject: true });
+  }
+  if (manifest && manifest.frameworkSvnUrl) {
+    const ver = cfg && cfg.frameworkVersion ? String(cfg.frameworkVersion) : '';
+    if (ver) targets.push({ label: '框架 SVN 标签', url: `${String(manifest.frameworkSvnUrl).replace(/\/+$/, '')}/tags/${ver}`, isFramework: true });
+  }
+  let svnMissingReported = false;
+  for (const t of targets) {
+    const r = runSvn(['ls', t.url]);
+    const kind = classifySvnLs(r);
+    if (kind === 'ok') continue;
+    const detail = String(r.stderr || r.stdout || (r.error && r.error.message) || '').trim().split(/\r?\n/)[0] || '';
+    if (kind === 'no-svn') {
+      if (!svnMissingReported) { warnings.push('本机没有 svn 命令，未检查 SVN 连通性（项目 SVN 地址与框架标签是否真的存在）——装 svn 命令行后重跑，或加 --no-svn 明确跳过'); svnMissingReported = true; }
+      continue;
+    }
+    const what = `${t.label} ${t.url}`;
+    if (kind === 'not-found') errors.push(`${what} 在版本库里不存在（svn ls：${detail}）——检查 release-manifest.json 的 ${t.isProject ? 'projectSvnUrl / defaultBranch' : 'frameworkSvnUrl'} 是否写错（大小写、多/少一段路径）`);
+    else if (kind === 'auth') warnings.push(`${what} 需要认证（svn ls：${detail}）——本机先 svn ls 一次缓存凭据后再自检，或确认 Jenkins 侧的只读凭据能读它`);
+    else warnings.push(`${what} 无法访问（svn ls：${detail || classifySvnLs(r)}）——网络或本机凭据问题，无法确认地址是否正确`);
+  }
+  return { errors, warnings };
+}
 
 export function compareJenkinsfiles(templateText, projectText) {
   const t = normalize(templateText).split('\n');
@@ -203,6 +260,13 @@ export function checkOnboarding(opts = {}) {
       const t = read(f);
       if (/password\s*[:=]\s*[^<\s#'"$]/i.test(t)) errors.push(`${path.relative(dir, f).replace(/\\/g, '/')} 里疑似有非占位密码赋值`);
     }
+  }
+  // SVN 连通性（默认开；--no-svn 跳过）：地址写错时自检不能全绿。分级见 svnReachability。
+  // 只有清单与 project.json 都读到了才查——前面的结构错误已经报过了，这里不重复报。
+  if (!opts['no-svn'] && manifest) {
+    const reach = svnReachability(manifest, cfg, opts.runSvn || defaultSvnRunner);
+    errors.push(...reach.errors);
+    warnings.push(...reach.warnings);
   }
   return { errors, warnings, projectJson: cfg, jenkinsfile: manifest && manifest.components && cfg ? manifest.components.find(c => c.component === cfg.component)?.buildJenkinsfile : null };
 }

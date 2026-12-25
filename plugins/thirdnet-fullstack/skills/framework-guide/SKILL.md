@@ -7,7 +7,7 @@ description: >
   编码规则（必须怎么用）在 be-* / fe-* 模块技能与 flow-* 阶段技能的通用约定里，建项步骤在 flow-scaffold，本手册不复述。
 license: MIT
 metadata:
-  version: "1.3.1"
+  version: "1.4.0"
   author: thirdnet
 ---
 

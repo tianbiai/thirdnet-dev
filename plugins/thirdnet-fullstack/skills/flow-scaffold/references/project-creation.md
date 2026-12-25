@@ -9,9 +9,10 @@
 ## 创建 Admin 管理后台项目
 
 ```bash
-# 1. 配置 NuGet 源（一次性；地址唯一来源见 [registries](../../framework-guide/references/registries.md)，勿在正文写死）
+# 1. 配置 NuGet 源（一次性；地址不在仓库里，从本机配置文件取，做法见 [registries](../../framework-guide/references/registries.md)）
 #    源是 HTTP：.NET 10 SDK 下要带 --allow-insecure-connections，否则报「NuGet 需要 HTTPS 源」
-dotnet nuget add source <NUGET_REGISTRY_URL> -n ThirdNet --allow-insecure-connections
+source ~/.config/thirdnet/registries.env      # 没有这个文件：向发布管理员 / 团队负责人索取地址后自己建
+dotnet nuget add source "$NUGET_INTERNAL" -n ThirdNet --allow-insecure-connections
 
 # 2. 安装最新模板（强制流程：清 http-cache → 卸载 → --force 安装 → 核对已安装版本；
 #    四步作用与"为何要清 http-cache"见 [template-install](template-install.md)）

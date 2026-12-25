@@ -1,8 +1,8 @@
 # 框架位置与技能副本
 
-- 可执行框架的唯一位于仓库根目录 `deploy-framework/`（版本见 `deploy-framework/VERSION`，当前副本对应 `2026.12.2`），运维把它放到受控 SVN 标签 `tags/<version>` 与控制器 `FRAMEWORK_ROOT/<version>/`；**不要把它复制进项目库或只放技能里**。
+- 可执行框架的唯一位于仓库根目录 `deploy-framework/`（版本见 `deploy-framework/VERSION`，当前副本对应 `2026.12.3`），运维把它放到受控 SVN 标签 `tags/<version>` 与控制器 `FRAMEWORK_ROOT/<version>/`；**不要把它复制进项目库或只放技能里**。
 - **框架 SVN 地址从哪来**：`scaffold --framework-svn-url` 没有默认值，脚本也不替你猜。它指 `deploy-framework/` 在公司 SVN 上所在的那个仓库地址（运维受控，`trunk + tags/<版本>` 布局，`trunk` 上是当前版本的部署 / 回滚 / 上传 Pipeline），由发布管理员在首次供给框架时确定；`ci/release-manifest.json` 的 `frameworkSvnUrl` / `pipelineSvnUrl`、Jenkins 侧 `tool-jenkins-admin framework install`、各项目 Job 都用它。不知道就问发布管理员，不要拿文档示例地址或本机路径填。
-- 本技能 `assets/` 里的模板与 `assets/framework/scripts/` 里的两个校验脚本，是框架 2026.12.2 的**逐字节副本**，只用于离线脚手架与接入检查：
+- 本技能 `assets/` 里的模板与 `assets/framework/scripts/` 里的两个校验脚本，是框架 2026.12.3 的**逐字节副本**，只用于离线脚手架与接入检查：
   - `assets/templates/project/ci/Jenkinsfile`
   - `assets/templates/project/deploy/project.json`、`deploy/README.md`、`deploy/runtime/docker-compose.yml.example`
   - `assets/templates/project/config/app.env.example`、`config.json.example`

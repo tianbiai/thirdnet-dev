@@ -395,6 +395,13 @@ const STALE_CLAIM_RULES = [
   { hit: /(?:(?:直接替换|(?:CI\/CD|Jenkins|流水线)[^\n。；，]{0,16}替换)\s*`?(?:JSON|appsettings)|真实值[^\n。；，]{0,6}覆盖\s*`?appsettings)(?![^\n。；，]{0,8}\s*[，,]?\s*(?:(?:只|仅)[^\n。；，]{0,6})?兼容)/i,
     exempt: /不要|不再|不直接|别再|禁止|不采用|废弃|已删|去掉|旧口径|历史口径|原口径|改为|已改|降为|CHANGELOG/,
     why: '生产配置以环境变量覆盖为主（服务器 deploy/.env 经 Docker Compose env_file 注入；flow-backend「配置文件约定」、tool-env-config-extract）：CI/CD 直接替换 JSON 属性值、用真实值覆盖 appsettings.json 只是兼容方式，提它须写明「只作兼容方式」，现行做法按环境变量口径写' },
+  // 4.3.1：Jenkins 地址的协议要求。内网 Jenkins 常用 HTTP，4.3.1 起两个脚本都放行 http://（只拒写错的协议），
+  //    「非本机必须 HTTPS」是旧口径。测试替身模拟错误场景的文案不算（那是在伪造 jenkins.sh 的报错）。
+  //    「非本机」是 Jenkins 地址语境的专属前缀：带上它的 HTTPS 要求一律是旧口径（含省略成「非本机 HTTPS」的）；
+  //    不带前缀的只认点名了 JENKINS_URL 的，别的「必须是 http(s) 地址」是格式说明（如 --api-target），不归这条管。
+  { hit: /非本机[^\n。；]{0,24}HTTPS?\b|JENKINS_URL[^\n。；]{0,24}必须(?:用|是)\s*`?HTTPS?\b|不是本机地址时必须用\s*`?HTTPS?\b/i,
+    exempt: /不再|已改|改为|旧口径|历史口径|原口径|4\.3\.1|CHANGELOG|STUB_JENKINS|echo "/,
+    why: 'Jenkins 地址的协议：4.3.1 起 http:// 与 https:// 都放行（内网 Jenkins 常用 HTTP，令牌明文的风险由使用方接受），只拒绝写错的协议；「非本机必须 HTTPS」是旧口径' },
 ]
 for (const [oldName, newName] of Object.entries(OLD_SKILL_NAMES)) {
   STALE_CLAIM_RULES.push({
@@ -473,6 +480,64 @@ function volatileFactErrors(sources) {
 }
 
 export { volatileFactErrors }
+
+// ---- 环境信息不写死（4.3.1）----
+// 技能是通用的、仓库是公开的：具体环境的信息不进技能与发布框架——IPv4 字面量（私网段、公网段各一条规则）、具体项目名。
+// 4.3.1 之前 framework-guide 的 registries.md 写着公司 NuGet / npm 源的真实地址（内网段、外网段都有），构建 Pipeline 的
+// 注释里写着具体项目名；两处都是「顺手把眼前环境记进去」，收进断言让它进不来。
+// 机制同「不写死」：hit 命中即报，allow 是允许出现的路径片段，exempt 豁免同一行的说明性措辞。
+// 放行的：回环地址 127.0.0.1（本机 mock / 默认值）、RFC 1918 的示例段 10.0.0.x / 172.28-29.x（文档与测试夹具里的
+// 占位示例，不是任何真实环境）、CORS 通配符写法里的 192.168.1.*、掩码与组播段（255.x、224-239.x）、任一段超出 255 的
+// 四段式编号（那是版本号，不是地址）。
+// 规则与测试夹具里同样不写真实地址或网段前缀：公网地址不按前缀认，按「不是回环、私网、掩码 / 组播、全零的 IPv4 字面量」认；
+// 测试用 RFC 5737 文档段当合成的公网地址。
+// 扫描范围见 inEnvScan。envInfoErrors(sources)：sources 是 { 路径: 文本 }，返回「路径:行号 原因」。
+const ENV_INFO_RULES = [
+  // 私网地址：192.168.x.x（通配符写法 192.168.1.* 除外）、10.x.x.x（示例段 10.0.0.x 除外）、172.16–27 与 30–31.x.x（示例段 172.28–29.x 除外）、169.254 链路本地
+  { hit: /192\.168\.\d{1,3}\.\d{1,3}(?!\s*\*)|(?<![\d.])10\.(?!0\.0\.)\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2[0-7]|3[01])\.\d{1,3}\.\d{1,3}|(?<![\d.])169\.254\.\d{1,3}\.\d{1,3}/,
+    // 全栈开发手册 §5.1 / 5.2 的三条内部资料链接是已知项：它们是面向新人的真实下载地址，改成占位符会让新人打不开，
+    // 处理方式（把手册移出公开仓库 / 资料搬家）待定，先在这里登记而不是让发版断言一直红着
+    allow: ['CHANGELOG.md', '全栈开发手册.md'],
+    exempt: /192\.168\.1\.\*|通配符|已去掉|不再写|旧口径|原口径/,
+    why: '私网地址属于具体环境，不进技能与发布框架：示例用 127.0.0.1、10.0.0.x 这类占位段或 <占位符>；真实地址放本机配置（如 ~/.config/thirdnet/）或问发布管理员' },
+  // 公网 IPv4 字面量：内部源的外网地址、资料服务器这类真实地址属于这一类。写成 URL、带端口、不带协议单独列在表格里都一样；
+  // 私网段由上一条报，这里不重复。每一段都须是合法的 0–255。放行项同上（已知项）；docs/superpowers/ 是镜像对话的设计文档
+  { hit: /(?<![\d.])(?!(?:0|10|127|255|22[4-9]|23\d)\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|169\.254\.)(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?!\.?\d)/,
+    allow: ['CHANGELOG.md', 'docs/superpowers/', '全栈开发手册.md'],
+    why: '真实 IP 不进仓库：内部源（NuGet / npm）等环境地址只在本机配置文件里，技能里写取值方法与 <占位符>；示例主机用域名、127.0.0.1 或 10.0.0.x' },
+  { hit: /AI-Q(?![A-Za-z0-9])/,
+    allow: ['CHANGELOG.md', 'docs/superpowers/'],
+    why: '具体项目名不进技能与发布框架：说明做法时写条件与原因（如「应小型项目简化流程的需要」），不写哪个项目' },
+]
+function envInfoErrors(sources) {
+  const errors = []
+  for (const [where, text] of Object.entries(sources || {})) {
+    if (typeof text !== 'string') continue
+    String(text).split(/\r?\n/).forEach((line, i) => {
+      for (const rule of ENV_INFO_RULES) {
+        const m = rule.hit.exec(line)
+        if (!m) continue
+        if ((rule.allow ?? []).some(fragment => where.includes(fragment))) continue
+        if (rule.exempt && rule.exempt.test(line)) continue
+        errors.push(`${where}:${i + 1} ${rule.why}`)
+      }
+    })
+  }
+  return errors
+}
+// 「环境信息」这组扫哪些文件（传入相对仓库根的正斜杠路径，true 表示要扫）：技能目录与 deploy-framework 里的全部文本文件——
+// 脚本、模板、Pipeline、清单和文档一样查，地址写死在哪都一样。不扫的：测试夹具、更新日志的历史条目、框架的测试与本地试验台
+// （deploy-framework/tests/）、隐藏目录与 node_modules（.tmp、.secrets 这类本地产物）、二进制与密钥文件（不读进来）
+const ENV_SKIP_EXT = /\.(?:test|spec)\.[a-z0-9]+$|\.(?:png|jpe?g|gif|ico|webp|woff2?|ttf|eot|zip|7z|gz|tar|docx|xlsx|pptx|pdf|exe|dll|so|dylib|class|jar|snk|pfx|p12|pem|key|cer|crt)$/i
+function inEnvScan(rel) {
+  if (/(^|\/)\.[^/]+\//.test(rel)) return false
+  if (/(^|\/)node_modules\//.test(rel)) return false
+  if (/(^|\/)CHANGELOG\.md$/.test(rel)) return false
+  if (ENV_SKIP_EXT.test(rel)) return false
+  return !rel.startsWith('deploy-framework/tests/')
+}
+
+export { envInfoErrors, ENV_INFO_RULES, inEnvScan }
 
 // ---- 规则的单一出处（4.0.0）----
 // 同一段内容只在它的归属技能里写全，别处一行指向。机制同过期说法：每条给命中式、允许出现的路径片段与原因，

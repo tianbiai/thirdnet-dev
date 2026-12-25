@@ -3,7 +3,7 @@ name: tool-upgrade
 description: 把用 ThirdNet 模板生成的旧项目（.NET Admin/Service 后端、Vue 前端、uni-app 小程序）升级到模板最新版本：工具只做 diff 对比，由 AI 逐文件判定并直接改文件（Edit/Write），默认前后端齐升、内网优先，不就范围与网络询问用户。当用户说升级 / 更新 / 同步模板、模板出新版了、迁移模板项目、thirdnet-migrate、老项目跟随新包，或要调和自己的改动与模板变更时使用。只用于 ThirdNet 模板生成的已有项目：首次建项走 flow-scaffold，业务开发走 flow-* 各环节。
 license: MIT
 metadata:
-  version: "0.13.8"
+  version: "0.13.9"
   author: thirdnet
 ---
 
@@ -18,7 +18,7 @@ metadata:
 - **范围（默认 = 前后端一起升）**：在用户工作区检测后端根（`.slnx` / `.template-manifest.json`）和前端根（`.template-version.json` / 含 admin 模板的 `package.json`）。前端根除看 `.template-version.json` 是否存在外，**按其中的 `templateIdentity` 区分模板**：`ThirdNet.Admin.Frontend` 走 `create-thirdnet-admin`，`ThirdNet.Uniapp.Minigram` 走 `create-thirdnet-uniapp`（小程序工程固定在 `frontend/minigram/`，与 `frontend/web/` 并存时两个前端各跑一遍）。检测到的每一端都升（各自跑一遍 Phase 0→4）；只检测到一端 → 只升那一端。**只有用户本轮主动说**"只升后端 / 只升前端 / 只升某一侧"才收窄——AI 不主动开口。
 - **网络源（默认 = 内网优先，不通自动转外网）**：所有 `--add-source` / `--registry` 先填内网地址；命令因**连接类错误**（超时 / 拒接 / DNS 失败 / 拉不到包）失败时，**自动换外网地址重试一次，不问用户**（前端的 `--registry` 写在子命令之后，换外网换的就是它；包名之前的 `--registry` 只管 npx 拉 CLI 本身，见 Phase 0）；重试切外网时在报告里记一句"内网不通，已切外网"。**唯一允许就网络开口的情形**：内网 + 外网都连不上——此时也优先写进升级报告（列两条地址 + 失败原因 + 走离线模式的建议），**不要用 `AskUserQuestion` 阻塞式提问**。
 
-**源地址**（NuGet / npm 内外网映射，含 npm 外网端口 **14873** 非 4873 的坑）以 [`framework-guide` → registries](../framework-guide/references/registries.md) 为唯一源，本技能不重复罗列。
+**源地址**（NuGet / npm 内外网映射；内外网是两套地址、端口不同，一律从本机配置文件取，见 registries）以 [`framework-guide` → registries](../framework-guide/references/registries.md) 为唯一源，本技能不重复罗列，真实地址也不进仓库。
 
 > 可选的轻量探测（非强制，省一次失败往返）：跑命令前用 `curl -sS -m 3 -o /dev/null -w "%{http_code}" <内网地址>`，非 2xx/3xx 直接走外网。Windows git bash 自带 curl。
 

@@ -1,5 +1,73 @@
 # Changelog
 
+## 4.3.1 - 2026-12-25
+
+**发布框架 2026.12.3 与发布套的一批修复**——起因是首个接入发布标准的项目在共享 Jenkins 上第一次跑通时暴露的一批问题：框架的构建 Pipeline 在真实环境里有两处行为不对（Jenkins 按全局 workspace Format 检出旧格式工作副本时节点上的 svn 读不了；Windows 构建节点上 Git Bash 把分支名改写成安装目录下的路径），发布套的几处默认值与校验在真实环境里不合用。框架版本 **2026.12.2 → 2026.12.3**（只改构建模板 `templates/project/ci/Jenkinsfile`，部署 / 回滚 / 上传 Pipeline 与目标侧脚本没有变化）。同批按「技能是通用的、仓库是公开的」把环境信息清出仓库：内部源（NuGet / npm）的真实地址改为本机配置 + 取值方法，构建 Pipeline 注释里的具体项目名去掉，并新增一组发版断言拦这类内容。顺带修掉三个存量缺陷（见 Fixed）。
+
+### Added
+
+- **Jenkins 供给（`tool-jenkins-admin`）**：
+  - `nodes register` 默认建成「只运行标签匹配的 Job」（EXCLUSIVE），`--allow-shared` 才建普通（NORMAL）节点。原因：Jenkins 的调度是「Job 没有节点约束就可以在任一节点上跑」，控制器上不带标签的老 Job 会被派到新加的 NORMAL 节点上、因缺少环境而失败；本标准的 Job 都带标签，EXCLUSIVE 不影响它们。计划输出里打印模式与原因。签名是预先批准不了的——沙箱里的 Pipeline 首次运行后签名才进入待批准列表，所以 `jobs apply --yes` 结束时提示「首次运行 deploy Job 会被脚本安全拒绝，属预期；出现待批准后 `approvals approve --yes` 放行再重试」，`approvals approve` 没有匹配项时也说清这一点。`doctor` 新增检查框架两类脚本签名（`JsonOutput.toJson`、`getBuildCauses`）的批准状态：待批准、全新接入（既没批准也不在待批准）都是 WARN 并给出放行命令，已批准是 OK；旧快照没有该字段时跳过。
+  - `framework install` 新增可选 `--manifest <ci/release-manifest.json>`：SVN 凭据 ID 的取值顺序为 `--svn-credentials-id` > 清单的 `svnCredentialsId` > `svn-readonly`；`doctor --manifest` 同理按清单的 `svnCredentialsId` 查凭据。此前两处都写死 `svn-readonly`，项目清单里改过凭据 ID 时会用到它没有的那个凭据。
+- **SVN 提交（`tool-svn-release`）**：
+  - `commit plan|apply --paths <路径,路径>`：只提交所选路径（及其子路径）下的改动，其余改动留在工作副本、不进计划也不参与阻断判断——首次接入被整库的阻断项挡住时可以分批提交（如 `--paths ci,deploy,config`）。不带 `--paths` 时行为不变（提交目标是工作副本根）。它不是绕过拒绝名单的后门：拒绝文件（如 `deploy/.env`）只要落在所选范围内就照拦，范围写成它的上级目录或与别的目录并列都一样；只有范围明确不含它时它才不在计划里——那时它也不会被提交（有单测钉住）。
+  - `commit apply` 给本次新加入版本库的 `deploy/`、`config/` 在 `svn add` 之后、提交之前设好 `svn:ignore`（值取 `DIR_IGNORES`），属性改动随同一次提交入库。此前这两个目录没入库前设不上属性，新接入要「先提交一次 → `ignores ensure` → 再提交属性改动」，现在一次提交就够；`ignores ensure` 的待办文案与三处文档（`svn-conventions.md`、`flow-release/scenarios.md`、`tool-deploy-standard/SKILL.md`）的顺序说明一并改掉。
+  - 密钥扫描：值里任何位置带 `<…>` 即视为占位。此前只认整体占位，连接串 `Host=…;Password=<DB_PASSWORD>` 被判成「非占位值」拦下首次接入。
+- **接入自检（`tool-deploy-standard`）**：`check-onboarding` 默认做 SVN 连通性检查——`svn ls` 项目的默认分支（`projectSvnUrl` + `defaultBranch`，拼法与 Jenkinsfile 一致）与框架标签（`frameworkSvnUrl/tags/<钉的版本>`）。路径不存在是**错误**（地址写错时自检不再全绿）；需要认证、连不上、超时是**告警**（本机凭据 / 网络问题，不能当成「地址没问题」）；本机没有 `svn` 命令是一条告警（只提示一次）。`--no-svn` 跳过。
+- **框架 2026.12.3 的文档**（源在 `deploy-framework/README.md` 与 `docs/发布标准-接入与运维手册.md`，技能副本同步）：手册 §2.1 新增「构建节点准备清单」（Java 17 Agent、svn 1.9+、node、tar、sh；Windows 构建节点另需 Git for Windows；.NET 项目另需 .NET SDK 并把 NuGet 源配到 **Agent 账号**的 `~/.nuget/NuGet/NuGet.Config`，内网 HTTP 源带 `allowInsecureConnections`、地址向发布管理员索取）；§2.6 节点行补「接入节点一律设为 Exclusive」及原因；脚本批准一条补「首次运行被沙箱拒绝属预期」的做法；排障表加 `E155036` 与分支名被改写成路径两行；README「未在本机验证」加 Windows 构建节点上的两处修复；手册与 README 各记一条「2026.12.2 → 2026.12.3 的变化」。运维清单模板 `ops-onboarding.md.template` 同步构建节点准备与 Exclusive 两项。
+- **发版断言**（`scripts/check-layout-rules.mjs`，测试 `scripts/check-layout.test.mjs`）：
+  - 「过期说法」加一条：Jenkins 地址的协议——「非本机必须 HTTPS」是旧口径。只认「非本机」前缀或点名 `JENKINS_URL` 的写法；`--api-target` 的「必须是 http(s) 地址」、NuGet 与 agent 出站的 HTTPS 要求不归它管。
+  - 新增第八组「环境信息不写死」（`ENV_INFO_RULES`）：私网地址（`192.168.x.x`、`10.x.x.x` 除示例段 `10.0.0.x`、`172.16–27` 与 `30–31.x.x` 除示例段 `172.28–29.x.x`、`169.254.x.x`）与公网 IPv4 字面量（按「不是回环 / 私网 / 掩码与组播 / 全零」通用识别，不写死任何网段前缀；测试夹具用 RFC 5737 文档段）、具体项目名不得出现在技能与 `deploy-framework/` 里；回环 `127.0.0.1`、CORS 通配符写法 `192.168.1.*`、超过 255 的四段编号放行。扫描范围（`inEnvScan`）是技能目录与 `deploy-framework/` 里的全部文本文件（脚本、模板、Pipeline、清单、文档都查）另加运维手册的源文件，测试夹具、更新日志、`deploy-framework/tests/`、隐藏目录与二进制不扫。登记的已知项：更新日志的历史行、`全栈开发手册.md` §5.1 / 5.2 的三条内部资料链接（见「待跟进」）。
+
+### Changed
+
+- **Jenkins 地址允许 HTTP**（唯一一处不向后兼容的默认值变更，按要求直接放行）：`tool-jenkins-admin` 的 `doctor` 与 `tool-jenkins-release` 的所有命令都接受 `http://` 与 `https://`，只拒绝写错的协议（`ftp://`、漏写协议）。令牌明文传输的风险由使用方接受。六处文档的表述从「非本机必须是 HTTPS」改为「支持 http:// 与 https://，内网可用 HTTP」：`flow-release/references/shared-rules.md`、`tool-jenkins-admin/SKILL.md`、`tool-jenkins-release/SKILL.md`、`tool-release-maintain` 的 `SKILL.md` / `troubleshooting.md` / `evals.json`。其它 HTTPS 要求（NuGet、npm、微信、agent 出站）没有动。
+- **`doctor` 的 `FRAMEWORK_ROOT` 可写性按 `CONTROLLER_AGENT_LABEL` 分级**：Prepare 阶段不在控制器上时（`CONTROLLER_AGENT_LABEL` 不是 `built-in`），快照把它记为 `null`（控制器上测不出那个节点的情况），`doctor` 降为 WARN 并提示「到该节点以运行 Agent 的账号验证」；`false` 仍是 FAIL；`prereqs ensure --yes` 遇 `null` 跳过该项并提示。此前在控制器本地检查，Agent 上有 `FRAMEWORK_ROOT` 时必然误报。
+- **`doctor` 的协议校验与凭据检查挪到任何请求之前**：协议不对或没有管理员凭据时只报一条、退出 1、不发请求（此前没有凭据时会带着空凭据把请求发出去，再报一句「认证失败（HTTP ）」——与发布侧同一个「`die` 困在 `$(...)` 子 shell 里」的问题）；`framework install` 的计划输出里写明将使用的凭据 ID。
+- **内部源地址不再进仓库**：`framework-guide/references/registries.md` 重写——仍是「唯一地址源」，但只写取值方法：地址放本机不入库的 `~/.config/thirdnet/registries.env`（`NUGET_INTERNAL` / `NUGET_EXTERNAL` / `NPM_INTERNAL` / `NPM_EXTERNAL`），首次向发布管理员 / 团队负责人索取。`flow-scaffold/references/project-creation.md` 的 NuGet 源配置命令改成从该文件取值；`tool-upgrade/SKILL.md` 去掉外网端口号。
+- **构建 Pipeline 注释去掉具体项目名**（`deploy-framework/pipelines/deploy.Jenkinsfile`，只改注释，不碰逻辑）。
+- **工具模板注释里的示例 IP 改占位符**（`tool-digital-twin/assets/api/types/digital-twin.ts` 的 `PoiDetailField.value` 注释）：原示例是私网地址，扫描范围扩到资源模板后被抓到，改为 `<设备 IP>`（只改注释，技能版本不 bump）。
+- **`framework-sync.test.mjs` 的逐字节比对表加入技能根的 `VERSION`**（18 → 19 对）：它是 `scaffold` 给新项目默认钉的版本，此前只在第二条测试里核对一致性、不在比对表里，刷新副本时被漏掉。
+- **技能版本**：`tool-jenkins-admin` 0.3.0、`tool-svn-release` 0.3.0、`tool-deploy-standard` 0.3.0（新增开关与检查项）；`tool-jenkins-release` 0.2.2、`flow-release` 1.1.2、`tool-release-maintain` 1.0.2（协议口径与顺序说明的修订）；`framework-guide` 1.4.0（registries.md 重写）；`flow-scaffold` 1.1.4、`tool-upgrade` 0.13.9（命令与措辞）；入口跟随插件 4.3.1。
+- **文档**：仓库根 `README.md`、`CLAUDE.md`（版本行；「过期说法」加一条、新增「环境信息」一组的说明；`check-layout.test.mjs` 与 `jenkins-admin-live.test.mjs` 两条测试命令）。
+
+### Fixed
+
+- **`tool-jenkins-release` 的凭据校验拦不住后续请求**（存量）：`require_creds` 在 `$(...)` 命令替换里被调用，它的 `exit 1` 只结束子 shell，外层带着错误的地址继续往下跑——协议或凭据不对时，报错之后还会再发一次请求并带出「无法访问 Jenkins（HTTP ）」的二次错误。现改为 `require_creds` 只检查、返回非零，由主流程在分发命令前调用一次（`trigger` 带 `--yes` 时自己调），错误只报一次、退出 1、之后不发任何请求。计划模式（`trigger` 不带 `--yes`）本来就不发请求，不需要凭据。
+- **`tool-svn-release` 把 svn 报的路径按进程当前目录解析**（存量）：`toRelPath` 用 `path.resolve(p)` 解析 `svn status` 报的相对路径，但那是相对于传给 svn 的目标参数（`--path`）的；`--path` 指到别处时算出来是跨目录的「相对路径」（`../../../../../别处/ci`），`svn add` 会去加错的东西。此前测试能过是因为只断言了输出里的子串。现按目标参数解析，`commit --paths` 的过滤也依赖它。
+- **`jobs apply --yes` 的首次运行提示**（实现过程中发现并修正）：提示条件最初按 tab 分隔的文本查摘要文件，而摘要是 JSON，提示永远不触发；改为按 JSON 判断是否含 deploy 类 Job。
+
+### 测试
+
+- `node scripts/check-layout.mjs` 全过：版本五处（thirdnet-fullstack 4.3.1，目录清单 0.113.2 的引用同步）、34 个自有技能、七组结构断言、过期说法（含新加的一条）、不写死、环境信息（新）。
+- `node --test scripts/check-layout.test.mjs` 83 → 87：新加两条规则的纯规则正反夹具，外加环境信息的扫描范围判定（`inEnvScan`）与「写进框架文档 / 技能脚本会 FAIL、写进测试夹具不报」的副本变异各一条；公网 / 私网字面量的边界（示例段边沿、掩码与组播、超 255 的四段编号、URL / 端口 / 表格写法）都有正反夹具。另做过一轮临时变异验证（13 项：5 种旧口径写法全拦、6 种现行 / 豁免写法全放行；5 类环境信息全拦、5 类放行示例全放行），发现并修正了规则的两处问题——「必须是 HTTPS」漏了「是」字、放宽后误伤 `--api-target` 的「必须是 http(s) 地址」。环境信息规则本身与夹具里不留真实地址：公网地址不按前缀写死、按「不是回环 / 私网 / 掩码与组播 / 全零」识别，夹具统一用 RFC 5737 文档段；扫描范围扩到脚本、模板与资源文件后第一次运行抓到了 `tool-digital-twin` 模板注释里一个私网示例（已改占位符）。
+- 发布套 10 个测试文件 69 条：`release-status` 12、`svn-release` 18（+4：占位判断、`parsePathFilter` / `underAny`、`commit --paths` 与自动 `svn:ignore`、`ignores ensure` 的新待办文案）、`config-export` 7、`scaffold` 6、`check-onboarding` 8（+3：`classifySvnLs` 分级、`svnReachability` 的 URL 拼法与分级、**用真实 svn 客户端对本地临时仓库验证**）、`framework-sync` 2、`jenkins-admin` 6（+2：凭据 ID 取清单、`FRAMEWORK_ROOT` 分级与脚本签名）、`job-config` 5、`jenkins-admin-live` 3（新文件：假 curl 放到 PATH 最前面走 `--yes` 路径——节点默认 EXCLUSIVE / `--allow-shared` 为 NORMAL 且令牌不进参数、`jobs apply --yes` 的首次运行提示与计划模式不提示、`doctor` 的协议校验与凭据检查先于任何请求）、`jenkins-release` 2。
+- `check-onboarding` 的现有 5 条用例注入「一切正常」的 svn 桩或加 `--no-svn`：默认的连通性检查会真的去连测试里的假地址，每条要等连接超时（实测 11 ~ 22 秒），注入后回到 0.3 秒。
+- `bash deploy-framework/tests/run.sh`：全部通过（`test-pipelines.sh` 钉住新的 `svn upgrade …; svn info …` 整行与 `MSYS_NO_PATHCONV=1` 在含 `BRANCH_PARAM` 的 `withEnv` 块内，两处都做过变异验证；`test-docs.sh` 的版本 token 更新并新增 9 个）。
+- 本地试验台（真实 Jenkins，只连本机 Docker）：从干净环境 `down → up full → pilot all`，136 项断言全部通过，失败 0 项（环境 8 分钟、pilot 12 分钟）。本次特意核对了构建模板的两处修复在真实 Jenkins 上的执行：构建 #1 与 #2 的控制台里 `Record revision` 阶段依次执行了 `svn upgrade` 与 `svn info --show-item revision`，没有 `E155036`；传给 `write-release-meta` 的是 `--branch /trunk`（分支名原样，没有被改写）；`release-1.json` / `release-2.json` 的 `branch` 都是 `/trunk`、`frameworkVersion` 是 `2026.12.3`；构建 #2 检出 `deploy-framework/tags/2026.12.3` 成功，说明跑过 `svn upgrade` 的工作副本 Subversion 插件仍能正常检出 / 更新。
+
+### 未验证
+
+- 公司 Jenkins 上的实际效果没有验证（本任务不连接公司 Jenkins）。试验台的构建节点是 Linux、工作副本由 SVNKit 按新格式检出，**共享 Jenkins 把 Subversion 插件的全局 workspace Format 设成旧值、再由命令行 `svn upgrade` 升级**这一场景复现不了；试验台只证明了升级后的工作副本插件仍能用。
+- **Windows 构建节点上的两处框架修复**只能在共享 Jenkins 的 Windows 构建节点上确认：Git Bash 的路径改写（靠模板里固定的 `MSYS_NO_PATHCONV=1`）；`svn upgrade` 升级后的工作副本 Subversion 插件（SVNKit）下次更新是否正常——取决于插件版本。若插件拒绝升级后的工作副本，删掉该 Job 的工作区让它重新检出即可，不需要改 Pipeline。
+- 脚本签名预先批准（在首次运行前就放行）没有做：需要事先知道确切的签名字符串，不同 Jenkins / Groovy 版本的方法重载可能不同，无法离线核实。本次只做提示与 `doctor` 核对。
+- `nodes register` 的 EXCLUSIVE 默认值、`framework install --manifest`、`jobs apply` 的提示只有假 curl / 计划模式的单测，没有对真实 Jenkins 执行。
+- 试验台的节点 Groovy（`04-nodes.groovy`）仍建 NORMAL 节点：试验台用例是否都带标签没有核实，不在本次改动。
+- 改后的技能没有在真实项目上不带上下文地走过；技能冒烟没有做。
+
+### 待跟进
+
+- **`全栈开发手册.md` §5.1 / 5.2 的三条内部资料链接**（介绍视频、框架说明文档、工具页）指向内部服务器，仓库公开时它们也随之公开。它们是面向新人的真实下载地址，改成占位符会让新人打不开——没有动，「环境信息」断言里登记为已知项。处理方式待定：把手册移出公开仓库，或把资料搬到可公开的地址。
+- **git 历史里的内部源地址不会因本次改动消失**：`registries.md` 及更早的 `internal-registry.md` 在历史提交里仍带着真实地址。要彻底清除需要重写历史或轮换地址，由仓库所有者决定。
+- 各机器需要自己建 `~/.config/thirdnet/registries.env`（向发布管理员 / 团队负责人索取地址），否则按 registries.md 建项时取不到源地址。
+
+### 升级指引
+
+- **已接入发布标准的项目**：构建模板属于项目层，要按原参数加 `--force` 重新生成 Jenkinsfile（`check-onboarding` 逐行比对模板，不重新生成会报与模板不一致），提交后重新构建才用上 2026.12.3 的两处修复。部署 / 回滚 / 上传 Job 的 Pipeline 来自主干，不用动。
+- `check-onboarding` 默认会联网做 SVN 连通性检查：本机没有缓存 SVN 凭据时会多一条「需要认证」的告警，先 `svn ls` 一次缓存凭据，或加 `--no-svn`。
+- 控制器的 Prepare 阶段不在 `built-in` 上时，`doctor` 对 `FRAMEWORK_ROOT` 只给告警，要人到那个节点上验证。
+- 内网 HTTP 的 Jenkins 不再需要绕过协议校验；令牌明文传输的风险由使用方接受。
+
 ## 4.3.0 - 2026-12-24
 
 **自审白名单补齐，并把基线挪到框架 12-23 下午至 12-24 的发版**——本条是一次合并提交：本机的三个提交（`133f6da` 对照框架仓校准、`63a9781` 部署 Pipeline 的自审白名单、`e268d4a` 白名单的副本 / 文档 / 测试）与已发布的 4.2.1 对同一批事各做了一遍，合并时逐处取舍（见下面「与 4.2.1 合并时的取舍」）。结果：插件里的副本、文档、测试补齐自审白名单；校准基线从 Admin 模板 0.0.81 / `create-thirdnet-admin` 0.0.51 挪到 0.0.83 / 0.0.52（WebAPI 0.0.41、Service 模板 0.0.67、Common 0.0.31、`ThirdNet.Migrate` 0.0.33、`create-thirdnet-uniapp` 0.0.10 不变）。框架版本保持 **2026.12.2**，不打新版本号；公司 SVN 的主干与 `tags/2026.12.2` 同步成与 git 一致。

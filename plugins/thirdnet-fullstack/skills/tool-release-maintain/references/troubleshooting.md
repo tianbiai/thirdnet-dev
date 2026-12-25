@@ -6,7 +6,7 @@
 
 | 失败位置 | 看什么 | 常见原因与处理 |
 |---|---|---|
-| 本地：`trigger` 被拒 | 命令回显 | 缺必填参数（按 `tool-jenkins-release`「每个 Job 必须显式传的参数」补齐）；Job 名不对（取自 `ci/release-manifest.json`）；认证或 HTTPS 不满足 |
+| 本地：`trigger` 被拒 | 命令回显 | 缺必填参数（按 `tool-jenkins-release`「每个 Job 必须显式传的参数」补齐）；Job 名不对（取自 `ci/release-manifest.json`）；认证不满足，或 `JENKINS_URL` 的协议写错（只认 `http://` 与 `https://`） |
 | 构建 Job | 控制台日志 | 模板占位符没替换（`PROJECT_BUILD_COMMANDS` 等仍是 `REPLACE_ME`）；构建或测试命令失败；框架标签不存在或标签里的 `VERSION` 与标签名不一致；制品扩展名与 appType 不匹配。改完重新构建 |
 | 构建时配置的前端没选 `BUILD_ENV` | 控制台日志 | `deploy/project.json 声明 frontendConfigMode=build-time，构建时必须选择 BUILD_ENV=test 或 prod`：按目标环境重新构建；`BUILD_ENV=none` 的包不再产出（框架 2026.12.2 起） |
 | 部署 Job 准备阶段 | 控制台日志 | 取不到归档（归档被清理、Job 名或构建号不对、制品复制未授权——管理员 `jobs apply`）；`框架版本 X 不在 FRAMEWORK_ROOT 下`（`framework install`）；`TARGETS 中的目标不在 … 环境清单`（名字与清单一致或留空）；构建的 `BUILD_ENV` 与目标环境不一致（按环境重新构建）；提示待脚本批准（管理员 `approvals approve`） |

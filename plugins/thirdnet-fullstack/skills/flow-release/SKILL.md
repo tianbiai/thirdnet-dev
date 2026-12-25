@@ -7,7 +7,7 @@ description: >
   本技能只做编排与状态汇总，提交、触发、审批的规则以各工具技能为准，不代点审批、不在目标机上执行命令。
 license: MIT
 metadata:
-  version: "1.1.1"
+  version: "1.1.2"
   author: thirdnet
 ---
 

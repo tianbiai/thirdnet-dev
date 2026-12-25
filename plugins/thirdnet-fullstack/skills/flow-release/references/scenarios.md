@@ -59,7 +59,7 @@
 - 前提：项目在 SVN 上的布局已定（trunk 或同级目录）；运维已选定网络场景并准备了目标机。
 - 步骤：
   1. 加载 `tool-deploy-standard`：`scaffold`（生成 `deploy/project.json`、`ci/Jenkinsfile[.<component>]`、`ci/release-manifest.json`、`deploy/README.md`、`config/README.md`、`deploy/ops-onboarding.md`；小程序加 `--appid`）→ `check-onboarding`。
-  2. 加载 `tool-svn-release`，新接入的项目要提交两次（`deploy/`、`config/` 没入库之前设不上 `svn:ignore`）：`ignores ensure --yes`（先写能写的，`config/` 等列为待办、退出码 2 是预期的）→ `commit plan` → 用户确认 → `commit apply --yes`（第一次提交：`ci/`、`deploy/`、`config/README.md`）→ `ignores ensure --yes`（这次补齐，退出码 0）→ `commit plan` → 用户确认 → `commit apply --yes`（只有属性改动，提交说明默认 `chore: 补齐 SVN 忽略规则`）。然后按需用 `tool-env-config-extract` 生成键清单、用 `tool-config-export` 做各环境的 `gen` / `check` / `handover`。
+  2. 加载 `tool-svn-release`：`ignores ensure --yes`（先写版本库根的 `svn:global-ignores`，`config/`、`deploy/` 等列为待办、退出码 2 是预期的）→ `commit plan` → 用户确认 → `commit apply --yes`（`ci/`、`deploy/`、`config/README.md` 与根上的属性改动一起入库，新加入的 `deploy/`、`config/` 的 `svn:ignore` 也在这次提交里设好，不用再提交第二次）→ `ignores check` 确认齐全。整库的阻断项挡住首次提交时加 `--paths ci,deploy,config` 只提交接入文件。然后按需用 `tool-env-config-extract` 生成键清单、用 `tool-config-export` 做各环境的 `gen` / `check` / `handover`。
   3. 运维按 `deploy/ops-onboarding.md` 在目标机执行 `init-target`、落盘配置、安装 Agent（小程序没有目标机，这一步换成在上传节点装 `miniprogram-ci`）。
   4. 管理员加载 `tool-jenkins-admin`：`doctor`（看现状）→ 按 doctor 的缺项补 `plugins ensure` / `approvals approve` / `credentials`（小程序另加上传密钥 `credentials ensure-secret-file`）/ `users` / `tokens` / `roles`（随角色成员写审批人名单）/ `globals` / `nodes` → `ops-jobs ensure` → `framework install` → `inventory put` → `doctor` 复查 → `jobs apply`。
   5. 按 `tool-release-maintain` 的验收清单走一遍「发到测试环境」「发正式环境」「回滚」。
@@ -85,7 +85,7 @@
 | `框架版本 X 不在 FRAMEWORK_ROOT 下` | 控制台 | 管理员用 `framework install --version X` 安装该版本 |
 | Jenkins 或 Agent 不可用 | `probe` 的结果 | 不盲目重发；需要回滚时给目标机 `rollback-local.sh` 清单；恢复后补记 |
 | `release-status` 的 SVN 一行显示「修订号 r6，远端该路径最后改动 r7」 | 有没有「落后于远端」的阻断项 | 没有阻断项就是刚提交后的混合修订号，不是落后；`svn update` 一次即可对齐，要发的修订号以 `commit apply` 回报的为准 |
-| `ignores ensure --yes` 退出码 2 并打印「待办」 | 待办行里的目录 | `config/`（或 `deploy/`）还没提交进版本库：先随第一次提交入库，再跑一次（见「新项目第一次接入」） |
+| `ignores ensure --yes` 退出码 2 并打印「待办」 | 待办行里的目录 | `config/`（或 `deploy/`）还没提交进版本库，属预期：随 `commit apply` 入库时会顺带设好它的 `svn:ignore`，不必先单独提交一次（见「新项目第一次接入」） |
 | `scaffold` 报路径不存在，参数里的 `/trunk` 变成了 `D:/Program Files/Git/trunk` | Git Bash 把以 `/` 开头的参数改写成了本机路径 | 命令前加 `MSYS_NO_PATHCONV=1`，`--project-dir` 用 `C:/...` 形式 |
 
 更全的排查表在运维手册「常见故障排查」；发布之外的巡检、审计与备份见 `tool-release-maintain`。

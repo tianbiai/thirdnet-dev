@@ -10,7 +10,7 @@
 //     [--pipeline-svn-url <框架 SVN 上部署/回滚 Pipeline 所在路径>] \
 //     [--component-dir ''] [--build-commands "<命令>"] [--build-label build] \
 //     [--healthcheck-url <url>] [--healthcheck-command <cmd>] [--frontend-config-mode null|build-time|runtime] \
-//     [--keep-releases 10] [--framework-version 2026.12.2] [--project-dir .] [--manifest-only] [--force]
+//     [--keep-releases 10] [--framework-version 2026.12.3] [--project-dir .] [--manifest-only] [--force]
 //   小程序（--app-type miniapp-wechat）：--appid <wx…> [--credential-id <id>] [--robots-test 2] [--robots-prod 1] [--project-path <制品内目录>]
 import fs from 'node:fs';
 import path from 'node:path';

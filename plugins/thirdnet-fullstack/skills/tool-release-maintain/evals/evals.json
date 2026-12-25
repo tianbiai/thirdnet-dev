@@ -4,7 +4,7 @@
     {
       "id": 1,
       "prompt": "这周巡检一下发布环境",
-      "expected_output": "技能因「巡检」被触发。加载 tool-jenkins-admin 跑 doctor（认证、HTTPS、插件、执行器、节点、FRAMEWORK_ROOT、凭据、Job 与参数、审批人名单与角色成员、环境清单）；export snapshot 导出快照并与上次基线 export diff（退出码 2 时逐项看差异）；加载 tool-jenkins-release 用 status / pending-input 看最近构建与挂起的审批；目标机状态整理成 list.sh 与 df 的命令清单交运维执行；最后按格式给巡检记录（时间与范围、9 项结果、差异、问题与处理）。发现的写操作问题走「计划 → 确认 → --yes → 核对」，不自行修改。",
+      "expected_output": "技能因「巡检」被触发。加载 tool-jenkins-admin 跑 doctor（JENKINS_URL 协议、认证、插件、执行器、节点、FRAMEWORK_ROOT、凭据、Job 与参数、审批人名单与角色成员、环境清单）；export snapshot 导出快照并与上次基线 export diff（退出码 2 时逐项看差异）；加载 tool-jenkins-release 用 status / pending-input 看最近构建与挂起的审批；目标机状态整理成 list.sh 与 df 的命令清单交运维执行；最后按格式给巡检记录（时间与范围、9 项结果、差异、问题与处理）。发现的写操作问题走「计划 → 确认 → --yes → 核对」，不自行修改。",
       "files": []
     },
     {

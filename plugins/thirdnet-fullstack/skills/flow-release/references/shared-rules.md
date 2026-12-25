@@ -14,7 +14,7 @@
 - 发布账号用只属于 `release-engineers` 的专用账号：不在审批人名单里，没有 Job 管理权限。
 - 凭据来自环境变量或用户级文件（发布：`~/.config/thirdnet/jenkins-release.env`；管理：`~/.config/thirdnet/jenkins-admin.env`；`JENKINS_RELEASE_ENV_FILE` / `JENKINS_ADMIN_ENV_FILE` 可改路径）。不进 SVN、不进项目目录、不写日志。
 - 令牌与口令经标准输入传给工具，不出现在命令行参数、对话、工单里；脚本的输出不回显任何凭据。
-- 非本机的 `JENKINS_URL` 必须是 HTTPS。
+- `JENKINS_URL` 支持 `http://` 与 `https://`，内网可用 HTTP（令牌明文传输的风险由使用方接受）；两个脚本只拒绝写错的协议（如 `ftp://`、漏写协议），且在发出任何带令牌的请求之前就拦住。
 - Jenkins 侧检出源码用的是 Jenkins 凭据库里的只读凭据（`svn-readonly`，同时能读项目 SVN 与框架 SVN），由管理员经 `tool-jenkins-admin` 创建，密码经标准输入。
 
 ## 写操作确认

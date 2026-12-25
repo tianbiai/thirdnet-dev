@@ -2,7 +2,7 @@
   "project": "demo",
   "component": "api",
   "appType": "linux-docker",
-  "frameworkVersion": "2026.12.2",
+  "frameworkVersion": "2026.12.3",
   "keepReleases": 10,
   "frontendConfigMode": null,
   "healthcheck": {

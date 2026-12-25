@@ -4,7 +4,7 @@ Claude Code 全栈开发插件集合，为 .NET 后端和 Vue 前端提供专业
 
 ## 插件列表
 
-### thirdnet-fullstack (v4.3.0)
+### thirdnet-fullstack (v4.3.1)
 
 ThirdNet 全栈 Admin 开发插件，是 ThirdNet 自有前后端开发技能的**唯一来源**——后端 .NET 10 微服务、前端 Vue 3 工程规范与全栈协调技能一体，统一 `thirdnet-fullstack:` 命名空间；通用 Vue 规范与设计方向技能（`vue-best-practices` 等 6 个）不内置，经插件市场引用外部插件，须另行安装。
 
@@ -24,7 +24,7 @@ ThirdNet 全栈 Admin 开发插件，是 ThirdNet 自有前后端开发技能的
 
 将 Markdown 文件转换为 Word (.docx) 文件，支持标题、粗体、斜体、代码、列表、表格等格式。已并入 `thirdnet-fullstack` 插件（技能 `thirdnet-fullstack:tool-md-to-word`）。
 
-### tool-upgrade (v0.13.8)
+### tool-upgrade (v0.13.9)
 
 ThirdNet 模板升级操作指南（后端 Admin / Service 与前端 Admin / 小程序模板通用，AI 主导）。已并入 `thirdnet-fullstack` 插件（技能 `thirdnet-fullstack:tool-upgrade`）。
 
@@ -45,9 +45,9 @@ git clone https://github.com/tianbiai/thirdnet-dev.git
 ```
 thirdnet-dev/
 ├── .claude-plugin/
-│   └── marketplace.json              # 插件集合注册清单 (v0.113.1)
+│   └── marketplace.json              # 插件集合注册清单 (v0.113.2)
 ├── plugins/
-│   └── thirdnet-fullstack/           # 全栈开发插件（v4.3.0）
+│   └── thirdnet-fullstack/           # 全栈开发插件（v4.3.1）
 │       ├── .claude-plugin/           # 只放清单与变更记录：plugin.json、CHANGELOG.md
 │       ├── hooks/                    # 钩子注册与脚本（5 个：2 prompt + 3 command），必须在插件根
 │       ├── agents/                   # 子代理：backend-developer / frontend-developer

@@ -19,6 +19,9 @@ const PAIRS = [
   ['assets/templates/project/config/config.json.example', 'deploy-framework/templates/project/config/config.json.example'],
   ['assets/templates/inventory/env.json.example', 'deploy-framework/templates/inventory/env.json.example'],
   ['assets/framework/VERSION', 'deploy-framework/VERSION'],
+  // 技能根的 VERSION 是 scaffold 给新项目默认钉的版本（scaffold.mjs 读它）：也要与框架逐字节一致。
+  // 4.3.1 刷新副本时它不在表里被漏掉，靠下面第二条测试才兜住——进表，刷新漏了就在逐字节比对里报出来。
+  ['VERSION', 'deploy-framework/VERSION'],
   ['assets/framework/scripts/validate-project-config.mjs', 'deploy-framework/scripts/validate-project-config.mjs'],
   ['assets/framework/scripts/write-release-meta.mjs', 'deploy-framework/scripts/write-release-meta.mjs'],
   ['references/deploy-framework-README.md', 'deploy-framework/README.md'],

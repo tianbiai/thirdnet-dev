@@ -127,7 +127,7 @@ export interface PoiQueryParams {
  */
 export interface PoiDetailField {
   label: string                // 标签，如 "IP 地址"
-  value: string                // 值，如 "10.20.1.11"
+  value: string                // 值，如 "<设备 IP>"
 }
 
 export interface PoiDetailQueryParams {

@@ -23,7 +23,17 @@ Octopus 迁移盘点表：`docs/发布标准-Octopus迁移盘点表.md`
    - 制品内容约定：`linux-static` 根目录含 `index.html`；`linux-systemd` 解包后顶层不能为空；`windows-iis` 根目录含 `index.html` 或 `web.config`；`windows-service` 顶层至少有一个文件；`linux-docker` 的 `image-tar` 是镜像 tag 为 `<docker.imageRepository>:<构建号>` 的 `docker save` 输出（`docker load` 后按这个 tag 找镜像），`app-tar` 是应用构建上下文的 `.tar.gz`，目标机用 `deploy/<docker.dockerfile>` 构建并打同一 tag。
    - `PROJECT_BUILD_COMMANDS` 必须在打包前完成测试；测试或校验失败以非 0 退出。
    - `frontendConfigMode=build-time` 的组件构建时必须选 `BUILD_ENV=test` 或 `prod`：选 `none` 的构建直接失败，避免带着开发/测试配置的包被发到任何环境。
-   - 构建节点需要有：`svn` 命令行（1.9+，记录实际修订号时要调用 `svn info --show-item`）、`node`（框架脚本）、`sh`（POSIX shell，Pipeline 的 `sh` 步骤用它执行命令），以及项目自己的构建工具。
+   - 构建节点准备清单（每种构建节点装一次，以运行 Jenkins Agent 的账号验证）：
+     | 项 | 用途 | 说明 |
+     |---|---|---|
+     | Java 17 | Jenkins Agent 进程 | 与控制器版本匹配的 JDK（Agent 自带 JRE 也可） |
+     | `svn` 命令行 | 记录实际检出的修订号 | 1.9+，要支持 `svn info --show-item` |
+     | `node` | 框架脚本（校验 `project.json`、生成 `release.json`） | 建议 20 以上 |
+     | `tar` | 打包应用制品与部署包 | Linux 节点通常自带 |
+     | `sh` | Pipeline 的 `sh` 步骤 | POSIX shell |
+     | Git for Windows | **仅 Windows 构建节点** | 提供 `sh`、`tar`；Pipeline 已关闭 Git Bash 的路径改写，分支名不会被改成盘符路径 |
+     | .NET SDK | **仅 .NET 项目** | 版本按项目要求；NuGet 源要配到 **Agent 账号**的 `~/.nuget/NuGet/NuGet.Config`（Jenkins 以 Agent 账号还原，配在管理员账号下不生效）。内网 HTTP 源需带 `allowInsecureConnections`，地址向发布管理员索取 |
+     | 项目的构建工具 | 编译、测试、打包 | 如 `docker`、`npm`，由 `PROJECT_BUILD_COMMANDS` 决定 |
    - 构建所需的框架脚本按 `deploy/project.json` 的 `frameworkVersion` 从 `FRAMEWORK_SVN_URL/tags/<frameworkVersion>` 检出；框架发布 = 打对应标签，旧标签不要删除。
 2. `templates/project/deploy/project.json` → `<project>/deploy/project.json`，按类型填写（字段与硬性规则见 `deploy-framework/README.md`）；提交前本地校验：
    ```bash
@@ -114,6 +124,7 @@ FRAMEWORK_ROOT/
 - `inventory` 与 `state/test-gate` 可用 `INVENTORY_ROOT`、`GATE_DIR` 单独指到别处。
 - 部署 Job 在 `FRAMEWORK_ROOT/<release.json 的 frameworkVersion>` 下取框架脚本；构建钉死了哪个版本，就必须有哪个版本的目录，否则拒绝部署。
 - **发布/升级框架版本**：给框架 SVN 主干打标签 `tags/<YYYY.MM.N>`（该目录的 `VERSION` 文件内容必须与标签一致），把标签内容放到控制器 `FRAMEWORK_ROOT/<YYYY.MM.N>/`，保留旧版本目录；项目改 `deploy/project.json` 的 `frameworkVersion` 后**重新构建**再部署。构建 Pipeline 模板（`ci/Jenkinsfile`）属于项目层、存在项目 SVN 里，不随框架标签更新：升级版本时用 `tool-deploy-standard` 按原参数加 `--force` 重新生成（它会覆盖写过的 `deploy/README.md` 与手改过的 `deploy/project.json`，先备份），否则 `check-onboarding` 的模板比对会报错，构建侧的修复也不生效。已部署的旧构建重新部署时仍按自己 `release.json` 的 `frameworkVersion` 取框架脚本；回滚用的是目标机上 `init-target` 安装的运行时（不按构建的版本），所以框架升级后要对目标机重跑一次 `init-target` 刷新本地回滚运行时（见 §2.3）。
+- **2026.12.2 → 2026.12.3 的变化**（升级后留意）：构建模板 `ci/Jenkinsfile` 改了两处——记录修订号前先 `svn upgrade`（Jenkins 按 Subversion 插件的全局 workspace Format 检出旧格式工作副本时，节点上的 svn 1.9+ 读不了，报 `E155036`）；把分支传给 shell 的 `withEnv` 加 `MSYS_NO_PATHCONV=1`（Windows 构建节点上 Git Bash 会把 `/trunk` 这类分支名改写成 Git 安装目录下的路径，写进 `release.json` 与测试门槛证据）。部署/回滚/上传 Pipeline 与目标侧脚本没有变化。**构建模板属于项目层**：已接入的项目要按原参数加 `--force` 重新生成 Jenkinsfile（`check-onboarding` 逐行比对模板，不重新生成会报与模板不一致），提交后重新构建才用上。
 - **2026.12.2 的补入（2026-12-24，不改版本号）**：prod 部署审批加可选的自审白名单 `ALLOW_SELF_APPROVE_PROJECTS`（§2.6），默认关闭，不配置时规则不变。只改了 `pipelines/deploy.Jenkinsfile`：部署 Job 的 Pipeline 来自主干，所有项目马上可用，不需要重新构建；目标侧脚本与构建模板没有变化，项目不必动 `frameworkVersion`。框架 SVN 的主干与 `tags/2026.12.2` 已同步更新。
 - **2026.12.1 → 2026.12.2 的变化**（升级后留意）：构建备注留空不再失败；`BUILD_ENV=none` 的环境无关包可以部署；审批人改为按全局名单 `RELEASE_APPROVERS` 认人（§2.6）；prod 回滚 Job 与紧急跳过通道可用，审批与确认有等待上限；`frontendConfigMode=build-time` 的组件构建时必须选 `BUILD_ENV`；制品扩展名与 appType 不符时构建失败；构建分支的默认值写进 Jenkinsfile；新增小程序 `miniapp-wechat`（§2.7）。部署/回滚/上传 Job 的 Pipeline 来自框架 SVN **主干**，所有项目马上生效；构建模板的修复与 `miniapp-upload.mjs` 这类新脚本，要项目把钉的版本升到 2026.12.2、重新生成 Jenkinsfile 并重新构建才用上。
 
@@ -133,9 +144,9 @@ FRAMEWORK_ROOT/
 一次性配置：
 
 - **哪些东西按版本钉死**：构建 Job 的 Jenkinsfile 来自项目 SVN（`ci/Jenkinsfile`）；部署/回滚/上传 Job 的 Jenkinsfile 来自框架 SVN 的 `pipelines/`，每次运行读 SVN 上当前版本，不按 `frameworkVersion` 钉死（改它会影响所有项目，需运维评审）。框架仓库是 `trunk + tags` 布局：这些 Job 的 SCM 地址指向 `trunk`（Script Path 是 `pipelines/<名字>.Jenkinsfile`）；指向仓库根会报 `E160013: '/pipelines/...' path not found`。按 `frameworkVersion` 钉死的是目标侧脚本：部署时从 `FRAMEWORK_ROOT/<version>/` 取，随制品下发到目标节点执行。
-- **脚本批准**：Pipeline 用 `currentBuild.getBuildCauses('hudson.model.Cause$UserIdCause')` 取触发人、用 `groovy.json.JsonOutput.toJson` 把目标清单序列化成 JSON。若启用了脚本安全且这些方法尚未批准，首次运行会在构建日志里提示待批准（In-process Script Approval），由管理员放行；批准前相关 Job 直接失败，不会静默放行四眼校验。
+- **脚本批准**：Pipeline 用 `currentBuild.getBuildCauses('hudson.model.Cause$UserIdCause')` 取触发人、用 `groovy.json.JsonOutput.toJson` 把目标清单序列化成 JSON。若启用了脚本安全且这些方法尚未批准，首次运行会在构建日志里提示待批准（In-process Script Approval），由管理员放行；批准前相关 Job 直接失败，不会静默放行四眼校验。**部署 Job 首次运行被沙箱拒绝属于预期**：签名要先运行一次才会进入待批准列表，所以做法是先跑一次、看到待批准后执行 `tool-jenkins-admin approvals approve --yes`（默认只放行框架用到的这两类签名），再重试。
 - **Copy Artifact 权限**：自 Copy Artifact 1.44 起默认按「生产模式」校验权限，部署/上传 Job 复制构建 Job 的归档时会检查。任选一种方式授权：在构建 Job 的配置页里指定允许复制制品的 Job（填 `<project>-<component>-deploy` 或 `-upload`）；或在构建 Job 的 Jenkinsfile 里加 `options { copyArtifactPermission('<project>-<component>-deploy') }`；或让构建以对构建 Job 有读权限的用户身份运行（「Authenticated」组有 job/read 权限时不受限）。未配置时部署 Job 的 Prepare 阶段会报 `Unable to find project for artifact copy: <project>-<component>-build`。
-- **节点**：构建节点标签 `build`；目标节点标签 `agent=deploy && target=<目标名>`；部署/回滚 Job 的 Prepare 阶段（以及部署 Job 的记录证据阶段）跑在 `CONTROLLER_AGENT_LABEL` 指定的节点上（默认 `built-in` 控制器）；上传 Job 在 `MINIAPP_UPLOAD_AGENT_LABEL` 指定的节点上解包与上传（默认 `build`）。
+- **节点**：构建节点标签 `build`；目标节点标签 `agent=deploy && target=<目标名>`；部署/回滚 Job 的 Prepare 阶段（以及部署 Job 的记录证据阶段）跑在 `CONTROLLER_AGENT_LABEL` 指定的节点上（默认 `built-in` 控制器）；上传 Job 在 `MINIAPP_UPLOAD_AGENT_LABEL` 指定的节点上解包与上传（默认 `build`）。**接入时建的节点一律设为「只运行标签匹配的 Job」（Exclusive）**：Jenkins 的调度是「Job 没有节点约束就可以在任一节点上跑」，控制器上若有不带标签的老 Job，它们会被派到任何新加的普通（Normal）节点上，因为缺少老 Job 需要的环境而失败；设为 Exclusive 后节点只接带匹配标签的 Job，本标准的 Job 都带标签，不受影响。`tool-jenkins-admin nodes register` 默认就建 Exclusive 节点，确有共享需要时加 `--allow-shared`。
 
 权限（RBAC + 名单）：以下角色需在 Jenkins 里自行建立并分配（框架不创建角色）：`developers` 只能构建；`test-deployers` 可发 test；`release-engineers` 可触发 test/prod 与回滚；`release-approvers` 可审批 prod 部署；运维/管理员管理节点、凭据、受控框架目录与备份。
 
@@ -236,6 +247,8 @@ sudo tar -czf /opt/backup/jenkins-home-$STAMP.tar.gz -C <JENKINS_HOME> .
 | 部署 Job 报 `TARGETS 中的目标不在 ... 环境清单` | `TARGETS` 里的名字必须与 `inventory/<project>/<env>.json` 的 `targets[].name` 完全一致；留空则部署全部目标 |
 | 构建报 `请把 environment.PROJECT_BUILD_COMMANDS 替换为...` | 没改模板占位符（§2.1） |
 | 构建报 `框架标签 ... 的 VERSION 是 ...` 或找不到框架标签 | 检查框架 SVN 的 `tags/<frameworkVersion>` 目录存在，且其中的 `VERSION` 文件等于标签名 |
+| 构建报 `svn: E155036: ... please upgrade the working copy`（记录修订号阶段） | 构建节点上的 svn 1.9+ 读不了 Jenkins 检出的旧格式工作副本。2026.12.3 起模板会在取修订号前先 `svn upgrade`；仍报这个错说明项目的 `ci/Jenkinsfile` 还是旧模板，按 §2.5 重新生成 |
+| `release.json` 或构建描述里的分支是 Git 安装目录下的路径（如 `C:/Program Files/Git/trunk`） | Windows 构建节点上 Git Bash 把以 `/` 开头的分支名改写成了本机路径。2026.12.3 起模板在传分支的 `withEnv` 里设了 `MSYS_NO_PATHCONV=1`；仍出现说明 `ci/Jenkinsfile` 还是旧模板，按 §2.5 重新生成 |
 | 四眼原则拒绝 | 触发人与审批人是同一人；换一位名单 `RELEASE_APPROVERS` 里的账号审批。项目确需同一个人触发并审批的，经评审后由管理员 `globals ensure --set ALLOW_SELF_APPROVE_PROJECTS=<项目,…> --yes` 列入白名单（§2.6） |
 | prod 部署报「未配置审批人名单」或审批页提示 `You need to be <账号> to submit this` | 前者是 Jenkins 全局变量 `RELEASE_APPROVERS` 没设；后者是提交人不在名单里。名单由运维用 `roles ensure --approver-user …` 维护（§2.6）；名单里的账号还要是角色 `release-approvers` 的成员才打得开审批页 |
 | 审批一直没人处理 | 正式发布 2 小时、紧急跳过与回滚确认 30 分钟后构建自动中止（按未批准处理），重新触发即可 |

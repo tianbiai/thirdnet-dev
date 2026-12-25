@@ -26,7 +26,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { EXTERNAL_SKILLS } from '../plugins/thirdnet-fullstack/hooks/skill-gate.mjs';
-import { externalSourceError, skillCountErrors, duplicateJsonKeys, frontmatterNameError, frontmatterVersion, frontmatterDuplicateKeyError, markdownDocLinks, readmeSkillVersionErrors, versionRefErrors, changelogVersionErrors, staleClaimErrors, singleSourceErrors, volatileFactErrors, routingErrors, brainTableErrors, releaseFlowErrors, writingConventionErrors, executionRuleSyncErrors, orphanReferenceErrors, pluginReadmeLayerErrors } from './check-layout-rules.mjs';
+import { externalSourceError, skillCountErrors, duplicateJsonKeys, frontmatterNameError, frontmatterVersion, frontmatterDuplicateKeyError, markdownDocLinks, readmeSkillVersionErrors, versionRefErrors, changelogVersionErrors, staleClaimErrors, singleSourceErrors, volatileFactErrors, envInfoErrors, inEnvScan, routingErrors, brainTableErrors, releaseFlowErrors, writingConventionErrors, executionRuleSyncErrors, orphanReferenceErrors, pluginReadmeLayerErrors } from './check-layout-rules.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const marketplace = JSON.parse(fs.readFileSync(path.join(repoRoot, '.claude-plugin/marketplace.json'), 'utf8'));
@@ -36,6 +36,11 @@ const relPosix = file => path.relative(repoRoot, file).split(path.sep).join('/')
 const mdFilesUnder = (dir, skip = ['node_modules', 'evals']) => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => {
   const p = path.join(dir, e.name);
   return e.isDirectory() ? (skip.includes(e.name) ? [] : mdFilesUnder(p, skip)) : (e.name.endsWith('.md') && e.name !== 'CHANGELOG.md' ? [p] : []);
+});
+// 目录下全部文件（不做筛选；「环境信息」由 inEnvScan 决定扫不扫）
+const allFilesUnder = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => {
+  const p = path.join(dir, e.name);
+  return e.isDirectory() ? allFilesUnder(p) : [p];
 });
 
 let fail = 0;
@@ -259,16 +264,33 @@ if (tf) {
     }
     if (typeof tf.description === 'string') sources['.claude-plugin/marketplace.json（thirdnet-fullstack 条目 description，按句）'] = bySentence(tf.description);
     if (typeof (marketplace.metadata || {}).description === 'string') sources['.claude-plugin/marketplace.json（metadata.description，按句）'] = bySentence(marketplace.metadata.description);
+    // 「环境信息」的扫描范围比过期说法更宽：技能目录与 deploy-framework 里的脚本、模板、Pipeline、清单和文档一样查
+    // （地址写死在哪都一样），另加运维手册的源文件；测试夹具、更新日志、deploy-framework/tests/ 与隐藏目录由 inEnvScan 排除
+    const envSources = { ...sources };
+    for (const dir of [path.join(pluginDir, 'skills'), path.join(repoRoot, 'deploy-framework')]) {
+      if (!fs.existsSync(dir)) continue;
+      for (const file of allFilesUnder(dir)) {
+        const rel = relPosix(file);
+        if (!(rel in envSources) && inEnvScan(rel)) envSources[rel] = fs.readFileSync(file, 'utf8');
+      }
+    }
+    for (const rel of ['docs/发布标准-接入与运维手册.md']) {
+      const file = path.join(repoRoot, rel);
+      if (!(rel in envSources) && fs.existsSync(file) && inEnvScan(rel)) envSources[rel] = fs.readFileSync(file, 'utf8');
+    }
     const stale = staleClaimErrors(sources);
     const single = singleSourceErrors(sources);
     const volatile = volatileFactErrors(sources);
+    const envInfo = envInfoErrors(envSources);
     for (const e of stale) console.error(`FAIL 过期说法: ${e}`);
     for (const e of single) console.error(`FAIL 单一出处: ${e}`);
     for (const e of volatile) console.error(`FAIL 不写死: ${e}`);
+    for (const e of envInfo) console.error(`FAIL 环境信息: ${e}`);
     if (stale.length === 0) console.log(`OK   过期说法: ${Object.keys(sources).length} 份文档里没有已纠正的旧口径`);
     if (single.length === 0) console.log(`OK   单一出处: ${Object.keys(sources).length} 份文档里，七条规则只出现在归属的文件`);
     if (volatile.length === 0) console.log(`OK   不写死: ${Object.keys(sources).length} 份文档里没有随发版写死的规模、基线与清单计数`);
-    staleFail += stale.length + single.length + volatile.length;
+    if (envInfo.length === 0) console.log(`OK   环境信息: ${Object.keys(envSources).length} 份文档里没有真实 IP（私网与公网）与具体项目名`);
+    staleFail += stale.length + single.length + volatile.length + envInfo.length;
   } catch (e) {
     console.error(`FAIL 过期说法: 读取失败 ${e.message}`);
     staleFail++;
