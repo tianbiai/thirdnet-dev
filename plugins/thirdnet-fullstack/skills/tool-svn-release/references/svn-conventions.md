@@ -19,7 +19,7 @@
 - 版本库根 `svn:global-ignores`（SVN 1.8+ 子目录继承）：`bin`、`obj`、`.vs`、`*.user`、`*.lscache`、`uploads`、`node_modules`、`dist`、`test-results`、`playwright-report`、`.env.local`、`appsettings.Development.json`、`appsettings.Production.json`、`.mcp.json`、`.zcode`（ZCode 的工作区配置目录，里面的 MCP 配置可能带数据库连接串）。工作副本只检出 `trunk` 时属性落在 `trunk` 上，`svn copy` 出来的发布分支会带上；`ignores ensure` 设的是工作副本根。
 - `deploy/` 目录 `svn:ignore`：`.env`。
 - `config/` 目录 `svn:ignore`：`env`（各环境填写件 `config/env/<env>/...` 不入库；`config/` 需先在版本库中，项目用 `config/README.md` 占位）。
-- 只增不删：`ensure` 保留已有条目，只补缺的；`check` 发现缺失退出码 1。不带 `--yes` 的 `ensure` 只出计划（列出要补什么、哪些目录还没入库），退出码 2。
+- 只增不删：`ensure` 保留已有条目，只补缺的；`check` 发现缺失退出码 1。不带 `--yes` 的 `ensure` 只出计划（列出要补什么、哪些目录还没入库），退出码 2。磁盘上没有的目录（如纯前端静态站没有 `config/`）不算待办。
 - **新接入项目的顺序**（`deploy/`、`config/` 是刚生成的，还没进版本库，属性设不上；`commit apply` 会在把它们加入版本库的同一次提交里顺带设好 `svn:ignore`，所以一次提交就够）：
   1. `ignores ensure --yes`：先写能写的（版本库根的 `svn:global-ignores`），把 `config/`、`deploy/` 列为待办，退出码 2 是预期的；
   2. `commit plan` → 确认 → `commit apply --yes`：把 `ci/`、`deploy/`、`config/README.md` 与根上的属性改动一起入库，同时给新加入的 `deploy/`、`config/` 设好 `svn:ignore`（属性改动随这次提交入库）；
@@ -37,6 +37,7 @@
 - 只有属性改动的条目（忽略规则等）在计划里单列为「属性改动」，随提交一起入库。
 - 提交后的工作副本是混合修订号：只改动到的文件前进到新修订号，其余节点停在旧修订号。所以**是否落后远端不能拿 `svn info` 的修订号去比**，`status` 用 `svn status -u` 判断（远端有、本地没有的改动才叫落后）；`svn update` 一次可把整个工作副本对齐。发布要用的修订号以 `commit apply` 回报的为准。
 - 绝不打印密钥值；只输出命中的文件名/键名。`deploy/.env.example` 与 `config/env.example` 这类占位示例可以提交。
+- 检查只针对待提交改动。判断某段内容是否已经入库，看 `svn diff` 或 `svn cat -r <修订号>`，不要把工作副本的当前内容当成已提交内容。
 - 也可只提交指定范围：`--paths <路径,路径>`（如 `--paths ci,deploy,config`）只提交所选路径及其子路径；范围外的改动留在工作副本、不进计划也不参与阻断判断，拒绝名单对范围内的文件照常拦；不要把无关改动混进同一次提交。
 
 ## 标签与发布日志

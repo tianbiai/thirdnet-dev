@@ -10,7 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { externalSourceError, skillCountErrors, duplicateJsonKeys, frontmatterNameError, frontmatterDuplicateKeyError, markdownDocLinks, readmeSkillVersionErrors, versionRefErrors, changelogVersionErrors, staleClaimErrors, singleSourceErrors, volatileFactErrors, envInfoErrors, inEnvScan, routingErrors, brainTableErrors, releaseFlowErrors, writingConventionErrors, executionRuleSyncErrors, orphanReferenceErrors, pluginReadmeLayerErrors, hostNeutralErrors, skillSizeErrors, skillSizeBudgetStaleErrors, SKILL_SIZE_BUDGET } from './check-layout-rules.mjs'
+import { externalSourceError, skillCountErrors, duplicateJsonKeys, frontmatterNameError, frontmatterDuplicateKeyError, markdownDocLinks, readmeSkillVersionErrors, versionRefErrors, changelogVersionErrors, changelogSectionsErrors, staleClaimErrors, singleSourceErrors, volatileFactErrors, envInfoErrors, inEnvScan, routingErrors, brainTableErrors, releaseFlowErrors, writingConventionErrors, executionRuleSyncErrors, orphanReferenceErrors, pluginReadmeLayerErrors, hostNeutralErrors, skillSizeErrors, skillSizeBudgetStaleErrors, SKILL_SIZE_BUDGET } from './check-layout-rules.mjs'
 
 const SCRIPT = fileURLToPath(new URL('./check-layout.mjs', import.meta.url))
 const repoRoot = path.resolve(path.dirname(SCRIPT), '..')
@@ -282,6 +282,26 @@ test('CHANGELOG 版本标题：首版本与 plugin.json 一致、无重复时无
   assert.deepEqual(changelogVersionErrors(dup, '3.7.3'), ['CHANGELOG.md: 版本标题 2.20.0 出现了不止一次'])
   assert.deepEqual(changelogVersionErrors('# Changelog\n', '3.7.3'), ['CHANGELOG.md: 找不到「## X.Y.Z - YYYY-MM-DD」形式的版本标题'])
   assert.deepEqual(changelogVersionErrors(null, '3.7.3'), ['CHANGELOG.md: 找不到「## X.Y.Z - YYYY-MM-DD」形式的版本标题'])
+})
+
+test('CHANGELOG 版本条目：首个版本须有「### 测试」与「### 未验证」两节；缺哪节报哪节，只看首个版本条目', () => {
+  const ok = '# Changelog\n\n## 3.7.4 - 2026-12-16\n\n### Fixed\n\n- x\n\n### 测试\n\n- y\n\n### 未验证\n\n无\n\n## 3.7.3 - 2026-12-15\n\n### Fixed\n'
+  assert.deepEqual(changelogSectionsErrors(ok), [])
+  // 只记了改了什么（Added / Changed / Fixed）、没记测过什么与什么没验证：事后读变更记录答不出来
+  const none = '## 3.7.4 - 2026-12-16\r\n\r\n### Added\r\n- a\r\n\r\n### Changed\r\n- b\r\n'
+  assert.deepEqual(changelogSectionsErrors(none), [
+    'CHANGELOG.md: 首个版本条目（3.7.4）缺少「### 测试」一节：写明做了哪些验证（命令与结果）；没做的写明原因',
+    'CHANGELOG.md: 首个版本条目（3.7.4）缺少「### 未验证」一节：没验证到的逐条写清；没有就写「无」',
+  ])
+  assert.deepEqual(changelogSectionsErrors('## 3.7.4 - 2026-12-16\n\n### 测试\n- y\n'), ['CHANGELOG.md: 首个版本条目（3.7.4）缺少「### 未验证」一节：没验证到的逐条写清；没有就写「无」'])
+  // 两节只写在旧版本条目里不算；写成「### 测试记录」这类变体也不算（小节名固定，方便检索）
+  const onlyOld = '## 3.7.4 - 2026-12-16\n\n### Fixed\n\n- x\n\n## 3.7.3 - 2026-12-15\n\n### 测试\n- y\n\n### 未验证\n\n无\n'
+  assert.equal(changelogSectionsErrors(onlyOld).length, 2)
+  const variant = '## 3.7.4 - 2026-12-16\n\n### 测试记录\n- y\n\n### 未验证项\n\n无\n'
+  assert.equal(changelogSectionsErrors(variant).length, 2)
+  // 找不到版本标题时不在这里报（由 changelogVersionErrors 报）
+  assert.deepEqual(changelogSectionsErrors('# Changelog\n'), [])
+  assert.deepEqual(changelogSectionsErrors(null), [])
 })
 
 // ---- 纯规则：过期说法 ----
@@ -1711,4 +1731,29 @@ test('篇幅接入 check-layout：参考文件写长同样 FAIL；仓库不改�
   assert.equal(r.status, 0, r.out + r.err)
   assert.match(r.out, /OK   宿主中立: /)
   assert.match(r.out, /OK   篇幅: 34 个技能/)
+})
+
+test('CHANGELOG 两节接入 check-layout：首个版本条目把「### 测试」「### 未验证」改了名 → FAIL 版本同步 且退出码 1；仓库不改时 OK', (t) => {
+  const dir = copyRepo(t)
+  const file = path.join(dir, 'plugins/thirdnet-fullstack/.claude-plugin/CHANGELOG.md')
+  // 只动首个版本条目里的两个小标题；旧版本条目原样保留，所以「两节写在旧条目里」不被误放行
+  const src = fs.readFileSync(file, 'utf8')
+  const m = /^## \d+\.\d+\.\d+ - \d{4}-\d{2}-\d{2}[ \t]*\r?$/m.exec(src)
+  assert.ok(m, '副本的 CHANGELOG 里找不到版本标题')
+  const rest = src.slice(m.index + m[0].length)
+  const next = /^## /m.exec(rest)
+  const entryEnd = next ? m.index + m[0].length + next.index : src.length
+  const entry = src.slice(m.index + m[0].length, entryEnd)
+  assert.match(entry, /^### 测试[ \t]*\r?$/m, '仓库里最新的版本条目应带「### 测试」')
+  assert.match(entry, /^### 未验证[ \t]*\r?$/m, '仓库里最新的版本条目应带「### 未验证」')
+  fs.writeFileSync(file, src.slice(0, m.index + m[0].length)
+    + entry.replace(/^### 测试([ \t]*)\r?$/m, '### 测试记录$1').replace(/^### 未验证([ \t]*)\r?$/m, '### 未验证项$1')
+    + src.slice(entryEnd))
+  const bad = run(dir)
+  assert.equal(bad.status, 1, bad.out + bad.err)
+  assert.match(bad.err, /FAIL 版本同步: .*首个版本条目（[\d.]+）缺少「### 测试」一节/)
+  assert.match(bad.err, /.*首个版本条目（[\d.]+）缺少「### 未验证」一节/)
+  const ok = run(copyRepo(t))
+  assert.equal(ok.status, 0, ok.out + ok.err)
+  assert.doesNotMatch(ok.out + ok.err, /缺少「### (测试|未验证)」一节/)
 })

@@ -6,7 +6,7 @@ description: >
   只管后端 C# 侧：按钮级权限与登录页按 fe-admin/fe-miniapp，类清单在 framework-guide。
 license: MIT
 metadata:
-  version: "1.5.2"
+  version: "1.5.3"
   author: thirdnet
 ---
 
@@ -103,7 +103,13 @@ Authorization: Bearer {api_key}
 - 动作标了 `[ProviderAuthorize("scope")]`：Key 的 scope 命中声明才放行（四种组合见下文「范围授权」）；
 - 标了 `ApiKey` 策略（`[Authorize(Policy = ThirdNetPolicies.ApiKey)]`）：任何有效 Key 都放行，不带 `[ProviderAuthorize]` 时不查 scope。
 
-既没标 `[ProviderAuthorize]`、也没标 `ApiKey` 策略的受保护接口（继承 `AdminControllerBase`，或只标不带参数的 `[Authorize]`）被 Key 访问是 401；标了 `[ProviderAuthorize]` 但叠的是 `ManagerUser` 或 `AppUser` 的是 403；只标 `[ProviderAuthorize]` 或叠 `ApiKey` 时，Key 的 scope 命中才放行、不命中是 403。两种响应都没有响应体；没有开关。老项目要让某个业务接口继续接受 API Key，把它放到不继承 `AdminControllerBase` 的控制器上、按上面的规则标注（0.0.39 及更早默认策略收 API Key，无需标注）。
+被 Key 访问的结果（两种拒绝响应都没有响应体，没有开关）：
+
+- 没标 `[ProviderAuthorize]`、没标 `ApiKey`（含继承 `AdminControllerBase`、只标不带参数的 `[Authorize]`）：401
+- `[ProviderAuthorize]` 叠 `ManagerUser` / `AppUser`：403
+- 只标 `[ProviderAuthorize]`，或叠 `ApiKey`：Key 的 scope 命中才放行，不命中是 403
+
+老项目要让某个业务接口继续接受 API Key，把它放到不继承 `AdminControllerBase` 的控制器上、按上面的规则标注（0.0.39 及更早默认策略收 API Key，无需标注）。
 
 注册（`CachedApiKeyValidator` 在 Admin Startup.cs 第 6 步注册）：
 

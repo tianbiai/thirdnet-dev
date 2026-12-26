@@ -5,7 +5,8 @@
 // 另断言 thirdnet-fullstack 版本号在 plugin.json / marketplace 条目 / 入口技能 frontmatter /
 // README.md / 仓库根 CLAUDE.md 五处一致（2.55.3 曾出现 CLAUDE.md 版本引用滞后）；插件 README 的版本行按格式断言
 // （插件版本与 marketplace 顶层 metadata.version 各占一位，根 README 的两处引用同步），CHANGELOG 首个版本标题
-// 须等于 plugin.json 的版本、同一版本不得有两个标题（2.20.0 曾记了两次）。
+// 须等于 plugin.json 的版本、同一版本不得有两个标题（2.20.0 曾记了两次）；首个版本条目须含「### 测试」与「### 未验证」
+// 两节（4.4.1 起：4.4.0 的条目只有 Added / Changed / Fixed，事后读变更记录答不出「验证到哪一步」）。
 // 另断言清单里对象形 source 的条目结构合法（规则见 check-layout-rules.mjs，带测试 check-layout.test.mjs），
 // 以及合规门放行的外部技能名单 ↔ marketplace 外部条目 ↔ 插件内无残留副本。
 // 另断言自有技能计数：skills/ 目录数 ↔ 六处文档里的「N 个自有技能」（新增技能时漏改此前不会报错）。
@@ -29,7 +30,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { EXTERNAL_SKILLS } from '../plugins/thirdnet-fullstack/hooks/skill-gate.mjs';
-import { externalSourceError, skillCountErrors, duplicateJsonKeys, frontmatterNameError, frontmatterVersion, frontmatterDuplicateKeyError, markdownDocLinks, readmeSkillVersionErrors, versionRefErrors, changelogVersionErrors, staleClaimErrors, singleSourceErrors, volatileFactErrors, envInfoErrors, inEnvScan, routingErrors, brainTableErrors, releaseFlowErrors, writingConventionErrors, executionRuleSyncErrors, orphanReferenceErrors, pluginReadmeLayerErrors, hostNeutralErrors, skillSizeErrors, skillSizeBudgetStaleErrors, SKILL_SIZE_BUDGET } from './check-layout-rules.mjs';
+import { externalSourceError, skillCountErrors, duplicateJsonKeys, frontmatterNameError, frontmatterVersion, frontmatterDuplicateKeyError, markdownDocLinks, readmeSkillVersionErrors, versionRefErrors, changelogVersionErrors, changelogSectionsErrors, staleClaimErrors, singleSourceErrors, volatileFactErrors, envInfoErrors, inEnvScan, routingErrors, brainTableErrors, releaseFlowErrors, writingConventionErrors, executionRuleSyncErrors, orphanReferenceErrors, pluginReadmeLayerErrors, hostNeutralErrors, skillSizeErrors, skillSizeBudgetStaleErrors, SKILL_SIZE_BUDGET } from './check-layout-rules.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const marketplace = JSON.parse(fs.readFileSync(path.join(repoRoot, '.claude-plugin/marketplace.json'), 'utf8'));
@@ -128,12 +129,15 @@ if (tf) {
     const claudeMd = fs.readFileSync(path.join(repoRoot, 'CLAUDE.md'), 'utf8');
     if (!claudeMd.includes(`（v${v}）`)) mism.push(`仓库根 CLAUDE.md 版本引用未更新（应含「（v${v}）」）`);
     const changelogFile = path.join(dir, '.claude-plugin/CHANGELOG.md');
-    if (fs.existsSync(changelogFile)) mism.push(...changelogVersionErrors(fs.readFileSync(changelogFile, 'utf8'), v));
+    if (fs.existsSync(changelogFile)) {
+      const changelogText = fs.readFileSync(changelogFile, 'utf8');
+      mism.push(...changelogVersionErrors(changelogText, v), ...changelogSectionsErrors(changelogText));
+    }
     if (mism.length) {
       console.error(`FAIL 版本同步: plugin.json=${v}，不一致 → ${mism.join('；')}`);
       fail++;
     } else {
-      console.log(`OK   版本同步: thirdnet-fullstack ${v}（plugin.json / marketplace 条目 / 入口技能 frontmatter / README / CLAUDE.md / CHANGELOG 首版本；目录清单 ${marketplaceVersion} 的引用同步）`);
+      console.log(`OK   版本同步: thirdnet-fullstack ${v}（plugin.json / marketplace 条目 / 入口技能 frontmatter / README / CLAUDE.md / CHANGELOG 首版本与测试 / 未验证两节；目录清单 ${marketplaceVersion} 的引用同步）`);
     }
   } catch (e) {
     console.error(`FAIL 版本同步: 读取失败 ${e.message}`);

@@ -220,7 +220,8 @@ test('CLI：commit --paths 只提交所选路径；新加入的 deploy/、config
 test('CLI：ignores ensure——目录未入库时提示可以用 commit 一次搞定，不必先提交两次', (t) => {
   const dir = tmpDir(t);
   const wc = path.join(dir, 'wc');
-  fs.mkdirSync(wc, { recursive: true });
+  // 「还没入库」的目录在磁盘上存在，只是 svn info 查不到；磁盘上没有的目录另有一条用例（不算待办）
+  fs.mkdirSync(path.join(wc, 'config'), { recursive: true });
   const fake = makeFakeSvn(dir, { ...baseState(wc), failInfo: path.join(wc, 'config') });
   let r = fake.cli(['ignores', 'ensure', '--path', wc, '--yes']);
   assert.equal(r.status, 2, r.stdout + r.stderr);
@@ -465,6 +466,25 @@ test('CLI：ignores——config/ 还没入库时先写能写的并列出待办�
   // 写入的只有版本库根的 svn:global-ignores 与 deploy/ 的 svn:ignore
   const sets = fake.readLog().filter(a => a[0] === 'propset').map(a => [a[1], a[3].replace(/\\/g, '/').slice(wc.replace(/\\/g, '/').length)]);
   assert.deepEqual(sets, [['svn:global-ignores', ''], ['svn:ignore', '/deploy']]);
+});
+
+test('CLI：ignores——磁盘上没有 config/ 的项目（如纯前端静态站）不算待办，补齐后 check 退出码 0', (t) => {
+  // 目录不存在与「目录在、还没入库」此前落在同一个分支：没 config/ 的项目每次检查都有一条消不掉的待办（技能评测里复现）
+  const dir = tmpDir(t);
+  const wc = path.join(dir, 'wc');
+  fs.mkdirSync(path.join(wc, 'deploy'), { recursive: true });
+  const fake = makeFakeSvn(dir, { ...baseState(wc), failInfo: 'config' });
+  const check = fake.cli(['ignores', 'check', '--path', wc]);
+  assert.equal(check.status, 1); // 仍缺版本库根的全局忽略与 deploy/ 的 svn:ignore
+  assert.doesNotMatch(check.stdout, /config\/ 还没提交进版本库/);
+  const yes = fake.cli(['ignores', 'ensure', '--path', wc, '--yes']);
+  assert.equal(yes.status, 0, yes.stderr);
+  assert.doesNotMatch(yes.stdout, /config\/ 还没提交进版本库/);
+  const again = fake.cli(['ignores', 'check', '--path', wc]);
+  assert.equal(again.status, 0, again.stdout + again.stderr);
+  assert.match(again.stdout, /忽略规则已齐全/);
+  // 不对不存在的目录跑 svn info
+  assert.ok(!fake.readLog().some(a => a.join(' ').includes(path.join(wc, 'config'))));
 });
 
 test('CLI：commit plan 把新目录展开到文件；只有属性改动时提交说明默认「补齐 SVN 忽略规则」', (t) => {

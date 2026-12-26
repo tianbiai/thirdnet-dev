@@ -24,7 +24,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-export const VERSION = '0.4.0';
+export const VERSION = '0.4.1';
 
 export const GLOBAL_IGNORES = [
   'bin', 'obj', '.vs', '*.user', '*.lscache', 'uploads', 'node_modules', 'dist',
@@ -557,6 +557,8 @@ function cmdIgnores(run, mode, opts) {
   // deploy/ 与 config/：svn:ignore
   for (const [dirName, wanted] of Object.entries(DIR_IGNORES)) {
     const dir = path.join(p, dirName);
+    // 磁盘上没有这个目录（如纯前端项目没有 config/）不算待办；只有目录在、还没入库才列待办
+    if (!fs.existsSync(dir)) continue;
     const dinfo = wcInfo(run, dir, { allowFail: true });
     if (!dinfo || !dinfo.url) {
       issues.push(`${dirName}/ 还没提交进版本库：不用先单独提交一次——commit apply 会在把它加入版本库的同一次提交里顺带设好 svn:ignore（--paths ${Object.keys(DIR_IGNORES).join(',')} 可只提交这几个目录），之后再跑 ignores ensure 应当显示齐全`);

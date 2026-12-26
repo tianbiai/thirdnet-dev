@@ -238,6 +238,25 @@ function changelogVersionErrors(changelogText, pluginVersion) {
 
 export { changelogVersionErrors }
 
+// CHANGELOG 首个版本条目必须带「### 测试」与「### 未验证」两节（4.4.1 起）：只记改了什么、不记测过什么与什么没验证，
+// 事后读变更记录答不出「这一版验证到哪一步」。没有未验证项就写「无」，小节不能省；小节名固定，写成「### 测试记录」这类变体同样算缺。
+// changelogSectionsErrors(changelogText)：只看首个「## X.Y.Z - YYYY-MM-DD」条目（到下一个 ## 标题为止）；
+// 找不到版本标题时不在这里报（由 changelogVersionErrors 报）。
+function changelogSectionsErrors(changelogText) {
+  const text = String(changelogText ?? '').replace(/\r\n?/g, '\n')
+  const m = /^## (\d+\.\d+\.\d+) - \d{4}-\d{2}-\d{2}[ \t]*$/m.exec(text)
+  if (!m) return []
+  const rest = text.slice(m.index + m[0].length)
+  const next = /^## /m.exec(rest)
+  const entry = next ? rest.slice(0, next.index) : rest
+  const errors = []
+  if (!/^### 测试[ \t]*$/m.test(entry)) errors.push(`CHANGELOG.md: 首个版本条目（${m[1]}）缺少「### 测试」一节：写明做了哪些验证（命令与结果）；没做的写明原因`)
+  if (!/^### 未验证[ \t]*$/m.test(entry)) errors.push(`CHANGELOG.md: 首个版本条目（${m[1]}）缺少「### 未验证」一节：没验证到的逐条写清；没有就写「无」`)
+  return errors
+}
+
+export { changelogSectionsErrors }
+
 // 过期说法：框架 / 模板侧已经改掉、技能里却容易照旧口径再写回去的地方（3.5.1 整体审查修过一批，
 // 根因都是同一事实在多个技能里各写一份，框架改了插件没跟上）。每条规则给三样：
 //   hit    命中正则（行内出现即命中）
@@ -588,7 +607,7 @@ function hostNeutralErrors(sources) {
 // 新增技能时在这里登记；技能改名或删除时同步删条目。
 const SKILL_SIZE_BUDGET = {
   'be-api': { entry: 25043, refs: 26086 },
-  'be-auth': { entry: 36460, refs: 7039 },
+  'be-auth': { entry: 36453, refs: 7039 },
   'be-cache': { entry: 13160, refs: 11261 },
   'be-data': { entry: 21446, refs: 60355 },
   'be-dict': { entry: 13339, refs: 0 },
@@ -601,13 +620,13 @@ const SKILL_SIZE_BUDGET = {
   'flow-backend': { entry: 11716, refs: 0 },
   'flow-deliver': { entry: 15999, refs: 29631 },
   'flow-frontend': { entry: 14034, refs: 13366 },
-  'flow-plan': { entry: 4686, refs: 19098 },
+  'flow-plan': { entry: 4711, refs: 19098 },
   'flow-release': { entry: 9217, refs: 15081 },
   'flow-review': { entry: 14247, refs: 42993 },
   'flow-scaffold': { entry: 7853, refs: 32067 },
   'flow-test': { entry: 26104, refs: 90273 },
   'framework-guide': { entry: 10036, refs: 110031 },
-  'thirdnet-fullstack': { entry: 8838, refs: 11897 },
+  'thirdnet-fullstack': { entry: 8838, refs: 12057 },
   'tool-config-export': { entry: 3220, refs: 2579 },
   'tool-deploy-standard': { entry: 8544, refs: 87217 },
   'tool-digital-twin': { entry: 13400, refs: 117780 },
@@ -618,7 +637,7 @@ const SKILL_SIZE_BUDGET = {
   'tool-md-to-word': { entry: 2627, refs: 0 },
   'tool-prototype': { entry: 12079, refs: 8100 },
   'tool-release-maintain': { entry: 3327, refs: 12020 },
-  'tool-svn-release': { entry: 4394, refs: 6134 },
+  'tool-svn-release': { entry: 4376, refs: 6262 },
   'tool-token-usage': { entry: 7470, refs: 7058 },
   'tool-upgrade': { entry: 16688, refs: 19152 },
 }

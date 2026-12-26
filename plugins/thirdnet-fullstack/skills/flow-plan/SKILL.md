@@ -7,7 +7,7 @@ description: >
   本环节只产出文档不动代码，编码在 flow-frontend / flow-backend。
 license: MIT
 metadata:
-  version: "1.0.4"
+  version: "1.0.5"
   author: thirdnet
 ---
 
@@ -75,7 +75,7 @@ metadata:
 - [ ] spec 已写入：涉及后端时后端 `spec.md` 已写；涉及前端时前端 `spec.md` 与涉及的每个页面 `specs/{页面名}.md` 已写
 - [ ] `plan.md` 任务清单每条有端别、依赖、产出文件、验收标准
 - [ ] `changelog.md` 就绪：涉及后端时后端 `changelog.md` 存在；涉及前端时三件套模板自带
-- [ ] 本次只动了文档，没有写业务代码
+- [ ] 本次只动了文档，没有写业务代码；已说明下一步加载 `flow-frontend`
 
 ## 用到的技能
 
