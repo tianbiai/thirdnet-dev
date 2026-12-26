@@ -1,10 +1,10 @@
 # thirdnet-fullstack
 
-ThirdNet 全栈 Admin 开发插件—— Claude Code 插件，为后端 .NET 10 微服务 + 前端 Vue 3 全栈开发提供技能（领域知识）、子代理（并行模式下的执行单元）与钩子（合规与文档门）。
+ThirdNet 全栈 Admin 开发插件—— Claude Code / ZCode 插件，为后端 .NET 10 微服务 + 前端 Vue 3 全栈开发提供技能（领域知识）、子代理（并行模式下的执行单元）与钩子（合规与文档门）。
 
 是 ThirdNet 自有前后端开发技能的**唯一来源**：后端 .NET 微服务与 ThirdNet 前端工程规范收录于此，统一 `thirdnet-fullstack:` 命名空间；通用 Vue 规范与设计方向技能不内置，经插件市场引用 6 个外部技能（见下「外部技能（引用，6 个）」），安装本插件后需另行安装。
 
-- **版本**：4.3.1（目录清单 `thirdnet-plugins` v0.113.2）
+- **版本**：4.4.0（目录清单 `thirdnet-plugins` v0.114.0）
 - **许可**：MIT（仅指 ThirdNet 自有技能；外部技能沿用各自上游许可）
 
 ## 技术栈
@@ -94,7 +94,7 @@ ThirdNet 全栈 Admin 开发插件—— Claude Code 插件，为后端 .NET 10 
 /plugin install frontend-design@thirdnet-plugins
 ```
 
-安装后须重启会话；调用名是 `插件名:技能名`（如 `vue-best-practices:vue-best-practices`）。已装官方市场 `frontend-design` 的机器不必重复安装它。安装外部技能需要能访问 GitHub；市场尚未登记时先 `/plugin marketplace add tianbiai/thirdnet-dev`。
+安装后须重启会话；调用名是 `插件名:技能名`（如 `vue-best-practices:vue-best-practices`）。已装官方市场 `frontend-design` 的机器不必重复安装它。安装外部技能需要能访问 GitHub；市场尚未登记时先 `/plugin marketplace add tianbiai/thirdnet-dev`。ZCode 没有 `/plugin` 命令：在「设置 → 插件管理 → 发现页」里先点 `+` 添加市场 `tianbiai/thirdnet-dev`，再逐个点 Get 安装，装完重启会话。
 
 外部技能内容随上游更新，本仓库不做修改；ThirdNet 对它们的适用范围约定见 `flow-frontend`「外部技能依赖」。
 
@@ -139,7 +139,7 @@ ThirdNet 全栈 Admin 开发插件—— Claude Code 插件，为后端 .NET 10 
 
 ## 钩子（插件根 `hooks/hooks.json`，2 个 prompt 钩子 + 3 个 command 钩子）
 
-- **PreToolUse**：①`Write|Edit` 技能合规门（command 型 `hooks/skill-gate.mjs --pre`，零模型 token：按会话 transcript（主记录 ∪ 同会话 `subagents/` 子代理记录）核验必需技能的 Skill 调用记录，带错误结果的失败调用不计，自有技能认裸名与 `thirdnet-fullstack:` 前缀名；外部技能的调用名是裸名或其所属插件的 `插件名:技能名` 前缀名（实现兼容其他 `插件名:` 别名），不认已失效的 `thirdnet-fullstack:` 旧名，缺失则阻断（阻断原因同时写 stdout JSON 与 stderr：Claude Code 取前者，ZCode 在 exit 2 路径上只取后者）；「路径 → 必需技能」的规则取自插件根 `routing.json`，清单缺失或不是合法 JSON 时放行；小程序工程的新建页面要求 `fe-miniapp` / `frontend-design` 任一，样式要求 `fe-miniapp`；transcript 缺失、为空或无可识别行时放行（fail-open）——ZCode 传给钩子的是空的临时 transcript，合规门在 ZCode 上不拦截，技能调用靠执行者自觉）；②`Skill` 重复调用守卫（prompt 型：技能正文仍完整可见时阻断重复注入，防上下文等量重复占用；已被压缩/摘要化则放行重调）；③`Read` 拦截（command 型 `hooks/skill-gate.mjs --read`，零模型 token：工作区外的本插件自有技能与 6 个外部技能的 `skills/<名>/SKILL.md` 禁止 Read，改走 Skill 工具；其他插件的技能与用户级技能不受限；工作区内放行以支持插件源码维护；阻断原因同样走 stdout JSON + stderr 双通道）。
+- **PreToolUse**：①`Write|Edit` 技能合规门（仅 Claude Code 拦截写入；command 型 `hooks/skill-gate.mjs --pre`，零模型 token：按会话 transcript（主记录 ∪ 同会话 `subagents/` 子代理记录）核验必需技能的 Skill 调用记录，带错误结果的失败调用不计，自有技能认裸名与 `thirdnet-fullstack:` 前缀名；外部技能的调用名是裸名或其所属插件的 `插件名:技能名` 前缀名（实现兼容其他 `插件名:` 别名），不认已失效的 `thirdnet-fullstack:` 旧名，缺失则阻断（阻断原因同时写 stdout JSON 与 stderr：Claude Code 取前者，ZCode 在 exit 2 路径上只取后者）；「路径 → 必需技能」的规则取自插件根 `routing.json`，清单缺失或不是合法 JSON 时放行；小程序工程的新建页面要求 `fe-miniapp` / `frontend-design` 任一，样式要求 `fe-miniapp`；transcript 缺失、为空或无可识别行时放行（fail-open）——ZCode 传给钩子的是空的临时 transcript，合规门在 ZCode 上不拦截，技能调用靠执行者自觉）；②`Skill` 重复调用守卫（prompt 型：技能正文仍完整可见时阻断重复注入，防上下文等量重复占用；已被压缩/摘要化则放行重调）；③`Read` 拦截（command 型 `hooks/skill-gate.mjs --read`，零模型 token：工作区外的本插件自有技能与 6 个外部技能的 `skills/<名>/SKILL.md` 禁止 Read，改走 Skill 工具；其他插件的技能与用户级技能不受限；工作区内放行以支持插件源码维护；阻断原因同样走 stdout JSON + stderr 双通道）。
 - **PostToolUse**（command 型 `--post`，零模型 token）：编辑功能性代码后输出软规范告警（仅 GET/POST、匿名对象返回、路由格式、Fluent API、单文件单类型、契约层五件套配套检查、文档同步提醒），不阻断。改了入库的 `appsettings*.json`（开发 / 生产 / 预发 / 测试等各环境配置文件除外）、Dockerfile、compose 文件时另提示「交付前用 `tool-env-config-extract` 刷新 `deploy/.env.example`」。检查范围按工具划分：片段内可直接判定的违规（禁用动词、匿名对象返回、不合规 `[Route(`、模型文件的定长 varchar 与数据注解）对 Write 与 Edit 都查，Edit 的 `new_string` 里出现即告警；「缺 `[ProducesResponseType]`、缺权限标注」这类属性存在性检查与「DbContext ApplyConfiguration 与 Fluent API 拆分、单文件单类型、前端 Real + 工厂」这类整文件完整性检查只对 Write 生效——Edit 传入的是片段，属性可能标在片段外，按片段判缺失是误报（数据注解的 `[DbBulk]` 例外按落盘后的整文件判断，读不到文件时只看片段）。
 - **Stop**（1 个 prompt 型，四门合一）：文档门（功能性变更须同步前后端 spec/changelog，脚手架产物与纯 Bug 修复/重构豁免）+ 注释门（中文注释完整性）+ 审查门（功能性变更须通过 `flow-review` 且无 Critical/Major；用户明确要求跳过则豁免）+ 测试门（Admin 解决方案根有 `e2e/` 或项目里有 `testing/` 才查：以工作副本变更集为准，功能性变更须有对应用例（Admin 模板 0.0.81 起，新增 / 变更的端点还须登记在 `e2e/business/permission-matrix.mjs`）与晚于它的测试报告，且没有未归因的失败、没有本项目自己隔离的 Critical / Major 产品缺陷（底座自带的隔离不算——有没有、有几条以结果附录第 5 节的【底座自带的隔离】标签为准，随模板版本变）；用户明确要求跳过或延后则放行，经确认门选「只测不修」且失败都已归因时按延后修复放行；由 `flow-test` 产出）。
 
@@ -159,7 +159,7 @@ claude --plugin-dir /path/to/thirdnet-dev/plugins/thirdnet-fullstack
 - **前端**：Node.js（Vite 8 / Vue 3.5）；可访问内部 npm 源（同上）
 - **tool-md-to-word**：Python 3 + `python-docx` / `Pillow`（`pip install python-docx Pillow`）
 - **tool-token-usage**：Python 3（仅标准库，无需安装依赖）
-- **发布套**（`tool-svn-release`、`tool-config-export`、`tool-deploy-standard`、`tool-jenkins-admin`、`tool-jenkins-release`）：Node.js（零依赖脚本）+ 命令行 `svn` 1.9+（提交与分支）+ `bash` 与 `curl`（调 Jenkins）；发布凭据经环境变量或用户级文件提供，不进项目。接入发布标准还需要公司侧的 Jenkins（必需插件见运维手册）与 SVN；技能本身不连目标机
+- **发布套**（`tool-svn-release`、`tool-config-export`、`tool-deploy-standard`、`tool-jenkins-admin`、`tool-jenkins-release`、`tool-release-maintain`）：Node.js（零依赖脚本）+ 命令行 `svn` 1.9+（提交与分支）+ `bash` 与 `curl`（调 Jenkins）；发布凭据经环境变量或用户级文件提供，不进项目。接入发布标准还需要公司侧的 Jenkins（必需插件见运维手册）与 SVN；技能本身不连目标机
 - **外部技能**：需可访问 GitHub 安装 6 个外部插件
 
 ## 使用方式
@@ -167,11 +167,11 @@ claude --plugin-dir /path/to/thirdnet-dev/plugins/thirdnet-fullstack
 - **全栈场景**：由 `thirdnet-fullstack` 进入，按它的任务路由逐环节加载阶段技能（默认在主会话顺序推进；用户要求并行时才派发 `backend-developer` / `frontend-developer`）。
 - **建项**：`flow-scaffold`；**纯后端 / 纯前端单侧任务**：直接用 `flow-backend` / `flow-frontend`；**查框架与模板结构**：`framework-guide`。
 - **提交、发布、回滚、接入发布标准、发布运维**：由 `flow-release` 进入，按它的场景编排加载发布工具；审批只在 Jenkins 页面由人点击，技能只提醒。
-- **写代码前须用 Skill 工具加载对应技能**；PreToolUse 钩子按编辑的文件类型核验，未加载对应技能时拦截写入并提示调用（钩子不自动加载技能）。
+- **写代码前须用 Skill 工具加载对应技能**；Claude Code 上 PreToolUse 钩子按编辑的文件类型核验，未加载对应技能时拦截写入并提示调用（钩子不自动加载技能）；ZCode 上没有这道拦截，是否加载靠自觉（差异见仓库根 `CLAUDE.md`「已知差异」）。
 
 ## 开发约定
 
 - 所有文档与 commit message 使用中文。
-- 修改插件内容后，**同步更新版本号于五处**并保持一致：`plugin.json`、入口技能 `SKILL.md` 的 `metadata.version`、`marketplace.json` 中 `thirdnet-fullstack` 条目 `version`、本 `README.md` 版本行、仓库根 `CLAUDE.md` 的版本引用；每次改动在 `CHANGELOG.md` 记录条目，marketplace 顶层 `metadata.version` 与之锁步。发版前在仓库根运行 `node scripts/check-layout.mjs`，断言钩子位置、版本号五处一致（插件 README 版本行按格式断言，含目录清单版本；CHANGELOG 首个版本标题须等于 plugin.json 的版本）、自有技能计数、外部技能条目与「过期说法」——框架 / 模板侧已改掉、技能里却照旧口径写回去的说法（菜单对账方式、日期时间格式、类型检查命令、代理占位符位置、Service 目录组织、`e2e/` 所在目录、小程序 web-view 取址、Mock 开关常量、e2e 请求写法等）会直接 FAIL；扫描范围是技能目录下的 `.md`、子代理、仓库级文档、插件 README、清单与钩子的 description、prompt 型钩子的提示词，命中式、豁免词与现行口径逐条列在 `scripts/check-layout-rules.mjs` 的 `STALE_CLAIM_RULES`。同一扫描另有「不写死」一组（`VOLATILE_FACT_RULES`）：随发版变化的事实不写死——测试底座的规模与耗时只在 flow-test 的 ts-test-index.md（快照），「现行基线」说法只在 framework-guide「校准基线」，手册里的清单计数不写。4.0.0 起还断言技能体系结构：`routing.json` 合法、入口技能三张表与清单一致、发布编排（4.2.0：`flow-release` 场景编排表里的任务 id 都在清单的 `tasks` 里）、技能写作约定（描述三句、≤ 300 字符）、执行规则一致（flow-backend / flow-frontend 逐字相同）、插件 README 五层技能清单与 `layers` 一致，以及规则的单一出处（七条内容只许出现在归属文件，见 `SINGLE_SOURCE_RULES`）与参考文件孤儿（每个技能 `references/` 下的文件须被本技能引用）；23 个旧技能名按过期说法处理（迁移对照表与带日期的历史行除外）。
+- 修改插件内容后，**同步更新版本号于五处**并保持一致：`plugin.json`、入口技能 `SKILL.md` 的 `metadata.version`、`marketplace.json` 中 `thirdnet-fullstack` 条目 `version`、本 `README.md` 版本行、仓库根 `CLAUDE.md` 的版本引用；每次改动在 `CHANGELOG.md` 记录条目，marketplace 顶层 `metadata.version` 与之锁步。发版前在仓库根运行 `node scripts/check-layout.mjs`，断言钩子位置、版本号五处一致（插件 README 版本行按格式断言，含目录清单版本；CHANGELOG 首个版本标题须等于 plugin.json 的版本）、自有技能计数、外部技能条目与「过期说法」——框架 / 模板侧已改掉、技能里却照旧口径写回去的说法（菜单对账方式、日期时间格式、类型检查命令、代理占位符位置、Service 目录组织、`e2e/` 所在目录、小程序 web-view 取址、Mock 开关常量、e2e 请求写法等）会直接 FAIL；扫描范围是技能目录下的 `.md`、子代理、仓库级文档、插件 README、清单与钩子的 description、prompt 型钩子的提示词，命中式、豁免词与现行口径逐条列在 `scripts/check-layout-rules.mjs` 的 `STALE_CLAIM_RULES`。同一扫描另有「不写死」一组（`VOLATILE_FACT_RULES`）：随发版变化的事实不写死——测试底座的规模与耗时只在 flow-test 的 ts-test-index.md（快照），「现行基线」说法只在 framework-guide「校准基线」，手册里的清单计数不写。4.0.0 起还断言技能体系结构：`routing.json` 合法、入口技能三张表与清单一致、发布编排（4.2.0：`flow-release` 场景编排表里的任务 id 都在清单的 `tasks` 里）、技能写作约定（描述三句、≤ 300 字符）、执行规则一致（flow-backend / flow-frontend 逐字相同）、插件 README 五层技能清单与 `layers` 一致，以及规则的单一出处（七条内容只许出现在归属文件，见 `SINGLE_SOURCE_RULES`）与参考文件孤儿（每个技能 `references/` 下的文件须被本技能引用）；23 个旧技能名按过期说法处理（迁移对照表与带日期的历史行除外）。4.4.0 再加两组：「宿主中立」（`HOST_NEUTRAL_RULES`——派子代理的工具名两种宿主各写一个、命令用 `<技能目录>` 而不用 `${CLAUDE_PLUGIN_ROOT}`、技能不自己写 `svn commit -m` 步骤）与「篇幅」（`SKILL_SIZE_BUDGET`——逐技能记入口正文与 `references/` 的字符数预算，超出即 FAIL）。「环境信息」的项目名单同批扩到框架仓库名与个人机器路径。
 - 新增或改名技能时要动哪些地方、技能骨架与描述怎么写，见仓库根 `CLAUDE.md` 的「技能编写约定」。
 - 变更历史见 [`.claude-plugin/CHANGELOG.md`](.claude-plugin/CHANGELOG.md)。

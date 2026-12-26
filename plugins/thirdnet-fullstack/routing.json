@@ -12,7 +12,7 @@
     "tool": ["tool-upgrade", "tool-prototype", "tool-mcp", "tool-token-usage", "tool-md-to-word", "tool-digital-twin", "tool-env-config-extract", "tool-svn-release", "tool-config-export", "tool-deploy-standard", "tool-jenkins-admin", "tool-jenkins-release", "tool-release-maintain"]
   },
   "stages": [
-    { "order": 1, "skill": "flow-scaffold", "name": "建项", "produces": ["项目骨架", "README.md", ".mcp.json"], "next": [2] },
+    { "order": 1, "skill": "flow-scaffold", "name": "建项", "produces": ["项目骨架", "README.md", "MCP 配置"], "next": [2] },
     { "order": 2, "skill": "flow-plan", "name": "规划", "produces": ["plan.md", "spec.md", "specs/{页面}.md", "changelog.md"], "next": [3, 4] },
     { "order": 3, "skill": "flow-frontend", "name": "前端开发", "produces": ["契约文件", "页面", "changelog 条目", "页面 spec"], "next": [4] },
     { "order": 4, "skill": "flow-backend", "name": "后端开发", "produces": ["后端八件套", "changelog.md", "spec.md"], "next": [5] },
@@ -28,7 +28,8 @@
     { "id": "small-change", "task": "既有模块小改（轻量路径）", "skills": ["flow-frontend", "flow-backend", "flow-test", "flow-review"] },
     { "id": "frontend-only", "task": "仅前端（页面 / 组件 / 路由 / 类型）", "skills": ["flow-frontend", "flow-test", "flow-review"] },
     { "id": "backend-only", "task": "仅后端（实体 / 接口 / 权限 / 缓存 / 任务）", "skills": ["flow-backend", "flow-test", "flow-review"] },
-    { "id": "miniapp", "task": "新建小程序门户 / 在小程序里加业务模块", "skills": ["flow-scaffold", "flow-frontend"] },
+    { "id": "miniapp", "task": "新建小程序门户", "skills": ["flow-scaffold", "flow-frontend"] },
+    { "id": "miniapp-module", "task": "在小程序里加业务模块", "skills": ["flow-plan", "flow-frontend", "flow-test", "flow-review"] },
     { "id": "test-only", "task": "跑 E2E / 回归 / 起测试环境 / 补用例 / 出测试报告", "skills": ["flow-test"] },
     { "id": "review-only", "task": "审查 / 上线前检查 / 排查前后端数据、格式、权限不一致", "skills": ["flow-review"] },
     { "id": "deliver-docs", "task": "生成 / 导出交付文档", "skills": ["flow-deliver", "tool-md-to-word"] },
@@ -70,7 +71,7 @@
       { "skill": "fe-api", "any": ["src/api/", "src/mock/"], "hint": "API/Mock 模块必须" },
       { "skill": "vue-pinia-best-practices", "any": ["stores/"], "hint": "Store 开发必须" },
       { "skill": "vue-router-best-practices", "any": ["router/"], "hint": "路由开发必须" },
-      { "if": { "write": true, "project": "minigram" }, "regex": ["(^|/)(views|pages|components)/"], "ext": ["vue"], "anyOf": ["fe-miniapp", "frontend-design"], "hint": "新建小程序页面必须先加载其一：fe-miniapp（小程序页面开发指南，首选）/ frontend-design（设计方向参考）；fe-admin、fe-style 对小程序仅作参考，不满足本门" },
+      { "if": { "write": true, "project": "minigram" }, "regex": ["(^|/)(views|pages|components)/"], "ext": ["vue"], "anyOf": ["fe-miniapp", "frontend-design"], "hint": "新建小程序页面必须先加载其一：fe-miniapp（小程序页面开发指南，首选）/ frontend-design（设计方向参考）；fe-admin、fe-style 不适用于小程序，不满足本门" },
       { "if": { "write": true, "project": "web" }, "regex": ["(^|/)(views|pages|components)/"], "ext": ["vue"], "anyOf": ["fe-admin", "frontend-design", "fe-style"], "hint": "新建页面/组件必须先加载其一：fe-admin（Admin CRUD 页，首选）/ frontend-design（设计方向参考）/ fe-style（Apple 风格视觉规范）" },
       { "if": { "project": "minigram" }, "skill": "fe-miniapp", "any": ["styles/"], "regex": ["\\.(scss|css)$"], "hint": "小程序样式开发必须（styles/、.scss/.css：--tn-* token、双主题）" },
       { "if": { "project": "web" }, "skill": "fe-style", "any": ["styles/"], "regex": ["\\.(scss|css)$"], "hint": "编写样式（.scss/.css/styles/）时必须（Apple 风格视觉规范）" }

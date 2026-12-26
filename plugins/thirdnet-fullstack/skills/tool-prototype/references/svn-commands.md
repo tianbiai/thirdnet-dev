@@ -2,16 +2,16 @@
 
 > 何时读：执行 svn 操作（建分支 / 同步 / 合并 / 状态检查）时。
 > 参数 `{Project}` / `{repoPrefix}` / `{wcMain}` / `{wcProto}` 在首次建分支时探测确认（见 SKILL.md「迭代参数」），下文命令均以参数指代，不硬编码任何项目名。
-> **不自动提交**：本技能执行 `svn info` / `svn status` / `svn copy`（建原型分支门 A / 建原型功能分支门 D）/ `svn merge`（仅改工作副本、可 `svn revert` 回退、不产生仓库版本）；**`svn commit`（提交）在合并完成后交给 `tool-svn-release`**——它先出提交计划，用户确认后执行；本技能不直接提交。
+> **不自动提交**：本技能执行 `svn info` / `svn status` / `svn copy`（建原型分支门 A / 建原型功能分支门 D）/ `svn delete`（删除已合并的原型功能分支，用户确认后；与 `svn copy` 一样直接改仓库）/ `svn merge`（仅改工作副本、可 `svn revert` 回退、不产生仓库版本）；**`svn commit`（提交）在合并完成后交给 `tool-svn-release`**——它先出提交计划，用户确认后执行；本技能不直接提交。
 
 ## 路径约定
 
-- main（主干）仓库路径：`{repoPrefix}{Project}`（`{repoPrefix}` = 仓库 URL 前缀，`{Project}` = 主干名；如 `^/future/Park`）。
-- main 工作副本：`{wcMain}`（如 `e:/SVN/future/Park`）。
-- 原型分支仓库路径：`{repoPrefix}{Project}.Proto`（与 main 同级；如 `^/future/Park.Proto`）。
-- 原型分支工作副本：`{wcProto}`（如 `e:/SVN/future/Park.Proto`）。
-- 原型功能分支仓库路径：`{repoPrefix}{Project}.Proto.{Feature}`（从 `.Proto` 派生；`{Feature}` = 功能名 PascalCase，如 `Alarm`；完整路径如 `^/future/Park.Proto.Alarm`）。
-- 原型功能分支工作副本：`{wcProtoFeat}`（如 `e:/SVN/future/Park.Proto.Alarm`）。
+- main（主干）仓库路径：`{repoPrefix}{Project}`（`{repoPrefix}` = 仓库 URL 前缀，`{Project}` = 主干名；如 `^/MyApp`）。
+- main 工作副本：`{wcMain}`（如 `<本地目录>/MyApp`）。
+- 原型分支仓库路径：`{repoPrefix}{Project}.Proto`（与 main 同级；如 `^/MyApp.Proto`）。
+- 原型分支工作副本：`{wcProto}`（如 `<本地目录>/MyApp.Proto`）。
+- 原型功能分支仓库路径：`{repoPrefix}{Project}.Proto.{Feature}`（从 `.Proto` 派生；`{Feature}` = 功能名 PascalCase，如 `Alarm`；完整路径如 `^/MyApp.Proto.Alarm`）。
+- 原型功能分支工作副本：`{wcProtoFeat}`（如 `<本地目录>/MyApp.Proto.Alarm`）。
 - 上述参数由首次建分支前在工作副本 `svn info` 探测、并经 `AskUserQuestion` 确认；换项目时覆盖即可，下文命令无需改动。
 
 ## 命令总表
@@ -27,9 +27,10 @@
 | 合并 Proto→main（门 C，单功能整体合并） | `svn merge {repoPrefix}{Project}.Proto`（在 `{wcMain}` 执行） | 技能（非提交） |
 | 合并功能分支→main（门 E，选择性） | `svn merge {repoPrefix}{Project}.Proto.{Feature}`（在 `{wcMain}` 执行） | 技能（非提交） |
 | 同步 .Proto→功能分支（门 F，基线回灌） | `svn merge {repoPrefix}{Project}.Proto`（在 `{wcProtoFeat}` 执行） | 技能（非提交） |
-| 提交合并 / 改动 | `svn commit -m "..."` | `tool-svn-release`（计划 → 用户确认 → 执行） |
+| 删除已合并的原型功能分支 | `svn delete {repoPrefix}{Project}.Proto.{Feature} -m "..."` | 技能（用户确认后；按 URL 删除即时入库，不经工作副本提交） |
+| 提交合并 / 改动 | `svn commit -m "..."` | 交给 `tool-svn-release`（计划 → 用户确认 → 执行） |
 
-> 原型分支**不删除**——长期存在，靠双向 `svn merge` 与 main 同步。原型功能分支合并进 main 并验证后**可删除**。
+> 原型分支**不删除**——长期存在，靠双向 `svn merge` 与 main 同步。原型功能分支合并进 main 并验证后**可删除**（向用户确认后按 URL 执行 `svn delete`，即时入库）。
 
 ## 各操作执行细节
 
@@ -128,7 +129,7 @@ svn status        # 合并后在目标工作副本执行（技能执行）
 ```
 
 - 关注冲突标记 `C`（`svn status` 第 1 列为 `C` 表示该文件冲突）。
-- **预警热点**：`src/api/modules/**/*.ts` 工厂文件——同时 `import` Mock 与 Real，双向合并都高发冲突。（契约层落点照各工程的既有布局：web 模板模块在 `api/modules/manager/`，小程序扁平 + `{entity}Api.ts`，见 `fe-api`「前端按工程分端」；多端工程如 protohub 另按端建子目录，热点同上。）
+- **预警热点**：`src/api/modules/**/*.ts` 工厂文件——同时 `import` Mock 与 Real，双向合并都高发冲突。（契约层落点照各工程的既有布局：web 模板模块在 `api/modules/manager/`，小程序扁平 + `{entity}Api.ts`，见 `fe-api`「前端按工程分端」；多端工程另按端建子目录（如 `manager/`、`app/`），热点同上。）
 - **页面层** `src/views/` 对 Mock 零依赖，预期不冲突。
 - 有冲突 → **暂停**，列出所有 `C` 文件，提示人工解决（不自动改业务代码）。解决后经 `tool-svn-release` 确认后提交（提交说明见对应门 B / C）。
 - 无冲突 → 加载 `tool-svn-release` 出提交计划，用户确认后执行。

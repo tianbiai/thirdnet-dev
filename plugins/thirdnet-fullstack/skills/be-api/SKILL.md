@@ -6,7 +6,7 @@ description: >
   只管后端接口层：前端契约归 fe-api，实体归 be-data，权限认证归 be-auth，类清单在 framework-guide。
 license: MIT
 metadata:
-  version: "1.8.2"
+  version: "1.8.3"
   author: thirdnet
 ---
 
@@ -269,7 +269,7 @@ public class AppAnnouncementController : ControllerBase
 
 **管理端**：所有变更端点（create/update/delete）必须同时标注 `[PermissionAuthorize]` + `[OperLog]`；仅需登录的自服务端点（如 profile）不挂 `[PermissionAuthorize]`，但 `[OperLog]` 同样不能省（见 controller-service-examples）。仅查询端点只需 `[PermissionAuthorize]`。
 
-**敏感响应**：签发令牌、密钥或返回敏感信息（明文 api_key、完整手机号等）的端点，`[OperLog]` 必须标 `RecordResponse = false`——载荷不落日志表，审计只保留「谁在何时做了什么」（模板先例：`auth/login`、`auth/public-login`、`api-key/create`）；返回敏感信息的查询端点（如查看完整手机号）要挂 `[OperLog]` 记录查看行为。需要失败审计的登录类端点再加 `RecordFailure = true`。
+**敏感响应**：签发令牌、密钥或返回敏感信息（明文 api_key、完整手机号等）的端点，`[OperLog]` 必须标 `RecordResponse = false`——载荷不落日志表，审计只保留「谁在何时做了什么」（模板先例：`auth/login`、`auth/public-login`、`api-key/create`）；返回敏感信息的查询端点（如查看完整手机号）要挂 `[OperLog]` 记录查看行为。登录类端点一律再加 `RecordFailure = true`（登录失败也落审计，口径见 `be-auth`）；其余端点按需。
 
 **App 端**：不用 `[PermissionAuthorize]`（见上「App 端（用户端）端点模板」），访问控制靠类级 `[Authorize(Policy = AppAuthSchemes.AppUserPolicy)]` 与 Service 内的数据归属校验；写操作按审计需要挂 `[OperLog]`，敏感响应规则同上。
 
@@ -342,7 +342,7 @@ public class XxxQueryMap : PageQueryDto
 
 ## 错误处理
 
-使用 `WebApiException`，不使用 NotFound/BadRequest：
+统一抛 `WebApiException` 并带状态码（由框架转成统一错误结构），不用 `NotFound()` / `BadRequest()` 这类直接结果：
 
 ```csharp
 throw new WebApiException(HttpStatusCode.NotFound, "记录不存在");
@@ -439,7 +439,7 @@ queryable = queryable.Where(x => visibleDeptIds.Contains(x.dept_id));
 - [ ] 变更端点标注 `[PermissionAuthorize]` + `[OperLog]`
 - [ ] 查询端点标注 `[PermissionAuthorize]`
 - [ ] App 端控制器直接继承 `ControllerBase`，类级 `[Authorize(Policy = AppAuthSchemes.AppUserPolicy)]` + `[AppAuthGate]` + `[AppUserActive]`；业务端点仅 POST + `[FromBody]`，不用 `[PermissionAuthorize]`（见「App 端（用户端）端点模板」）
-- [ ] 签发令牌 / 密钥或返回敏感信息的端点 `[OperLog]` 标 `RecordResponse = false`；需失败审计的登录类端点标 `RecordFailure = true`
+- [ ] 签发令牌 / 密钥或返回敏感信息的端点 `[OperLog]` 标 `RecordResponse = false`；登录类端点一律标 `RecordFailure = true`
 - [ ] 新增的登录后自服务端点若必须在强制改密期间可用，已标 `[AllowDuringPasswordChange]`（未标注的端点对需改密令牌一律 403 `password_change_required`；不要改用 `[AllowAnonymous]` 规避守卫）
 
 ### 查询性能

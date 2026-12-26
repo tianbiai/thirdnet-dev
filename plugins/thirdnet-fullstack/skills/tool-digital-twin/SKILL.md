@@ -8,7 +8,7 @@ description: >
   适用于 Vue 3 + Vite + Three.js 项目；只有图表 / 数据可视化、没有 3D 场景的不用；动态数据契约层遵循 fe-api。
 license: MIT
 metadata:
-  version: "2.33.5"
+  version: "2.34.0"
   author: thirdnet
 ---
 
@@ -31,29 +31,36 @@ metadata:
 - 只有图表 / 数据可视化 / 分析仪表盘、没有 3D 场景 → 不用本技能；Admin 模板里图表走 `useECharts`（见 `fe-admin` CRUD 指南）。
 - 非园区类运营中心（城市大脑、工厂车间），除非用户明确要求这种布局。
 
+## 前置条件
+
+- **Python 3**（脚本只用标准库；要全量 token 校验再 `pip install -r <技能目录>/scripts/requirements.txt`）。
+- **按输入选用的 MCP**：草图 / 效果图用 `Read` 工具或 `zai` 的 `analyze_image`；加密的 `.pen` 需要 pencil MCP（见 `references/design-source.md`）。没有对应能力就请用户改用文字描述或明文 `.pen`，不凭猜测出图。
+
 ## 工作流
+
+命令里的 `<技能目录>` 指本技能目录（`SKILL.md` 所在处），脚本一律 `python <技能目录>/scripts/<脚本>.py …`，不依赖当前目录；`assets/`、`references/` 同在技能目录下（references 里的 `scripts/…` 同指）。**写文件前先看目标是否已存在**（步骤 2–6 都适用）：已有且会被改写的——扩展已有驾驶舱时尤其常见——先把文件清单给用户确认再写，脚本产物（`spec.layout.json`、`src/data/`、`src/mock/data/`、`tokens.css`）同样先确认。
 
 ### 1. 对输入分类
 判断用户处于哪种模式（文字+访谈 / 手绘草图 / 效果图 / `.pen` 设计源 / 建筑平面图），按 `references/intake.md` 对应路径执行。
 
 ### 2. 抽取 Park Spec 草稿
-按 `references/park-spec.md`（schema 是唯一事实来源）产出草稿 `spec.json`。`.pen` 输入先跑抽取器 `python scripts/extract_pen.py <file.pen> --out spec.json`；草图/效果图用 `Read` 工具或 `zai` 的 `analyze_image` MCP 提取拓扑/配色，再通过提问补全数字。文字访谈模式下楼栋只有尺寸没有坐标时，先跑 `python scripts/layout_park.py spec.json` 自动排布——默认不改原文件，结果写到同目录的 `spec.layout.json`（加 `--in-place` 才原地覆盖），后面的校验与生成都用带坐标的那一份。
+按 `references/park-spec.md`（schema 是唯一事实来源）产出草稿 `spec.json`。`.pen` 输入先跑抽取器 `python <技能目录>/scripts/extract_pen.py <file.pen> --out spec.json`；草图/效果图用 `Read` 工具或 `zai` 的 `analyze_image` MCP 提取拓扑/配色，再通过提问补全数字。文字访谈模式下楼栋只有尺寸没有坐标时，先跑 `python <技能目录>/scripts/layout_park.py spec.json` 自动排布——默认不改原文件，结果写到同目录的 `spec.layout.json`（加 `--in-place` 才原地覆盖），后面的校验与生成都用带坐标的那一份。
 
 ### 3. 与用户确认 spec
 对无法推断的内容用 `AskUserQuestion` 确认——标题、车库入口位置/朝向、位置/尺寸（**不再问车库车位数**——地面车库入口标记 `category:'garage'` 不显示占用；地下坑体 `garages[]` 里 parking 用途的仍要给车位参数 `cols` / `rows` / `capacity` / `occupied`，见 `references/park-spec.md`）；同时让用户**选择视觉风格**（3 选 1，默认赛博），写入 `spec.style`；按需追加「环境与氛围」「兴趣点 POI」「航拍巡航」问题组（用户不答就走默认；地面车位例外，要显式给 `environment.surfaceParking` 才会建）。然后校验：
 ```bash
-python scripts/validate_spec.py spec.json
+python <技能目录>/scripts/validate_spec.py spec.json
 ```
 生成前修掉每一个 `FAIL:`。展示摘要（标题、楼栋、车库入口、风格、环境元素、POI 清单），确认后继续。
 
 ### 4. 生成数据层
 
-> 首次 Write `src/` 下任何文件前，先通过 Skill 工具调用 `vue-best-practices` 与 `thirdnet-fullstack:fe-api`，满足本插件 PreToolUse 钩子的技能强制要求；**新建 `.vue` 页面组件另需 `frontend-design` 或 `thirdnet-fullstack:fe-admin`（任一满足），写 `src/styles/` 下的样式文件（如 `tokens.css`）另需 `thirdnet-fullstack:fe-style`**。`vue-best-practices` 与 `frontend-design` 由外部插件提供（用裸名或其所属插件的 `插件名:技能名` 前缀名，如 `vue-best-practices:vue-best-practices`）；可用技能列表里没有时停止并提示用户安装（`/plugin install <技能名>@thirdnet-plugins`），不要凭自身知识代替。
+> 首次 Write `src/` 下任何文件前，先通过 Skill 工具调用 `vue-best-practices` 与 `thirdnet-fullstack:fe-api`，满足 Claude Code 上本插件 PreToolUse 钩子的技能强制要求（ZCode 上没有这道拦截，同样照做）；**新建 `.vue` 页面组件另需 `frontend-design` 或 `thirdnet-fullstack:fe-admin`（任一满足），写 `src/styles/` 下的样式文件（如 `tokens.css`）另需 `thirdnet-fullstack:fe-style`**。`vue-best-practices` 与 `frontend-design` 由外部插件提供（用裸名或其所属插件的 `插件名:技能名` 前缀名，如 `vue-best-practices:vue-best-practices`）；可用技能列表里没有时停止并提示用户安装（`/plugin install <技能名>@thirdnet-plugins`），不要凭自身知识代替；ZCode 的安装入口见 `flow-frontend` 的 [external-skills](../flow-frontend/references/external-skills.md)。
 
 数据分两层（详见 `references/dynamic-data-api.md`）：**基础信息静态内联**，**动态数据 API 化**。两个数据产物都由脚本确定性生成：
 ```bash
-python scripts/generate_data.py spec.json --out-dir <项目根>      # → src/data/<park>.ts + src/mock/data/digital-twin.ts（Admin 模板宿主加 --mock-subdir manager）
-python scripts/generate_theme.py <style> --out <项目根>/src/styles/tokens.css
+python <技能目录>/scripts/generate_data.py spec.json --out-dir <项目根>      # → src/data/<park>.ts + src/mock/data/digital-twin.ts（Admin 模板宿主加 --mock-subdir manager）
+python <技能目录>/scripts/generate_theme.py <style> --out <项目根>/src/styles/tokens.css
 ```
 - **静态脚手架** `src/data/<park>.ts`：占地几何（id/w/d/x/z/category/facing）+ 环境驱动 + style + legend。**不含** name/floors/POI。
 - **动态数据契约层**（5 文件，URL 走 `/api/manager/...`；落点随宿主——Admin 模板宿主的模块与 Mock 收在 `manager/` 子目录，独立项目扁平，见 `references/dynamic-data-api.md` §10）：types/interfaces/modules/mock-api **逐字拷贝 `assets/api/` 模板**（仅对齐 import 路径）；Mock 数据文件由 `generate_data.py` 从 spec 派生（Admin 模板宿主加 `--mock-subdir manager`）。
@@ -100,9 +107,7 @@ python scripts/generate_theme.py <style> --out <项目根>/src/styles/tokens.css
 | `realistic` | 写实日景：PBR + **HDRI 天空 IBL** + 玻璃幕墙 clearcoat + GTAO + 2048² 软阴影 + 真实窗户立面 | ❌ | ✅ |
 | `night-realistic` | 写实夜景：日景 + **程序化分层发光窗**（逐层面板窗/暖冷双辉光/dirty-gated 开关灯动画）+ 湿润反射 + 雾 + 强 bloom + 暖色路灯 + 淡色轮廓 | ❌ | ✅ |
 
-v2.17 起**程序化发光窗流水线覆盖全部 2 个深色风格**（cyber/night-realistic）——逐层面板窗 + 分层点亮 + 暖冷双辉光 + 开关灯动画，各风格 `windows` token 块决定墙色/熄窗色/辉光色（详见 `references/styles.md` + `scene-recipe.md §15`）。**发光窗是 emissive，不属于写实引擎**（envMap/GTAO/反射/软阴影/雾仍只 realistic/night-realistic 启用，其余风格守纪律）——故给 cyber 加窗不破坏既有纪律。仅 `cyber` 消费 `gridGround.glsl`。
-
-**v2.19 写实增强**：① 写实两风格的 `envMap` 由 `RoomEnvironment`（室内工作室烘焙）改用 `public/sky.hdr`（CC0 户外 HDRI，`RGBELoader`+`PMREM` 异步加载，首帧 RoomEnvironment 兜底、加载完一次性重建拾取真实天水 IBL）——玻璃反射与天空方向/色温一致，消除最大「CG 感」来源。② `pbr` 楼体升级 `MeshPhysicalMaterial`，消费 `realism.material.clearcoat`/`clearcoatRoughness`（玻璃幕墙漆面反射）。③ 所有 composer 风格（cyber/写实/夜景）后处理链加 `SMAAPass`（composer 路径绕过渲染器 MSAA，否则霓虹线/玻璃边/网格锯齿；无 composer 的风格仍走 MSAA）。④ 曝光数据化：`realism.exposure`（可选，`applyProfile` 优先读、缺省回退 `PROFILES.toneExposure`）；night-realistic 配 `exposure=3.0`（湿润反射补光，较 v2.18 的 4.0 下调）。
+两个深色风格（cyber / night-realistic）共用 v2.17 起的程序化发光窗流水线（逐层面板窗 + 暖冷双辉光 + 开关灯动画），旋钮在各风格的 `windows` token 块；**发光窗是 emissive，不属于写实引擎**——环境贴图 / GTAO / 反射 / 软阴影 / 雾仍只 realistic / night-realistic 启用，cyber 守纪律。v2.19 起写实两风格改用户外 HDRI、clearcoat、`SMAAPass` 与数据化曝光（`realism.exposure`）。细节与默认值只在 `references/styles.md`（发光窗流水线另见 `scene-recipe.md §15`），入口不复述版本演进。
 
 ## 参考文件（按需阅读）
 

@@ -38,13 +38,13 @@ docker compose up -d                        # 本机只有独立版 docker-compo
 # 6. 运行（首次启动自动完成数据库迁移、菜单与配置对账、空库播种——不需要 dotnet ef database update）
 dotnet run --project Admin/{ProjectName}.Admin.APIService
 #    就绪标志：GET http://localhost:5000/health/ready 返回 200（后端是纯 API，根地址 404 属正常）
-#    种子账号 admin / admin@2026，首次登录强制改密；改密前除登录 / 刷新 / 登出 / 改密外的接口都返回 403
+#    种子账号 admin（初始密码写在项目 Admin/{ProjectName}.Admin.Database/SeedData.cs 的播种代码里），首次登录强制改密；改密前除登录 / 刷新 / 登出 / 改密外的接口都返回 403
 
-# 7.（默认开启，可跳过）配置 Postgres MCP —— 让 Claude Code 能在本工程内直查 PostgreSQL
+# 7.（默认开启，可跳过）配置 Postgres MCP —— 让 AI 助手能在本工程内直查 PostgreSQL
 #    调用技能 tool-mcp（flow-scaffold 步骤 7 默认带这一步）：读取随包开发配置里的连接串、
 #    AskUserQuestion 让你确认暴露框架库(DefaultConnectionString) 还是业务库(ConnectionString)。
-#    .mcp.json 写到用户打开 IDE 的那一层（全栈布局是 {项目根}/.mcp.json，只做后端才是解决方案根），
-#    并加入版本库根的 .gitignore——落点与忽略规则见该技能。
+#    配置按宿主落盘（Claude Code：.mcp.json；ZCode：.zcode/config.json），写到用户打开 IDE 的那一层
+#    （全栈布局是 {项目根}，只做后端才是解决方案根），并加入版本库根的忽略规则——落点与写法见该技能。
 #    不想用就跳过；后续随时用同技能补装。
 
 # 8.（仅 Admin 模板 0.0.71 需要；0.0.72 起跳过这一步）给测试底座登记前端工程位置
@@ -66,7 +66,7 @@ dotnet run --project Admin/{ProjectName}.Admin.APIService
 
 需要动配置的只有三种情况：
 
-- **本机没有模板里写死的上传目录**：入库的 `appsettings.json` 里 `Storage:Local:RootPath` 的模板值是 `e:\test\pic`（模板作者机器上的路径，随包原样下发）；`Startup.cs` 的 `Configure` 读到非空值就无条件 `Directory.CreateDirectory`（不看环境）——目录所在盘不存在或无权写入时在这一步抛异常、启动失败。处理：不动入库的 `appsettings.json`，在同目录**不入库**的 `appsettings.Development.json` 里加 `"Storage": { "Local": { "RootPath": "" } }`——留空即回退到项目内 `uploads/`（目录不存在会自动创建）。
+- **本机没有模板里写死的上传目录**：入库的 `appsettings.json` 里 `Storage:Local:RootPath` 的模板值在 Admin 模板 0.0.83 及更早是模板作者机器上的本地路径（随包原样下发；0.0.84 起为空串，不再有此问题）；`Startup.cs` 的 `Configure` 读到非空值就无条件 `Directory.CreateDirectory`（不看环境）——目录所在盘不存在或无权写入时在这一步抛异常、启动失败。处理：不动入库的 `appsettings.json`，在同目录**不入库**的 `appsettings.Development.json` 里加 `"Storage": { "Local": { "RootPath": "" } }`——留空即回退到项目内 `uploads/`（目录不存在会自动创建）。
 - **连自己的数据库**：改 `appsettings.Development.json` 的两个连接串。换 API 端口也改这个文件里的 `Urls`（它的优先级高于 `launchSettings.json` 的 `applicationUrl`）；开发环境只绑定本机回环地址，局域网访问不到。
 - **生产部署**：以环境变量覆盖为主——服务器 `deploy/.env` 经 Docker Compose `env_file` 注入，变量名把配置键的 `:` 换成 `__`，优先级 `appsettings.json` < `appsettings.{Environment}.json` < 环境变量。占位串没替换时启动会被拒绝——`Startup.ConfigureServices` 里的 `PhoneCipher.Configure` 读到空值或占位串直接抛异常，`HelpPage.Url` 的占位串不是合法 URI。`sm4_key` 与 `sm3_pepper` 的要求：前者建议 16 字符以上随机串（手机号密文与渠道凭据共用），后者建议 32 字符以上随机串（`phone_hash` 查重哈希的库外秘密）。哪些键必须填、哪些必须沿用旧服务器的值，由 `tool-env-config-extract` 在交付前扫出来写进 `deploy/.env.example`，建项阶段不用管。
 
@@ -74,9 +74,9 @@ dotnet run --project Admin/{ProjectName}.Admin.APIService
 
 ### 忽略规则
 
-Admin 模板 0.0.72 起，解决方案根自带一份 `.gitignore`（随包骨架，项目可改）：`bin/`、`obj/`、`.vs/`、`*.user`、`*.lscache`、`uploads/`、`node_modules/`、`test-results/`、`playwright-report/`、`appsettings.Development.json`、`appsettings.Production.json`、`.mcp.json`——模式不带前导斜杠，对各层子目录（含同根生成的微服务）都生效。注意它管不到**版本库根**：全栈布局下 `.mcp.json` 在 `{项目根}/`（解决方案根外面两级，含真实账密、绝不能入库），版本库根要有自己的忽略规则把它盖住。0.0.71 及更早的模板不带任何 `.gitignore`：工程里没有就建一份，至少忽略 `appsettings.Development.json`、`.mcp.json`、`bin/`、`obj/`，放**版本库根**（`{项目根}/`，与 `.mcp.json` 同层）；只做后端、版本库根就是解决方案根时才放解决方案根。
+Admin 模板 0.0.72 起，解决方案根自带一份 `.gitignore`（随包骨架，项目可改）：`bin/`、`obj/`、`.vs/`、`*.user`、`*.lscache`、`uploads/`、`node_modules/`、`test-results/`、`playwright-report/`、`appsettings.Development.json`、`appsettings.Production.json`、`.mcp.json`——模式不带前导斜杠，对各层子目录（含同根生成的微服务）都生效。注意它管不到**版本库根**：全栈布局下 MCP 配置（`.mcp.json` 或 `.zcode/config.json`）在 `{项目根}/`（解决方案根外面两级，含真实账密、绝不能入库），版本库根要有自己的忽略规则把它盖住（git 在版本库根 `.gitignore` 至少加 `.mcp.json` 与 `.zcode/`）。0.0.71 及更早的模板不带任何 `.gitignore`：工程里没有就建一份，至少忽略 `appsettings.Development.json`、`.mcp.json`、`.zcode/`、`bin/`、`obj/`，放**版本库根**（`{项目根}/`，与 MCP 配置同层）；只做后端、版本库根就是解决方案根时才放解决方案根。
 
-以上是 git 工程的规则。**SVN 工程不读 `.gitignore`**：在版本库根用 `svn propedit svn:global-ignores .` 把 `appsettings.Development.json`、`appsettings.Production.json`、`.mcp.json` 写成换行分隔的忽略列表（SVN 1.8 起子目录继承；更旧的 SVN 用 `svn:ignore` 在对应目录逐个设置），提交前用 `svn status` 确认开发配置与 `.mcp.json` 不在待提交列表里。SVN 的完整忽略清单（另有 `node_modules`、`dist`、`deploy/.env`、`config/env` 等）与核对 / 补齐的做法在 `tool-svn-release` 的 [svn-conventions](../../tool-svn-release/references/svn-conventions.md)（`ignores check` / `ignores ensure --yes`），建项后首次提交前核对一遍；提交本身也由它在用户确认计划后执行。
+以上是 git 工程的规则。**SVN 工程不读 `.gitignore`**：在版本库根用 `svn propedit svn:global-ignores .` 把 `appsettings.Development.json`、`appsettings.Production.json`、`.mcp.json`、`.zcode` 写成换行分隔的忽略列表（SVN 1.8 起子目录继承；更旧的 SVN 用 `svn:ignore` 在对应目录逐个设置），提交前用 `svn status` 确认开发配置与 MCP 配置不在待提交列表里。SVN 的完整忽略清单（另有 `node_modules`、`dist`、`deploy/.env`、`config/env` 等）与核对 / 补齐的做法在 `tool-svn-release` 的 [svn-conventions](../../tool-svn-release/references/svn-conventions.md)（`ignores check` / `ignores ensure` 先看计划，确认后加 `--yes`），建项后首次提交前核对一遍；提交本身也由它在用户确认计划后执行。
 
 ### 生成结果
 
@@ -106,7 +106,7 @@ backend/
         └── {ProjectName}.Cache/               # Redis 缓存域
 ```
 
-> 全栈布局下还有两样不在这棵树里：`.mcp.json` 在**项目最外层**（`{项目根}/`，与 `README.md` 同层——含真实账密，须被忽略；解决方案根的 `.gitignore` 管不到这一层，版本库根要有忽略规则：git 写 `.gitignore`，SVN 设 `svn:global-ignores` / `svn:ignore`，见上文「忽略规则」），两个前端工程在 `{项目根}/frontend/web/`、`{项目根}/frontend/minigram/`（测试底座 0.0.72 起自动识别这一落点）。
+> 全栈布局下还有两样不在这棵树里：MCP 配置在**项目最外层**（`{项目根}/`，与 `README.md` 同层——含真实账密，须被忽略；解决方案根的 `.gitignore` 管不到这一层，版本库根要有忽略规则：git 写 `.gitignore`，SVN 设 `svn:global-ignores` / `svn:ignore`，见上文「忽略规则」），两个前端工程在 `{项目根}/frontend/web/`、`{项目根}/frontend/minigram/`（测试底座 0.0.72 起自动识别这一落点）。
 
 ## 创建 Service 微服务项目
 

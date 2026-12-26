@@ -66,7 +66,7 @@ node $ORCH env <项目根> external --pg-host <主机> --pg-port <端口> --pg-u
 
 **共享的 PostgreSQL / Redis**（实现在 `scripts/e2e-shared-infra.mjs`，compose 文件 `assets/shared-infra/docker-compose.yml`）。所有项目共用一套：compose 项目 `thirdnet-e2e-shared`，`127.0.0.1:55450`（PostgreSQL 16）与 `127.0.0.1:56395`（Redis 7），带 healthcheck；测试口令是固定的一次性测试值。
 
-- **生命周期只归编排器**：`start` / `deploy` 时在运行且就绪就复用，还在启动就等，已停止或没创建就拉起来再等就绪（首次要拉镜像）；单个项目的 `cleanup` 从不停它——别的项目可能正在用。要停用 `infra down`（保留数据卷）或 `infra down --purge`（连数据卷一起删，所有项目的测试库都没了）。`infra down` 时机器上还有轮次在跑不拦，输出 `notes` 里会点名——看过再决定。
+- **生命周期只归编排器**：`start` / `deploy` 时在运行且就绪就复用，还在启动就等，已停止或没创建就拉起来再等就绪（首次要拉镜像）；单个项目的 `cleanup` 从不停它——别的项目可能正在用。要停用 `infra down`（保留数据卷）或 `infra down --purge`（连数据卷一起删，所有项目的测试库都没了；不可恢复，先向用户确认）。`infra down` 时机器上还有轮次在跑不拦，输出 `notes` 里会点名——看过再决定。
 - **与老底座并存**：共享实例的端口与老底座 docker 模式的 55432 / 56379、槽位 0（底座默认端口 5100 / 3100 …）刻意错开，未升级的项目仍按原方式起自己的一次性容器，两类项目可以同时在这台机器上。
 - **手工外部模式优先**：`e2e.local.env` / 进程环境里给了 `E2E_PG_HOST` / `E2E_REDIS_HOST`，数据层就用那套组件，编排器只给项目分配应用端口、不碰共享实例（`detect` 里 `isolation.manualExternal = true`、`sharedInfra.state = skipped`）。
 - **并发预算**：机器总预算 4 个 worker，按「其他项目在跑几轮」分摊（`max(1, floor(4 / (k + 1)))`），显式 `--workers` 优先；未升级的老底座轮次也登记租约、同样计入。

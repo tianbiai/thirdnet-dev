@@ -3,12 +3,12 @@ name: flow-test
 description: >
   环节 5·测试。跑一轮 E2E 并出报告——补用例 → 起隔离环境 → 后台执行 → 报告与风险分级 → 覆盖对账 → 修复闭环；
   ThirdNet 项目编排自带底座，其他项目生成 Playwright（Python）套件。
-  功能开发完成后的测试阶段、跑回归、起测试环境、出测试报告、补用例、在微信开发者工具里跑小程序，或问覆盖率 / 未覆盖清单、只测不修时用，
-  执行前先问自动修复还是只测不修；
+  功能开发完成后的测试阶段、跑回归、出测试报告、在微信开发者工具里跑小程序，或问覆盖率 / 未覆盖清单时用，
+  用户没明说执行模式时，执行前先问自动修复还是只测不修；
   只编排不改产品代码（修复回 flow-backend / flow-frontend），不做代码审查与交付用测试文档（flow-review / flow-deliver）。
 license: MIT
 metadata:
-  version: "1.7.1"
+  version: "1.7.2"
   author: thirdnet
 ---
 
@@ -73,7 +73,7 @@ metadata:
    `e2e/README.md`「产品缺陷记录」。这些不修、不解除、不登记、不计入分级，报告里按附录第 5 节的
    【底座自带的隔离】【本轮未纳入】标签单列交代（见 `references/fix-loop.md` 第 0 节）。
 7. **先归因，再动手，每轮修复前过确认门**。两种模式都先归因，失败分三类（用例自身 / 产品缺陷 / 环境与负载）；
-   自动修复模式下产品代码的修复回 `flow-backend` / `flow-frontend`（Write / Edit 要过合规门），不在本技能里
+   自动修复模式下产品代码的修复回 `flow-backend` / `flow-frontend`（Write / Edit 要过 Claude Code 的合规门），不在本技能里
    顺手改；只测不修只归因、不修复（铁律 9）。细则见 `references/fix-loop.md`。
 8. **Python 套件纯 UI 不直连后端**（只约束本技能生成的 Python 套件）。业务动作全走真实 UI、只断言 DOM
    文本；TS 底座的接口与界面混合口径不受此约束，也不要拿它去评判那个底座。
@@ -109,7 +109,7 @@ metadata:
 **不用**于：
 - 代码审查 → `flow-review`（本技能的结论是它的输入之一）。
 - 一份给人看的测试用例 / 测试文档 → `flow-deliver`（本技能产出的是可执行的用例与运行结果）。
-- 「这个页面现在能不能用」的一次性检查 → `webapp-testing`。
+- 「这个页面现在能不能用」的一次性检查 → `webapp-testing`（外部技能，按需安装，不是本插件的必需依赖）。
 - 单元 / 组件测试（Vitest / xUnit / pytest 单测）→ 超出范围。
 - ThirdNet 项目没有 `e2e/` → 升级模板获得（`tool-upgrade`）；**不要**手工拷入底座，也**不要**
   为 ThirdNet 项目另建 `testing/` 走 Python 通道。
@@ -119,8 +119,8 @@ metadata:
 上游（`thirdnet-fullstack` 或各开发环节）把本环节整体交给本技能，自己不手跑编排器命令：
 
 - **交给它**：项目根、本次改动的范围、可测清单（端点 + 权限串 + 有校验的字段；页面按钮 + 权限串 + 表单校验）。要连 Service 微服务一起测时说明（本技能用 `start --with-service`）。
-- **执行模式由本技能问用户**：进入执行前用 `AskUserQuestion` 问「自动修复（默认）/ 只测不修」；上游不替用户默认，也不要在用户选了只测不修后擅自接着修。
-- **要改产品代码的**，本技能带着证据回来过确认门，再交回 `flow-backend` / `flow-frontend` 修（Write / Edit 要过合规门）；技能只编排、不重写底座。
+- **执行模式由本技能问用户**（用户没明说时）：进入执行前用 `AskUserQuestion` 问「自动修复（默认）/ 只测不修」；上游不替用户默认，也不要在用户选了只测不修后擅自接着修。
+- **要改产品代码的**，本技能带着证据回来过确认门，再交回 `flow-backend` / `flow-frontend` 修（Write / Edit 要过 Claude Code 的合规门）；技能只编排、不重写底座。
 - **拿回来**：一段测试结论，原样写进交付说明——内容见「产出文档」最后一条，交付说明的格式见 `flow-deliver`。
 - **旧版模板的项目没有 `e2e/`**：先建议用 `tool-upgrade` 升级模板获得底座；用户不升级就跳过本环节，并在交付说明写明——不要手工拷入底座，也不要为 ThirdNet 项目另建 `testing/` 走 Python 通道。
 
@@ -163,7 +163,7 @@ metadata:
 ### 阶段 0——探测（只读，零副作用）
 
 ```bash
-node ${CLAUDE_PLUGIN_ROOT}/skills/flow-test/scripts/e2e-orchestrator.mjs detect <项目根>
+node <技能目录>/scripts/e2e-orchestrator.mjs detect <项目根>    # <技能目录>：本技能 SKILL.md 所在目录，下同
 ```
 
 退出码 2 表示有阻断项。按输出逐项判断，不猜：
@@ -179,7 +179,7 @@ node ${CLAUDE_PLUGIN_ROOT}/skills/flow-test/scripts/e2e-orchestrator.mjs detect 
 | `blocking`：Docker（`prerequisites.docker.state`） | `not-installed` → 问用户：装 Docker（Windows: Docker Desktop + WSL2）还是 `env external` 给外部组件；`daemon-down` → 先启动 Docker Desktop / 服务再重跑；`timeout` → 确认 Docker 正常后重跑 |
 | `blocking`：外部模式配置不完整 | 两组 HOST 必须都给（缺的会落回本机默认地址）；库名 / 库号 / 端口范围照提示改 |
 | `blocking`：Python 解释器 / playwright / 退出码行 | 照提示装解释器或补依赖；`run_all.py` 缺退出码行按提示补骨架收尾 |
-| `blocking`：没找到管理后台前端目录（TS） | 先核对前端已建、且在底座的识别范围内（识别范围随模板版本不同，见 `flow-scaffold`「步骤 → 测试底座接线」）；位置特殊才在 `e2e/target.json` 写 `webDir`（小程序同 `minigramDir`）后重跑 `detect`。旧模板（≤ 0.0.71）没有这条回退——`detect` 过了、起环境时仍会报，同样写键后重新 `start` |
+| `blocking`：没找到管理后台前端目录（TS） | 先核对前端已建、且在底座的识别范围内（识别范围随模板版本不同，见 `flow-scaffold`「步骤 → 测试底座接线」）；位置特殊才在 `e2e/target.json` 写 `webDir`（小程序同 `minigramDir`）后重跑 `detect`。旧底座没有这条回退——`detect` 过了、起环境时仍会报，同样写键后重新 `start` |
 | 起环境报 `E2E_WEB_DIR` / `E2E_MINIGRAM_DIR 指向的目录不存在` | `target.json` 目录写错或小程序没建就写了：核对路径（相对 Admin 解决方案根），不存在的项删掉——`minigramDir` 这项 `detect` 不拦、起环境才报 |
 | `warnings`：有上一轮的残留 | 先 `cleanup`；清不掉的按输出里的进程号、端口名确认与本项目无关，再考虑 `start --force` |
 | `machineHygiene.skipped` = `true` | 底座没带机器卫生预检（`env/lib/machine-hygiene.mjs` 不存在，老底座常见）或读不到进程清单：这项检查跳过，不挡开跑；要这套检查用 `tool-upgrade` 升级模板 |
@@ -216,7 +216,7 @@ node ${CLAUDE_PLUGIN_ROOT}/skills/flow-test/scripts/e2e-orchestrator.mjs detect 
     docker 模式的 55432 / 56379 错开，两类项目可以并存）：`start` / `deploy` 自动创建或复用，等两个 healthcheck 就绪才往下走；
     每个项目起环境只清自己的库与自己的键。**手工外部模式优先**：`e2e.local.env` 里给了 `E2E_PG_HOST` / `E2E_REDIS_HOST`
     就用那套组件，编排器不管数据层。
-  - `cleanup` 不停共享实例（别的项目可能在用），只有 `infra down [--purge]` 停（不带 `--purge` 保留数据卷）。
+  - `cleanup` 不停共享实例（别的项目可能在用），只有 `infra down [--purge]` 停（不带 `--purge` 保留数据卷；`--purge` 连数据卷一起删、不可恢复，执行前向用户确认）。
     要回到升级前的 docker 模式：删掉 `e2e.isolated.env`（以及 `e2e.local.env` 里的两个 HOST）后重跑 `detect`。
   - 绕过编排器直接在 `e2e/` 下手跑（`npm run env:up` / `npm run deploy`）时底座不会自动拉起共享实例：先 `infra up`；
     被编排器接管过的项目（有 `e2e.isolated.env`）手跑用的也是槽位端口，不是默认的 5100 / 3100。
@@ -247,7 +247,7 @@ node ${CLAUDE_PLUGIN_ROOT}/skills/flow-test/scripts/e2e-orchestrator.mjs detect 
 ### 阶段 3——执行
 
 ```bash
-ORCH=${CLAUDE_PLUGIN_ROOT}/skills/flow-test/scripts/e2e-orchestrator.mjs
+ORCH=<技能目录>/scripts/e2e-orchestrator.mjs
 
 # TS：① 子集（--grep 可多次；别点名 admin-config / minigram-config） ② 子集绿后全量
 node $ORCH start <项目根> --grep BIZ-ORDER --project=admin
@@ -344,7 +344,7 @@ TS 通道另带 `projects`：各项目的用例耗时合计与占比、起止—
 | `coverage <项目根> [--run-id] [--notes 文件]` | 覆盖对账：测点清单（Controller 端点 / 界面入口 / notes 补的流程）× 本轮全量用例台账，写 `coverage.md` / `coverage.json`；输出里的 `reportBlock` 是给正式报告第 3 节的现成一段 | 0 对账完成；1 还有没交代的项（`todo`）或 notes 写错了（`problems`） |
 | `cleanup <项目根>` | TS 关本项目环境并确认无残留（不停共享的 PostgreSQL / Redis）；Python 停本轮接管的 compose 服务 | 0 干净；1 仍有残留（含本轮起的 compose 服务没停成，notes 说明原因） |
 | `env external <项目根> …` | 写入外部模式凭据（密码打码、`--force` 备份合并）；项目已被编排器隔离过时一并移走 `e2e.isolated.env` 的数据层配置 | 0；2 校验或前置不满足 |
-| `infra [status\|up\|down] [--purge]` | 多项目并行的共享测试基础设施（`thirdnet-e2e-shared`，`127.0.0.1:55450` / `56395`）：`status` 只读查看（缺省）；`up` 拉起并等就绪；`down` 停掉（保留数据卷），`down --purge` 连数据卷一起删。日常不用碰——`start` / `deploy` 自动拉起，`cleanup` 从不停它 | 0 成功；2 状态未知 / 停止失败 / 用法错误 |
+| `infra [status\|up\|down] [--purge]` | 多项目并行的共享测试基础设施（`thirdnet-e2e-shared`，`127.0.0.1:55450` / `56395`）：`status` 只读查看（缺省）；`up` 拉起并等就绪；`down` 停掉（保留数据卷），`down --purge` 连数据卷一起删（不可恢复，先向用户确认）。日常不用碰——`start` / `deploy` 自动拉起，`cleanup` 从不停它 | 0 成功；2 状态未知 / 停止失败 / 用法错误 |
 
 产物都在 `<套件目录>/.e2e-runtime/orchestrator/<runId>/` 下（已被忽略）：`run.json`（多项目并行的一轮带 `isolation`：
 槽位、端口、测试库、Redis 前缀）、`output.log`、
@@ -389,7 +389,7 @@ TS 通道另带 `projects`：各项目的用例耗时合计与占比、起止—
 | `tool-upgrade` | ThirdNet 项目没有 `e2e/` 时升级模板；升级后回归由它自己按「两轮协议」跑，本技能不介入 |
 | `flow-scaffold` | 测试底座接线（底座怎么找前端工程、旧模板怎么写 `e2e/target.json`）只在它那里写全 |
 | `flow-deliver` | 交付用文档（含测试用例文档）；本技能的结论可以作为它的素材 |
-| `webapp-testing` | 一次性浏览器验证，不入库 |
+| `webapp-testing`（外部技能，可选） | 一次性浏览器验证，不入库；没装就跳过这一项 |
 
 ## 下一步
 

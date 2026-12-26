@@ -293,4 +293,4 @@ interface UnitTemplate {
 
 - **绝不在生成器里硬编码园区内容。** 发现自己在场景代码里写了"主楼"或 `10`，那它应该进 spec。
 - **颜色只有一个事实来源。** 园区颜色放在所选风格的 `assets/themes/<style>.tokens.json`（或用 `spec.tokens` 覆盖）。不要散落 hex 字面量。
-- 编辑后运行 `python scripts/validate_spec.py <spec.json>`，生成前修掉每一个 `FAIL:`。
+- 编辑后运行 `python <技能目录>/scripts/validate_spec.py <spec.json>`，生成前修掉每一个 `FAIL:`。

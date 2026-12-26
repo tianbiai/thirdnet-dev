@@ -59,7 +59,7 @@
 | `OperLogFilter` | 同上 | `IAsyncActionFilter`，拦截 `[OperLog]` 采集请求/响应。 |
 | `IOperLogLogger` / `OperLogEntry` | 同上 | 日志接口 / 日志 POCO。 |
 | `DatabaseOperLogLogger` | 同上 | `BackgroundRunner` + `IOperLogLogger`，每 30s 经 `IDbAsyncBulk` 批量写 `admin.t_sys_oper_log`。 |
-| `OperLogRedactor` | 同上 | 请求 / 响应载荷脱敏：`Redact(json)`、`IsSensitiveKey`、`AddSensitiveKeys`（项目追加业务密钥键）、`Truncate`。口径：签发令牌 / 密钥或返回敏感信息的端点 `RecordResponse = false`，需失败审计的登录类端点 `RecordFailure = true`——见框架仓 `docs/oper-log-security.md`（在框架仓根目录，不随模板下发）与 be-api「权限 + 操作日志组合」。同一套 `IsSensitiveKey` 也用于系统配置页的敏感键掩码——后缀清单与配置键命名约束见上文「分页 / 常量」。 |
+| `OperLogRedactor` | 同上 | 请求 / 响应载荷脱敏：`Redact(json)`、`IsSensitiveKey`、`AddSensitiveKeys`（项目追加业务密钥键）、`Truncate`。口径：签发令牌 / 密钥或返回敏感信息的端点 `RecordResponse = false`，登录类端点 `RecordFailure = true`——见框架仓 `docs/oper-log-security.md`（在框架仓根目录，不随模板下发）与 be-api「权限 + 操作日志组合」。同一套 `IsSensitiveKey` 也用于系统配置页的敏感键掩码——后缀清单与配置键命名约束见上文「分页 / 常量」。 |
 
 ### 枚举字典（Enums/）
 
@@ -190,7 +190,7 @@
 | `PublicAuth` | `DefaultClientId` | `public-login` 请求未传 `client_id` 时用的默认应用标识（模板值 `swkj_web`）；置空则登录请求必须显式传 |
 | `AppAuth` | `Enabled` / `access_ttl_minutes` / `refresh_ttl_days` | App 用户认证模块总开关（关闭时所有 `/api/app/*` 返回 503 `app_auth_disabled`）与两种令牌有效期（模板值 120 分钟 / 7 天） |
 | `CryptoOptions` | `sm4_key` / `sm3_pepper` | SM4 数据加密密钥（手机号密文与渠道凭据共用）与 SM3 查重哈希 pepper；占位串未替换时启动守卫拒绝启动 |
-| `Storage` | `Provider` / `Local` / `Ftp` | 文件存储引擎（`AddThirdNetStorage`，实现在 `Tools/{ProjectName}.Common`）：`local`（`RootPath` 留空为项目内 `ContentRoot/uploads`，`BaseUrl` 留空为同源 `/uploads/...`；模板 `appsettings.json` 里 `RootPath` 的模板值是模板作者的开发机路径 `e:\test\pic`：没有这个盘符的机器上以默认开发配置启动即崩——`Startup.Configure` 创建上传目录时抛 `DirectoryNotFoundException`（Admin 模板 0.0.83 发布后验证发现，框架仓未修），生成项目后先把这一项清空或改成实际路径）或 `ftp`（`Host` / `Port` / `User` / `Password` / `BasePath` / `BaseUrl`，模板里整段注释掉） |
+| `Storage` | `Provider` / `Local` / `Ftp` | 文件存储引擎（`AddThirdNetStorage`，实现在 `Tools/{ProjectName}.Common`）：`local`（`RootPath` 留空为项目内 `ContentRoot/uploads`，`BaseUrl` 留空为同源 `/uploads/...`；模板 `appsettings.json` 的 `RootPath`：Admin 模板 0.0.84 起为空串（生成即回退项目内 `uploads/`）；0.0.83 及更早的模板值是模板作者机器上的本地路径，没有对应盘符的机器上以默认开发配置启动即崩——`Startup.Configure` 创建上传目录时抛 `DirectoryNotFoundException`，旧项目升级到 0.0.84 时这一项会被换成空串，生成项目后可把它清空或改成实际路径）或 `ftp`（`Host` / `Port` / `User` / `Password` / `BasePath` / `BaseUrl`，模板里整段注释掉） |
 
 - **代码还读、模板文件里没写的键**：`AppAuth:WeChatApiBase`（微信网关基址，缺省 `https://api.weixin.qq.com`；Production 环境配了非默认值时启动即失败，非生产环境可指向 E2E 的微信接口桩）；`ThirdNetGuard` 节（可选，只剩 `EnablePasswordChangeGuard` / `PasswordChangeRequiredErrorCode` / `PasswordChangeRequiredMessage` 三项，未配置的取默认值，见 [backend-framework.md](backend-framework.md)「过滤器」）。
 - 随包的 `appsettings.Development.json` 指向解决方案根 `docker-compose.yml` 的本地库与 Redis；占位串怎么替换、开发配置怎么改的约定见 `flow-scaffold`「配置口径」与 `flow-backend`「配置文件约定」，这里不重复。

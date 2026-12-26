@@ -9,12 +9,12 @@
 | 1 | Jenkins 可达、版本、账号 | `tool-jenkins-admin` 的 `doctor`；`tool-jenkins-release` 的 `probe` | 两个账号都认证通过 | 连不上或认证失败：先处理网络与令牌，不进入发布 |
 | 2 | 必需插件与脚本批准 | `doctor`；`approvals list` | 插件齐全，没有待批准的框架签名 | `plugins ensure`、`approvals approve`（计划 → 确认 → `--yes`） |
 | 3 | 控制器执行器与节点 | `doctor` | 执行器不少于 1 个，节点在线 | Agent 离线不影响运行中的服务；按 [troubleshooting](troubleshooting.md) 处理 |
-| 4 | `FRAMEWORK_ROOT` 与环境清单 | `doctor` | 可写；各项目 `frameworkVersion` 对应的目录都在；`inventory/<project>/<env>.json` 齐全 | `framework install --version <版本>`、`inventory put` |
-| 5 | 项目 Job、参数与审批人名单 | `doctor --manifest <ci/release-manifest.json>` | 每个组件的 Job 按类型齐全（普通组件 build / deploy / rollback，小程序 build / upload），参数与 Pipeline 一致；`RELEASE_APPROVERS` / `RELEASE_ENGINEERS` 名单与角色成员一致；小程序的上传密钥凭据存在 | `jobs apply --manifest <ci/release-manifest.json>`；名单缺失或不一致用 `roles ensure --release-user … --approver-user …`（计划 → 确认 → `--yes`） |
+| 4 | `FRAMEWORK_ROOT` 与环境清单 | `doctor` | 可写；各项目 `frameworkVersion` 对应的目录都在；`inventory/<project>/<env>.json` 齐全 | `framework install --version <版本>`、`inventory put`（先看计划，确认后 `--yes`） |
+| 5 | 项目 Job、参数与审批人名单 | `doctor --manifest <ci/release-manifest.json>` | 每个组件的 Job 按类型齐全（普通组件 build / deploy / rollback，小程序 build / upload），参数与 Pipeline 一致；`RELEASE_APPROVERS` / `RELEASE_ENGINEERS` 名单与角色成员一致；小程序的上传密钥凭据存在 | `jobs apply --manifest <ci/release-manifest.json>`（计划 → 确认 → `--yes`）；名单缺失或不一致用 `roles ensure --release-user … --approver-user …`（计划 → 确认 → `--yes`） |
 | 6 | 配置漂移 | `export snapshot --out <本次快照>`，再 `export diff --baseline <上次快照>` | 退出码 0（无差异） | 退出码 2：逐项看差异；是有意变更就更新基线，不是就查来源 |
 | 7 | 最近构建与挂起的审批 | `status --job <p>-<c>-build`、`pending-input --job <p>-<c>-deploy` | 没有长期挂起的审批 | 审批等待超过 Pipeline 设定的时限后构建会被中止；需要时由用户决定重新触发 |
-| 8 | 目标机 | 给运维命令清单（见下） | 每台目标机保留当前版与上一版；磁盘有余量 | 清理旧构建归档与临时目录，不要清掉当前版与上一版 |
-| 9 | 备份 | `backup status` | 最近一次备份成功且在保留期内 | `backup run`；连续失败按 [backup-restore](backup-restore.md) 处理 |
+| 8 | 目标机 | 给运维命令清单（见下） | 每台目标机保留当前版与上一版；磁盘有余量 | 把「清理旧构建归档与临时目录、保留当前版与上一版」列进给运维的清单，不在目标机上动手 |
+| 9 | 备份 | `backup status` | 最近一次备份成功且在保留期内 | `backup run`（先看计划，确认后 `--yes`）；连续失败按 [backup-restore](backup-restore.md) 处理 |
 
 目标机命令清单（Linux；Windows 用 `list.ps1`。由运维在目标机上执行，真实值在编辑器里补）：
 

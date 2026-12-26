@@ -120,7 +120,7 @@
 
 ## 四、子代理派发（大范围审查）
 
-范围较大（≥3 模块或全项目）时，用 Task 工具并行派发三路审查子代理。**跨端对照与汇总留在主上下文，不派发。**
+范围较大（≥3 模块或全项目）时，并行派发三路审查子代理（派子代理的工具：Claude Code 是 Task，ZCode 是 Agent）。**汇总留在主上下文，不派发。**
 
 ### 子代理返回 schema（统一）
 
@@ -182,7 +182,7 @@
 【范围】{VCS 模式 + 受影响前端文件清单 + 模块名}
 
 【必做】
-0. 先确认 6 个外部前端技能（`vue-best-practices`、`vue-pinia-best-practices`、`vue-router-best-practices`、`vue-jsx-best-practices`、`create-adaptable-composable`、`frontend-design`）在可用技能列表里；**任一缺失：不得给出「通过」结论**，在报告开头写明哪些规则源无法核对并附安装命令（`/plugin install <技能名>@thirdnet-plugins`，清单见 `flow-frontend`「外部技能依赖」）。
+0. 先确认 6 个外部前端技能（`vue-best-practices`、`vue-pinia-best-practices`、`vue-router-best-practices`、`vue-jsx-best-practices`、`create-adaptable-composable`、`frontend-design`）在可用技能列表里；**任一缺失：不得给出「通过」结论**，在报告开头写明哪些规则源无法核对并附安装命令（清单与两种宿主的安装方式见 `flow-frontend`「外部技能依赖」：Claude Code 用 `/plugin install <技能名>@thirdnet-plugins`）。
 1. 先通过 Skill 工具调用 thirdnet-fullstack:fe-api、vue-best-practices、
    thirdnet-fullstack:fe-admin、thirdnet-fullstack:fe-dict 读取规范；
    调用 thirdnet-fullstack:flow-frontend 读取「完成判据」与「通用交互约定 → 接口调用与加载」。

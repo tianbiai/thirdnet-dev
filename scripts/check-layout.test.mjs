@@ -10,7 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { externalSourceError, skillCountErrors, duplicateJsonKeys, frontmatterNameError, frontmatterDuplicateKeyError, markdownDocLinks, readmeSkillVersionErrors, versionRefErrors, changelogVersionErrors, staleClaimErrors, singleSourceErrors, volatileFactErrors, envInfoErrors, inEnvScan, routingErrors, brainTableErrors, releaseFlowErrors, writingConventionErrors, executionRuleSyncErrors, orphanReferenceErrors, pluginReadmeLayerErrors } from './check-layout-rules.mjs'
+import { externalSourceError, skillCountErrors, duplicateJsonKeys, frontmatterNameError, frontmatterDuplicateKeyError, markdownDocLinks, readmeSkillVersionErrors, versionRefErrors, changelogVersionErrors, staleClaimErrors, singleSourceErrors, volatileFactErrors, envInfoErrors, inEnvScan, routingErrors, brainTableErrors, releaseFlowErrors, writingConventionErrors, executionRuleSyncErrors, orphanReferenceErrors, pluginReadmeLayerErrors, hostNeutralErrors, skillSizeErrors, skillSizeBudgetStaleErrors, SKILL_SIZE_BUDGET } from './check-layout-rules.mjs'
 
 const SCRIPT = fileURLToPath(new URL('./check-layout.mjs', import.meta.url))
 const repoRoot = path.resolve(path.dirname(SCRIPT), '..')
@@ -31,6 +31,17 @@ function copyRepo(t) {
 function run(dir) {
   const r = spawnSync(process.execPath, [path.join(dir, 'scripts', 'check-layout.mjs')], { encoding: 'utf8' })
   return { status: r.status, out: r.stdout, err: r.stderr }
+}
+
+// 往技能正文 / 参考文件里追加内容、又指望脚本全绿的对照用例：篇幅预算（SKILL_SIZE_BUDGET）是实测值，一追加就超，
+// 所以先把副本里该技能的预算抬高，只让被测的那一组断言发声
+function withSizeSlack(dir, skill) {
+  const file = path.join(dir, 'scripts', 'check-layout-rules.mjs')
+  const re = new RegExp(`('${skill}': \\{ entry: )(\\d+), refs: (\\d+) \\},`)
+  const src = fs.readFileSync(file, 'utf8')
+  assert.match(src, re, `副本里找不到 ${skill} 的篇幅预算行`)
+  fs.writeFileSync(file, src.replace(re, (_, a, e, r) => `${a}${Number(e) + 5000}, refs: ${Number(r) + 5000} },`))
+  return dir
 }
 
 // 读写副本里的清单
@@ -697,7 +708,7 @@ test('过期说法：修后的真实技能文档行不误报（与技能正文�
     "| `IpBlackList` | `Enabled` | IP 黑名单拦截开关（Admin 模板 0.0.81 起，模板值 `true`，与框架默认一致）：WebAPI 0.0.41 起 `UseThirdNetMvc` 自动挂 `BlackIpMiddleware`（Admin 与微服务都生效，排在限流之前），来源 IP 命中未过期的精确地址或 CIDR 网段时回 403、不写响应体。置 `false` 只保留黑名单的管理功能、不拦截请求（`api/manager/api-blacklist`）；`/health*` **不**豁免——限流豁免探活路径，黑名单不豁免。从 Admin 模板 0.0.78 及更早升上来时，库里已有的未过期封禁记录升级后立即被拦，上线前先核对黑名单表 |",
     "ThirdNet Admin 模板生成的项目自带测试底座 `e2e/`（位于 Admin 解决方案根 `backend/{ProjectName}.Admin/`）：TypeScript + Playwright，接口与界面混合口径——框架内置模块的全栈回归用例、权限矩阵的端点横扫与对账、页面对象、夹具、环境编排脚本，加上项目自维护的 `e2e/business/`。下表的数字按 **Admin 模板 0.0.83** 的底座统计（2026-12-24 对照框架仓 `main` 核对：137 个 spec——框架 135 个加 `business/` 2 个占位示例——24 个目录；`npx playwright test --list` 收集 705 条用例，默认全量跑 695 条、另 10 条微服务用例带原因跳过，带 `--with-service` 时 705 条全跑；0.0.81 / 0.0.82 的底座是 704 条——框架仓三次发版前门的实测数——0.0.83 多一条 `FLOW-APPSCOPE-005`。逐目录的条数取框架仓实跑记录，静态数 `test(` 声明与实际收集数有出入：`09-permission-matrix` 的端点横扫按「凭据 × 端点」循环生成，声明数少于实际收集数），随模板版本变，以项目内 `npx playwright test --list` 的数为准。写法与跑法以项目内 `e2e/README.md` 为准，它是底座与技能之间的契约。",
     "四个项目与依赖关系（条数取框架仓 704 条那版底座的实跑记录）：`admin`（H5 下 611 条、微信运行时下 610 条）与 `minigram`（H5 下 67 条、微信运行时下 68 条——`OPELOG-APP-001` 在微信运行时下归它；运行时可选、默认微信，项目没有小程序前端时不启用）并行跑；`admin-config`（19 条：`01-auth/config-*.spec.ts` 四个、`config-heartbeat`、`config-upload-policy`）等 admin / minigram 全部跑完才启动；`minigram-config`（7 条）再等它。0.0.83 起 `FLOW-APPSCOPE-005` 归 `admin`，它的两个数各多 1。逐目录相加与按项目的实跑数差 1 条（admin 少 1、minigram 多 1），拿不准时以项目内 `npx playwright test --list` 为准。依赖项目一律全量跑、不受 `--grep` 与文件过滤影响——只跑某几条时显式写 `--project=admin` / `--project=minigram` 再加 `--grep`；点名配置项目、或过滤条件碰到它们，都会把依赖的 `admin` 与 `minigram` 整体拉进来，等于全量（默认全量跑 695 条，另 10 条微服务用例带原因跳过；带 `--with-service` 时 705 条全跑——0.0.81 / 0.0.82 的底座分别是 694 / 704 条；微信运行时下 Playwright 约 26 ~ 33 分钟、整轮 30 分钟上下）。",
-    "**底座自带的跳过**：现行底座（Admin 模板 0.0.83）没有框架 `test.fixme`——此前按 `test.fixme` 钉住的 D15 ~ D21 回归用例已全部修复转正（`e2e/README.md`「产品缺陷记录」记 D1 ~ D22 全部已修复），框架日后登记新缺陷时才会再出现（记在 `e2e/README.md`「产品缺陷记录」）。没带 `--with-service` 时 10 条微服务用例带原因跳过（微服务域横扫 6 条 + `FLOW-SVC-001 ~ 004`），H5 下另有 3 条仅微信用例（`MP-RT-101 ~ 103`）。它们不是本轮查出的，`thirdnet-fullstack:flow-test` 的编排器在结果附录里给它们打标签、不计入分级；条数随模板版本变，以附录为准。",
+    "**底座自带的跳过**：现行底座（Admin 模板 0.0.83 的底座，0.0.84 未动 `e2e/`）没有框架 `test.fixme`——此前按 `test.fixme` 钉住的 D15 ~ D21 回归用例已全部修复转正（`e2e/README.md`「产品缺陷记录」记 D1 ~ D22 全部已修复），框架日后登记新缺陷时才会再出现（记在 `e2e/README.md`「产品缺陷记录」）。没带 `--with-service` 时 10 条微服务用例带原因跳过（微服务域横扫 6 条 + `FLOW-SVC-001 ~ 004`），H5 下另有 3 条仅微信用例（`MP-RT-101 ~ 103`）。它们不是本轮查出的，`thirdnet-fullstack:flow-test` 的编排器在结果附录里给它们打标签、不计入分级；条数随模板版本变，以附录为准。",
     "| 【底座自带的隔离】 | 框架用例里的 `test.fixme`：框架已登记缺陷的回归用例，现象与证据记在 `e2e/README.md`「产品缺陷记录」。现行底座有没有这一组随模板版本变（以结果附录第 5 节的标签为准；框架日后登记新缺陷时才会出现） | 不修（修在框架库，回 `flow-backend` 修不了）、不解除、不改用例、不往 `e2e/business/README.md` 登记；风险分级不计入；报告第 4 节单列「底座已知缺陷」，交付说明里交代一句。条数随模板版本变，以附录为准 |",
     "## 0. 先认底座自带的跳过（没带 `--with-service` 或用 H5 的全量里都有）",
     "   没写原因的跳过与未执行在风险分级里一律按 P1 起算。**底座自带的跳过不是本轮查出的**：没带 `--with-service` 时只在微服务里",
@@ -1201,12 +1212,14 @@ test('执行规则一致：只改 flow-frontend 的执行规则 → FAIL 执行�
 })
 
 test('根 README 的技能版本行写错 → FAIL 且退出码 1', (t) => {
+  // 版本号从技能 frontmatter 取，不写死：技能升版后这条测试不用跟着改
   const dir = copyRepo(t)
+  const current = fs.readFileSync(path.join(dir, 'plugins/thirdnet-fullstack/skills/tool-md-to-word/SKILL.md'), 'utf8').match(/^ {2}version: "([^"]+)"/m)[1]
   const file = path.join(dir, 'README.md')
-  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('### tool-md-to-word (v0.1.4)', '### tool-md-to-word (v0.1.0)'))
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(`### tool-md-to-word (v${current})`, '### tool-md-to-word (v0.0.0)'))
   const r = run(dir)
   assert.equal(r.status, 1, r.out + r.err)
-  assert.match(r.err, /FAIL 仓库根 README 技能版本行: 仓库根 README\.md: 「### tool-md-to-word \(v0\.1\.0\)」与技能 tool-md-to-word 的版本 0\.1\.4 不一致/)
+  assert.match(r.err, new RegExp(`FAIL 仓库根 README 技能版本行: 仓库根 README\\.md: 「### tool-md-to-word \\(v0\\.0\\.0\\)」与技能 tool-md-to-word 的版本 ${current.replaceAll('.', '\\.')} 不一致`))
   assert.equal(r.out.includes('OK   仓库根 README 技能版本行'), false)
 })
 
@@ -1229,7 +1242,7 @@ test('过期说法：往技能文档写回「小程序用例只跑 H5」 → FAI
   assert.match(r.err, /FAIL 过期说法: plugins\/thirdnet-fullstack\/skills\/flow-test\/SKILL\.md:\d+ 小程序用例的运行时/)
   assert.equal(r.out.includes('OK   过期说法'), false)
 
-  const dir2 = copyRepo(t)
+  const dir2 = withSizeSlack(copyRepo(t), 'flow-test')
   const file2 = path.join(dir2, 'plugins/thirdnet-fullstack/skills/flow-test/SKILL.md')
   fs.appendFileSync(file2, '\n小程序用例运行时可选，默认微信。\n')
   const r2 = run(dir2)
@@ -1348,7 +1361,7 @@ test('过期说法：往技能文档写回 request.delete( / isMockEnabled / 不
   assert.equal(r.status, 1, r.out + r.err)
   assert.match(r.err, /FAIL 过期说法: plugins\/thirdnet-fullstack\/skills\/flow-test\/references\/verification\.md:\d+ 测试底座 e2e\/ 在 Admin 解决方案根（backend/)
 
-  const dir4 = copyRepo(t)
+  const dir4 = withSizeSlack(copyRepo(t), 'flow-test')
   fs.appendFileSync(path.join(dir4, 'plugins/thirdnet-fullstack/skills/flow-test/references/verification.md'), '\nThirdNet 模板生成的项目自带 e2e/（Admin 解决方案根 `backend/{ProjectName}.Admin/`）时走 TS 通道。\n')
   assert.equal(run(dir4).status, 0)
 })
@@ -1565,11 +1578,11 @@ test('过期说法：往技能文档写回旧技能名 net-auth → FAIL 且退�
   assert.match(r.err, /FAIL 过期说法: plugins\/thirdnet-fullstack\/skills\/be-auth\/references\/rbac-flow\.md:\d+ 技能 net-auth 已在 4\.0\.0 改名为 be-auth/)
   assert.equal(r.out.includes('OK   过期说法'), false)
 
-  dir = copyRepo(t)
+  dir = withSizeSlack(copyRepo(t), 'be-auth')
   add(dir, '交付文档转 Word 用 tool-md-to-word。')
   assert.equal(run(dir).status, 0)
 
-  dir = copyRepo(t)
+  dir = withSizeSlack(copyRepo(t), 'be-auth')
   add(dir, '| `net-auth` → `be-auth` | 认证授权 |')
   assert.equal(run(dir).status, 0)
 
@@ -1599,4 +1612,103 @@ test('插件 README 版本行或根 README 的版本引用漏改 → FAIL 且退
   r = run(dir2)
   assert.equal(r.status, 1, r.out + r.err)
   assert.match(r.err, new RegExp(`FAIL 版本同步: .*仓库根 README\\.md: marketplace\\.json 一行写的是 \\(v0\\.0\\.1\\)，marketplace 顶层 metadata\\.version 为 ${mv.replace(/\./g, '\\.')}`))
+})
+
+// ---- 宿主中立与篇幅预算（4.4.0）----
+
+test('宿主中立：「Task 工具」等写法、技能正文命令里的 ${CLAUDE_PLUGIN_ROOT}、别的技能自己 svn commit -m 的步骤命中即报；否定句、两种宿主的对照写法与 tool-svn-release 自身不报', () => {
+  const doc = 'plugins/thirdnet-fullstack/skills/x/SKILL.md'
+  const sk = text => hostNeutralErrors({ [doc]: text })
+  const tool = /SKILL\.md:1 .*工具名随宿主变/
+  assert.match(sk('通过 Task 工具并行派发审查子代理').join('\n'), tool)
+  assert.match(sk('参照入口技能的 Task 派发模式').join('\n'), tool)
+  assert.match(sk('| 整段后端模块实现 | Task → `backend-developer` |').join('\n'), tool)
+  assert.match(sk('派发示例：\nTask(\n  description: "x"\n)').join('\n'), /SKILL\.md:2 .*工具名随宿主变/)
+  assert.deepEqual(sk('var item = new DataSyncTask(id)'), [], 'DataSyncTask( 是业务代码，不是派子代理的工具')
+  assert.deepEqual(sk('async Task<IActionResult> List() => Ok();'), [], 'C# 的 Task 类型不报')
+  assert.deepEqual(sk('用派子代理（Claude Code 的 Task、ZCode 的 Agent）扫描'), [], '两种宿主各写一个的对照写法不报')
+  assert.deepEqual(sk('点明工具时写「Claude Code 的 Task 工具、ZCode 的 Agent 工具」'), [], '同一行点了 Agent 的两种宿主对照不报')
+  assert.match(sk('node ${CLAUDE_PLUGIN_ROOT}/skills/x/scripts/a.mjs').join('\n'), /SKILL\.md:1 .*CLAUDE_PLUGIN_ROOT/)
+  assert.deepEqual(sk('node <技能目录>/scripts/a.mjs'), [])
+  assert.match(sk('15. **冲突检测 + 确认后提交**：`svn commit -m "merge: 合并 回 main"`。').join('\n'), /SKILL\.md:1 .*svn commit -m/)
+  assert.deepEqual(sk('本技能不执行 `svn commit`——提交交给 `tool-svn-release`'), [])
+  assert.match(sk('也可以用 `tool-svn-release`：3. 执行 `svn commit -m "feat: x"`').join('\n'), /SKILL\.md:1 .*svn commit -m/, '同一行只提到 tool-svn-release 不算豁免')
+  assert.deepEqual(sk('| 提交合并 / 改动 | `svn commit -m "..."` | 交给 `tool-svn-release`（计划 → 用户确认 → 执行） |'), [])
+  assert.deepEqual(hostNeutralErrors({ 'plugins/thirdnet-fullstack/skills/tool-svn-release/SKILL.md': '`commit apply --yes`：执行 `svn commit -m "…"`' }), [], 'tool-svn-release 自己就是执行提交的技能')
+  // 范围：agents/ 与技能的 references/ 在内；钩子提示词、清单 description 与仓库级文档不在内
+  assert.equal(hostNeutralErrors({ 'plugins/thirdnet-fullstack/agents/backend-developer.md': '用 Task 工具派发' }).length, 1)
+  assert.equal(hostNeutralErrors({ 'plugins/thirdnet-fullstack/skills/x/references/a.md': '推荐通过 Task 工具派发' }).length, 1)
+  assert.deepEqual(hostNeutralErrors({ 'plugins/thirdnet-fullstack/hooks/hooks.json（Stop 提示词）': 'Task 工具 ${CLAUDE_PLUGIN_ROOT}', 'README.md': 'Task 工具' }), [])
+})
+
+test('篇幅预算：入口正文或参考文件超出预算即报并指出超了多少；换行按 LF 计；预算表里没有的技能、表里有而目录里没有的技能各有一种报法', () => {
+  const tiny = SKILL_SIZE_BUDGET['tool-md-to-word']
+  const doc = 'plugins/thirdnet-fullstack/skills/tool-md-to-word/SKILL.md'
+  const x = n => 'x'.repeat(n)
+  assert.deepEqual(skillSizeErrors({ [doc]: x(tiny.entry) }), [])
+  assert.match(skillSizeErrors({ [doc]: x(tiny.entry + 1) })[0], /skills\/tool-md-to-word\/SKILL\.md 超出篇幅预算 1 字符（预算 \d+，现 \d+）.*确需增长时改 SKILL_SIZE_BUDGET/)
+  // 一个 CRLF 算一个字符：原始长度 = 预算 + 1，按 LF 归一化后正好等于预算 → 不报；不归一化就会超 1 字符
+  assert.deepEqual(skillSizeErrors({ [doc]: x(tiny.entry - 1) + '\r\n' }), [], '一个 CRLF 算一个字符')
+  assert.match(skillSizeErrors({ [doc]: x(tiny.entry) + '\r\n' })[0], /超出篇幅预算 1 字符/)
+  assert.match(skillSizeErrors({ [doc]: x(tiny.entry - 1), 'plugins/thirdnet-fullstack/skills/tool-md-to-word/references/a.md': 'abc' })[0], /skills\/tool-md-to-word\/references\/ 超出篇幅预算 3 字符/)
+  assert.match(skillSizeErrors({ 'plugins/thirdnet-fullstack/skills/new-skill/SKILL.md': 'abc' })[0], /skills\/new-skill\/SKILL\.md 不在篇幅预算表里/)
+  assert.deepEqual(skillSizeErrors({}), [], '没有技能文本时无从比较')
+  // 预算表自洽：每个登记的技能各给一份刚好到预算的文本，不报；抽掉一个技能的入口就报「表里有、目录里没有」
+  const full = {}
+  for (const [skill, b] of Object.entries(SKILL_SIZE_BUDGET)) {
+    full[`plugins/thirdnet-fullstack/skills/${skill}/SKILL.md`] = x(b.entry)
+    if (b.refs > 0) full[`plugins/thirdnet-fullstack/skills/${skill}/references/a.md`] = x(b.refs)
+  }
+  assert.deepEqual(skillSizeErrors(full), [])
+  assert.deepEqual(skillSizeBudgetStaleErrors(full), [])
+  delete full['plugins/thirdnet-fullstack/skills/be-cache/SKILL.md']
+  assert.deepEqual(skillSizeErrors(full), [], '少了入口正文的技能仍按它已有的文本比预算')
+  assert.deepEqual(skillSizeBudgetStaleErrors(full), ['skills/be-cache/ 篇幅预算表里有它、技能目录里没有：技能改名或删除后同步删掉 SKILL_SIZE_BUDGET 的条目'])
+  // 参考文件按目录归集：两份文件各占一半与一份文件占满等价
+  assert.deepEqual(skillSizeErrors({ [doc]: x(tiny.entry - 1), 'plugins/thirdnet-fullstack/skills/be-api/references/a.md': x(10), 'plugins/thirdnet-fullstack/skills/be-api/references/nested/b.md': x(SKILL_SIZE_BUDGET['be-api'].refs - 10) }).filter(e => !e.includes('tool-md-to-word')), [])
+})
+
+test('环境信息（4.4.0 扩充项目名单）：原型示例用过的工程名、框架仓库名、SVN 业务目录与模板作者机器路径命中即报；端名、配置键与园区领域词不报', () => {
+  const sk = text => envInfoErrors({ 'plugins/thirdnet-fullstack/skills/x/SKILL.md': text })
+  const catches = text => sk(text).some(e => e.includes('SKILL.md:1') && e.includes('具体项目名、框架仓库名'))
+  assert.ok(catches('多端工程如 protohub 另按端建子目录'))
+  assert.ok(catches('事实源：框架仓 `ThirdNet.AI/backend/src/Admin/spec.md`'))
+  assert.ok(catches('工作副本路径（如 `e:/SVN/future/Park`）'))
+  assert.ok(catches('仓库路径如 `^/future/Park`'), '正文里多写成 ^/future/<项目>')
+  assert.ok(catches('模板值是 ' + String.raw`e:\test\pic`))
+  assert.ok(catches('按 SmartPark 的做法'))
+  assert.deepEqual(sk('端：Manager / App / Cockpit / Third；配置键 Storage:EnterpriseRoot'), [])
+  assert.deepEqual(sk('园区 Park Spec：ParkScene、park-scene.impl.ts'), [])
+  assert.deepEqual(sk('SmartParking 是另一个词'), [])
+  assert.deepEqual(sk('SVN 上的业务目录按项目约定'), [])
+})
+
+test('宿主中立与篇幅接入 check-layout：往技能里写回「Task 工具」、${CLAUDE_PLUGIN_ROOT}、svn commit -m 步骤，或把入口正文写长 → FAIL 宿主中立 / FAIL 篇幅 且退出码 1', (t) => {
+  const dir = copyRepo(t)
+  const skills = path.join(dir, 'plugins/thirdnet-fullstack/skills')
+  fs.appendFileSync(path.join(skills, 'be-cache/SKILL.md'), '\n通过 Task 工具派发。\n')
+  fs.appendFileSync(path.join(skills, 'be-dict/SKILL.md'), '\n```bash\nnode ${CLAUDE_PLUGIN_ROOT}/skills/be-dict/scripts/x.mjs\n```\n')
+  fs.appendFileSync(path.join(skills, 'tool-prototype/SKILL.md'), '\n16. **提交**：`svn commit -m "merge: 回 main"`。\n')
+  fs.appendFileSync(path.join(skills, 'be-job/SKILL.md'), `\n${'补'.repeat(200)}\n`)
+  const r = run(dir)
+  assert.equal(r.status, 1, r.out + r.err)
+  assert.match(r.err, /FAIL 宿主中立: plugins\/thirdnet-fullstack\/skills\/be-cache\/SKILL\.md:\d+ .*工具名随宿主变/)
+  assert.match(r.err, /FAIL 宿主中立: plugins\/thirdnet-fullstack\/skills\/be-dict\/SKILL\.md:\d+ .*CLAUDE_PLUGIN_ROOT/)
+  assert.match(r.err, /FAIL 宿主中立: plugins\/thirdnet-fullstack\/skills\/tool-prototype\/SKILL\.md:\d+ .*svn commit -m/)
+  assert.match(r.err, /FAIL 篇幅: skills\/be-job\/SKILL\.md 超出篇幅预算 \d+ 字符/)
+  assert.equal(r.out.includes('OK   宿主中立'), false)
+  assert.equal(r.out.includes('OK   篇幅'), false)
+})
+
+test('篇幅接入 check-layout：参考文件写长同样 FAIL；仓库不改时两组都 OK', (t) => {
+  let dir = copyRepo(t)
+  fs.appendFileSync(path.join(dir, 'plugins/thirdnet-fullstack/skills/tool-mcp/references/mcp-deep-dive.md'), '\n' + '补'.repeat(50) + '\n')
+  let r = run(dir)
+  assert.equal(r.status, 1, r.out + r.err)
+  assert.match(r.err, /FAIL 篇幅: skills\/tool-mcp\/references\/ 超出篇幅预算 \d+ 字符/)
+  assert.equal(r.out.includes('OK   篇幅'), false)
+  r = run(copyRepo(t))
+  assert.equal(r.status, 0, r.out + r.err)
+  assert.match(r.out, /OK   宿主中立: /)
+  assert.match(r.out, /OK   篇幅: 34 个技能/)
 })

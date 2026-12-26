@@ -7,7 +7,7 @@ description: >
   默认只报告不改码（修复回 flow-backend / flow-frontend 后重审），不补用例跑回归（flow-test），不生成交付文档（flow-deliver）。
 license: MIT
 metadata:
-  version: "1.12.0"
+  version: "1.12.1"
   author: thirdnet
 ---
 
@@ -41,7 +41,7 @@ metadata:
 - **范围与 VCS 已定**：未提交（默认）/ 最近提交 / 整个项目，或用户直接指定的模块名、路径（见「步骤 → 审查范围确定」）。
 - **功能开发已完成**：受影响模块的产物齐——前端契约与页面、后端八件套、`spec.md` 与 changelog 已更新；缺的在「文档与流程」维度记，不替开发环节补写。
 - **测试结论在手**（带测试底座的项目）：`flow-test` 的用例、报告与测试结论已有，三者要核对一致；没有底座记「无测试底座」。
-- **规范源可用**：6 个外部前端技能已安装——任一缺失不得给出「通过」结论（见「步骤 → 审查执行流程」第 2 步）。
+- **规范源可用**：审查前端时，6 个外部前端技能须已安装（名单与安装见 `flow-frontend`「外部技能依赖」）——任一缺失不得给出「通过」结论（见「步骤 → 审查执行流程」第 2 步）。
 - **运行校验的环境**：.NET SDK、Node 可用；确实无法运行则跳过，并在报告中注明「未做运行时校验」。
 
 ## 步骤
@@ -67,10 +67,10 @@ metadata:
 按以下步骤推进，每步都要落到实地：
 
 1. **确定范围**——VCS 检测 + 模块推断，列出受影响模块清单与其完整产物路径（见 [scope-and-vcs](references/scope-and-vcs.md)）。
-2. **加载规范**——通过 Skill 工具调起涉及领域的权威清单：涉及领域模块技能（`be-api`、`be-data`、`be-auth`、`be-cache`、`be-job`、`be-dict`、`fe-api`、`fe-admin`、`fe-miniapp`、`fe-dict`、`fe-style`）的 `代码审查清单`、`thirdnet-fullstack` 的 `约定同步检查清单`、两侧的「完成判据」；涉及性能维度（E）时再读 `flow-frontend`「通用交互约定 → 接口调用与加载」、`be-data`「统计与复杂查询」、`be-job`「非关键写入：异步批量落库」。**先调后审**，避免凭记忆漏规则。审查前先在可用技能列表里确认 6 个外部前端技能（`vue-best-practices`、`vue-pinia-best-practices`、`vue-router-best-practices`、`vue-jsx-best-practices`、`create-adaptable-composable`、`frontend-design`）都在（用裸名或其所属插件的 `插件名:技能名` 前缀名均可；`thirdnet-fullstack:` 旧前缀已失效）；**任一缺失不得给出「通过」结论**，在报告开头写明哪些规则源无法核对并附安装命令（见 `flow-frontend`「外部技能依赖」）。
+2. **加载规范**——通过 Skill 工具调起涉及领域的权威清单：涉及领域模块技能（`be-api`、`be-data`、`be-auth`、`be-cache`、`be-job`、`be-dict`、`fe-api`、`fe-admin`、`fe-miniapp`、`fe-dict`、`fe-style`）的 `代码审查清单`、`thirdnet-fullstack` 的 `约定同步检查清单`、两侧的「完成判据」；涉及性能维度（E）时再读 `flow-frontend`「通用交互约定 → 接口调用与加载」、`be-data`「统计与复杂查询」、`be-job`「非关键写入：异步批量落库」。**先调后审**，避免凭记忆漏规则。审查前端时先在可用技能列表里确认 6 个外部前端技能都在（名单见 `flow-frontend`「外部技能依赖」；用裸名或其所属插件的 `插件名:技能名` 前缀名均可，`thirdnet-fullstack:` 旧前缀已失效）；**任一缺失不得给出「通过」结论**，在报告开头写明哪些规则源无法核对并附安装命令。
 3. **逐维度检查**——
    - 小范围（单模块）：内联逐维度跑，参照 [review-rules](references/review-rules.md) 的检查方法。
-   - 大范围（多模块 / 全项目）：用 Task 工具并行派发审查子代理（后端审查者 / 前端审查者 / 跨端审查者），prompt 与返回 schema 见 [references/report-format](references/report-format.md) 的「子代理派发」。子代理隔离上下文，主上下文只汇总。
+   - 大范围（多模块 / 全项目）：并行派发审查子代理（派子代理的工具：Claude Code 是 Task，ZCode 是 Agent；后端审查者 / 前端审查者 / 跨端审查者），prompt 与返回 schema 见 [references/report-format](references/report-format.md) 的「子代理派发」。子代理隔离上下文，主上下文只汇总。
 4. **运行校验（必查）**——能跑就跑：`dotnet build`（应为 0 警告）、前端 `npm run type-check`（Web 工程是 `vue-tsc -b`；直接跑 `vue-tsc --noEmit` 对方案式 tsconfig 是空跑，只适用于小程序工程）/ `npm run build`、相关单元测试；编译错误与失败测试一律 Critical。项目带测试底座时另查两件事——**TS 通道**（Admin 解决方案根有 `e2e/`）：本次改动在 `e2e/business/` 有对应用例，报告在 `e2e/.e2e-runtime/orchestrator/<轮次>/`；**Python 通道**（项目里有 `testing/`）：本次改动在 `testing/tests/` 有对应用例，报告在 `<套件目录>/.e2e-runtime/orchestrator/<轮次>/`（老项目手动跑的可用 `testing/reports/TEST_REPORT.md`）。两条通道都要求：交付说明里有最近一次全量结果（通过 / 失败 / 隔离），且没有未归因的失败、没有本项目自己隔离的 Critical / Major 产品缺陷——缺对应用例、留着未归因的失败、或隔离了 Critical / Major，按 Major 记。底座自带的隔离不算（框架用例里 `test.fixme` 的框架已知缺陷，结果附录第 5 节带【底座自带的隔离】标签——现行底座有没有这类隔离随模板版本变，以附录标签为准；全量里自带的跳过只有没带 `--with-service` 时的微服务用例与 H5 下的仅微信用例，见 `flow-test` 的 `references/fix-loop.md` 第 0 节）；TS 通道另核一眼本次新增 / 变更的端点已登记进 `e2e/business/permission-matrix.mjs`（没登记时全量里 `PERM-LEDGER-002` 是红的，会被上面的失败检查拦下）。全量用例由 `thirdnet-fullstack:flow-test` 在「测试阶段」跑（后台执行），审查不重复跑，只核对用例、报告与交付说明里的测试结论三者一致。确实无法运行（缺 Docker / .NET SDK 等）则跳过，在报告中注明「未做运行时校验」并写明缺什么。
 5. **汇总去重**——合并子代理/各维度 findings，同位置问题去重，按严重级别排序。
 6. **写报告 + 摘要**——按 [references/report-format](references/report-format.md) 模板写 `review-report.md`（默认放被审模块 docs 目录或仓库根），并在对话内给一段摘要（总数、各级别数、Top 问题、阻断结论）。
@@ -83,7 +83,7 @@ metadata:
 |------|------------------|-------------|
 | **A 后端规范遵守** | 命名（`Model`/`Map`/`*Controller`/`*Service`/`*Cache`）、API（GET/POST only、`AdminControllerBase`、`Map` DTO、`ProducesResponseType`、`WebApiException`、`ToPageListAsync`）、EF Core（Fluent API、`long id`、无外键、`timestamptz`+`DateTime.UtcNow`、`dept_id` 索引、批量后删缓存）、Auth、Cache、结构、字典、后台任务 | `be-api`、`be-data`、`be-auth`、`be-cache`、`be-job`、`be-dict`、`framework-guide`、`flow-backend` |
 | **B 前端规范遵守** | 5 文件契约结构、策略工厂（`I{Entity}Api`+`Real/Mock`+工厂+单例）、CRUD 页（`useCrudTable`/`PaginationBar`/`useDialogFocus`/`validators`）、`v-permission` 数组、`MOCK_ENABLED` 守卫、按钮防重复点击（API 按钮 Loading + disabled；其他防抖 / 节流）、字典 `useDict`/`getDictDataByType` 不混、TS 强制、注释、Pinia/Router 陷阱 | `fe-api`、`vue-best-practices`、`fe-admin`、`fe-miniapp`、`vue-pinia-best-practices`、`vue-router-best-practices`、`fe-style`、`fe-dict`、`fe-miniapp`、`flow-frontend` |
-| **C 跨端契约一致性** | 类型映射逐字段对照（`{Entity}Item`↔`{Entity}ItemMap`、`{Entity}Detail`↔`{Entity}DetailMap`）、`v-permission`↔`[PermissionAuthorize]` 串逐字比对、URL action≠权限 action、snake_case 全链路、`约定同步检查清单` 9 项 | `thirdnet-fullstack`（类型映射/RBAC 桥接/约定同步） |
+| **C 跨端契约一致性** | 类型映射逐字段对照（`{Entity}Item`↔`{Entity}ItemMap`、`{Entity}Detail`↔`{Entity}DetailMap`）、`v-permission`↔`[PermissionAuthorize]` 串逐字比对、URL action≠权限 action、snake_case 全链路、`约定同步检查清单` | `thirdnet-fullstack`（类型映射/RBAC 桥接/约定同步） |
 | **D 业务功能正确性** | 逻辑与 `spec.md`/`specs/{page}.md` 一致、边界/空值/并发、每个变更端点都有权限覆盖、事务完整、软删语义 | spec 文档 + 通用工程准则 |
 | **E 性能** | 接口调用与加载（首页 / 仪表盘单一汇聚接口、请求瀑布、重复请求 store 数据、轮询未停）、查询与缓存（N+1、`AsNoTracking`、先投影再分页、缺索引、缓存决策、聚合结果缓存、缓存穿透、拉明细后内存聚合）、请求路径（批量 vs 循环 `SaveChanges`、CTE 单语句、请求内大批量处理 / 逐条写日志、统计现算） | `flow-frontend`、`fe-miniapp`、`be-data`、`be-cache`、`be-api`、`be-job` + 通用准则 |
 | **F 安全性** | 禁自实现加密、`appsettings.json` 无真实密钥、`deploy/.env.example` 覆盖全部配置键且无真实值、服务器 `.env` 被忽略规则盖住、`View`/缓存无敏感字段、SQL 必参数化、权限全覆盖、PII 不外泄、refresh_token 单次失效、需改密令牌只放行白名单端点、框架守卫在每个宿主生效、管理端业务控制器继承 `AdminControllerBase`（`ManagerUser` 终端隔离）、API Key 用 `Authorization: Bearer sk-…`、`[ProviderAuthorize]` 的 scope 名合法 | `be-auth`、`be-cache`、`flow-backend`「配置文件约定」、`tool-env-config-extract` + 通用准则 |
@@ -97,7 +97,7 @@ metadata:
 - **权限串逐字比对**：前端 `v-permission="['sys:notice:add']"` 与后端 `[PermissionAuthorize("sys:notice:add")]` 必须逐字一致；遗漏任何一侧会导致按钮不显示或接口 403。
 - **URL 路由 ≠ 权限 action**：URL 详情用 `GET /{module}/{id}`（id 路径段）、删除用 `POST /{module}/delete/{id}`（与后端 `be-api` 端点模板一致）；权限 action 常用 `list` / `query` / `add` / `edit` / `remove`（+模块特例，以 `[PermissionAuthorize]` 实际标注为准）。混用（如把详情权限写成 `sys:notice:detail`）是典型 bug。
 - **snake_case 全链路**：前端字段名、mock 数据、后端 DTO 属性、`[JsonPropertyName]`、DB 列名保持一致。
-- **`约定同步检查清单` 9 项**：HTTP 方法、字段命名、响应格式、DTO 后缀、认证流程、权限串格式、API 路由格式、端类型、需改密令牌白名单——任一改动必须两侧同步。
+- **`约定同步检查清单`**：HTTP 方法、字段命名、响应格式、DTO 后缀、认证流程、权限串格式、API 路由格式、端类型、需改密令牌白名单——任一改动必须两侧同步。
 
 ### 已知歧义与例外（避免误报）
 
@@ -116,13 +116,13 @@ metadata:
 
 ### 子代理派发（大范围可选）
 
-范围较大（≥3 个模块或全项目）时，参照入口技能 `thirdnet-fullstack` 的 Task 派发模式，并行三路：
+范围较大（≥3 个模块或全项目）时，参照入口技能 `thirdnet-fullstack` 的并行派发模式，并行三路：
 
 - **后端审查者**：跑维度 A + 后端侧的 D/E/F/G，返回结构化 findings。
 - **前端审查者**：跑维度 B + 前端侧的 D/E/F/G。
 - **跨端审查者**：跑维度 C（类型映射 / 权限串 / URL / 约定同步），需要同时读前后端产物。
 
-派发 prompt（含返回 schema）见 [references/report-format](references/report-format.md) 的「子代理派发」小节。主上下文负责汇总去重与最终报告——**跨端对照与汇总不派发**，留在主上下文。
+派发 prompt（含返回 schema）见 [references/report-format](references/report-format.md) 的「子代理派发」小节。主上下文负责汇总去重与最终报告——**汇总不派发**，留在主上下文。
 
 ## 产出文档
 
@@ -136,7 +136,7 @@ metadata:
 - [ ] 七个维度都跑过，问题清单按维度分组；每条 finding 有依据（违反的规则与来源技能）、代码位置、修改方案
 - [ ] 运行校验做过：`dotnet build` 0 警告、前端类型检查与构建、相关单元测试；做不了的在报告里注明「未做运行时校验」并写明缺什么
 - [ ] 带测试底座的项目核对过：本次改动的用例、报告、测试结论三者一致，没有未归因的失败、没有已隔离的 Critical / Major
-- [ ] 外部技能齐全；缺失时报告开头写明哪些规则源无法核对并附安装命令
+- [ ] 审查了前端时外部技能齐全；缺失时报告开头写明哪些规则源无法核对并附安装命令（见 `flow-frontend`「外部技能依赖」）
 - [ ] 本次新增 / 改动配置项时核对过：`deploy/.env.example` 覆盖了新键（`tool-env-config-extract` 的 `verify` 通过）、无真实密钥、无 `VITE_*`，服务器 `.env` 被忽略规则盖住；漏生产必填键记 Major
 - [ ] `review-report.md` 七段齐全、旧报告已归档；对话内给了摘要（范围、各级别数、最严重的 3-5 条、阻断结论、下一步建议）
 

@@ -1,12 +1,12 @@
 # 验证状态
 
-- 脚本单测：`node --test plugins/thirdnet-fullstack/skills/tool-svn-release/scripts/svn-release.test.mjs`（纯函数 + 假 svn 桩，不连真实仓库；14 个用例）。
+- 脚本单测：`node --test plugins/thirdnet-fullstack/skills/tool-svn-release/scripts/svn-release.test.mjs`（纯函数 + 假 svn 桩，不连真实仓库；19 个用例）。
 - 本地试验台（`deploy-framework/tests/manual/lab/pilot.sh`，真实 svnserve 1.14 + TortoiseSVN 命令行 1.14.4，Windows / Git Bash）：
 
 | 场景 | 状态 | 说明 |
 |---|---|---|
 | 纯函数解析 / 规划 | 已覆盖 | `detectLayout`、`parseSvnInfoXml`（含 `commit revision`）、`parseSvnStatusXml`（含 `repos-status`）、`outdatedFromStatus`、`buildCommitPlan`、拒绝名单与密钥扫描、新目录展开、`committedRevision`、`svnAuthArgs` |
-| CLI 与假 svn 桩 | 已覆盖 | `status`（含落后与远端不可达）、`commit plan\|apply`（update → add → commit 顺序、新目录展开显示）、`ignores ensure` 只补缺与「目录未入库时部分写入」、`branch create`、`merge plan` 冲突返回 2、凭据只走标准输入 |
+| CLI 与假 svn 桩 | 已覆盖 | `status`（含落后与远端不可达）、`commit plan\|apply`（update → add → commit 顺序、新目录展开显示）、`ignores ensure` 只补缺与「目录未入库时部分写入」、`branch create`、`tag create` / `merge apply` 计划模式返回 2、`merge plan` 冲突返回 2、凭据只走标准输入 |
 | `status` | 已实测 | 自动识别 trunk / 同级目录两种布局；路径显示相对工作副本；「落后」按 `svn status -u` 的远端更新条目判断（混合修订号不算落后，技能冒烟里复现并修正） |
 | `ignores check → ensure --yes` | 已实测 | 补 `svn:global-ignores`（工作副本根）与 `deploy/.env`、`config/env` 两处 `svn:ignore`；属性改动随下一次 `commit apply` 一起入库；提交后 `check` 通过 |
 | `commit plan → apply --yes` | 已实测 | 修订号从「Committed revision N」取；提交说明以 UTF-8 写入并带 `--encoding UTF-8`，`svn log --xml` 中文码点正确；`config/env/` 填写件被忽略不进计划 |

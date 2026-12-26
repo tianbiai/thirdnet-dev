@@ -2,7 +2,7 @@
 
 每一次任务都从对输入分类、把它转换成一份 **Park Spec 草稿**（`references/park-spec.md`）开始，然后与用户确认。五种输入模式（下文模式 A–E）需要不同的工具。在下文挑选匹配的章节。
 
-无论哪种模式，需求收集的目标都一样：结束时拿到一份完整且通过校验的 spec（`python scripts/validate_spec.py <spec.json>` 返回 `OK`）。用 `AskUserQuestion` 来填补缺口而不是瞎猜——尤其位置和尺寸应由用户决定。
+无论哪种模式，需求收集的目标都一样：结束时拿到一份完整且通过校验的 spec（`python <技能目录>/scripts/validate_spec.py <spec.json>` 返回 `OK`）。用 `AskUserQuestion` 来填补缺口而不是瞎猜——尤其位置和尺寸应由用户决定。
 
 ## 通用访谈问题（每种模式都要问）
 
@@ -89,7 +89,7 @@
 
 最精确的模式。`.pen` 是事实来源。
 
-1. **运行抽取器**（黑盒）：`python scripts/extract_pen.py <file.pen> --out spec.json`。它把 token、grid uniform、楼栋头信息、图例和标题拉进草稿，把 `id`/`w`/`d`/`x`/`z` 留为 null。若脚本报告 `.pen` 不是 UTF-8 JSON（加密/二进制，exit 3），改用 **pencil MCP**：`get_editor_state` → 对 Scene 帧 `batch_get`（见 `references/design-source.md`）。
+1. **运行抽取器**（黑盒）：`python <技能目录>/scripts/extract_pen.py <file.pen> --out spec.json`。它把 token、grid uniform、楼栋头信息、图例和标题拉进草稿，把 `id`/`w`/`d`/`x`/`z` 留为 null。若脚本报告 `.pen` 不是 UTF-8 JSON（加密/二进制，exit 3），改用 **pencil MCP**：`get_editor_state` → 对 Scene 帧 `batch_get`（见 `references/design-source.md`）。
 2. **填补 null 值**：读取 Scene 布局（pencil `batch_get`，readDepth 4），用部件位置/尺寸在 spec 世界单位里估算 `w`/`d`/`x`/`z`。用截图确认。
 3. **分配类别**：为地下车库添加 `garage` 类别的楼栋并设 `facing`；其余每栋楼都是 `building`。
 4. 写出 + 校验 spec。
@@ -112,5 +112,5 @@
 
 ## 需求收集之后（所有模式）
 
-- `python scripts/validate_spec.py <spec.json>` —— 修掉每一个 `FAIL:`。
+- `python <技能目录>/scripts/validate_spec.py <spec.json>` —— 修掉每一个 `FAIL:`。
 - 给用户展示摘要（标题、按类别计的楼栋、车库入口、主题、环境元素清单、POI 清单、切换器标签页列表）。确认后进入生成；如果要改某项，编辑 spec（不要改生成器）。

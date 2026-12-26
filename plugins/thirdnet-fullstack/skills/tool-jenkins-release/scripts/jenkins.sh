@@ -104,8 +104,9 @@ required_params() { # required_params <job>
     *-rollback) echo 'PROJECT COMPONENT ENV BUILD_NUMBER REASON' ;;
     # 小程序上传 Job：没有目标机、没有审批，ENV 决定 ci 机器人编号；备注可省
     *-upload) echo 'PROJECT COMPONENT ENV BUILD_NUMBER' ;;
-    # 构建 Job 的 REMARK 可省（框架 2026.12.2 起备注留空不再失败）
-    *-build) echo '' ;;
+    # 构建 Job 必须显式带 REVISION：Jenkinsfile 里它的默认值是 HEAD，不传就会构建默认分支的最新代码，「按固定修订号发布」
+    # 与回执对账都无从保证。REMARK 可省（框架 2026.12.2 起备注留空不再失败）
+    *-build) echo 'REVISION' ;;
   esac
 }
 

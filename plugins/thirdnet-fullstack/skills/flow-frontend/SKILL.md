@@ -7,7 +7,7 @@ description: >
   页面与契约的写法规则在 fe-* 模块技能里，建项在 flow-scaffold，需求澄清与文档模板在 flow-plan，本技能不复述。
 license: MIT
 metadata:
-  version: "2.12.2"
+  version: "2.12.3"
   author: thirdnet
 ---
 
@@ -32,7 +32,7 @@ metadata:
 
 ## 执行规则
 
-编写任何代码之前，必须通过 Skill 工具调用对应的技能。此规则没有例外。
+编写适用范围内的任何代码之前，必须通过 Skill 工具调用对应的技能。此规则没有例外。
 
 1. **先调用后编写。** 先调用 Skill 工具读取规则，再编写符合规则的代码。
 2. **知识入口唯一。** 加载技能规则一律用 Skill 工具（本插件自有技能：裸名或 `thirdnet-fullstack:` 前缀名；外部技能：裸名或其所属插件的 `插件名:` 前缀名）；禁止用 Read 读取 `skills/*/SKILL.md`——等价内容会重复占用上下文。Read 仅用于 `skills/*/references/*.md`。
@@ -43,7 +43,7 @@ metadata:
 
 ## 外部技能依赖
 
-编写任何前端代码前，先在当前可用技能列表里确认 6 个外部技能都在（`vue-best-practices`、`vue-pinia-best-practices`、`vue-router-best-practices`、`vue-jsx-best-practices`、`create-adaptable-composable`、`frontend-design`）。**任一缺失：停止，不写代码，不用模型自身知识代替**，向用户给出安装命令后等待。来源、安装命令，以及 ThirdNet 对它们的适用范围约定（冲突时以约定为准）见 [external-skills](references/external-skills.md)（用 Read 打开）。
+编写适用范围内的前端代码前，先在当前可用技能列表里确认 6 个外部技能都在（`vue-best-practices`、`vue-pinia-best-practices`、`vue-router-best-practices`、`vue-jsx-best-practices`、`create-adaptable-composable`、`frontend-design`）。**任一缺失：停止，不写代码，不用模型自身知识代替**，向用户给出安装命令后等待。来源、安装命令，以及 ThirdNet 对它们的适用范围约定（冲突时以约定为准）见 [external-skills](references/external-skills.md)（用 Read 打开）。
 
 ## 步骤
 
@@ -63,7 +63,7 @@ metadata:
 
 **冻结的判据**：五个契约文件齐、类型检查过、`I{Entity}Api` 的每个方法都有 URL 与出入参类型。冻结之后契约文件不再改——要改就回到这一步重新冻结，不在页面开发或后端实现的中途改。
 
-URL 前缀由工程所属端决定（管理后台 `/api/manager/...`，小程序 `/api/app/...`）。契约层照各工程的既有布局（管理后台：Real + 工厂在 `src/api/modules/manager/`、Mock 在 `src/mock/api/manager/` 与 `src/mock/data/manager/`；小程序用 `{entity}Api.ts` 扁平命名）。详见 `fe-api`「前端按工程分端」与 `be-api`「前后端对照」（用 Skill 工具加载）。
+URL 前缀由工程所属端决定（管理后台 `/api/manager/...`，小程序 `/api/app/...`）。契约层照各工程的既有布局（管理后台：Real + 工厂在 `src/api/modules/manager/`、Mock 在 `src/mock/api/manager/` 与 `src/mock/data/manager/`；小程序落点在 `fe-api`「前端按工程分端」）。详见 `fe-api`「前端按工程分端」与 `be-api`「前后端对照」（用 Skill 工具加载）。
 
 **2. 页面开发**：管理后台用 `fe-admin`（CRUD 指南）+ `vue-best-practices`（外部），小程序用 `fe-miniapp`。Admin 模板提供了完整的 CRUD 页面开发基础设施，新增页面时复用既有 composables / 组件（`useCrudTable`、`PaginationBar`、`useDialogFocus`、`validators`、`confirmAction`、`formatDateTime` 等，并遵守「禁止手写 `usePagination + useActionLoading` 样板」「禁止直接使用 `el-pagination`」等约束）。具体清单与使用方式以 `fe-admin` 为权威源（用 Skill 工具加载），其附属参考 [crud-page-development-guide](../fe-admin/references/crud-page-development-guide.md) 可用 Read 打开。标准参考实现：`src/views/api/blacklist/index.vue`；应用接入类页面（含富文本用法）参考 `src/views/app/application/index.vue`。产出 `src/views/notice/index.vue` 等（小程序在 `src/pages/`）。
 
@@ -89,7 +89,7 @@ URL 前缀由工程所属端决定（管理后台 `/api/manager/...`，小程序
 
 - [ ] 子项目级 `spec.md` 已存在且内容与实际代码一致；涉及的页面均有 `specs/{页面名}.md`，已同步
 - [ ] `changelog.md` 已记录本次变更
-- [ ] 编码前已调用所有相关技能（6 个外部技能都在，规则技能按「用到的技能」加载）
+- [ ] 编码前已调用所有相关技能（适用范围内 6 个外部技能都在，规则技能按「用到的技能」加载）
 - [ ] TypeScript 类型检查通过；业务代码是 `.ts` / `<script setup lang="ts">`，`src/` 下无 `.js` 文件（工程根的工具配置与 `public/` 第三方静态资源除外）
 - [ ] 页面在 Mock 下可独立运行
 - [ ] 带回可测清单
@@ -102,7 +102,7 @@ URL 前缀由工程所属端决定（管理后台 `/api/manager/...`，小程序
 
 ## 用到的技能
 
-**规则技能**——合规门按文件路径核对，编码前用 Skill 工具加载：
+**规则技能**——Claude Code 的合规门按文件路径核对（ZCode 上靠自觉），编码前用 Skill 工具加载：
 
 | 动什么 | 必须先加载 |
 |---|---|
@@ -111,10 +111,10 @@ URL 前缀由工程所属端决定（管理后台 `/api/manager/...`，小程序
 | `stores/**` | `vue-pinia-best-practices`（外部） |
 | `router/**`（仅 Web 工程） | `vue-router-best-practices`（外部） |
 | 新建页面 / 组件（Web） | `fe-admin`（Admin CRUD 页，首选）/ `frontend-design`（设计方向）/ `fe-style`，其一 |
-| 新建页面 / 组件（小程序） | `fe-miniapp`（首选）/ `frontend-design`；`fe-admin`、`fe-style` 对小程序仅作参考 |
+| 新建页面 / 组件（小程序） | `fe-miniapp`（首选）/ `frontend-design`；`fe-admin`、`fe-style` 不适用于小程序 |
 | 样式（`.scss` / `.css` / `styles/`） | Web：`fe-style`；小程序：`fe-miniapp` |
 
-**合规门按路径认不出来、自己判断的**：
+**Claude Code 的合规门按路径认不出来、要自己判断的**：
 
 | 场景 | 加载 |
 |---|---|
@@ -170,7 +170,7 @@ URL 前缀由工程所属端决定（管理后台 `/api/manager/...`，小程序
 
 ## 项目结构
 
-前端项目统一在工作区根 `frontend/` 下，**按工程分端**：`frontend/web/`（Web，Element Plus）与 `frontend/minigram/`（小程序，ThirdNet 小程序模板）。工程内 `src/` 组织：`api/`（types/ + interfaces/ + modules/ + adapter + request；web 的 Real + 工厂在 `modules/manager/`，小程序用 `{entity}Api.ts` 扁平命名）、`mock/`（api/ + data/，与 API 模块一一对应）、`stores/`、`router/`（**仅 Web 工程**——uniapp 无 vue-router，路由在 `src/pages.json`）、`views/`（Web）或 `pages/`（移动端）、`components/`、`composables/`、`styles/`；changelog 三件套 Web 放 `public/`、小程序放 `src/static/`。
+前端项目统一在工作区根 `frontend/` 下，**按工程分端**：`frontend/web/`（Web，Element Plus）与 `frontend/minigram/`（小程序，ThirdNet 小程序模板）。工程内 `src/` 组织：`api/`（types/ + interfaces/ + modules/ + adapter + request；web 的 Real + 工厂在 `modules/manager/`，小程序落点在 `fe-api`「前端按工程分端」）、`mock/`（api/ + data/，与 API 模块一一对应）、`stores/`、`router/`（**仅 Web 工程**——uniapp 无 vue-router，路由在 `src/pages.json`）、`views/`（Web）或 `pages/`（移动端）、`components/`、`composables/`、`styles/`；changelog 三件套 Web 放 `public/`、小程序放 `src/static/`。
 
 完整目录树与结构适配规则（保留内部目录模式、任何结构偏差记录进 spec.md）见 [project-structure](references/project-structure.md)（用 Read 打开）。
 
@@ -218,7 +218,7 @@ URL 前缀由工程所属端决定（管理后台 `/api/manager/...`，小程序
 
 | 场景             | 处理方式           |
 | ---------------- | ------------------ |
-| 技能文档不存在（含外部技能未安装） | 停止，提示用户检查技能插件安装；外部技能给出 `/plugin install <技能名>@thirdnet-plugins` |
+| 技能文档不存在（含外部技能未安装） | 停止，提示用户检查技能插件安装；外部技能给出 `/plugin install <技能名>@thirdnet-plugins`（ZCode 的安装入口见 [external-skills](references/external-skills.md)） |
 | 参考文档不存在   | 继续工作，记录警告 |
 | spec.md 无法创建 | 询问用户           |
 | 设计需求不明确   | AskUserQuestion    |

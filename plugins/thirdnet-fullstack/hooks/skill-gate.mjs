@@ -266,7 +266,7 @@ function insideDir(rp, rc) {
   return rp.startsWith(rc + BS) || rp.startsWith(rc + '/');
 }
 
-const READ_BLOCK_REASON = '禁止用 Read 读取工作区外的技能入口正文（SKILL.md）。请改用 Skill 工具加载该技能（裸名或所属插件的 插件名:技能名 前缀名均可），其返回正文即该 SKILL.md 全文，并会激活写代码前的合规检查状态。技能目录下的 references/*.md 不受限制，仍可用 Read/Grep；若该技能确无法用 Skill 加载，请改用 Grep 定位所需段落并在会话中说明。';
+const READ_BLOCK_REASON = '禁止用 Read 读取工作区外的技能入口正文（SKILL.md）。请改用 Skill 工具加载该技能（裸名或所属插件的 插件名:技能名 前缀名均可），其返回正文即该 SKILL.md 全文。技能目录下的 references/*.md 不受限制，仍可用 Read/Grep；若该技能确无法用 Skill 加载，请改用 Grep 定位所需段落并在会话中说明。';
 
 // 返回阻断原因（非空字符串）或 ''（放行）。ownSkills：本插件自有技能名集合（ownSkillNames()）；
 // 为 null 或为空时退回宽口径「工作区外任意技能入口都拦」——名单读取异常不能让守卫静默失效

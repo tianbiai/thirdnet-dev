@@ -1,5 +1,95 @@
 # Changelog
 
+## 4.4.0 - 2026-12-26
+
+**审查修复、宿主中立与篇幅预算**——对全部 34 个技能做了一轮严格审查（1 个 P0 级的凭据回显，另有若干 P1 / P2 问题），逐条复核后在本版修掉；同时把技能里绑定单一宿主的写法改成两种宿主（Claude Code / ZCode）都能照做的写法，并立下「技能正文不膨胀」的约定、加一组发版断言把关。有意不改的三处：`tool-upgrade` 的范围 / 网络源铁律与回滚命令、`tool-deploy-standard` 的 `--force`、`routing.json` 里 `be-auth` 的 `usertypeguard` 关键字（钩子测试依赖）。篇幅：34 个入口正文合计 394,901 → 394,803 字符（−98），参考文件合计 +0.31%（836,299）；单个技能入口正文的增幅都在 3% 以内（逐技能对照与原因见文末）。
+
+### Added
+
+- **发版断言**（`scripts/check-layout-rules.mjs`，测试 `scripts/check-layout.test.mjs`）：
+  - 新增「宿主中立」一组（`HOST_NEUTRAL_RULES`）：技能与子代理里不得只写一种宿主的派子代理工具名（Claude Code 是 Task，ZCode 是 Agent），命令不得用 `${CLAUDE_PLUGIN_ROOT}`（ZCode 不展开，写成 `<技能目录>/scripts/…`；`hooks.json` 不受此限），技能不得自己写 `svn commit -m` 步骤（提交交给 `tool-svn-release`）。
+  - 新增「篇幅」一组（`SKILL_SIZE_BUDGET`）：逐技能登记入口正文与 `references/` 的字符数上限，超出即 FAIL；新增技能要登记，删技能要删条目。既有用例里往技能追加内容、又指望全绿的对照改用 `withSizeSlack` 抬高副本里的预算，根 README 版本行的用例不再写死版本号。约定本身写进了仓库根 `CLAUDE.md`「技能编写约定」。起因：4.0.x 两轮评审瘦身后到 4.3.1，26 个老技能的入口正文又涨了 8.6%、参考文件涨了 10.1%，此前没有任何检查管这件事。
+  - 「环境信息」的项目名单扩到框架仓库名与个人机器路径。
+- **`tool-mcp` 重写为双宿主**（0.2.0）：Claude Code 写项目根 `.mcp.json`，ZCode 写 `.zcode/config.json` 的 `mcp.servers.postgres`（`type: "stdio"`，模板在 `assets/zcode-config.template`；ZCode 的写法依据其官方指南，未在本机实测过连接）；宿主拿不准就问用户；配置文件已存在先读再合并、只动 `postgres` 一项；文件已被版本库跟踪时不写真实连接串；排错表加 Windows / ZCode 找不到 `npx` 的处理。只读的说法改正：dbhub 只给 `--dsn` 时可写，要只读按其文档用 `--config` 指向设了 `readonly = true` 的 TOML（旧版 `--readonly` 参数已移除），日常靠只读账号。`references/mcp-deep-dive.md` 新增 §12「宿主差异」。
+- **`tool-svn-release`**：忽略清单加目录名 `.zcode`（ZCode 的工作区配置目录，里面有含真实连接串的 `config.json`）。
+- **`tool-prototype`**（1.5.0）：确认门的选项固定为先「取消」、后「确认执行」；删除已合并的原型功能分支有了命令与说明（按 URL 删除、即时入库，用户确认后执行），命令总表补 `svn delete` 一行。
+- **`tool-md-to-word`**（0.2.0）：覆盖已有 docx 前在控制台提示；URL 图片只走 http / https（重定向到别的协议拒绝）、单张不超过 20 MB，超限按加载失败降级为 `[图片: alt]`；补 4 条脚本测试。
+- **`tool-config-export`**：`handover` 覆盖已有交接单前提示。
+- **`tool-digital-twin`**（2.34.0）：新增「前置条件」（Python 3；按输入选用的 MCP）；脚本路径统一写成 `<技能目录>/scripts/…`；步骤 2–6 写文件前先看目标是否已存在并确认。
+
+### Changed
+
+- **宿主中立**：`${CLAUDE_PLUGIN_ROOT}` 全部换成 `<技能目录>`（`flow-test`、`tool-token-usage`、`tool-md-to-word`）；「Task 工具」改成「派子代理」，每处文件写一次两种宿主的工具名（入口的 `dispatch-examples.md`、`flow-review`、`flow-deliver` 及其参考文件）；`flow-deliver` 的截图步骤与 MCP 状态查看补 ZCode 写法。
+- **合规门表述**：完整说法在入口技能与插件 README（Claude Code 上拦截，ZCode 上不拦截、靠自觉），其余约 20 处把主语改成「Claude Code 的合规门」，其中会亲手改文件的阶段技能、两个子代理定义、`tool-upgrade` 与《全栈开发手册》另附一句「ZCode 上没有这道拦截，同样照做」；`hooks/skill-gate.mjs` 的 Read 拦截提示去掉「并会激活写代码前的合规检查状态」。安装说明补 ZCode 入口（设置 → 插件管理 → 发现页）。
+- **路由**：`miniapp` 拆成 `miniapp`（建门户）与 `miniapp-module`（加业务模块：`flow-plan`、`flow-frontend`、`flow-test`、`flow-review`）；入口技能的默认顺序补上 ① `flow-scaffold`；环节 1 的产出名由 `.mcp.json` 改为「MCP 配置」。
+- **发布套写操作先看计划**：`tool-jenkins-release` 的「步骤」下加一句「每个 `trigger` 先不带 `--yes` 看预览，用户确认后再带 `--yes`」；`flow-release` 与 `tool-release-maintain` 的巡检文档同步「先看计划、确认后 `--yes`」，目标机清理改成给运维的清单项；`tool-svn-release`、`tool-config-export`、`tool-deploy-standard` 都链到共享规则。
+- **适用范围**：`flow-frontend` / `flow-backend` 的「执行规则」开头一句限定为「适用范围内的任何代码」，`flow-backend` 的适用范围补上「非 ThirdNet 项目不套用本文的强制约定」；两段仍逐字相同。
+- **通用化**：具体项目名、作者机器路径、框架仓库名与内部特性分支名从技能与新人手册里清出，换成占位与「框架仓」「模板作者机器上的本地路径」。
+- **技能版本**：MINOR——`tool-mcp` 0.2.0、`tool-jenkins-admin` 0.4.0、`tool-jenkins-release` 0.3.0、`tool-svn-release` 0.4.0、`tool-md-to-word` 0.2.0、`tool-digital-twin` 2.34.0、`tool-prototype` 1.5.0、`flow-deliver` 1.11.0；PATCH——`be-api` 1.8.3、`be-auth` 1.5.2、`be-cache` 1.3.3、`be-data` 1.4.3、`be-job` 1.2.2、`fe-admin` 1.7.2、`fe-api` 2.8.3、`fe-dict` 1.2.1、`fe-miniapp` 1.3.3、`fe-style` 1.2.2、`flow-backend` 1.11.3、`flow-frontend` 2.12.3、`flow-plan` 1.0.4、`flow-release` 1.1.3、`flow-review` 1.12.1、`flow-scaffold` 1.1.5、`flow-test` 1.7.2、`framework-guide` 1.4.1、`tool-config-export` 0.1.2、`tool-env-config-extract` 0.1.4、`tool-release-maintain` 1.0.3、`tool-token-usage` 1.4.4；只改了指向或措辞、不 bump：`tool-upgrade`、`tool-deploy-standard`；入口跟随插件 4.4.0。
+- **文档**：插件 README（标题改「Claude Code / ZCode 插件」、发布套补 `tool-release-maintain`、合规门与断言说明）；仓库根 `README.md`、`CLAUDE.md`（版本、安装入口、合规门表述、「技能编写约定」加「篇幅」一条、断言说明补两组）；《全栈开发手册》同步。
+
+### Fixed
+
+- **节点 secret 回显**（`tool-jenkins-admin`）：`nodes secret` 此前把明文 secret 打到 stdout（会原样进入对话与日志），现在只写进 `--write-file <路径>` 指定的文件（权限 600）并只报路径，失败路径不再打印接口原始返回；`safe-restart`、`tokens create` 不带 `--yes` 只出计划。描述去掉「巡检」（巡检归 `tool-release-maintain`）。
+- **构建 Job 的 `REVISION`**（`tool-jenkins-release`）：此前不在必填表里、脚本也不校验，省略即可触发并构建默认分支 HEAD；现在必填，缺了退出 1。
+- **`tool-prototype` 第 15 步**：与「不直接提交」的硬性边界矛盾，写着一条 `svn commit -m` 步骤；改为交给 `tool-svn-release`。
+- **计划模式退出码**（`tool-svn-release`）：`branch create`、`tag create` 不带 `--yes` 时此前返回 0（调用方会当成已执行），统一为 2。
+- **同一技能内自相矛盾**：`be-job` 完成判据去掉「并计数」；`fe-style` 的字间距改成按刻度表取值、「14 级」改「15 级」、`variables.css` 补 `src/`；`flow-review` 的六个外部技能限定为「审查前端时」、去掉「9 项」；`flow-deliver` 的描述去掉「不起环境」，文档集合改成 4 选项多选再追问一次；`flow-plan` 的补建说明与 `flow-backend` 的单侧任务分情况写；`be-api` 的错误处理与 `RecordFailure` 措辞对齐 `be-auth`；`fe-admin` 的 `useCrudTable` 补「非 CRUD 页面除外」，受保护模块补缺陷修复出口。
+- **失准的指向与示例**：`be-dict` / `fe-dict` 的章节号与示例代码；`fe-api` 的描述收窄到契约层、修代码围栏、`APP_SECRET` 注明密钥边界；`fe-miniapp` 的保护清单补 `sessionRecovery.ts`；`be-cache` 补 `OnlineCache` 例外；`be-data` 的 Npgsql 版本不写死、`DateTime.Now` 补例外、回滚前确认；`flow-test` 的 `--purge` 加确认、`webapp-testing` 标为可选外部技能；`flow-scaffold` 的种子口令不再写字面量；`tool-env-config-extract` 改为旧配置交给脚本比对、不用 Read 整份读进对话；`tool-token-usage` 的示例数字按脚本算法重算。
+
+### 篇幅对照（入口正文 / 参考文件，字符数，改前 → 改后）
+
+| 技能 | 入口正文 | 参考文件 | 技能 | 入口正文 | 参考文件 |
+|---|---|---|---|---|---|
+| `be-api` | 24,985 → 25,043 | 26,086 | `flow-frontend` | 13,921 → 14,034 | 13,206 → 13,366 |
+| `be-auth` | 36,485 → 36,460 | 7,039 | `flow-plan` | 4,626 → 4,686 | 19,094 → 19,098 |
+| `be-cache` | 13,082 → 13,160 | 11,261 | `flow-release` | 9,091 → 9,217 | 15,051 → 15,081 |
+| `be-data` | 21,389 → 21,446 | 60,337 → 60,355 | `flow-review` | 14,307 → 14,247 | 42,931 → 42,993 |
+| `be-dict` | 13,305 → 13,339 | — | `flow-scaffold` | 7,736 → 7,853 | 31,972 → 32,067 |
+| `be-job` | 14,087 → 14,098 | — | `flow-test` | 26,028 → 26,104 | 90,234 → 90,273 |
+| `fe-admin` | 5,740 → 5,831 | 12,827 | `framework-guide` | 9,802 → 10,036 | 109,997 → 110,031 |
+| `fe-api` | 21,419 → 21,460 | 23,523 | `thirdnet-fullstack` | 8,690 → 8,838 | 11,784 → 11,897 |
+| `fe-dict` | 11,490 → 11,431 | — | `tool-config-export` | 3,146 → 3,220 | 2,569 → 2,579 |
+| `fe-miniapp` | 3,969 → 4,022 | 6,327 | `tool-deploy-standard` | 8,498 → 8,544 | 87,217 |
+| `fe-style` | 6,351 → 6,324 | 11,833 → 11,852 | `tool-digital-twin` | 13,194 → 13,400 | 117,724 → 117,780 |
+| `flow-backend` | 11,536 → 11,716 | — | `tool-env-config-extract` | 9,812 → 9,841 | 26,303 → 26,383 |
+| `flow-deliver` | 15,814 → 15,999 | 29,513 → 29,631 | `tool-jenkins-admin` | 6,279 → 6,368 | 9,853 → 10,009 |
+| | | | `tool-jenkins-release` | 5,920 → 6,069 | 7,385 |
+| | | | `tool-mcp` | 7,965 → 5,432 | 7,599 → 8,775 |
+| | | | `tool-md-to-word` | 2,657 → 2,627 | — |
+| | | | `tool-prototype` | 11,931 → 12,079 | 7,902 → 8,100 |
+| | | | `tool-release-maintain` | 3,327 | 11,947 → 12,020 |
+| | | | `tool-svn-release` | 4,288 → 4,394 | 5,954 → 6,134 |
+| | | | `tool-token-usage` | 7,338 → 7,470 | 7,058 |
+| | | | `tool-upgrade` | 16,693 → 16,688 | 19,152 |
+| **合计** | **394,901 → 394,803** | **833,678 → 836,299（+0.31%）** | | | |
+
+变长的技能与原因：`framework-guide`（+234，校准基线补 2026-12-25 的 Admin 模板 0.0.84 / Service 模板 0.68 复核）；`tool-digital-twin`（+206，新增前置条件与写前确认；同批把两段版本演进说明换成指向 `references/styles.md` 的一行）；`flow-deliver`（+185，截图依赖的宿主写法与文档集合追问）；`flow-backend`（+180）、`flow-frontend`（+113）——适用范围限定、单侧任务与契约说明、合规门宿主说明，两段「执行规则」须逐字相同，所以两个技能一起长；`tool-jenkins-release`（+149，预览确认总则与 `REVISION` 说明）；`tool-prototype`（+148，`svn delete` 与命令枚举同步）；`thirdnet-fullstack`（+148，合规门在两种宿主上的差异说明、小程序路由拆成两行）；`tool-token-usage`（+132，示例按脚本算法重算）；`flow-release`（+126，首次接入的忽略规则顺序）；`flow-scaffold`（+117，`Storage:Local:RootPath` 版本限定）；`tool-svn-release`（+106）；其余都在 +100 字符以内。`tool-mcp` 入口 −2,533：CLI 等价命令、首次批准的长说明、占位版 JSON、包对照移回深入参考；参考文件 +1,176 是新增的 §12「宿主差异」。
+
+### 自审补修（同日第二轮，逐技能复审后）
+
+- `tool-md-to-word`：`_is_http_url` 改用 `urlsplit` 后，对畸形 URL（如 `![x](http://[)`）会抛 `ValueError` 且逃出加载降级路径，整份转换中止（本轮改动引入的回归）——改为按非 URL 处理并补测试（16 条）。
+- `tool-svn-release`：`.zcode` 除进全局忽略外也进拒绝名单（`classifyRejected` 按路径段拒 `.zcode/`），忽略规则未生效时带真实连接串的 `.zcode/config.json` 也进不了提交计划；补单测（含 `GLOBAL_IGNORES` 断言）；`svn-conventions.md` 的 `--paths` 旧说法改正，阻断项清单与 evals 补 `.zcode/`，`verification.md` 用例数 14 → 19。
+- `tool-mcp`：`ignores` 提示改为「先 `ignores ensure` 看计划、确认后 `--yes` 补齐」；被版本库跟踪的文件改为「先移出版本库（`git rm --cached` / `svn delete --keep-local`）再加忽略规则」（忽略规则对已跟踪文件不生效）；evals 同步双宿主。
+- 一致性修补：`flow-release` 首次接入的旧顺序删掉（与 `scenarios.md`、脚本输出一致）；`flow-deliver` 的截图依赖在前置条件、优雅降级与截图指引都补 ZCode `control-browser`；`flow-frontend` 的 `external-skills.md` 与完成判据补「适用范围内」；`flow-review` 的 `report-format.md` 安装命令补宿主说明；`fe-style` 残留的「仅作参考」与 `flow-frontend`、`routing.json` 对齐；`be-api` 的 `RecordFailure` 检查项与 `be-auth` 对齐；`framework-guide` 校准到 2026-12-25 的 Admin 模板 0.0.84 / Service 模板 0.0.68（`Storage:Local:RootPath` 已改空串），`flow-scaffold`、`tool-env-config-extract` 的相应说明补版本限定；`tool-config-export` 的「不读取」改「不回显、不写回」；`be-dict` 退回版本（纯指向修正不 bump）。
+- 发版断言：`HOST_NEUTRAL_RULES` 第 1 条对同句出现 `Agent` 的两种宿主对照豁免；篇幅的 CRLF 边界测试真正验证换行归一化；`check-layout.mjs` 的篇幅 OK 行技能数改为动态。
+- 其余 Minor 一并修掉：`be-data` 参考文件的 Npgsql 版本口径与 `DateTime.Now` 例外、`fe-dict` 场景 A' 改用 `reactive` 与章节指向、`fe-miniapp:67` 的章节指向、`tool-token-usage` 场景二说明、`tool-md-to-word` 的 20 MB 口径、`tool-jenkins-admin` evals 的「巡检」字样、`tool-prototype` 的命令枚举补 `svn delete`、`tool-jenkins-release` 步骤总则措辞等。
+
+### 自审补修（同日第三轮，遗留 Minor 逐条复核后）
+
+- `fe-miniapp`：内置模块保护规则补缺陷修复出口，与 `fe-admin` 同一句（1.3.3）；同文件三处重复的启动认证说明收成一句。
+- `tool-upgrade`：Stop 测试门与收尾门的表述补「Claude Code 的」限定（ZCode 上没有这道拦截，Phase 3 开头已说明）；「回滚预案」末段第三次重复的「不自动提交」收成一句指向 Phase 3 第 6 步。
+- `tool-token-usage`：报告模板里的 `MCP：` 改成脚本实际输出的 `MCP 工具：`，删掉分类合计之后的 `...`（七行已合计 130,400 = 末次输入，不是省略）；`context-report-guide.md` 的 `/context` 样例数字改自洽（五个分类合计 76,927，剩余 43,749，占 120,676 的 36.3%）。
+- 先出计划再确认：`flow-release` 的 `scenarios.md` 热修场景（`branch create` / `tag create`）与 `tool-release-maintain` 的巡检清单（`jobs apply`）补上「先出计划，确认后 `--yes`」。
+- `flow-test`：`ts-test-index.md` 的「现行底座」注明 0.0.84 未动 `e2e/`（框架仓变更记录：该版只改 4 个文件）；描述去掉与前文重复的三个触发词（297 → 282 字符）。
+- `fe-style` 的 `components.md` 与 `flow-plan` 的 `frontend-spec-template.md`：`variables.css` 的路径补全 `src/`（框架仓实际路径 `frontend/web/src/styles/variables.css`），顺带修一处「，。」。
+- `tool-jenkins-admin`：`tokens create` 的用法说明把 `--yes` 改成 `[--yes]`（第一轮改成默认只出计划后没跟上）；live 测试补「计划模式不发请求」断言；单测里的固定临时路径改用 `tmpDir(t)`；`verification.md` 的摘要补本轮新增的假 curl 用例。
+- `tool-svn-release`：脚本的 `VERSION` 0.2.0 → 0.4.0，与技能版本同步；单测夹具里的业务目录名换成通用名。
+- 发版断言：「宿主中立」第 3 条的豁免去掉裸 `tool-svn-release`——同一行只是提到它、却自己写 `svn commit -m` 步骤的照样报；补两条用例。
+- 新人手册 9.3：MCP 配置文件按宿主写（Claude Code `.mcp.json` / ZCode `.zcode/config.json`）。
+- 本轮篇幅：入口正文合计 394,849 → 394,803（−46），参考文件 +182。
+- 核对后不改：`tool-prototype` 指向 `fe-api`「前端按工程分端」与门 A / D 的目标路径（那一节含目录布局；参数在首次建分支前已经 `AskUserQuestion` 确认）；「环境信息」对 `future`、`e:\test\pic` 的宽写法（有意为之，收窄只会漏报）；「9 项」的计数（`review-rules.md` 同行列全了 9 项）；`Explore` / `general-purpose` 与短名 `subagent_type`（ZCode 同时列出短名与带前缀名）；`tool-token-usage` 体检表的中间档阈值（那是输出模板，入口写明照抄脚本判定）；`tool-jenkins-release` 对共享规则的复述；脚本输出里「权限 600」在 Windows 上的文案；`@bytebase/dbhub` 未锁版本（要先选定并实测一个版本，另立任务）。
+
 ## 4.3.1 - 2026-12-25
 
 **发布框架 2026.12.3 与发布套的一批修复**——起因是首个接入发布标准的项目在共享 Jenkins 上第一次跑通时暴露的一批问题：框架的构建 Pipeline 在真实环境里有两处行为不对（Jenkins 按全局 workspace Format 检出旧格式工作副本时节点上的 svn 读不了；Windows 构建节点上 Git Bash 把分支名改写成安装目录下的路径），发布套的几处默认值与校验在真实环境里不合用。框架版本 **2026.12.2 → 2026.12.3**（只改构建模板 `templates/project/ci/Jenkinsfile`，部署 / 回滚 / 上传 Pipeline 与目标侧脚本没有变化）。同批按「技能是通用的、仓库是公开的」把环境信息清出仓库：内部源（NuGet / npm）的真实地址改为本机配置 + 取值方法，构建 Pipeline 注释里的具体项目名去掉，并新增一组发版断言拦这类内容。顺带修掉三个存量缺陷（见 Fixed）。

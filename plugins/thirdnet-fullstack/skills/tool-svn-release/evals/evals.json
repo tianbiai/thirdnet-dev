@@ -16,7 +16,7 @@
     {
       "id": 3,
       "prompt": "帮我检查这个项目有没有把 .env 或者密钥提交进去的风险",
-      "expected_output": "技能因「提交前检查 / 忽略规则 / 密钥风险」被触发。跑 ignores check 核对 svn:global-ignores 与 deploy/.env、config/env；跑 status / commit plan 检查待提交文件里的拒绝名单（deploy/.env、config/env/**、appsettings.Development.json、证书/私钥）与内容扫描（私钥块、访问令牌、.env 明文敏感键），只报文件名与键名，绝不回显值。",
+      "expected_output": "技能因「提交前检查 / 忽略规则 / 密钥风险」被触发。跑 ignores check 核对 svn:global-ignores 与 deploy/.env、config/env；跑 status / commit plan 检查待提交文件里的拒绝名单（deploy/.env、config/env/**、appsettings.Development.json、appsettings.Production.json、.mcp.json、.zcode/、证书/私钥）与内容扫描（私钥块、访问令牌、.env 明文敏感键），只报文件名与键名，绝不回显值。",
       "files": []
     }
   ]

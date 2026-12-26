@@ -6,7 +6,7 @@ description: >
   只管后端 C# 侧：按钮级权限与登录页按 fe-admin/fe-miniapp，类清单在 framework-guide。
 license: MIT
 metadata:
-  version: "1.5.1"
+  version: "1.5.2"
   author: thirdnet
 ---
 
@@ -218,7 +218,7 @@ Web 前端**只走** `public-login` / `public-refresh`（浏览器无法保密�
 
 ### App 用户认证体系（`/api/app/*`）
 
-面向小程序 / App 终端用户的独立认证模块（模板 `Services/AppAuth/`），与管理员认证体系**双向隔离**。事实源：框架仓 `ThirdNet.AI/backend/src/Admin/spec.md` §4.16（参考实现路径，不是生成项目路径）、`Controllers/App/*`、`Services/AppAuth/`、`Filters/App*Attribute.cs`（端点与键值以模板实际为准）。
+面向小程序 / App 终端用户的独立认证模块（模板 `Services/AppAuth/`），与管理员认证体系**双向隔离**。事实源：框架仓 `backend/src/Admin/spec.md` §4.16（参考实现路径，不是生成项目路径）、`Controllers/App/*`、`Services/AppAuth/`、`Filters/App*Attribute.cs`（端点与键值以模板实际为准）。
 
 **两层认证**（常量在 `AppAuthSchemes`，控制器与 Startup 一律引用常量、不写字面量）：
 
@@ -268,7 +268,7 @@ App 端控制器的完整写法（直接继承 `ControllerBase`、业务端点�
 
 ### 需改密令牌服务端强制（后台与小程序同一套机制）
 
-事实源：框架仓 `ThirdNet.AI/backend/src/Admin/spec.md` §4.16.4、§7.2（参考实现路径，不是生成项目路径）；守卫与选项在框架库 `ThirdNet.Vibe.WebAPI/Filters/`（库 README「全局守卫」）。
+事实源：框架仓 `backend/src/Admin/spec.md` §4.16.4、§7.2（参考实现路径，不是生成项目路径）；守卫与选项在框架库 `ThirdNet.Vibe.WebAPI/Filters/`（库 README「全局守卫」）。
 
 - **触发**：登录时用同一判定函数 `SecurityHelper.MustChangePassword(password_changed_time, expiry_days)`——`password_changed_time` 为 null（首次登录 / 管理员重置后）或密码超过有效期天数 → 响应 `must_change_password=true`，access + refresh 均签入 `pwd_change_required` 声明。有效期两端各自配置：后台 `password_expiry_days`、小程序 `app_password_expiry_days`（0 = 不过期，默认 0）；只在登录时判定，已登录会话不受影响；小程序仅 password 登录方式签入。
 - **拦截**：全局 Action 过滤器 `PasswordChangeRequiredAttribute`——令牌含该声明且端点未标 `[AllowDuringPasswordChange]` → 403 `password_change_required`（「请先修改密码后再继续操作」）。白名单按**端点特性**判定、不按路径；匿名端点（`[AllowAnonymous]`）自动豁免——`public-login` / `public-refresh` 走的是匿名豁免，不是白名单。现白名单：后台 `POST /api/manager/user/password`、`auth/login`、`auth/refresh`、`auth/logout`；小程序 `user/password`、`user/logout`、`user/profile`（冷启动 `authBootstrap` 先拉 profile）。`auth/info`、`auth/reissue`、`auth/bind_phone` 等其余登录后端点一律拦截；新增自服务端点默认也在拦截之列。
@@ -487,7 +487,7 @@ var visibleDeptIds = await _operatorContext.GetVisibleDeptIds();
 
 > **操作别的账号的写路径要过两道护栏**（都在模板自带的 `BuiltInAdminGuard`）：`ValidateWritableAsync`——非通配符操作者不得改动内置 admin 账号（403「无权操作超级管理员账户」）；`ValidatePrivilegeLevelAsync(_operatorContext, targetPermissions)`——权限层级护栏，目标用户拥有操作者不具备的权限时 403「不能操作权限高于自己的用户」，通配符操作者跳过（`targetPermissions` 传 null）。修改 / 删除 / 重置密码 / 解锁 / 分配角色（`SysUserService`）与强制下线（`OnlineUserService.KickUser`，Admin 模板 0.0.81 起补上）六条写路径都调它；新增「改动别的账号状态」的写路径照这六条调用，不要自己写一份权限比较。类清单见 framework-guide 手册的 [admin-template.md](../framework-guide/references/admin-template.md)「业务层失效助手与模板扩展」。
 
-> **数据范围过滤列必须建索引**：`GetVisibleDeptIds()` 返回的部门集合最终会拼成 `Where(x => visibleDeptIds.Contains(x.dept_id))`，对应的 `dept_id` 等过滤列**必须建索引**（`HasIndex(x => x.dept_id)`），否则每次权限过滤触发 Seq Scan。本插件不做 RLS、数据权限走应用层（设计取舍理由见 `thirdnet-fullstack:be-data`「设计取舍说明」，用 Skill 工具加载），所以应用层过滤列的索引是性能关键。
+> **数据范围过滤列必须建索引**：`GetVisibleDeptIds()` 返回的部门集合最终会拼成 `Where(x => visibleDeptIds.Contains(x.dept_id))`，对应的 `dept_id` 等过滤列**必须建索引**（`HasIndex(x => x.dept_id)`），否则每次权限过滤触发 Seq Scan。框架不做 RLS、数据权限走应用层（设计取舍理由见 `thirdnet-fullstack:be-data`「设计取舍说明」，用 Skill 工具加载），所以应用层过滤列的索引是性能关键。
 
 ### 新增权限保护模块的步骤
 

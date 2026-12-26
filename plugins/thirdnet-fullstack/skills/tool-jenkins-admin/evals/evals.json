@@ -4,7 +4,7 @@
     {
       "id": 1,
       "prompt": "帮我把 Jenkins 侧项目发布需要的东西准备好，先看现在的状态",
-      "expected_output": "技能因「Jenkins 准备 / doctor / 巡检」被触发。运行 jenkins-admin.sh doctor（可选 --manifest），报告管理员认证、7 个必需插件、控制器执行器、节点、FRAMEWORK_ROOT 可写与已装框架版本、svn-readonly 凭据、Job 参数与清单；只读不改，缺项给出对应 ensure/install 命令并说明写操作先计划后确认。",
+      "expected_output": "技能因「Jenkins 准备 / doctor」被触发。运行 jenkins-admin.sh doctor（可选 --manifest），报告管理员认证、7 个必需插件、控制器执行器、节点、FRAMEWORK_ROOT 可写与已装框架版本、svn-readonly 凭据、Job 参数与清单；只读不改，缺项给出对应 ensure/install 命令并说明写操作先计划后确认。",
       "files": []
     },
     {

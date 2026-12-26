@@ -1,6 +1,6 @@
 # 验证状态
 
-- 脚本单测：`node --test plugins/thirdnet-fullstack/skills/tool-jenkins-admin/scripts/*.test.mjs`（job-config 解析/XML 生成含小程序 upload Job、admin-helpers doctor/diff/插件闭包含审批人名单与小程序凭据检查、`FRAMEWORK_ROOT` 可写性按 `CONTROLLER_AGENT_LABEL` 分级、脚本签名批准状态、`--manifest` 的凭据 ID；shell `--help`/计划模式/参数校验）。`jenkins-admin-live.test.mjs` 另用假 curl 走 `--yes` 路径：`nodes register` 默认 EXCLUSIVE / `--allow-shared` 为 NORMAL、`jobs apply --yes` 的首次运行提示、`doctor` 的协议校验先于任何请求。
+- 脚本单测：`node --test plugins/thirdnet-fullstack/skills/tool-jenkins-admin/scripts/*.test.mjs`（job-config 解析/XML 生成含小程序 upload Job、admin-helpers doctor/diff/插件闭包含审批人名单与小程序凭据检查、`FRAMEWORK_ROOT` 可写性按 `CONTROLLER_AGENT_LABEL` 分级、脚本签名批准状态、`--manifest` 的凭据 ID；shell `--help`/计划模式/参数校验）。`jenkins-admin-live.test.mjs` 另用假 curl 覆盖：`nodes register` 默认 EXCLUSIVE / `--allow-shared` 为 NORMAL、`jobs apply --yes` 的首次运行提示、`doctor` 的协议校验先于任何请求、`nodes secret` 只写进指定文件且输出里没有 secret、`safe-restart` / `tokens create` 不带 `--yes` 只出计划（不发请求、不写文件）。
 - 本地试验台实测（Jenkins 2.541.3 + role-strategy 867 + copyartifact 805 + subversion 1351 + credentials-binding；干净环境 `down → up full → pilot.sh all` 里逐项重跑，框架 2026.12.2）：
 
 | 操作 | 状态 | 记录 |
@@ -16,7 +16,7 @@
 | `jobs apply --manifest --yes` | 已实测 | 普通组件生成并创建 `demo-site-build/deploy/rollback`，小程序组件只建 `demo-miniapp-shop-build/upload`（upload Job 的 Pipeline 是 `pipelines/upload.Jenkinsfile`，build Job 的 Copy Artifact 授权给 upload）；build 指向 `<projectSvnUrl><defaultBranch>`，其余指向 manifest 的 `pipelineSvnUrl` |
 | `approvals list` / `approvals approve --yes` | 已实测 | deploy Pipeline 首次运行后待批准里有 `groovy.json.JsonOutput toJson`，默认只放行框架用到的签名；upload Pipeline 在全新 Jenkins 上没有出现新的待批准签名 |
 | `export snapshot` / `export diff` | 已实测 | 快照含 Job、节点、插件、凭据 ID、角色成员、全局变量、框架版本、清单、门槛证据；diff 可报 Job/清单变化 |
-| `nodes secret --name` | 已实测 | 通过 Groovy `getJnlpMac()` 取到 64 位 secret（`up.sh` 同样改用此方式） |
+| `nodes secret --name --write-file` | 已实测（取值） | 通过 Groovy `getJnlpMac()` 取到 64 位 secret（`up.sh` 同样改用此方式）；4.4.0 起只写进 `--write-file` 的文件、不打印，写文件这一步只有假 curl 的单测 |
 | `nodes register/remove`（EXCLUSIVE 默认值 4.3.1 起只有假 curl 的单测）、`users ensure`、`tokens create`、`backup setup\|run\|status`、`safe-restart`、`plugins ensure` | 待验证 | `plugins ensure` 的安装逻辑由试验台 `lib.sh` 的 `plugins_ensure` 以同样步骤实测过；`nodes`、`users`、`tokens` 的 Groovy 由试验台 `up.sh` 以同样调用实测过（不是经 `jenkins-admin.sh`）；`backup` Job 与 `safeRestart` 未实际执行 |
 
 2026.12.1 时期在试验台上发现并已随框架 2026.12.2 修掉的问题：`globals ensure` 调 `getEnv()` 报 `java.util.ArrayList.put()`（从未在 2.541 上跑通，快照同样读不到全局变量）；机密文件凭据用 REST multipart 返回 200/302 但不创建。

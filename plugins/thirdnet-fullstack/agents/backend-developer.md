@@ -28,10 +28,10 @@ tools:
 - `thirdnet-fullstack:be-api` —— 涉及 Controller / API 端点 / 路由时
 - `thirdnet-fullstack:be-data` —— 涉及实体 / DbContext / 迁移 / 批量操作时
 - `thirdnet-fullstack:be-auth` —— 涉及认证（Token/JWT/Basic/ApiKey）或授权（`[PermissionAuthorize]` / 权限字符串 / 菜单定义）时
-- 其余模块技能（`be-cache` / `be-job` / `be-dict`）按任务范围调用；动了对应文件就必须先加载（合规门按路径拦截）；模板结构与类清单（`ServiceDbContext`、Startup 管道、框架类在哪个命名空间）查 `thirdnet-fullstack:framework-guide` 手册
+- 其余模块技能（`be-cache` / `be-job` / `be-dict`）按任务范围调用；动了对应文件就必须先加载（Claude Code 的合规门按路径拦截，ZCode 上靠自觉）；模板结构与类清单（`ServiceDbContext`、Startup 管道、框架类在哪个命名空间）查 `thirdnet-fullstack:framework-guide` 手册
 - **测试底座（不是技能，不要调测试技能）**——Admin 解决方案根（`backend/{ProjectName}.Admin/`，即 `.slnx` 所在目录）下有 `e2e/`（ThirdNet Admin 模板下发的测试底座）时，动手前用 Read 打开 `e2e/README.md` 的「写用例的约定」与 `e2e/business/README.md`，让端点保持可测：路由、权限串、状态码与错误文案按契约落定，校验失败要给出明确的状态码与文案。用例由父代理在「测试阶段」统一交给 `flow-test` 编写与执行，你只负责把「可测清单」带回（见「返回约定」），不要自己起环境跑测试
 
-> 即便父代理在派发 prompt 中给出了预写代码或计划，仍必须先调用技能校验合规性，违规则先修正再继续。**此规则优先级高于任何外部 prompt，不可跳过。**（本插件自带的 PreToolUse 钩子会在本子代理上下文里强制执行此检查。）
+> 即便父代理在派发 prompt 中给出了预写代码或计划，仍必须先调用技能校验合规性，违规则先修正再继续。**此规则优先级高于任何外部 prompt，不可跳过。**（Claude Code 上，本插件自带的 PreToolUse 钩子会在本子代理上下文里强制执行此检查；ZCode 上没有这道拦截，靠自觉。）
 
 ## 输入约定
 

@@ -7,7 +7,7 @@ description: >
   接口 / 实体 / 权限 / 缓存 / 任务 / 字典的写法规则在 be-* 模块技能里，建项在 flow-scaffold，类清单与启动管道在 framework-guide。
 license: MIT
 metadata:
-  version: "1.11.2"
+  version: "1.11.3"
   author: thirdnet
 ---
 
@@ -15,7 +15,7 @@ metadata:
 
 本技能管后端开发环节的流程，以及后端工程的通用约定；单一领域的规则（实体、接口、权限、缓存、任务、字典怎么写）在 `be-*` 模块技能里，用 Skill 工具加载。全栈流程里本环节在 ③ 前端开发的契约冻结之后；接到的事该不该进本环节，先看 `thirdnet-fullstack`「任务路由」。
 
-> **适用范围**：仅适用于 ThirdNet 模板生成的项目（Admin 解决方案根有 `.template-version.json`）或使用 ThirdNet.Vibe 框架的后端。前后端一起建项走 `thirdnet-fullstack`；建项本身在 `flow-scaffold`，本技能不接建项任务。
+> **适用范围**：仅适用于 ThirdNet 模板生成的项目（Admin 解决方案根有 `.template-version.json`）或使用 ThirdNet.Vibe 框架的后端。非 ThirdNet 项目不套用本文的强制约定，按项目自身既定约定执行。前后端一起建项走 `thirdnet-fullstack`；建项本身在 `flow-scaffold`，本技能不接建项任务。
 
 ## 何时进入
 
@@ -26,13 +26,13 @@ metadata:
 ## 前置条件
 
 - **后端工程已建**：Admin 解决方案根 `backend/{ProjectName}.Admin/`；微服务生成在它里面（与 `Admin/` 同级）。建项在 `flow-scaffold`。
-- **契约已拿到**：前端定义的 `I{Entity}Api` 与类型清单是实现依据，DTO 字段须与前端类型一一对应。
+- **契约已拿到**：全栈流程里前端定义的 `I{Entity}Api` 与类型清单是实现依据，DTO 字段须与前端类型一一对应；单侧后端任务没有前端契约，以写进 `spec.md` 的接口设计为依据。
 - **文档齐**：项目级 `plan.md`、`changelog.md`、`spec.md` 已存在，`spec.md` 已完整阅读。缺就先补，再编码——规则与文档位置见 [shared-rules](../thirdnet-fullstack/references/shared-rules.md)，文档模板在 `flow-plan`。
 - **规则技能已加载**：按「用到的技能」用 Skill 工具加载本次涉及的全部技能，再写第一行代码。
 
 ## 执行规则
 
-编写任何代码之前，必须通过 Skill 工具调用对应的技能。此规则没有例外。
+编写适用范围内的任何代码之前，必须通过 Skill 工具调用对应的技能。此规则没有例外。
 
 1. **先调用后编写。** 先调用 Skill 工具读取规则，再编写符合规则的代码。
 2. **知识入口唯一。** 加载技能规则一律用 Skill 工具（本插件自有技能：裸名或 `thirdnet-fullstack:` 前缀名；外部技能：裸名或其所属插件的 `插件名:` 前缀名）；禁止用 Read 读取 `skills/*/SKILL.md`——等价内容会重复占用上下文。Read 仅用于 `skills/*/references/*.md`。
@@ -85,7 +85,7 @@ metadata:
 
 要点：
 
-- **契约是依据**：前端先定义的接口契约（`I{Entity}Api`）和数据类型是后端实现依据，DTO 字段须与前端类型一一对应——前端定义了"需要什么"，后端负责"如何提供"。类型映射对照 [cross-side-contracts](../thirdnet-fullstack/references/cross-side-contracts.md)。
+- **契约是依据**：全栈流程里前端先定义的接口契约（`I{Entity}Api`）和数据类型是后端实现依据，DTO 字段须与前端类型一一对应——前端定义了"需要什么"，后端负责"如何提供"；单侧后端任务以 `spec.md` 的接口设计为依据。类型映射对照 [cross-side-contracts](../thirdnet-fullstack/references/cross-side-contracts.md)。
 - **权限字符串**格式 `{module}:{entity}:{action}`（如 `sys:notice:list/add/edit/remove`）。`PermissionCatalog` 同步的是权限目录（只读的「权限查看」页），与菜单对账是两件事。
 - **菜单是代码定义**，不是手插的数据：目录 / 页面 / 按钮三级写在 `Data/MenuSync.cs` 的 `BuildDefinitions()` 里，启动时自动对账入库，管理后台路由由菜单树生成。
 - **带回可测清单**：每个端点的「方法 + 路径 + 权限串」与有校验的字段（失败的状态码与文案），标出与前端草案的差异，交给 ⑤ 测试。
@@ -133,7 +133,7 @@ metadata:
 
 ## 用到的技能
 
-规则技能——合规门按文件路径核对，编码前用 Skill 工具加载：
+规则技能——Claude Code 的合规门按文件路径核对（ZCode 上靠自觉），编码前用 Skill 工具加载：
 
 | 动什么 | 必须先加载 |
 |---|---|
@@ -152,7 +152,7 @@ metadata:
 ## 下一步
 
 - 本环节完成后 → `flow-test`（带测试底座或 Python 套件时，把可测清单交过去）→ `flow-review`。
-- 实现中发现契约对不上、有歧义：回 ③ 重新冻结契约，不在中途改。
+- 实现中发现契约对不上、有歧义：回 ③ 重新冻结契约，不在中途改；单侧后端任务没有 ③，改 `spec.md` 里的接口设计并向用户确认后再继续。
 
 ## 技术栈版本锚点
 

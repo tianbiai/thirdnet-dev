@@ -7,7 +7,7 @@ description: >
   只管后端的缓存域写法：实体与查询在 be-data，接口调用在 be-api，定时刷新在 be-job，RedisCacheManager 等框架类清单在 framework-guide。
 license: MIT
 metadata:
-  version: "1.3.2"
+  version: "1.3.3"
   author: thirdnet
 ---
 
@@ -367,7 +367,7 @@ public virtual async Task<List<XxxView>> GetXxxList(List<long> ids)
 
 ## Admin 内置缓存域
 
-Admin 项目已内置以下缓存域（以生成项目 `Tools/{ProjectName}.Cache/Domain/` 实际为准）：UserCache、RoleCache、MenuCache、DeptCache、ConfigCache、DictCache、TokenCache、OnlineCache、ApiKeyCache、AppItemCache、AppUserTagCache。新增业务缓存前先确认能否复用。
+Admin 项目已内置以下缓存域（以生成项目 `Tools/{ProjectName}.Cache/Domain/` 实际为准）：UserCache、RoleCache、MenuCache、DeptCache、ConfigCache、DictCache、TokenCache、OnlineCache、ApiKeyCache、AppItemCache、AppUserTagCache（`OnlineCache` 是例外，见 [admin-cache-domains](references/admin-cache-domains.md)）。新增业务缓存前先确认能否复用。
 
 完整的缓存域清单、方法列表和用途说明见 [admin-cache-domains](references/admin-cache-domains.md)。
 

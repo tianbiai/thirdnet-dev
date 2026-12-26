@@ -133,6 +133,10 @@ test('diff 与 handover：比对键说明、交接单不含值、基线标新增
   fs.writeFileSync(path.join(dir, 'config', 'env', 'prod', 'app.env'), 'ConnectionString=postgres://secret\nTZ=Asia/Shanghai\n');
   const r = spawnSync(process.execPath, [SCRIPT, 'handover', '--env', 'prod', '--dir', dir], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
+  assert.ok(!r.stdout.includes('将覆盖'), '首次生成交接单不提示覆盖');
+  const again = spawnSync(process.execPath, [SCRIPT, 'handover', '--env', 'prod', '--dir', dir], { encoding: 'utf8' });
+  assert.equal(again.status, 0, again.stderr);
+  assert.ok(again.stdout.includes('将覆盖：deploy/config-handover-prod.md'), '覆盖已有交接单要提示');
   const out = fs.readFileSync(path.join(dir, 'deploy', 'config-handover-prod.md'), 'utf8');
   assert.ok(out.includes('配置交接单（prod 环境）'));
   assert.ok(!out.includes('postgres://secret'));

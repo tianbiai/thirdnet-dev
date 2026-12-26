@@ -21,7 +21,7 @@
 典型结构（版本间措辞略有差异，字段语义一致）：
 
 ```text
-Context Left: 62.30% (75,171 of 120,676 tokens until auto-compact)
+Context Left: 36.25% (43,749 of 120,676 tokens until auto-compact)
 
 Token Usage                    Tokens      Percent
 System prompt                  2,654       2.2%
@@ -33,7 +33,7 @@ MCP tools                     31,467      26.1%
   - mcp__documents             3,788
 Memory files                   1,256       1.0%
 Messages                      33,319      27.6%
-Free space                    44,749      37.1%
+Free space                    43,749      36.3%
 ```
 
 解析要点：

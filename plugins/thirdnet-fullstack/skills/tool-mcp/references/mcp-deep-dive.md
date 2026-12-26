@@ -1,6 +1,6 @@
 # Postgres MCP 深入参考
 
-本文件是 `tool-mcp` 技能的深度参考，覆盖 Claude Code MCP 配置的全部细节。SKILL.md 只讲「怎么做」，这里讲「为什么、边界在哪、出问题怎么排」。
+本文件是 `tool-mcp` 技能的深度参考，覆盖 MCP 配置的全部细节（以 Claude Code 为主，与 ZCode 的差异见 §12）。SKILL.md 只讲「怎么做」，这里讲「为什么、边界在哪、出问题怎么排」。
 
 > 事实来源：Claude Code 官方文档 https://code.claude.com/docs/en/mcp 与 npm 包元信息。
 
@@ -17,6 +17,7 @@
 9. [只读数据库角色建议](#9-只读数据库角色建议)
 10. [`claude -p` / Agent SDK 无提示加载与排除法](#10-claude--p--agent-sdk-无提示加载与排除法)
 11. [.mcp.json schema 速查](#11-mcpjson-schema-速查)
+12. [宿主差异：Claude Code 与 ZCode](#12-宿主差异claude-code-与-zcode)
 
 ---
 
@@ -76,8 +77,8 @@ claude mcp reset-project-choices      # 清空本工程的 .mcp.json 批准/拒�
 | 状态 | 活跃维护 | **npm 已标记废弃**；末版 0.6.2 / 2024-12 |
 | 文档地位 | Claude Code 当前默认推荐的 Postgres MCP | 历史 |
 | 连接串参数 | `--dsn "<连接串>"` | 位置参数 `<URL 形式连接串>` |
-| 连接串格式 | 关键字串或 URL 均可 | **仅 `postgresql://` URL** |
-| 只读 | 支持只读模式 | 默认把每条查询包在 `READ ONLY` 事务里 + `query` 工具 |
+| 连接串格式 | 文档给出 URL 形式（关键字串未核实，解析失败就转 URL） | **仅 `postgresql://` URL** |
+| 只读 | 默认可写；要只读须用 `--config` 指向设了 `readonly = true` 的 TOML（与 `--dsn` 互斥，旧版的 `--readonly` 参数已移除） | 默认把每条查询包在 `READ ONLY` 事务里 + `query` 工具 |
 | args 写法 | `["-y","@bytebase/dbhub","--dsn","..."]` | `["-y","@modelcontextprotocol/server-postgres","postgresql://..."]` |
 
 用户若明确坚持用废弃的 server-postgres，把 args 换成上表最后一行即可，其余流程不变。
@@ -90,7 +91,7 @@ thirdnet 的 `appsettings` 用 **libpq 关键字形式**：
 Host=localhost;Port=5432;Username=devuser;Password=devpass;Database=myapp_dev
 ```
 
-dbhub 的 `--dsn` 接受关键字串，也接受 URL。**优先原样透传**关键字串；若 dbhub 报解析失败，转成 URL：
+dbhub 文档里的 DSN 是 URL 形式，**优先转成 URL**；`appsettings` 的关键字串原样传没有核实过，报解析失败就转：
 
 ```
 postgresql://<Username>:<Password>@<Host>:<Port>/<Database>
@@ -105,7 +106,7 @@ postgresql://<Username>:<Password>@<Host>:<Port>/<Database>
 
 **Admin 双库模型**（见 `be-data`「双数据库上下文区别」）：
 
-| appsettings 键 | DbContext | schema | 典型内容 | 何时暴露给 Claude |
+| appsettings 键 | DbContext | schema | 典型内容 | 何时暴露给 AI 助手 |
 |----------------|-----------|--------|---------|------------------|
 | `DefaultConnectionString` | `ThirdNetDbContext` | public | 框架自身的表：应用信息与应用授权、框架应用角色、IP 黑白名单、访问日志及其历史、权限目录、scope 目录（`t_scope_catalog`）、功能表、后台任务日志 | 排查应用授权、IP 黑白名单、访问日志、scope 声明问题时 |
 | `ConnectionString` | `AdminDbContext` | admin | `t_sys_*` 系统表（用户 / 角色 / 菜单 / 部门 / 字典 / 配置 / 操作日志）、API 管理（API 服务与 API Key）、应用接入（App / App 用户 / 门户 / 公告 / 埋点）、你的业务实体表 | 排查用户、角色、菜单、字典、配置、操作日志，或看业务数据时（**通常最常用**） |
@@ -155,7 +156,7 @@ GRANT SELECT ON ALL TABLES IN SCHEMA public TO mcp_reader;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT TO mcp_reader;  -- 未来表也授
 ```
 
-把 `.mcp.json` 的 DSN 指向这个只读账号即可。生产库尤其建议这样做。
+把 MCP 配置里的 DSN 指向这个只读账号即可。生产库尤其建议这样做。账号权限之外，要服务端再拦一道，按 dbhub 文档用 `--config` 指向设了 `readonly = true` 的 TOML（与 `--dsn` 互斥，连接串得写进 TOML，那份文件同样要忽略）；dbhub 自己也说明只读模式只是护栏，不能代替数据库权限。
 
 ## 10. `claude -p` / Agent SDK 无提示加载与排除法
 
@@ -190,3 +191,20 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT TO mcp_reader;  -- 未来
 - stdio server 用 `command` + `args` + `env`；远程 server 改用 `url` + `type: "http"|"sse"|"ws"`（仅 `url` 无 `type` 是配置错误，会被跳过并告警）。
 - 其它可选字段：`headers` / `headersHelper` / `timeout` / `alwaysLoad` / `oauth`。
 - `${VAR}` / `${VAR:-默认值}` 环境变量展开作用于 `command` / `args` / `env` / `url` / `headers`。
+
+## 12. 宿主差异：Claude Code 与 ZCode
+
+插件同时在两个宿主上使用，MCP 配置的位置、写法与生效方式不同。ZCode 一列依据 ZCode 官方指南（zcode-guide 0.3.0），未在本机实测过连接：
+
+| | Claude Code | ZCode |
+|---|---|---|
+| 项目级配置 | 项目根 `.mcp.json`，顶层键 `mcpServers` | 项目根 `.zcode/config.json`（或 `zcode.json`）的 `mcp.servers`；都没有时才读 `.agents/mcp.json`（顶层键 `mcpServers`） |
+| server 写法 | `command` + `args` + `env` | 多一个 `type: "stdio"`；schema 严格，未知键会让整台服务器被丢弃 |
+| `${…}` 展开 | 支持 | 配置文件里的服务器不展开（无密版改成由 dbhub 读环境变量 `DSN`） |
+| 生效 | 首次交互式会话弹批准；`claude -p` 等非交互模式不弹、直接加载（§10） | 会话启动时自动信任并连接，没有首次批准 |
+| 状态查看 | `/mcp` 面板、`claude mcp list` | 设置 → MCP |
+| Windows 找不到命令 | — | `spawn npx ENOENT`：`command` 改成 `npx.cmd` 的绝对路径 |
+
+- ZCode 的同名服务器**用户级覆盖工作区级**：工作区里改了不生效时，看用户级配置里有没有同名条目。
+- 首次 `npx` 要下载 dbhub，ZCode 默认 30 秒超时，所以模板给 `timeoutMs: 120000`。
+- 两个宿主的配置都含真实账密，都要进版本库忽略规则（git：`.mcp.json`、`.zcode/`；SVN：`tool-svn-release` 的忽略清单已含）。

@@ -7,7 +7,7 @@ description: >
   只产出 .env.example 与配置说明，不改 compose、不部署、不写真实密钥；配置键是什么在 framework-guide，新增配置项的做法在 flow-backend。
 license: MIT
 metadata:
-  version: "0.1.3"
+  version: "0.1.4"
   author: thirdnet
 ---
 
@@ -81,7 +81,7 @@ node <技能目录>/scripts/scan-config-usage.mjs scan <项目根>
 node <技能目录>/scripts/scan-config-usage.mjs diff <项目根> --old <旧 appsettings.json 或 .env> [--env deploy/.env.example] [--env deploy/<Service>.env.example]
 ```
 
-逐键输出差异与迁移建议（`keep` 必须原样迁移 / `carry` 建议沿用 / `review` 按需 / `drop` 确认是否已废弃 / `new` 新增）。值只比形态与指纹，不回显。退出码 1 = 有「必须沿用」的键在新清单里缺失（或在新清单里只写成注释掉的赋值，行上带 `commentedOut`）——这是会让存量密文解不开的漏项，补上再交付。多宿主时把所有宿主的清单都经 `--env` 传入（不传只读 `deploy/.env.example`），否则 Service 清单里独有的必须沿用键会被当成漏项。差异表格式与话术见 [migration-diff.md](references/migration-diff.md)。把旧配置文件读完即止，不在对话里复述任何值。
+逐键输出差异与迁移建议（`keep` 必须原样迁移 / `carry` 建议沿用 / `review` 按需 / `drop` 确认是否已废弃 / `new` 新增）。值只比形态与指纹，不回显。退出码 1 = 有「必须沿用」的键在新清单里缺失（或在新清单里只写成注释掉的赋值，行上带 `commentedOut`）——这是会让存量密文解不开的漏项，补上再交付。多宿主时把所有宿主的清单都经 `--env` 传入（不传只读 `deploy/.env.example`），否则 Service 清单里独有的必须沿用键会被当成漏项。差异表格式与话术见 [migration-diff.md](references/migration-diff.md)。旧配置交给脚本比对（上面的 `diff --old`），不要用 Read 把含密值的整份文件读进对话。
 
 ### 7　写配置说明 `docs/deployment-config.md`
 

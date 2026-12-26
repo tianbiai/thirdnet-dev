@@ -105,7 +105,7 @@ export interface IDigitalTwinApi {
 
 由 `scripts/generate_data.py` 生成（**非模板**）：
 ```bash
-python scripts/generate_data.py spec.json --out-dir <项目根> --mock-only
+python <技能目录>/scripts/generate_data.py spec.json --out-dir <项目根> --mock-only
 ```
 种子 = FNV-1a(spec.title) 的 mulberry32（与范式实现视觉装饰同款伪随机），同一 spec 重跑输出逐字节一致。行业/公司名/负责人/电话默认从脚本内置的 8 行业办公池选取；非办公园区可由 `spec.unitTemplate`（`tenants`/`fields`）覆盖（缺省时产物逐字节不变）。
 

@@ -24,12 +24,14 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-export const VERSION = '0.2.0';
+export const VERSION = '0.4.0';
 
 export const GLOBAL_IGNORES = [
   'bin', 'obj', '.vs', '*.user', '*.lscache', 'uploads', 'node_modules', 'dist',
   'test-results', 'playwright-report', '.env.local',
   'appsettings.Development.json', 'appsettings.Production.json', '.mcp.json',
+  // ZCode 的工作区配置目录：tool-mcp 在 ZCode 上把数据库连接串写进 .zcode/config.json，按目录名整体忽略
+  '.zcode',
 ];
 export const DIR_IGNORES = { deploy: ['.env'], config: ['env'] };
 const REJECT_BASENAMES = new Set(['.env', '.env.local', 'appsettings.Development.json', 'appsettings.Production.json', '.mcp.json']);
@@ -236,6 +238,7 @@ export function classifyRejected(relPath) {
   const norm = normalizeRel(relPath);
   const base = norm.split('/').pop() || '';
   const segs = norm.split('/').filter(Boolean);
+  if (segs.includes('.zcode')) return 'ZCode 工作区配置 .zcode/ 不入库（tool-mcp 在里面写数据库连接串）';
   if (segs.includes('config') && segs.includes('env')) return '配置文件填写件目录 config/env/ 不入库';
   if (/(^|\/)deploy\/\.env$/.test(norm)) return 'deploy/.env 不入库';
   if (REJECT_BASENAMES.has(base)) return `拒绝提交的文件 ${base}`;
@@ -685,7 +688,7 @@ function cmdBranch(run, action, opts) {
     console.log(`将创建发布分支：${sourceWithRev} → ${target}`);
     console.log(`提交说明：${msg}`);
     console.log('加 --yes 才会执行');
-    return 0;
+    return 2;
   }
   runSvn(run, ['copy', '--parents', sourceWithRev, target, '-m', msg]);
   if (opts.json) console.log(JSON.stringify({ created: true, name, url: target })); else console.log(`已创建发布分支：${target}`);
@@ -737,7 +740,7 @@ function cmdTag(run, action, opts) {
   const exists = wcInfo(run, target, { allowFail: true });
   if (exists && exists.url) throw new SvnError(`标签已存在：${target}`);
   const msg = `release: 打标签 ${name}`;
-  if (!opts.yes) { console.log(`将打标签：${source} → ${target}`); console.log(`提交说明：${msg}`); console.log('加 --yes 才会执行'); return 0; }
+  if (!opts.yes) { console.log(`将打标签：${source} → ${target}`); console.log(`提交说明：${msg}`); console.log('加 --yes 才会执行'); return 2; }
   runSvn(run, ['copy', '--parents', source, target, '-m', msg]);
   if (opts.json) console.log(JSON.stringify({ created: true, name, url: target })); else console.log(`已打标签：${target}`);
   return 0;

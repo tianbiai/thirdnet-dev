@@ -7,7 +7,7 @@ description: >
   只管前端 TS / Vue 侧：后端枚举定义与字典表归 be-dict，页面模板归 fe-admin / fe-miniapp，流程与通用约定在 flow-frontend。
 license: MIT
 metadata:
-  version: "1.2.0"
+  version: "1.2.1"
   author: thirdnet
 ---
 
@@ -85,12 +85,12 @@ const PRIORITY_OPTIONS = [
 
 ```vue
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, reactive, onMounted } from 'vue'
 import { dictApi } from '@/api/modules/manager/dict'
 import type { DictOption } from '@/api/types/dict'
 
 const sourceOptions = ref<DictOption[]>([])
-const form = ref({ user_source: '' as string })   // ← string，初始空串
+const form = reactive({ user_source: '' as string })   // ← string，初始空串
 
 onMounted(async () => {
   sourceOptions.value = await dictApi.getDictDataByType('user_source')
@@ -119,10 +119,10 @@ onMounted(async () => {
 
 ```ts
 // ✅ 枚举字典：form.priority 是 number，直接提交
-await api.create({ name: '任务A', priority: form.priority })   // priority: 2
+await taskApi.create({ name: '任务A', priority: form.priority })   // priority: 2
 
 // ✅ 自定义字典：form.user_source 是 string，直接提交
-await userApi.create({ user_name: form.value.user_name, user_source: form.value.user_source })   // user_source: "web"
+await userApi.create({ user_name: form.user_name, user_source: form.user_source })   // user_source: "web"
 
 // ❌ 禁止
 { priority: '高' }      // label 字符串
@@ -132,7 +132,7 @@ await userApi.create({ user_name: form.value.user_name, user_source: form.value.
 
 ## 场景 C：表格列显示
 
-**规则**：直接用后端返回的 `*_label` 字段，**不要**前端翻译。枚举字典、自定义字典都一样（后端响应 DTO 都已附 `*_label`，详见 `be-dict` §4 / §7.1）。
+**规则**：直接用后端返回的 `*_label` 字段，**不要**前端翻译。枚举字典、自定义字典都一样（后端响应 DTO 都已附 `*_label`，详见 `be-dict` §3、§6.1（自定义）与 §4、§6.2（字段类型））。
 
 ```vue
 <!-- ✅ 枚举字典：直接绑 label 字段 -->
@@ -283,7 +283,7 @@ interface DictOption {
 | 8 | 前端表格 | `prop="user_source_label"` |
 | 9 | 前端提交 | 直接发 string |
 
-> 后端各步骤细节见 `be-dict` §7。
+> 后端各步骤细节见 `be-dict` §6。
 
 ## 常见坑
 
@@ -293,7 +293,7 @@ interface DictOption {
 4. **表单字段类型必须匹配**：枚举字典→`number`，自定义字典→`string`。混用会导致 el-select 的 `v-model` 与 `:value` 类型不等、下拉无法回显选中态。
 5. **别硬编码 `XXX_OPTIONS` 选项数组**——唯一事实来源是后端枚举/字典，前端硬编码改了会漏。
 6. **表格列别用 `useDict.formatLabel` 翻译**——直接用后端 `*_label` 字段；`formatLabel` 仅用于后端未给 label 的零星非表格场景。
-7. **TS `enum` 的取舍**——后端字典驱动字段**默认不定义** TS enum（纯展示 / 提交 / 筛选用 `number`/`string` + `useDict`/`getDictDataByType`）；但**参与业务判断**的枚举字典（int）字段**必须**定义镜像后端的 TS enum 并用成员比较（场景 E），禁止 `=== 0` 裸数字。纯前端常量照旧用 TS enum（与 `fe-api` 核心约定 #7 一致）。
+7. **TS `enum` 的取舍**——口径以 `fe-api` 核心约定第 7 条为准：只有参与业务判断的枚举字典字段才定义镜像 TS enum 并用成员比较（写法见场景 E，禁止 `=== 0` 裸数字）；纯展示 / 提交 / 筛选维持 `number` / `string`。
 
 ## 代码审查清单
 

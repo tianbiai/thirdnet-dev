@@ -9,7 +9,7 @@ import {
   detectLayout, branchUrlFor, resolveBranchUrl, parseSvnInfoXml, parseSvnStatusXml,
   parseSvnListXml, parseSvnLogXml, classifyRejected, scanSecretText, buildCommitPlan,
   deriveCommitMessage, formatDate, validateBranchName, committedRevision, expandUnversioned, svnAuthArgs,
-  outdatedFromStatus, CODE_EXT, parsePathFilter, underAny,
+  outdatedFromStatus, CODE_EXT, parsePathFilter, underAny, GLOBAL_IGNORES,
 } from './svn-release.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -29,24 +29,24 @@ test('detectLayout：trunk 布局的 trunk / branches / tags 都归到同一项�
 });
 
 test('detectLayout：同级目录布局识别主项目与 .Proto / .Release 分支', () => {
-  const main = detectLayout('svn://host/repo/future/Park');
+  const main = detectLayout('svn://host/repo/apps/Portal');
   assert.equal(main.layout, 'sibling');
-  assert.equal(main.parentUrl, 'svn://host/repo/future');
-  assert.equal(main.projectName, 'Park');
-  assert.equal(main.mainUrl, 'svn://host/repo/future/Park');
-  const proto = detectLayout('svn://host/repo/future/Park.Proto.Alarm');
+  assert.equal(main.parentUrl, 'svn://host/repo/apps');
+  assert.equal(main.projectName, 'Portal');
+  assert.equal(main.mainUrl, 'svn://host/repo/apps/Portal');
+  const proto = detectLayout('svn://host/repo/apps/Portal.Proto.Alarm');
   assert.equal(proto.layout, 'sibling');
-  assert.equal(proto.projectName, 'Park');
-  assert.equal(proto.branchName, 'Park.Proto.Alarm');
+  assert.equal(proto.projectName, 'Portal');
+  assert.equal(proto.branchName, 'Portal.Proto.Alarm');
 });
 
 test('branchUrlFor / resolveBranchUrl：两种布局的命名与校验', () => {
   const trunk = detectLayout('svn://host/repo/demo/trunk');
-  const sibling = detectLayout('svn://host/repo/future/Park');
+  const sibling = detectLayout('svn://host/repo/apps/Portal');
   assert.equal(branchUrlFor(trunk, 'release-20261222'), 'svn://host/repo/demo/branches/release-20261222');
-  assert.equal(branchUrlFor(sibling, 'release-20261222'), 'svn://host/repo/future/Park.Release-20261222');
+  assert.equal(branchUrlFor(sibling, 'release-20261222'), 'svn://host/repo/apps/Portal.Release-20261222');
   assert.equal(resolveBranchUrl(trunk, 'main'), 'svn://host/repo/demo/trunk');
-  assert.equal(resolveBranchUrl(sibling, 'release-20261222'), 'svn://host/repo/future/Park.Release-20261222');
+  assert.equal(resolveBranchUrl(sibling, 'release-20261222'), 'svn://host/repo/apps/Portal.Release-20261222');
   assert.equal(resolveBranchUrl(trunk, 'svn://x/y'), 'svn://x/y');
   assert.throws(() => validateBranchName('../bad'), /不合法/);
   assert.equal(formatDate(new Date(2026, 11, 22)), '20261222');
@@ -79,6 +79,7 @@ test('parseSvnInfoXml / parseSvnStatusXml / parseSvnListXml / parseSvnLogXml', (
 });
 
 test('classifyRejected 与 scanSecretText：拒绝名单、私钥、明文敏感键；不回显值', () => {
+  assert.ok(GLOBAL_IGNORES.includes('.zcode'), '全局忽略清单要含 .zcode 目录');
   assert.ok(classifyRejected('deploy/.env'));
   assert.ok(classifyRejected('config/env/test/app.env'));
   assert.ok(classifyRejected('backend/Admin/appsettings.Development.json'));
@@ -88,6 +89,13 @@ test('classifyRejected 与 scanSecretText：拒绝名单、私钥、明文敏感
   assert.equal(classifyRejected('deploy/.env.example'), null);
   assert.equal(classifyRejected('deploy/project.json'), null);
   assert.equal(classifyRejected('src/Program.cs'), null);
+  // ZCode 的 MCP 配置目录（tool-mcp 在里面写真实连接串）：整目录拒绝，忽略规则没生效时也进不了提交计划
+  assert.match(classifyRejected('.zcode/config.json'), /\.zcode\/ 不入库/);
+  assert.match(classifyRejected('sub/.zcode/config.json'), /\.zcode\/ 不入库/);
+  assert.equal(classifyRejected('src/zcode.ts'), null);
+  const zcodePlan = buildCommitPlan({ changes: [{ path: '.zcode/config.json', item: 'unversioned' }], rootDir: null });
+  assert.equal(zcodePlan.clean, false);
+  assert.deepEqual(zcodePlan.rejected.map(x => x.path), ['.zcode/config.json']);
   const secret = 'super-secret-value-987';
   const hits = scanSecretText(`-----BEGIN RSA PRIVATE KEY-----\nabc\nDatabase__Password=${secret}\n`, 'deploy/app.env');
   assert.ok(hits.some(h => h.includes('私钥块')));
@@ -517,7 +525,8 @@ test('CLI：branch create 计划与 --yes；merge plan 遇冲突返回 2', (t) =
   state.mergeStatus = 0;
   const fake = makeFakeSvn(dir, state);
   const dry = fake.cli(['branch', 'create', '--path', wc, '--name', 'release-20261222']);
-  assert.equal(dry.status, 0);
+  assert.equal(dry.status, 2, '计划模式（还差 --yes）退出码 2，与文档的退出码约定一致');
+  assert.match(dry.stdout, /加 --yes 才会执行/);
   assert.match(dry.stdout, /branches\/release-20261222/);
   assert.ok(!fake.readLog().some(a => a[0] === 'copy'));
   const created = fake.cli(['branch', 'create', '--path', wc, '--name', 'release-20261222', '--from', 'main', '--rev', '3', '--yes']);
@@ -530,6 +539,25 @@ test('CLI：branch create 计划与 --yes；merge plan 遇冲突返回 2', (t) =
   const merge = fake.cli(['merge', 'plan', '--path', wc, '--from', 'release-20261222']);
   assert.equal(merge.status, 2);
   assert.match(merge.stdout, /发现冲突/);
+});
+
+test('CLI：tag create 与 merge apply 不带 --yes 同样只出计划、退出码 2，不碰版本库与工作副本；tag create --yes 才打标签', (t) => {
+  const dir = tmpDir(t);
+  const wc = path.join(dir, 'wc');
+  fs.mkdirSync(wc, { recursive: true });
+  const fake = makeFakeSvn(dir, { ...baseState(wc), failInfo: 'tags/' });
+  const tag = fake.cli(['tag', 'create', '--path', wc, '--name', 'v1.0.0']);
+  assert.equal(tag.status, 2, tag.stdout + tag.stderr);
+  assert.match(tag.stdout, /将打标签：svn:\/\/lab\/demo\/trunk → svn:\/\/lab\/demo\/tags\/v1\.0\.0[\s\S]*加 --yes 才会执行/);
+  assert.ok(!fake.readLog().some(a => a[0] === 'copy'), '计划模式不打标签');
+  const tagged = fake.cli(['tag', 'create', '--path', wc, '--name', 'v1.0.0', '--yes']);
+  assert.equal(tagged.status, 0, tagged.stderr);
+  assert.match(tagged.stdout, /已打标签：svn:\/\/lab\/demo\/tags\/v1\.0\.0/);
+  assert.equal(fake.readLog().find(a => a[0] === 'copy')[3], 'svn://lab/demo/tags/v1.0.0');
+  const apply = fake.cli(['merge', 'apply', '--path', wc, '--from', 'release-20261222']);
+  assert.equal(apply.status, 2, apply.stdout + apply.stderr);
+  assert.match(apply.stdout, /加 --yes 才会执行/);
+  assert.ok(!fake.readLog().some(a => a[0] === 'merge'), '计划模式不碰工作副本');
 });
 
 test('凭据：所有调用带 --non-interactive；SVN_USERNAME 进参数；密码只经 svn 的标准输入，不进参数与输出', (t) => {

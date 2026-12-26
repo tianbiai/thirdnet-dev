@@ -20,13 +20,16 @@
 // 发布编排（4.2.0：flow-release 的场景编排表里的任务 id 都在清单的 tasks 里），
 // 技能写作约定（描述 ≤ 300 字符、以「。」结尾且恰好三句、阶段技能以「环节 N·」开头、阶段七个与模块三个固定标题），
 // 执行规则一致（flow-backend / flow-frontend 逐字相同），插件 README 分层与 layers 一致；
+// 另断言环境信息（4.3.1）：IPv4 字面量与具体项目名不进技能与 deploy-framework 的文本文件（规则 ENV_INFO_RULES，4.4.0 扩充项目名单）。
+// 另断言宿主中立（4.4.0）：技能目录与 agents 里不写「Task 工具」、技能正文命令里不用 ${CLAUDE_PLUGIN_ROOT}、别的技能不出现自己 svn commit -m 的步骤
+// （规则 HOST_NEUTRAL_RULES）；另断言篇幅预算（4.4.0）：每个技能的入口正文与参考文件字符数不超过 SKILL_SIZE_BUDGET。
 // 同一扫描范围里另查规则的单一出处（七条内容只许出现在归属文件）与 23 个旧技能名（迁移对照表与更新日志的历史行除外）。
 // 用法：在仓库根运行 node scripts/check-layout.mjs；失败时退出码 1。
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { EXTERNAL_SKILLS } from '../plugins/thirdnet-fullstack/hooks/skill-gate.mjs';
-import { externalSourceError, skillCountErrors, duplicateJsonKeys, frontmatterNameError, frontmatterVersion, frontmatterDuplicateKeyError, markdownDocLinks, readmeSkillVersionErrors, versionRefErrors, changelogVersionErrors, staleClaimErrors, singleSourceErrors, volatileFactErrors, envInfoErrors, inEnvScan, routingErrors, brainTableErrors, releaseFlowErrors, writingConventionErrors, executionRuleSyncErrors, orphanReferenceErrors, pluginReadmeLayerErrors } from './check-layout-rules.mjs';
+import { externalSourceError, skillCountErrors, duplicateJsonKeys, frontmatterNameError, frontmatterVersion, frontmatterDuplicateKeyError, markdownDocLinks, readmeSkillVersionErrors, versionRefErrors, changelogVersionErrors, staleClaimErrors, singleSourceErrors, volatileFactErrors, envInfoErrors, inEnvScan, routingErrors, brainTableErrors, releaseFlowErrors, writingConventionErrors, executionRuleSyncErrors, orphanReferenceErrors, pluginReadmeLayerErrors, hostNeutralErrors, skillSizeErrors, skillSizeBudgetStaleErrors, SKILL_SIZE_BUDGET } from './check-layout-rules.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const marketplace = JSON.parse(fs.readFileSync(path.join(repoRoot, '.claude-plugin/marketplace.json'), 'utf8'));
@@ -291,6 +294,15 @@ if (tf) {
     if (volatile.length === 0) console.log(`OK   不写死: ${Object.keys(sources).length} 份文档里没有随发版写死的规模、基线与清单计数`);
     if (envInfo.length === 0) console.log(`OK   环境信息: ${Object.keys(envSources).length} 份文档里没有真实 IP（私网与公网）与具体项目名`);
     staleFail += stale.length + single.length + volatile.length + envInfo.length;
+    // 宿主中立（4.4.0）：技能与子代理里的工具名、环境变量写法不绑定单一宿主，别的技能不出现自己 svn commit -m 的步骤；范围同过期说法的技能目录与 agents/
+    const host = hostNeutralErrors(sources);
+    // 篇幅预算（4.4.0）：每个技能的入口正文与参考文件字符数不超过 SKILL_SIZE_BUDGET（只减不增，要涨须有意改预算）
+    const size = [...skillSizeErrors(sources), ...skillSizeBudgetStaleErrors(sources)];
+    for (const e of host) console.error(`FAIL 宿主中立: ${e}`);
+    for (const e of size) console.error(`FAIL 篇幅: ${e}`);
+    if (host.length === 0) console.log(`OK   宿主中立: 技能目录与 agents 里没有绑定单一宿主的工具名、环境变量写法，也没有技能自己执行 svn commit -m 的步骤`);
+    if (size.length === 0) console.log(`OK   篇幅: ${Object.keys(SKILL_SIZE_BUDGET).length} 个技能的入口正文与参考文件都在篇幅预算内`);
+    staleFail += host.length + size.length;
   } catch (e) {
     console.error(`FAIL 过期说法: 读取失败 ${e.message}`);
     staleFail++;

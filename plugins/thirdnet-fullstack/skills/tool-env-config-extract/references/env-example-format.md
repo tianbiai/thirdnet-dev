@@ -153,7 +153,7 @@ CryptoOptions__sm3_pepper=<SM3_PEPPER>
 HelpPage__Url=https://<PUBLIC_DOMAIN>
 
 # 用途：本地上传根目录
-# 必填 / 可选：必填（模板值是开发机路径 e:\test\pic，服务器没有该盘符时启动崩溃）
+# 必填 / 可选：必填（Admin 模板 0.0.83 及更早的模板值是模板作者机器上的本地路径，服务器没有该路径时启动崩溃；0.0.84 起为空串）
 # 对应 appsettings：Storage:Local:RootPath
 # 来源：appsettings.json；Startup.cs 的 Configure 读取
 # 敏感：否

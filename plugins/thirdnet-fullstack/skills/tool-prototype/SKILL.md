@@ -8,7 +8,7 @@ description: >
   原型上的编码委托 flow-frontend，真实后端实现在 main 上由 flow-backend 补齐。
 license: MIT
 metadata:
-  version: "1.4.0"
+  version: "1.5.0"
   author: thirdnet
 ---
 # 原型驱动迭代 · SVN 原型分支同步编排
@@ -18,7 +18,7 @@ metadata:
 分支承载的工作由别的技能/角色负责，**不在本技能范围**：原型分支上跑以 Mock 模式运行的前端原型（`VITE_MOCK_ENABLED=true`），编码委托 `flow-frontend` + `fe-api`；真实后端实现在 main 上由 `flow-backend` 补齐；测试由 `thirdnet-fullstack:flow-test` 执行，代码审查由 `thirdnet-fullstack:flow-review` 完成，发布由人负责。
 
 > **三个不可偏离的设计决策**
-> 1. **执行式但不直接提交**：本技能实际执行 svn 命令——`svn info` / `svn status` 探测与检查、`svn copy` 建原型分支（确认门 A）/ 建原型功能分支（确认门 D）、`svn merge` 把变更应用到工作副本（可 `svn revert` 回退、不产生仓库版本）。**`svn commit`（提交）由 `tool-svn-release` 执行**——合并完成后它先出提交计划，用户确认后才提交。每个操作前必有确认门。
+> 1. **执行式但不直接提交**：本技能实际执行 svn 命令——`svn info` / `svn status` 探测与检查、`svn copy` 建原型分支（确认门 A）/ 建原型功能分支（确认门 D）、`svn merge` 把变更应用到工作副本（可 `svn revert` 回退、不产生仓库版本）、`svn delete`（用户确认后删已合并的功能分支）。**`svn commit`（提交）由 `tool-svn-release` 执行**——合并完成后它先出提交计划，用户确认后才提交。每个操作前必有确认门。
 > 2. **只管分支同步**：本技能只管 `{Project}.Proto` 及其派生的 `{Project}.Proto.{Feature}` 与 main 之间的分支同步与合并。编码、测试、发布一律不在本技能范围。
 > 3. **`.Proto` 是纯基线镜像、功能分支是选择性合并的单位**：并行多功能时，`.Proto` 只从 main 同步进来作派生起点、自身不攒任何功能代码（永远干净）；每个功能活在自己的 `{Project}.Proto.{Feature}` 分支上，做完哪个就把哪个 `svn merge` 到 main（直接到 main、不经 `.Proto`），从而实现「只带该功能、不带其它功能」。
 
@@ -28,15 +28,15 @@ metadata:
 
 | 参数 | 含义 | 探测方式 |
 |------|------|---------|
-| `{Project}` | main / 主干名（如 `Park`、`Cockpit`、`Enterprise`） | 工作副本 `svn info` 的 URL 末段，或首次交互询问 |
-| `{repoPrefix}` | SVN 仓库 URL 前缀（如 `^/future/`、`^/`） | `svn info` 的 URL 去掉主干名，或首次交互询问 |
-| `{wcMain}` | main 本地工作副本路径（如 `e:/SVN/future/Park`） | `svn info` 的 Working Copy Root，或首次交互询问 |
-| `{wcProto}` | `{Project}.Proto` 本地工作副本路径（如 `e:/SVN/future/Park.Proto`） | 首次建分支后检出，或首次交互询问 |
+| `{Project}` | main / 主干名（如 `MyApp`） | 工作副本 `svn info` 的 URL 末段，或首次交互询问 |
+| `{repoPrefix}` | SVN 仓库 URL 前缀（如 `^/`、`^/<父目录>/`） | `svn info` 的 URL 去掉主干名，或首次交互询问 |
+| `{wcMain}` | main 本地工作副本路径（如 `<本地目录>/MyApp`） | `svn info` 的 Working Copy Root，或首次交互询问 |
+| `{wcProto}` | `{Project}.Proto` 本地工作副本路径（如 `<本地目录>/MyApp.Proto`） | 首次建分支后检出，或首次交互询问 |
 | `{Feature}` | 原型功能分支的功能名（PascalCase，如 `Alarm`、`Map`） | 用户在「创建原型功能分支」时指定 |
-| `{wcProtoFeat}` | `{Project}.Proto.{Feature}` 本地工作副本路径（如 `e:/SVN/future/Park.Proto.Alarm`） | 建功能分支后检出，或首次交互询问 |
+| `{wcProtoFeat}` | `{Project}.Proto.{Feature}` 本地工作副本路径（如 `<本地目录>/MyApp.Proto.Alarm`） | 建功能分支后检出，或首次交互询问 |
 | `r_main` | 指定的 main revision（同步「指定版本」时用） | 用户指定，或取 main 最新 revision |
 
-> 下文凡出现这些参数，均指经确认后的实际取值。示例中的 `Park` 仅为一个样例项目名，便于直观理解分支命名形态。
+> 下文凡出现这些参数，均指经确认后的实际取值。示例中的 `MyApp` 仅为一个样例项目名，便于直观理解分支命名形态。
 
 ## 相关技能
 
@@ -52,11 +52,11 @@ metadata:
 
 ## 边界 / 不做
 
-- **不直接提交 svn（硬性）**：本技能不执行 `svn commit`（提交）——合并完成后交给 `tool-svn-release`，它先出提交计划，用户确认后才执行。技能执行 `svn info` / `svn status` / `svn copy`（建分支，门 A 建 `.Proto`、门 D 建 `.Proto.{Feature}`）/ `svn merge`（非提交）。
+- **不直接提交 svn（硬性）**：本技能不执行 `svn commit`（提交）——合并完成后交给 `tool-svn-release`，它先出提交计划，用户确认后才执行。技能执行 `svn info` / `svn status` / `svn copy`（建分支，门 A 建 `.Proto`、门 D 建 `.Proto.{Feature}`）/ `svn merge`（非提交）/ `svn delete`（用户确认后）。
 - **不写业务代码**：前端契约 / Mock、后端 Real 实现交给上表技能。
 - **不做测试 / 验收 / Bug 分流判定**：测试走 `thirdnet-fullstack:flow-test`，代码审查走 `thirdnet-fullstack:flow-review`，验收由人负责。
 - **不做发布**：不触发 Jenkins、不生成发布清单与环境构建参数（发布走 `flow-release`）。
-- **不删除原型分支**：`{Project}.Proto` 长期存在、跨迭代复用。原型功能分支 `{Project}.Proto.{Feature}` 合并进 main 并验证后**可删除**（避免分支堆积）。
+- **不删除原型分支**：`{Project}.Proto` 长期存在、跨迭代复用。原型功能分支 `{Project}.Proto.{Feature}` 合并进 main 并验证后**可删除**（避免分支堆积；删除前向用户确认，按 URL 删除即时入库，命令见 svn-commands「命令总表」）。
 - **不管线上 bug 分支**：本技能聚焦原型↔main 双向同步，不含 BF 等其它分支流程。
 - **不自动解决业务代码冲突**：`svn merge` 后检测冲突标记，有冲突则暂停、提示人工解决。
 - **不自动决定哪个功能先合并**：并行场景下哪个功能分支走门 E 合并到主干、哪个暂留，由用户在门 E 显式指定，技能不替用户做选择性决策。
@@ -72,11 +72,11 @@ metadata:
 - 原型分支首次用 `svn copy` 从 main 创建；之后**不重建、不删除**，靠双向 `svn merge` 与 main 同步。
 - 原型功能分支用 `svn copy` 从 `.Proto` 创建（门 D）；合并进 main（门 E）并验证后**可删除**，避免分支堆积。
 - 分支与 main 同级（同在 `{repoPrefix}` 下，互为兄弟目录）。
-- 示例中的 `Park` 仅为样例项目名；实际取本项目的 `{Project}`。
+- 示例中的 `MyApp` 仅为样例项目名；实际取本项目的 `{Project}`。
 
 ## 确认门清单
 
-六类操作对应六道确认门，均用 `AskUserQuestion`，默认选项即「确认执行」。门确认后技能执行 `svn copy` / `svn merge`（非提交）；合并完成后，**提交交给 `tool-svn-release`**（先出提交计划，用户确认后执行；下文各步的提交说明用作计划的 `--message`）：
+六类操作对应六道确认门，均用 `AskUserQuestion`，选项固定为先「取消」、后「确认执行」——确认是有意识的选择。门确认后技能执行 `svn copy` / `svn merge`（非提交）；合并完成后，**提交交给 `tool-svn-release`**（先出提交计划，用户确认后执行；下文各步的提交说明用作计划的 `--message`）：
 
 | 门 | 时机 | 确认内容 |
 |---|---|---|
@@ -91,10 +91,10 @@ metadata:
 
 ## 关键规则与约束
 
-1. **不直接 svn commit（最高优先级，硬性）**：本技能**不执行 `svn commit`**——提交交给 `tool-svn-release`：`svn merge` 后工作副本处于「已合并未提交」状态，它先出提交计划（文件清单与提交说明），用户确认后才执行。这是为了让用户在变更进入仓库（尤其 main）前有最后的人工把关。即便用户或上游指令说「直接 commit」，本技能也不执行，改为走 `tool-svn-release` 的计划 → 确认 → 执行。（建分支的 `svn copy` 经确认门 A（建 `.Proto`）/ 门 D（建 `.Proto.{Feature}`）由技能执行，属此规则的例外。）
+1. **不直接 svn commit（最高优先级，硬性）**：本技能**不执行 `svn commit`**——提交交给 `tool-svn-release`：`svn merge` 后工作副本处于「已合并未提交」状态，它先出提交计划（文件清单与提交说明），用户确认后才执行。这是为了让用户在变更进入仓库（尤其 main）前有最后的人工把关。即便用户或上游指令说「直接 commit」，本技能也不执行，改为走 `tool-svn-release` 的计划 → 确认 → 执行。（例外两处，都在用户确认后由技能执行、直接改仓库：建分支的 `svn copy`——门 A 建 `.Proto`、门 D 建 `.Proto.{Feature}`；删除已合并的 `.Proto.{Feature}`。）
 2. **双向合并纪律**：`main→.Proto`（同步）与 `.Proto→main`（合并回）两个方向都用 `svn merge`（非提交，只改工作副本），SVN 自动记录 mergeinfo。双向合并冲突高发，**每次合并后必查冲突**，工厂文件尤其注意。
 3. **同步是合并、非重置**：门 B 是把 main 的变更**合并进** `.Proto`，不是把 `.Proto` 重置成 main 的纯净拷贝。要让 `.Proto` 干净地「以 main@r 为基线」，需保证上轮原型已合并回 main、实验代码已清理。
-4. **工厂文件冲突热点**：`src/api/modules/**/*.ts` 工厂文件（同时 `import` Mock 与 Real）双向都易冲突；页面层 `views/` 对 Mock 零依赖，预期不冲突。合并前建议与前端协同。（契约层落点照各工程的既有布局：web 模板模块在 `api/modules/manager/`，小程序扁平 + `{entity}Api.ts`，见 `fe-api`「前端按工程分端」；多端工程如 protohub 另按端建子目录，冲突热点同上。）
+4. **工厂文件冲突热点**：`src/api/modules/**/*.ts` 工厂文件（同时 `import` Mock 与 Real）双向都易冲突；页面层 `views/` 对 Mock 零依赖，预期不冲突。合并前建议与前端协同。（契约层落点照各工程的既有布局：web 模板模块在 `api/modules/manager/`，小程序扁平 + `{entity}Api.ts`，见 `fe-api`「前端按工程分端」；多端工程另按端建子目录（如 `manager/`、`app/`），冲突热点同上。）
 5. **时序纪律**：先同步（main→.Proto）再做原型；原型合并回 main（.Proto→main）后再做真实实现，不要并行。
 6. **DB schema 谨慎**：原型阶段一般不动数据库；合并回 main 后真实实现改 schema 时警惕冲突。
 7. **功能分支是选择性合并的单位（并行场景核心）**：`svn merge {repoPrefix}{Project}.Proto.{Feature}` 到 main（门 E）只带该功能；`.Proto` 不经手功能合并、保持基线纯净。这是 SVN 下实现「多个功能并行、选择性合并到主干」的唯一稳妥方式——靠物理分支隔离，而非靠人脑记 revision。
@@ -103,7 +103,7 @@ metadata:
 
 ## 工作流：原型分支生命周期
 
-命令细节见 [svn-commands.md](references/svn-commands.md)；同步/合并预检与冲突处理清单见 [checklists.md](references/checklists.md)。**`svn commit` 由 `tool-svn-release` 在用户确认计划后执行（本技能不直接提交）；建分支 `svn copy` 经门 A（建 `.Proto`）/ 门 D（建 `.Proto.{Feature}`）由技能执行。**
+命令细节见 [svn-commands.md](references/svn-commands.md)；同步/合并预检与冲突处理清单见 [checklists.md](references/checklists.md)。**`svn commit` 由 `tool-svn-release` 在用户确认计划后执行（本技能不直接提交）；建分支 `svn copy` 经门 A（建 `.Proto`）/ 门 D（建 `.Proto.{Feature}`）、删除功能分支 `svn delete`（用户确认后）由技能执行。**
 
 **每次 `svn merge` 之后的固定动作**（下文各步只写各自的提交说明，不再重复）：`svn status` 查冲突标记 `C`，`src/api/modules/**/*.ts` 工厂文件是热点 → 有冲突则**暂停**、列出文件、交人工解决，解决后再继续；无冲突则加载 `tool-svn-release` 出提交计划，用户确认后由它执行。
 
@@ -180,16 +180,16 @@ metadata:
 
 13. **确认门 E（功能 B）**：向用户确认「把 `{Project}.Proto.Map` 合并回 main（只带 Map）」。
 14. **技能执行**（非提交）：`cd {wcMain} && svn merge {repoPrefix}{Project}.Proto.Map`。
-15. **冲突检测 + 确认后提交**：同第 8 步。`svn commit -m "merge: 合并 {Project}.Proto.Map 回 main"`。
+15. **冲突检测 + 确认后提交**：同第 8 步（提交说明 `merge: 合并 {Project}.Proto.Map 回 main`）。
 
-**⑧ 收尾**：功能分支 `{Project}.Proto.Alarm` / `{Project}.Proto.Map` 合并进 main 并验证后**可删除**（避免分支堆积）；`{Project}.Proto` 长期保留，下一轮迭代回到 ①。
+**⑧ 收尾**：功能分支 `{Project}.Proto.Alarm` / `{Project}.Proto.Map` 合并进 main 并验证后**可删除**（向用户确认后执行，避免分支堆积）；`{Project}.Proto` 长期保留，下一轮迭代回到 ①。
 
 ## 交付校验清单
 
 每次迭代收尾或阶段性暂停前，逐项确认：
 
 - [ ] 六个确认门（A–F）中本次迭代涉及的门均已经用户确认后才执行对应命令
-- [ ] **`svn commit` 经 `tool-svn-release` 在用户确认计划后执行，本技能未直接提交**（建分支 `svn copy` 经门 A / 门 D 由技能执行）
+- [ ] **`svn commit` 经 `tool-svn-release` 在用户确认计划后执行，本技能未直接提交**（建分支 `svn copy` 与删除已合并的功能分支经用户确认后由技能执行）
 - [ ] 分支命名合规（main `{Project}` / 原型分支 `{Project}.Proto` / 原型功能分支 `{Project}.Proto.{Feature}`）
 - [ ] 每次合并前两边工作副本均已提交到最新，废弃实验代码已清理
 - [ ] 同步（门 B）理解正确——是合并 main 进 `.Proto`，非重置

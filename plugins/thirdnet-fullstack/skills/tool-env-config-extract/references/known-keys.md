@@ -33,7 +33,7 @@
 | `CryptoOptions:sm4_key` | `PhoneCipher.Configure` 读到空值或占位串**启动即抛** | 至少 16 字符随机串 |
 | `CryptoOptions:sm3_pepper` | 同上 | 建议 32 字符以上随机串 |
 | `HelpPage:Url` | 占位串不是合法 URI，每个请求（含 `/health/ready`）都抛 `UriFormatException` | 对外访问地址 |
-| `Storage:Local:RootPath` | 模板值是 `e:\test\pic`（模板作者机器的路径），`Startup.Configure` 读到非空值就无条件 `Directory.CreateDirectory`——服务器没有该盘符就崩 | 覆盖为空（回退项目内 `uploads/`）或实际路径 |
+| `Storage:Local:RootPath` | Admin 模板 0.0.83 及更早的模板值是模板作者机器上的本地路径，`Startup.Configure` 读到非空值就无条件 `Directory.CreateDirectory`——服务器没有该路径就崩；0.0.84 起为空串 | 覆盖为空（回退项目内 `uploads/`）或实际路径 |
 
 启动守卫只认「空值」与「模板占位串的字面量」两种形态（`SM4数据加密密钥（至少16字符）` / `SM3查重哈希pepper（建议32字符以上随机串）`）；填了别的说明文字不会被拒，但解密时才出错。所以**不要用「看着像占位」的值糊弄**。
 

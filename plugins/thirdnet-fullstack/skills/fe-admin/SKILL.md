@@ -6,7 +6,7 @@ description: >
   建项与安装见 flow-scaffold，契约层写法在 fe-api，样式在 fe-style，模板结构在 framework-guide。
 license: MIT
 metadata:
-  version: "1.7.1"
+  version: "1.7.2"
   author: thirdnet
 ---
 
@@ -27,7 +27,7 @@ metadata:
   - 应用接入：客户端应用、App 用户、应用标签、门户应用、公告（运营文案）、数据分析、埋点明细
   - 认证授权：登录/登出（登录走 `public-login`，`client_id` 是公开标识不是密钥）、强制改密弹窗（登录响应 `must_change_password=true` 时弹出；「返回登录」先调 `auth/logout` 作废服务端令牌再清本地，改密成功后用新密码自动重登）、Token 自动刷新、RBAC 三层权限（角色/范围/权限码）、动态菜单路由
 - 前端采用**真实 API + Mock 数据并行**开发模式——通过单一 `.env` 中 `VITE_MOCK_ENABLED` 切换（`.env` 各键的权威约定见 `framework-guide` 手册的 web-template.md「项目根目录」），开发阶段无需后端即可完整运行。API 策略工厂的完整规范（5 文件模块结构、Real/Mock 实现）详见 `fe-api` 技能；生产构建 Mock 剥离机制详见 [mock-stripping.md](../fe-api/references/mock-stripping.md)
-- **模板内置模块的业务逻辑受保护，安装后不可修改**——模板已实现的系统管理（用户、角色、菜单、部门、权限、操作日志、配置、字典、缓存）、API 管理（应用、API Key、角色权限、IP 黑白名单、访问日志、接口列表、服务管理）和应用接入（客户端应用、App 用户、标签、门户应用、公告、数据分析、埋点明细）功能模块的**业务逻辑代码**（script 部分、API 调用、组件嵌套关系、事件处理）属于模板资产，安装后禁止修改。页面样式（CSS/SCSS、布局、配色）可以自由调整。如需调整功能逻辑或扩展功能，应通过后端菜单配置新增页面，或新建独立的业务模块来实现。这条规则的目的是保证模板升级时不会与用户定制代码冲突。
+- **模板内置模块的业务逻辑受保护，安装后不可修改**——模板已实现的系统管理（用户、角色、菜单、部门、权限、操作日志、配置、字典、缓存）、API 管理（应用、API Key、角色权限、IP 黑白名单、访问日志、接口列表、服务管理）和应用接入（客户端应用、App 用户、标签、门户应用、公告、数据分析、埋点明细）功能模块的**业务逻辑代码**（script 部分、API 调用、组件嵌套关系、事件处理）属于模板资产，安装后禁止修改。页面样式（CSS/SCSS、布局、配色）可以自由调整。如需调整功能逻辑或扩展功能，应通过后端菜单配置新增页面，或新建独立的业务模块来实现。这条规则的目的是保证模板升级时不会与用户定制代码冲突。内置模块确有缺陷、必须改时：先向用户说明并得到确认，改动记入 `changelog.md`，模板升级时按 `tool-upgrade` 的冲突流程处理。
 - **CRUD 页面采用单文件模式**——`src/views/{module}/index.vue` 配 `useCrudTable` / `PaginationBar` / `validators` 即为一个完整模块，不强制按组件拆分。外部技能 `vue-best-practices` 的组件拆分建议不适用于模板 CRUD 页，只适用于非模板项目、复杂自研页面与大型组件重构（ThirdNet 的 SFC 行数上限见 `flow-frontend` 的 `sfc-limits.md`）
 - **CRUD 页筛选状态不入 URL**——由 `useCrudTable` 的 `defaultQuery` 内存管理；外部技能 `vue-pinia-best-practices` 的 URL 筛选建议不适用于 CRUD 页
 - 后端建项走 `flow-scaffold`、后端开发走 `flow-backend`；本技能只管管理后台前端的页面规则
@@ -54,7 +54,7 @@ metadata:
 **关键原则**：
 - **禁止重复造轮子** — 使用模板已有的 Composable 和组件
 - **非 CRUD 的数据展示页（首页 / 仪表盘 / 概览）** — 进入页面的业务数据走**一个汇聚接口**，互不依赖的请求并行。模板首页 `welcome/index.vue` 现状不调用业务接口（统计卡读 `authStore`），把它改造成仪表盘时尤其注意；规则与示例见 `flow-frontend`「通用交互约定 → 接口调用与加载」
-- 所有列表页使用 `useCrudTable` 管理分页、搜索、加载、删除（禁止手写 `usePagination + useActionLoading + debounced search` 样板）
+- CRUD 列表页使用 `useCrudTable` 管理分页、搜索、加载、删除，非 CRUD 页面除外（禁止手写 `usePagination + useActionLoading + debounced search` 样板）
 - 所有弹窗使用 `useDialogFocus` 管理焦点
 - 所有表单验证使用 `validators.ts` 的规则工厂（`requiredRule`、`requiredSelectRule` 等）
 - 所有删除确认使用 `confirmAction()`（`useCrudTable.remove()` 已内置）

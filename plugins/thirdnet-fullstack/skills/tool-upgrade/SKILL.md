@@ -138,7 +138,7 @@ AI 读 Phase 1 的 `diff` 输出（必要时读 `.tw/units/*/` 的 base/mine/the
 
 按 Phase 2 的计划，AI 用 Edit/Write 直接改项目文件。**严格按下面顺序，先备份后改**：
 
-0. **先加载编码技能（合规门）**：升级会用 Edit/Write 改源码，本插件的 PreToolUse 合规门按文件类型强制校验对应技能是否已加载——**即使升级流程没要求写业务代码，也要先按 diff 涉及的文件类型把技能调齐**，否则写入会被拦截：`.cs` 按 `flow-backend`「用到的技能」表（Controller/Service/DTO → `be-api`，Models/DbContext/迁移 → `be-data`，认证/权限/菜单 → `be-auth`，`cache/` → `be-cache`，`jobs/` → `be-job`，`Enums/` → `be-dict`，`Program.cs` → `flow-scaffold`）；前端 `.vue` / `.ts` → `vue-best-practices`（外部），`api/` / `mock/` → `fe-api`，`stores/` → `vue-pinia-best-practices`（外部），`router/` → `vue-router-best-practices`（外部），新建 `views/` 页面 → `fe-admin` 或 `fe-miniapp`，`styles/` → `fe-style`。只升一端就只加载那一端涉及的；外部技能缺失时先按 `flow-frontend`「外部技能依赖」处理。
+0. **先加载编码技能（合规门）**：升级会用 Edit/Write 改源码，Claude Code 上本插件的 PreToolUse 合规门按文件类型强制校验对应技能是否已加载——**即使升级流程没要求写业务代码，也要先按 diff 涉及的文件类型把技能调齐**，否则写入会被拦截（ZCode 上没有这道拦截，同样照做）：`.cs` 按 `flow-backend`「用到的技能」表（Controller/Service/DTO → `be-api`，Models/DbContext/迁移 → `be-data`，认证/权限/菜单 → `be-auth`，`cache/` → `be-cache`，`jobs/` → `be-job`，`Enums/` → `be-dict`，`Program.cs` → `flow-scaffold`）；前端 `.vue` / `.ts` → `vue-best-practices`（外部），`api/` / `mock/` → `fe-api`，`stores/` → `vue-pinia-best-practices`（外部），`router/` → `vue-router-best-practices`（外部），新建 `views/` 页面 → `fe-admin` 或 `fe-miniapp`，`styles/` → `fe-style`。只升一端就只加载那一端涉及的；外部技能缺失时先按 `flow-frontend`「外部技能依赖」处理。
 1. **改前必备份**：把即将改动的文件复制到 `.thirdnet-backup/<时间戳>/`（复刻原 import-merge 的备份行为）。项目在 git/svn 下时，先确认工作区干净或做一个 commit-checkpoint，VCS 是兜底安全网。
 2. **改前必重读**：编辑每个文件前**重新 Read 一遍**（防 diff 之后用户又改了），再 Edit/Write——这替代了原工具的陈旧哈希检查。
 3. **逐文件执行**（带测试底座时，`e2e/` 下归模板所有的文件先跳过，留到「升级后回归」第 2 步再落地）：
@@ -168,7 +168,7 @@ AI 已把改动前的文件备份到 `.thirdnet-backup/<时间戳>/`，可整目
 - **git**：`git restore <文件>` 还原单个；`git checkout -- .` 还原全部已跟踪改动；新增未跟踪文件（`.tw/`、`.thirdnet-backup/`）手动删，并写入 `.gitignore`。
 - **svn**：`svn revert -R .` 还原已跟踪改动；删掉本次新增但尚未 `svn add` 的文件；对 `.tw/`、`.thirdnet-backup/` 设置 `svn:ignore`，避免误入库。
 
-本技能**不自动提交**：不执行 `git commit` / `svn commit`；由你确认修改清单后自行落库，SVN 项目也可以加载 `tool-svn-release`：先出提交计划，你确认后它才提交。
+本技能**不自动提交**（同 Phase 3 第 6 步）：由你确认修改清单后自行落库。
 
 ## 验证升级成功
 
@@ -192,7 +192,7 @@ npm run build:h5 && npm run build:mp-weixin   # 双端构建通过
 
 ## 升级后回归（带测试底座时）
 
-Admin 解决方案根（`backend/{ProjectName}.Admin/`，`.slnx` 所在目录）带测试底座 `e2e/`（ThirdNet Admin 模板下发）时，编译通过不等于升级兼容——按「两轮协议」跑项目内自己的用例。**两轮都经 `thirdnet-fullstack:flow-test` 的编排器执行**（`start` → `wait` → `report` → `cleanup`，后台执行、统一出报告并清理环境），不在本技能里手跑 `npm run test:isolated`——手跑没有编排器报告，Stop 测试门认不出这一轮：
+Admin 解决方案根（`backend/{ProjectName}.Admin/`，`.slnx` 所在目录）带测试底座 `e2e/`（ThirdNet Admin 模板下发）时，编译通过不等于升级兼容——按「两轮协议」跑项目内自己的用例。**两轮都经 `thirdnet-fullstack:flow-test` 的编排器执行**（`start` → `wait` → `report` → `cleanup`，后台执行、统一出报告并清理环境），不在本技能里手跑 `npm run test:isolated`——手跑没有编排器报告，Claude Code 的 Stop 测试门认不出这一轮：
 
 0. **先接线（仅升到 Admin 模板 0.0.71 时）**：`e2e/` 第一次随升级进项目、且本次升到的 Admin 模板版本是 0.0.71 及更早（`e2e/` 自 0.0.71 起随包下发，所以实际只有 0.0.71）时，项目若是入口技能建的嵌套布局（前端在 Admin 解决方案根外面两层），先在 `e2e/target.json` 写 `{ "webDir": "../../frontend/web" }`（有小程序且 `frontend/minigram/` 存在时加 `"minigramDir": "../../frontend/minigram"`），否则旧底座只扫两层内、找不到前端工程；升到 0.0.72 起底座自动识别嵌套布局，跳过这一步。`target.json` 归项目所有，升级不覆盖；已经写过的跳过。
 1. **第一轮（`e2e/` 模板文件未更新时，其余升级已落地）**：委派 `flow-test` 跑全量——此时跑的是旧版套件对升级后的项目，**红 = 升级不兼容**，逐条归因后写进升级报告。
@@ -206,7 +206,7 @@ Admin 解决方案根（`backend/{ProjectName}.Admin/`，`.slnx` 所在目录）
 
 ## 升级收尾与 Stop 收尾门的衔接
 
-升级改动的是模板文件（`.cs` / `.vue` / `.ts` 等），在本插件的收尾门看来与功能性变更同类，四道门都会查。升级流程的收尾按下面做，收尾才不会被拦：
+升级改动的是模板文件（`.cs` / `.vue` / `.ts` 等），在 Claude Code 的收尾门看来与功能性变更同类，四道门都会查。升级流程的收尾按下面做，收尾才不会被拦：
 
 - **文档门**：升级后由 AI 在项目 changelog 记一条升级条目（后端 `backend/{ProjectName}.Admin/changelog.md`、前端 `public/changelog.md` 或 `src/static/changelog.md`：版本、升级前后模板版本、主要变化、回归结论）。`spec.md` 随模板一并更新，项目自有的页面规格不动。**存量项目缺 `plan.md` / `changelog.md` / `spec.md` 时**（老项目常这样），先按 `flow-plan` 的文档模板补建再收尾，不要绕过。
 - **审查门**：回归全绿或只剩已说明的隔离项后，对本次升级的落地文件跑一次 `thirdnet-fullstack:flow-review`（范围选最近的变更集），结论写进升级报告；用户明确说「不审查了」才跳过。

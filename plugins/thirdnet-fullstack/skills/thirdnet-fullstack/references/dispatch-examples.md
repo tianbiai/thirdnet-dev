@@ -1,23 +1,23 @@
 # 并行模式：派发子代理的示例与回退做法
 
-> 默认在主会话按任务清单顺序推进（见 `thirdnet-fullstack`「执行方式」）。本文件只在用户要求并行、或问怎么提速时加载；下文表格里的「推荐」说的是并行模式内部怎么选，不是对并行本身的支持。
+> 默认在主会话按任务清单顺序推进（见 `thirdnet-fullstack`「执行方式」）。本文件只在用户要求并行、或问怎么提速时加载；下文表格里的「推荐」说的是并行模式内部怎么选，不是对并行本身的支持。派子代理的工具名随宿主变：Claude Code 是 `Task`，ZCode 是 `Agent`，参数名相同——下面的代码块写成 `<派子代理工具>(…)`，调用时换成当前宿主的工具名。
 
 ### 何时派发子代理 vs 在主会话直接做
 
 | 情形 | 走法 |
 |------|------|
-| **整段前端契约 + CRUD 页面搭建**（`flow-frontend` 步骤 1–4 全套） | Task → `frontend-developer`（**推荐**） |
-| **并行里的两个前端派发**（契约 = `flow-frontend` 步骤 1；页面 = 步骤 2–4） | Task → `frontend-developer`，prompt 里写明「阶段：契约」或「阶段：页面」（见 `thirdnet-fullstack`「任务分解」与「执行方式」） |
-| **整段后端模块实现**（实体/缓存/DTO/Service/Controller/权限/DI/菜单） | Task → `backend-developer`（**推荐**） |
+| **整段前端契约 + CRUD 页面搭建**（`flow-frontend` 步骤 1–4 全套） | 派子代理 → `frontend-developer`（**推荐**） |
+| **并行里的两个前端派发**（契约 = `flow-frontend` 步骤 1；页面 = 步骤 2–4） | 派子代理 → `frontend-developer`，prompt 里写明「阶段：契约」或「阶段：页面」（见 `thirdnet-fullstack`「任务分解」与「执行方式」） |
+| **整段后端模块实现**（实体/缓存/DTO/Service/Controller/权限/DI/菜单） | 派子代理 → `backend-developer`（**推荐**） |
 | **单步轻量任务**（仅加一个枚举、改一个字段、加一个权限按钮） | 直接在主会话加载对应环节 / 模块技能（见下文「在主会话直接做（回退）」） |
 | **需要跨端对照 / 类型映射 / 同步检查 / 协调** | 留在主上下文，不派发 |
 
-### Task 工具派发示例（以「通知管理 notice」为例）
+### 派发示例（以「通知管理 notice」为例）
 
 前端阶段派发（产出契约 + CRUD 页面，前端先行）：
 
 ```
-Task(
+<派子代理工具>(
   subagent_type: "frontend-developer",
   description: "通知管理模块 - 前端契约与 CRUD 页面",
   prompt: """
@@ -36,7 +36,7 @@ Task(
 后端阶段派发（依据前端契约实现，跟随）：
 
 ```
-Task(
+<派子代理工具>(
   subagent_type: "backend-developer",
   description: "通知管理模块 - 后端实现",
   prompt: """
@@ -56,10 +56,10 @@ Task(
 )
 ```
 
-并行派发（契约冻结、用户选了并行之后——**两个 Task 放在同一条消息里**，让它们同时跑）：
+并行派发（契约冻结、用户选了并行之后——**两个派发调用放在同一条消息里**，让它们同时跑）：
 
 ```
-Task(
+<派子代理工具>(
   subagent_type: "frontend-developer",
   description: "通知管理模块 - CRUD 页面（契约已冻结）",
   prompt: """
@@ -72,7 +72,7 @@ Task(
   """
 )
 
-Task(
+<派子代理工具>(
   subagent_type: "backend-developer",
   description: "通知管理模块 - 后端实现（并行模式）",
   prompt: """

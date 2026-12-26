@@ -6,7 +6,7 @@ description: >
   或需要查「这件事该走哪几步、加载哪些技能」时使用。各环节的做法与编码规则在对应技能里，本技能不复述。
 license: MIT
 metadata:
-  version: "4.3.1"
+  version: "4.4.0"
   author: thirdnet
 ---
 
@@ -14,13 +14,13 @@ metadata:
 
 本技能是 ThirdNet 项目的总调度：**流程总图**说明有哪八个环节、各产出什么；**任务路由**说明手上这件事该走哪几个环节；**任务分解**说明怎么把需求拆成可执行的任务清单。每个环节怎么做、每类代码怎么写，都在对应的阶段技能与模块技能里，这里不复述。
 
-自有技能分四层（入口 1、阶段 8、模块 11、手册 1），另有 13 个工具技能，共 34 个：入口（本技能）· 阶段（8 个 `flow-*`）· 模块（11 个 `be-*` / `fe-*`）· 手册（`framework-guide`，讲框架与模板「提供了什么、结构在哪」）· 工具（13 个 `tool-*`；其中 6 个是发布运维工具，由环节 ⑧ `flow-release` 协调，共用规则只在它那里写全）。另有 6 个外部技能经插件市场引用（`vue-best-practices` 等），使用前须先安装——来源、安装命令与缺失时的处理见 `flow-frontend`「外部技能依赖」。完整的分层清单见插件 README；「做什么事 → 加载哪些技能」的唯一出处是插件根的 `routing.json`，下面三张表（环节表、任务路由表、模块表）照它抄成，发版断言核对一致。编辑前后端代码前，插件的合规门会按这份清单检查对应技能是否已加载。其他技能与文档称本技能为「入口技能」。
+自有技能分四层（入口 1、阶段 8、模块 11、手册 1），另有 13 个工具技能，共 34 个：入口（本技能）· 阶段（8 个 `flow-*`）· 模块（11 个 `be-*` / `fe-*`）· 手册（`framework-guide`，讲框架与模板「提供了什么、结构在哪」）· 工具（13 个 `tool-*`；其中 6 个是发布运维工具，由环节 ⑧ `flow-release` 协调，共用规则只在它那里写全）。另有 6 个外部技能经插件市场引用（`vue-best-practices` 等），使用前须先安装——来源、安装命令与缺失时的处理见 `flow-frontend`「外部技能依赖」。完整的分层清单见插件 README；「做什么事 → 加载哪些技能」的唯一出处是插件根的 `routing.json`，下面三张表（环节表、任务路由表、模块表）照它抄成，发版断言核对一致。编辑前后端代码前，Claude Code 的合规门会按这份清单检查对应技能是否已加载（ZCode 上不拦截，见「技能加载纪律」）。其他技能与文档称本技能为「入口技能」。
 
 ## 流程总图
 
 | 序号 | 环节 | 执行技能 | 产出文档 | 何时进入 | 做什么 |
 |---|---|---|---|---|---|
-| 1 | 建项 | `flow-scaffold` | `项目骨架`、`README.md`、`.mcp.json` | 新建项目，或给已有解决方案加微服务 | 用模板把项目骨架建起来 |
+| 1 | 建项 | `flow-scaffold` | `项目骨架`、`README.md`、`MCP 配置` | 新建项目，或给已有解决方案加微服务 | 用模板把项目骨架建起来 |
 | 2 | 规划 | `flow-plan` | `plan.md`、`spec.md`、`specs/{页面}.md`、`changelog.md` | 新模块、新功能、跨端改造、需求变更 | 需求分析、写 spec、把需求分解成任务清单 |
 | 3 | 前端开发 | `flow-frontend` | `契约文件`、`页面`、`changelog 条目`、`页面 spec` | 规划完成，或单侧前端任务，或轻量路径 | 先定义接口契约并冻结，再做页面，Mock 下可独立运行 |
 | 4 | 后端开发 | `flow-backend` | `后端八件套`、`changelog.md`、`spec.md` | 契约冻结后，或单侧后端任务，或轻量路径 | 按契约实现：实体 → 数据 → 接口 → 权限 → DI → 菜单 |
@@ -47,7 +47,8 @@ metadata:
 | small-change | 既有模块小改（轻量路径） | `flow-frontend`、`flow-backend`、`flow-test`、`flow-review` | 不进 ②：契约和页面一起改、后端跟着改，仍先更新对应 spec 与 changelog |
 | frontend-only | 仅前端（页面 / 组件 / 路由 / 类型） | `flow-frontend`、`flow-test`、`flow-review` | 改完同样走 ⑥ 测试、⑦ 审查；单侧任务里的新模块仍要先过 ② 规划 |
 | backend-only | 仅后端（实体 / 接口 / 权限 / 缓存 / 任务） | `flow-backend`、`flow-test`、`flow-review` | 改完同样走 ⑥ 测试、⑦ 审查；单侧任务里的新模块仍要先过 ② 规划 |
-| miniapp | 新建小程序门户 / 在小程序里加业务模块 | `flow-scaffold`、`flow-frontend` | 页面规则在 `fe-miniapp`；在小程序里加业务模块属于单侧任务里的新模块，仍要先过 ② 规划；要同时改后端 App 端（/api/app/*）时按 new-module 走 |
+| miniapp | 新建小程序门户 | `flow-scaffold`、`flow-frontend` | 页面规则在 `fe-miniapp` |
+| miniapp-module | 在小程序里加业务模块 | `flow-plan`、`flow-frontend`、`flow-test`、`flow-review` | 页面规则在 `fe-miniapp`；要同时改后端 App 端（/api/app/*）时按 new-module 走 |
 | test-only | 跑 E2E / 回归 / 起测试环境 / 补用例 / 出测试报告 | `flow-test` | 只在带测试底座或 Python 套件时；不带时说明，不要为此引入底座 |
 | review-only | 审查 / 上线前检查 / 排查前后端数据、格式、权限不一致 | `flow-review` | 排查不一致也可以直接对照 [cross-side-contracts](references/cross-side-contracts.md) |
 | deliver-docs | 生成 / 导出交付文档 | `flow-deliver`、`tool-md-to-word` | 要 Word 时用 md 转 Word 工具 |
@@ -98,7 +99,7 @@ metadata:
 
 ## 执行方式
 
-**默认在主会话按任务清单顺序推进**：用 Skill 工具加载环节技能，依次走 `flow-plan → flow-frontend → flow-backend → flow-test → flow-review → flow-deliver`，上一环节的完成判据满足后再进下一环节；⑦ 之后用户确认要提交或发布时再进 `flow-release`。
+**默认在主会话按任务清单顺序推进**：用 Skill 工具加载环节技能，新建项目先走 `flow-scaffold`，之后依次走 `flow-plan → flow-frontend → flow-backend → flow-test → flow-review → flow-deliver`，上一环节的完成判据满足后再进下一环节；⑦ 之后用户确认要提交或发布时再进 `flow-release`。
 
 **用户要求并行、或问怎么提速时**，才按「契约冻结 → 并行派发 → 汇合」把页面与后端同时派给子代理（`frontend-developer`、`backend-developer`）；三段派发示例与回退做法见 [dispatch-examples](references/dispatch-examples.md)。前提与护栏：
 
@@ -114,8 +115,8 @@ metadata:
 
 ## 技能加载纪律
 
-1. **需要某技能的规则、命令、目录约定时，唯一正确的动作是调用 Skill 工具**——其返回正文即该技能 SKILL.md 全文，并激活写代码前的合规检查状态。自有技能用裸名或 `thirdnet-fullstack:` 前缀名，任一形式均可；外部技能用裸名或其所属插件的 `插件名:技能名`（如 `vue-best-practices:vue-best-practices`），`thirdnet-fullstack:vue-best-practices` 这类旧前缀名已失效，按它调用会失败，也不会让合规门放行。
-2. **禁止用 Read 读取任何技能入口正文（`skills/*/SKILL.md`）**——内容会重复占用上下文，也不激活合规检查；工作区外的本插件自有技能与 6 个外部技能的正文还会被 Read 拦截钩子阻断（钩子只拦这些）。
+1. **需要某技能的规则、命令、目录约定时，唯一正确的动作是调用 Skill 工具**——其返回正文即该技能 SKILL.md 全文；在 Claude Code 上同时激活写代码前的合规检查，ZCode 上没有这道拦截，是否加载全靠本条自觉。自有技能用裸名或 `thirdnet-fullstack:` 前缀名，任一形式均可；外部技能用裸名或其所属插件的 `插件名:技能名`（如 `vue-best-practices:vue-best-practices`），`thirdnet-fullstack:vue-best-practices` 这类旧前缀名已失效，按它调用会失败，也不会让合规门放行。
+2. **禁止用 Read 读取任何技能入口正文（`skills/*/SKILL.md`）**——内容会重复占用上下文；工作区外的本插件自有技能与 6 个外部技能的正文还会被 Read 拦截钩子阻断（钩子只拦这些）。
 3. `skills/*/references/*.md` 这类附属参考文档才用 Read / Grep 打开。各技能里「详见 X 技能」「以 X 为权威源」一律理解为「调用 Skill 工具加载 X 技能」。
 
 ## 参考文件

@@ -80,7 +80,7 @@ detect → 按 state 分流
                同步执行（要发布后端、构建小程序、打开开发者工具），照底座卡片回报
 ```
 
-命令都是编排器的 `$ORCH = ${CLAUDE_PLUGIN_ROOT}/skills/flow-test/scripts/e2e-orchestrator.mjs`。要点：
+命令都是编排器的 `$ORCH = <技能目录>/scripts/e2e-orchestrator.mjs`（`<技能目录>` 是 `flow-test` 技能目录）。要点：
 
 - 不替用户启动开发者工具做完整探测；`detect` 之外的动作都等用户确认。
 - 只有 `not-installed` 会触发编排器的未安装拦截（`start` 退出码 2）与「安装 / 改用 H5」二选一提问。

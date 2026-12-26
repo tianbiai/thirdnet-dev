@@ -19,7 +19,7 @@
    - **Admin（Web）模板**：只有单一 `.env`，默认 `VITE_MOCK_ENABLED=false`（连真实 API）。截图需要改 `.env` 置 `true`——不要擅自改源文件，优先用临时 env 启动（见下节），或建议用户改 `.env` 后重启。
    - **小程序模板**：`.env.development` 本来就置 `true`（dev 模式默认走 Mock），`npm run dev:h5` 直接是 mock 模式，不需要改任何文件；`prototype` 模式（`build:h5:proto`）同样开 Mock。
    - 非 ThirdNet 的其他前端：按项目自身 env 约定判断，拿不准就读 `vite.config.ts` 与 `.env*` 文件。
-3. **记录截图可行性摘要**（供主上下文判定主路径 vs 降级）：项目类型、`VITE_MOCK_ENABLED` 当前值、dev 启动命令、默认端口、Playwright MCP 是否可用。
+3. **记录截图可行性摘要**（供主上下文判定主路径 vs 降级）：项目类型、`VITE_MOCK_ENABLED` 当前值、dev 启动命令、默认端口、宿主的浏览器自动化是否可用（Claude Code 的 Playwright MCP，ZCode 的 `control-browser` 技能）。
 
 ## 启动 dev server
 
@@ -36,7 +36,7 @@
 
 截图范围严格以 **Step 3 用户确认/裁剪后的模块清单**为准，不要截全量菜单（避免无关模块污染手册）。
 
-**工具首选**：Playwright MCP（`playwright@claude-plugins-official` 插件，仓库无需任何 npm 依赖；会话内未启用时走文末降级）。
+**工具首选**：Claude Code 用 Playwright MCP（`playwright@claude-plugins-official` 插件），ZCode 用自带的 `control-browser` 技能；仓库无需任何 npm 依赖；会话内没有时走文末降级。
 
 最小调用序列（每个模块）：
 
@@ -73,10 +73,10 @@
 
 - 仓库无前端项目代码 / mock 数据缺失 → 无法启动。
 - dev server 启动超时 / 端口被占用且无法让出。
-- Playwright MCP 工具不在会话中。
+- 宿主的浏览器自动化不在会话中（Claude Code 的 Playwright MCP、ZCode 的 `control-browser` 都没有）。
 
 **降级动作**：
-1. **备选工具**：若 Playwright MCP 不可用，可改用 Playwright CLI（需先 `npm i -D playwright` + `npx playwright install chromium`）：`npx playwright screenshot --full-page --wait-for-timeout 2000 http://localhost:3000/#/user docs/images/user-manual/user-list.png`。CLI 不可用则继续降级。
+1. **备选工具**：若宿主的浏览器自动化不可用，可改用 Playwright CLI（需先 `npm i -D playwright` + `npx playwright install chromium`）：`npx playwright screenshot --full-page --wait-for-timeout 2000 http://localhost:3000/#/user docs/images/user-manual/user-list.png`。CLI 不可用则继续降级。
 2. **保留占位符**：用户手册模板中的 `![...](images/...)` 占位符原样保留，不替换为真实路径。
 3. **记录待补清单**：在手册文末「备注」列出「待补截图清单：模块 → 失败原因」，并提示用户：环境就绪后可单独重跑本步骤补齐截图（图片替换占位符即可，无需重写全文）。
 

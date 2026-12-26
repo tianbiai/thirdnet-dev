@@ -74,7 +74,7 @@ metadata:
 
 | 技能 | 关系 |
 |---|---|
-| [flow-release](../flow-release/SKILL.md) | 环节 8 发布编排：接入任务 `deploy-onboard` 的执行者；权限与确认规则见共享规则 |
+| [flow-release](../flow-release/SKILL.md) | 环节 8 发布编排：接入任务 `deploy-onboard` 的执行者；权限与确认规则见[共享规则](../flow-release/references/shared-rules.md) |
 | [tool-env-config-extract](../tool-env-config-extract/SKILL.md) | 生成 `deploy/.env.example` 与 `docs/deployment-config.md` |
 | [tool-config-export](../tool-config-export/SKILL.md) | 接入后的按环境配置填写件与交接单 |
 | [tool-svn-release](../tool-svn-release/SKILL.md) | 忽略规则核对与确认后提交 |

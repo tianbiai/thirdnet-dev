@@ -7,7 +7,7 @@ description: >
   本技能只做编排与状态汇总，提交、触发、审批的规则以各工具技能为准，不代点审批、不在目标机上执行命令。
 license: MIT
 metadata:
-  version: "1.1.2"
+  version: "1.1.3"
   author: thirdnet
 ---
 
@@ -59,7 +59,7 @@ metadata:
 
 ### Step 1　提交，拿到修订号
 
-用 Skill 工具加载 `tool-svn-release`：`status` → 忽略规则有缺时 `ignores ensure --yes`（新接入的项目 `config/` 还没入库，要先提交入库再跑一次，见 [scenarios](references/scenarios.md) 的「新项目第一次接入」）→ `commit plan` → **把文件清单与提交说明给用户确认** → `commit apply --yes` → 记下修订号 r。工作副本没有改动时，r 取 `status` 显示的修订号。
+用 Skill 工具加载 `tool-svn-release`：`status` → 忽略规则有缺时先 `ignores ensure` 看计划、确认后 `ignores ensure --yes`（新接入项目的 `config/`、`deploy/` 未入库时 `ignores ensure --yes` 退出码 2 属预期；`commit apply` 会顺带设好它们的 `svn:ignore`，不必先单独提交，之后 `ignores check` 确认齐全——见 [scenarios](references/scenarios.md)「新项目第一次接入」）→ `commit plan` → **把文件清单与提交说明给用户确认** → `commit apply --yes` → 记下修订号 r。工作副本没有改动时，r 取 `status` 显示的修订号。
 
 ### Step 2　按需建发布分支
 

@@ -113,7 +113,7 @@ test('jenkins.sh：probe / trigger 计划模式与必填守卫 / 中文参数编
   assert.match(lines[0], /JENKINS_URL 必须是 http:\/\/ 或 https:\/\/ 地址：ftp:\/\/jenkins\.example\.com/);
   assert.match(lines[1], /未发出任何请求/);
   assert.doesNotMatch(r.stderr, /HTTPS|无法访问 Jenkins/);
-  r = await sh(['trigger', '--job', 'demo-site-build', '--param', 'REMARK=x', '--yes'], { JENKINS_URL: 'jenkins.example.com' });
+  r = await sh(['trigger', '--job', 'demo-site-build', '--param', 'REVISION=5', '--param', 'REMARK=x', '--yes'], { JENKINS_URL: 'jenkins.example.com' });
   assert.equal(r.status, 1);
   assert.match(r.stderr, /必须是 http:\/\/ 或 https:\/\/ 地址/);
   assert.equal(state.received.length, 0);
@@ -148,6 +148,10 @@ test('jenkins.sh：probe / trigger 计划模式与必填守卫 / 中文参数编
   r = await sh(['trigger', '--job', 'demo-site-build', '--param', 'REVISION=5']);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /加 --yes 才会触发构建/);
+  // 构建 Job 必须带 REVISION（不传会构建默认分支的 HEAD）：即使 --yes 也拒绝，不发请求
+  r = await sh(['trigger', '--job', 'demo-site-build', '--param', 'REMARK=x', '--yes']);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /缺少必填参数： REVISION/);
   r = await sh(['trigger', '--job', 'demo-miniapp-shop-upload', '--param', 'ENV=test', '--yes']);
   assert.equal(r.status, 1);
   assert.match(r.stderr, /缺少必填参数： PROJECT COMPONENT BUILD_NUMBER/);
@@ -172,7 +176,7 @@ test('jenkins.sh：probe / trigger 计划模式与必填守卫 / 中文参数编
   assert.equal(state.received[1].job, 'ops-inspect');
 
   // build Job 不传 BRANCH 只提示，不算错
-  r = await sh(['trigger', '--job', 'demo-site-build', '--param', 'REMARK=x']);
+  r = await sh(['trigger', '--job', 'demo-site-build', '--param', 'REVISION=5', '--param', 'REMARK=x']);
   assert.equal(r.status, 0);
   assert.match(r.stdout, /未传 BRANCH/);
 });

@@ -9,24 +9,26 @@
 
 ## 获取方式
 
+**版本必须与模板随包文件一致**：现为 **v15.0.12**，以 `public/marked.min.js` / `src/static/marked.min.js` 的文件头为准；不要换成别的大版本——它是模板文件，版本不一致会在模板升级时被判成冲突。下面的地址与命令都钉在这个版本上，换版本时一并改。
+
 ### 方式一：下载已压缩版本（推荐）
 
 从 jsDelivr CDN 下载：
 
 ```bash
 # Web应用
-curl -o public/marked.min.js https://cdn.jsdelivr.net/npm/marked/marked.min.js
+curl -o public/marked.min.js https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js
 
 # 小程序应用
-curl -o src/static/marked.min.js https://cdn.jsdelivr.net/npm/marked/marked.min.js
+curl -o src/static/marked.min.js https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js
 ```
 
-或手动下载：访问 https://cdn.jsdelivr.net/npm/marked/marked.min.js，保存到对应目录。
+或手动下载：访问 https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js，保存到对应目录。
 
 ### 方式二：使用 npm 安装（项目已有 Node.js 环境）
 
 ```bash
-npm install marked
+npm install marked@15.0.12
 ```
 
 然后复制：
@@ -37,17 +39,6 @@ cp node_modules/marked/marked.min.js public/
 
 # 小程序应用
 cp node_modules/marked/marked.min.js src/static/
-```
-
-## 版本信息
-
-当前模板随包下发的 marked 版本：**v15.0.12**（`public/marked.min.js` / `src/static/marked.min.js` 的文件头；重新获取时以模板随包文件的版本为准，不要换成别的大版本——它是模板文件，版本不一致会在模板升级时被判成冲突）
-
-如需重新获取同版本：
-
-```bash
-# 与模板随包版本一致，v15.0.12
-curl -o public/marked.min.js https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js
 ```
 
 ## 功能特性

@@ -1,7 +1,7 @@
 # 同步与合并检查清单
 
 > 何时读：同步 main→.Proto（门 B）/ 合并 .Proto→main（门 C）/ 合并功能分支→main（门 E）/ 同步 .Proto→功能分支（门 F）前后的预检与冲突处理。
-> **提交在确认后由 `tool-svn-release` 执行**——本技能不直接 `svn commit`，合并完成后先出提交计划、用户确认再执行；建原型分支 `svn copy` 经门 A、建原型功能分支 `svn copy` 经门 D 由技能执行，merge 为非提交。
+> **提交在确认后由 `tool-svn-release` 执行**——本技能不直接 `svn commit`，合并完成后先出提交计划、用户确认再执行；建原型分支 `svn copy` 经门 A、建原型功能分支 `svn copy` 经门 D、删除已合并的功能分支 `svn delete`（用户确认后）由技能执行，merge 为非提交。
 
 ## 合并预检清单（门 B 同步前 / 门 C 合并回前通用）
 
@@ -10,7 +10,7 @@
 - [ ] main 工作副本 `{wcMain}` `svn status` 无输出（已全部提交）
 - [ ] 原型分支工作副本 `{wcProto}` `svn status` 无输出（已全部提交）
 - [ ] `.Proto` 上废弃实验代码已清理（未被 spec 收录的 `views/` 页面、临时 Mock 数据、console 调试输出、注释死代码、孤儿页面）——双向合并都会保留/带入这些
-- [ ] 已与前端协同确认工厂文件（`src/api/modules/**/*.ts`，多端工程如 protohub 含 `manager/`、`app/` 等按端子目录）的合并风险
+- [ ] 已与前端协同确认工厂文件（`src/api/modules/**/*.ts`，多端工程含 `manager/`、`app/` 等按端子目录）的合并风险
 - [ ] 已确认无他人在另一端并行写同一模块（时序纪律）
 
 预检通过后，触发对应确认门（B 或 C）执行 `svn merge`。

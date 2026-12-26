@@ -2,7 +2,7 @@
 
 本篇是框架两个类库**所有现成能力**的索引，回答「有什么、叫什么、在哪」。编写任何后端代码前先在此查找——你要的东西大概率框架已经提供，**不要重复造轮子**。用法细节（key、TTL、配置口径等）以指向的规则技能为准（`be-api`、`be-cache` 等），用 Skill 工具加载。
 
-> 路径约定：框架库以 NuGet 引用，列出的文件路径为包内（对应框架仓 `Library/` 下）的相对位置。代码中引用框架类时一律用**命名空间**。随 Admin 模板生成、不在框架 NuGet 里的类见 [admin-template.md](admin-template.md)。
+> 路径约定：框架库以 NuGet 引用，列出的文件路径为包内（对应框架仓 `backend/Library/` 下）的相对位置。代码中引用框架类时一律用**命名空间**。随 Admin 模板生成、不在框架 NuGet 里的类见 [admin-template.md](admin-template.md)。
 
 ## 框架库（NuGet 包 `ThirdNet.Vibe.Common` / `ThirdNet.Vibe.WebAPI`）
 

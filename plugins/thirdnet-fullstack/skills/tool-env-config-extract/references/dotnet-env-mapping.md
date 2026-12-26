@@ -15,7 +15,7 @@
 
 - **为什么是 `__`**：`:` 在 Bash 里不能作环境变量名，`__` 全平台可用；.NET 配置键不区分大小写，所以 `redisextension__connection` 也认，但保持与 appsettings 一致的大小写便于对照。
 - **数组只能按下标覆盖、不能缩短**：`Cors__AllowedOrigins__0=a` 只覆盖第 0 个，模板里若有两个元素，第 1 个仍在。模板数组为空时从 `__0` 开始写即可。
-- **空值也是覆盖**：`Storage__Local__RootPath=` 把它置成空串（模板值是开发机路径 `e:\test\pic`，服务器上正是要置空让它回退到项目内 `uploads/`）。删掉这一行才是「不覆盖、用模板值」。
+- **空值也是覆盖**：`Storage__Local__RootPath=` 把它置成空串（Admin 模板 0.0.83 及更早的模板值是模板作者机器上的本地路径、服务器上通常没有它，正是要置空让它回退到项目内 `uploads/`；0.0.84 起模板值为空串）。删掉这一行才是「不覆盖、用模板值」。
 - **`ConnectionStrings:X`**：模板把连接串放在顶层 `ConnectionString` / `DefaultConnectionString`，没有 `ConnectionStrings` 节；`GetConnectionString("X")` 读的是 `ConnectionStrings:X`，模板里读不到。扫描脚本把这类读取点列出来但不要求覆盖。
 
 ## 2　优先级

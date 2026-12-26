@@ -55,7 +55,7 @@
 
 颜色只来自 token（v2.1 起派生也脚本化）：
 ```bash
-python scripts/generate_theme.py <style> --out <项目根>/src/styles/tokens.css   # :root 全量 --twin-* 变量
+python <技能目录>/scripts/generate_theme.py <style> --out <项目根>/src/styles/tokens.css   # :root 全量 --twin-* 变量
 ```
 在 `main.ts` 顶部 `import './styles/tokens.css'`；per-park 的 `spec.tokens` 覆盖在 `GlobalTwin` onMounted 里 `applyCssVars(spec.tokens)`（`src/utils/theme.ts`）。**不要加第二套颜色系统，不要在各文件里散落 hex。** 切换器/详情面板/图例/POI 卡片的观感差异由 token `ui` 块驱动——组件 CSS 全部 `var(--twin-*)`，改风格只换 token 不改组件。
 

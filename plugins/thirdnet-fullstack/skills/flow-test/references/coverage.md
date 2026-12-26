@@ -4,7 +4,7 @@
 入口是编排器的 `coverage` 子命令，数字和清单都从它的产出里取，不凭印象写。
 
 ```bash
-ORCH=${CLAUDE_PLUGIN_ROOT}/skills/flow-test/scripts/e2e-orchestrator.mjs
+ORCH=<技能目录>/scripts/e2e-orchestrator.mjs    # <技能目录>：flow-test 技能目录
 node $ORCH coverage <项目根> --run-id <runId>     # ① 草稿：清单 × 本轮用例台账；todo 列出还没交代的测点
 #   → 把 todo 写进 <轮次目录>/coverage-notes.json（格式见下）
 node $ORCH coverage <项目根> --run-id <runId>     # ② 合并 notes 再算；退出码 0 才算对账完成

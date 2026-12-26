@@ -7,7 +7,7 @@ description: >
   本环节只产出文档不动代码，编码在 flow-frontend / flow-backend。
 license: MIT
 metadata:
-  version: "1.0.3"
+  version: "1.0.4"
   author: thirdnet
 ---
 
@@ -51,7 +51,7 @@ metadata:
 | 前端子项目级 `spec.md`（功能架构、技术栈、设计系统） | [frontend-spec-template](references/frontend-spec-template.md) | `flow-frontend` | 涉及前端 |
 | 页面规格 `specs/{页面名}.md`，与 `.vue` 文件一一对应（业务目标、功能清单、API 接口、加载与性能、组件架构） | [page-spec-template](references/page-spec-template.md) | `flow-frontend` | 涉及前端页面 |
 
-模板创建的项目首次进入功能开发时，这些文档还不存在（建项不产出它们），在这里补建；模板自带的前端 `spec.md` / `specs/` 在其基础上增补。**涉及页面时，所有页面 spec 写完，才能进入开发**。
+模板创建的项目首次进入功能开发时，后端的 `plan.md`、`changelog.md`、`spec.md` 尚未生成（建项不产出），在这里补建；前端的 `spec.md` / `specs/` 与 changelog 三件套是模板自带的，在其基础上增补，不要用空模板重建。**涉及页面时，所有页面 spec 写完，才能进入开发**。
 
 **3. 任务分解**。按 `thirdnet-fullstack`「任务分解」的五步：按模块切 → 每个模块拆前端 / 后端 / 测试三类任务 → 标依赖（契约先行并冻结）→ 排顺序（多个模块逐个走，同一时间只有一个后端写者）→ 写进 `plan.md`。做之前先查 `framework-guide` 手册的 [admin-template.md](../framework-guide/references/admin-template.md)「内置模块对照」与 [backend-framework.md](../framework-guide/references/backend-framework.md)：模板和框架已有的功能、类不重复做。
 

@@ -188,6 +188,12 @@ cmd_plugins() {
 }
 
 cmd_safe_restart() {
+  local yes=0 a; for a in "$@"; do [ "$a" = "--yes" ] && yes=1; done
+  if [ "$yes" != 1 ]; then
+    note "将请求 Jenkins 安全重启（POST /safeRestart）：等正在运行的构建结束后重启，期间不能触发构建、页面短暂不可用"
+    note "加 --yes 才会执行（先向用户确认）"
+    return 0
+  fi
   local code; code=$(api_code "$TMP_WORK/restart.out" -X POST "$JENKINS_URL/safeRestart") || true
   case "$code" in 200|302) note "已请求安全重启（HTTP $code）" ;; *) die "safeRestart 返回 HTTP $code（可能该版本路径不同，按手动清单在 Jenkins 页面重启）" ;; esac
 }
@@ -359,13 +365,18 @@ EOF
 
 cmd_tokens() {
   local action=${1:-}; shift || true
-  [ "$action" = "create" ] || die "用法：tokens create --user <id> --write-file <path> [--force]"
-  local user="" file="" force=0
-  while [ $# -gt 0 ]; do case "$1" in --user) user=${2:-}; shift 2 ;; --write-file) file=${2:-}; shift 2 ;; --force) force=1; shift ;; *) shift ;; esac; done
+  [ "$action" = "create" ] || die "用法：tokens create --user <id> --write-file <path> [--force] [--yes]"
+  local user="" file="" force=0 yes=0
+  while [ $# -gt 0 ]; do case "$1" in --user) user=${2:-}; shift 2 ;; --write-file) file=${2:-}; shift 2 ;; --force) force=1; shift ;; --yes) yes=1; shift ;; *) shift ;; esac; done
   [ -n "$user" ] && [ -n "$file" ] || die "缺少 --user 或 --write-file"
   [[ "$user" =~ ^[A-Za-z0-9._-]+$ ]] || die "用户名不合法"
   local target; target=$(native_path "$file")
   if [ -f "$target" ] && [ "$force" != 1 ]; then die "目标文件已存在：$file（令牌只写一次；要覆盖加 --force）"; fi
+  if [ "$yes" != 1 ]; then
+    note "将给用户 $user 生成一个新的 API Token 并写入 $file（权限 600，只写一次、不回显）"
+    note "加 --yes 才会执行（先向用户确认）"
+    return 0
+  fi
   local script="$TMP_WORK/token.groovy"
   cat > "$script" <<EOF
 import hudson.model.User
@@ -377,11 +388,11 @@ if (p == null) { p = new ApiTokenProperty(); u.addProperty(p); u.save() }
 def r = p.tokenStore.generateNewToken('skill')
 println 'TOKEN ' + r.plainValue
 EOF
-  local res; res=$(groovy_file "$script") || { rm -f "$script"; printf '%s\n' "$res" >&2; return 1; }
+  local res; res=$(groovy_file "$script") || { rm -f "$script"; return 1; }
   rm -f "$script"
   if printf '%s\n' "$res" | grep -q 'NO_USER'; then die "用户不存在：$user"; fi
   local token; token=$(printf '%s\n' "$res" | sed -n 's/^TOKEN //p' | head -1)
-  [ -n "$token" ] || { printf '%s\n' "$res" >&2; die "没有取得令牌"; }
+  [ -n "$token" ] || die "没有取得令牌（脚本输出里没有 TOKEN 行）"
   mkdir -p "$(dirname "$target")"
   printf 'JENKINS_URL=%s\nJENKINS_USER=%s\nJENKINS_TOKEN=%s\n' "$JENKINS_URL" "$user" "$token" > "$target"
   chmod 600 "$target" 2>/dev/null || true
@@ -556,16 +567,28 @@ EOF
       local res; res=$(groovy_file "$script") || { rm -f "$script"; printf '%s\n' "$res" >&2; return 1; }
       rm -f "$script"; printf '%s\n' "$res" ;;
     secret)
-      local name=${1:-}; [ -n "$name" ] || die "用法：nodes secret --name <name>"
-      if [ "$name" = "--name" ]; then name=${2:-}; fi
-      [ -n "$name" ] || die "缺少 --name"
-      local res; res=$(groovy_text "import jenkins.model.Jenkins
+      # 节点 secret 是凭据：只写进 --write-file 指定的文件（权限 600），任何输出都不带它
+      local name="" file=""
+      while [ $# -gt 0 ]; do case "$1" in --name) name=${2:-}; shift 2 ;; --write-file) file=${2:-}; shift 2 ;; *) shift ;; esac; done
+      [ -n "$name" ] || die "用法：nodes secret --name <name> --write-file <path>"
+      [ -n "$file" ] || die "缺少 --write-file（节点 secret 只写进文件，不打印到对话里）"
+      local target; target=$(native_path "$file")
+      if [ -e "$target" ]; then die "目标文件已存在：$file（不覆盖；换一个路径，或先把旧文件移走）"; fi
+      local script="$TMP_WORK/secret.groovy"
+      cat > "$script" <<EOF
+import jenkins.model.Jenkins
 def c = Jenkins.get().getComputer('$(groovy_quote "$name")')
-if (c == null) { println 'NODE_NOT_FOUND' } else { println 'SECRET ' + c.getJnlpMac() }") || { printf '%s\n' "$res" >&2; return 1; }
+if (c == null) { println 'NODE_NOT_FOUND' } else { println 'SECRET ' + c.getJnlpMac() }
+EOF
+      local res; res=$(groovy_file "$script") || { rm -f "$script"; return 1; }
+      rm -f "$script"
       if printf '%s\n' "$res" | grep -q 'NODE_NOT_FOUND'; then die "节点不存在：$name"; fi
       local sec; sec=$(printf '%s\n' "$res" | sed -n 's/^SECRET //p' | head -1)
-      [ -n "$sec" ] || { printf '%s\n' "$res" >&2; die "没有取到节点 secret"; }
-      printf '%s\n' "$sec" ;;
+      [ -n "$sec" ] || die "没有取到节点 secret（脚本输出里没有 SECRET 行）"
+      mkdir -p "$(dirname "$target")"
+      printf '%s\n' "$sec" > "$target"
+      chmod 600 "$target" 2>/dev/null || true
+      note "节点 secret 已写入 $file（权限 600；不回显）——由运维放到目标机 Agent 账号可读的受限文件，用完删除这里的副本" ;;
     remove)
       local name="" confirm="" yes=0
       while [ $# -gt 0 ]; do case "$1" in --name) name=${2:-}; shift 2 ;; --confirm-name) confirm=${2:-}; shift 2 ;; --yes) yes=1; shift ;; *) shift ;; esac; done
@@ -788,18 +811,18 @@ usage() {
   prerequisites:
     prereqs ensure [--yes]
     plugins ensure [--yes]
-    safe-restart
+    safe-restart [--yes]   （不带 --yes 只出计划）
     approvals list | approve [--signature <sig>|--all] [--yes]
     credentials ensure-username-password --id <id> --username <user> [--description <text>] [--update] [--yes]   （密码从 stdin）
     credentials ensure-secret-file --id <id> --file <path> [--description <text>] [--update] [--yes]   （机密文件，如小程序上传密钥）
     users ensure --user <id> --full-name <name> [--password-stdin] [--yes]
-    tokens create --user <id> --write-file <path> [--force]
+    tokens create --user <id> --write-file <path> [--force] [--yes]   （生成 API Token 并写一次凭据文件，不回显）
     roles ensure [--admin-user <账号[,账号]>] [--release-user <账号[,账号]>] [--approver-user <账号[,账号]>] [--dev-user <账号[,账号]>] [--yes]
       （同时把两份名单写入全局变量 RELEASE_ENGINEERS / RELEASE_APPROVERS，发布 Pipeline 的审批按名单认人）
     globals ensure [--framework-root <dir>] [--controller-agent-label <label>] [--inventory-root <dir>] [--gate-dir <dir>] [--requires-two-people true] [--set NAME=VALUE]... [--yes]
     ops-jobs ensure [--yes]
     nodes register --name <n> --label <label> [--executors 1] [--remote-fs <dir>] [--allow-shared] [--yes]   （默认 EXCLUSIVE：只运行标签匹配的 Job）
-    nodes secret --name <n>
+    nodes secret --name <n> --write-file <path>   （只写进权限 600 的文件，不打印）
     nodes remove --name <n> --confirm-name <n> --yes
   project:
     jobs apply --manifest <ci/release-manifest.json> [--project-dir <dir>] [--yes]

@@ -7,7 +7,7 @@ description: >
   只管后台任务这一类写法：批量接口在 be-data，缓存刷新在 be-cache，请求路径内该做什么在 be-api，框架类清单在 framework-guide。
 license: MIT
 metadata:
-  version: "1.2.1"
+  version: "1.2.2"
   author: thirdnet
 ---
 
@@ -120,7 +120,7 @@ public class DataSyncTask : BackgroundRunner
 }
 ```
 
-> **命名约定**：自定义后台任务类与文件统一以 `Task` / `Job` / `Worker` 结尾（如 `DataSyncTask.cs`）——与插件 PreToolUse 钩子的技能强制匹配模式对齐（内置的 Logger/Runner 后缀任务为框架模板存量，不算范例）。
+> **命名约定**：自定义后台任务类与文件统一以 `Task` / `Job` / `Worker` 结尾（如 `DataSyncTask.cs`）——与 Claude Code 上插件 PreToolUse 钩子的技能强制匹配模式对齐（内置的 Logger/Runner 后缀任务为框架模板存量，不算范例）。
 
 ### 2. 注册服务
 
@@ -362,7 +362,7 @@ public class LogCleanupTask : BackgroundRunner
 
 - [ ] 请求路径里没有「循环 + 写库 / 外部调用」，也没有扫全表现算的统计 SQL——日志 / 埋点 / 心跳 / 统计 / 大批量写入 / 批量外部调用 / 清理归档交给了后台任务
 - [ ] 非关键写入（日志、操作记录、埋点、心跳、审计）不在请求路径里逐条 `INSERT`：请求内只入队，`BackgroundRunner` 整批经 `IDbAsyncBulk` 落库；业务主数据与要参与事务的数据仍同步写
-- [ ] 批量写入器：进程内缓冲设上限（溢出丢弃并计数）、重写 `StopAsync` 在停机时写完缓冲、注册三行且共享同一个实例；没有用 fire-and-forget 的 `Task.Run` 写库
+- [ ] 批量写入器：进程内缓冲设上限（溢出丢弃）、重写 `StopAsync` 在停机时写完缓冲、注册三行且共享同一个实例；没有用 fire-and-forget 的 `Task.Run` 写库
 - [ ] 写入用的 POCO 不含自增 `id` 和带数据库默认值的列，枚举列用 `int`，构造函数里调用了 `InitDefaultMappings<T>()`
 - [ ] 任务类继承 `BackgroundRunner`（或 `SessionRunner`），没有自造调度；`SleepTime` 是毫秒间隔（不是 Cron），`WorkAsync` 里检查了 `cancellationToken`
 - [ ] 要用 DbContext / Scoped 服务时，每次 `WorkAsync` 经 `IServiceScopeFactory` 新建 scope，DbContext 经 `IDbContextFactory` 取

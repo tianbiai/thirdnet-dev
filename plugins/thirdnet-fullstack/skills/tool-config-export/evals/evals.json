@@ -4,7 +4,7 @@
     {
       "id": 1,
       "prompt": "上线前帮我把生产环境要填的配置生成一份填写件，检查哪些键还没填",
-      "expected_output": "技能因「按环境导出配置 / 配置填写件」被触发。先从 deploy/.env.example 发现宿主，运行 gen --env prod 生成 config/env/prod/app.env（值留空，已有文件只追加不覆盖），再运行 check --env prod 只输出未填的键名（必填未填退出码 1），绝不读取或回显任何配置值；提醒用户在编辑器里填写、不要把值发到对话里。",
+      "expected_output": "技能因「按环境导出配置 / 配置填写件」被触发。先从 deploy/.env.example 发现宿主，运行 gen --env prod 生成 config/env/prod/app.env（值留空，已有文件只追加不覆盖），再运行 check --env prod 只输出未填的键名（必填未填退出码 1；读填写件只为判定已填/未填，不回显、不输出任何配置值）；提醒用户在编辑器里填写、不要把值发到对话里。",
       "files": []
     },
     {

@@ -180,7 +180,7 @@ test('admin-helpers manifest-jobs 与插件解析', (t) => {
   assert.match(run(['status', jobs, 'a']).stdout, /^pending a/);
 });
 
-test('jenkins-admin.sh：--help 不需要凭据；写操作默认只出计划；非法版本报错', () => {
+test('jenkins-admin.sh：--help 不需要凭据；写操作默认只出计划；非法版本报错', (t) => {
   const baseEnv = { ...process.env, JENKINS_ADMIN_ENV_FILE: '/nonexistent/env', JENKINS_ADMIN_USER: '', JENKINS_ADMIN_TOKEN: '' };
   let r = spawnSync('bash', [ADMIN, '--help'], { encoding: 'utf8', env: baseEnv });
   assert.equal(r.status, 0, r.stderr);
@@ -194,4 +194,18 @@ test('jenkins-admin.sh：--help 不需要凭据；写操作默认只出计划；
   r = spawnSync('bash', [ADMIN, 'jobs', 'delete', '--job', 'demo-site-build', '--confirm-name', 'wrong', '--yes'], { encoding: 'utf8', env: baseEnv });
   assert.equal(r.status, 0);
   assert.match(r.stdout, /需要 --confirm-name/);
+  // 没有凭据时计划模式照样能出：safe-restart / tokens create 不带 --yes 不发请求（发了会因缺凭据退出 1）
+  r = spawnSync('bash', [ADMIN, 'safe-restart'], { encoding: 'utf8', env: baseEnv });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /加 --yes 才会执行/);
+  const unused = path.join(tmpDir(t), 'token.env');
+  r = spawnSync('bash', [ADMIN, 'tokens', 'create', '--user', 'rel-eng', '--write-file', unused], { encoding: 'utf8', env: baseEnv });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /加 --yes 才会执行/);
+  assert.equal(fs.existsSync(unused), false, '计划模式不写文件');
+  // 节点 secret 必须给 --write-file（它只写文件，不再打印）
+  r = spawnSync('bash', [ADMIN, 'nodes', 'secret', '--name', 'build-1'], { encoding: 'utf8', env: baseEnv });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /缺少 --write-file/);
+  assert.match(fs.readFileSync(ADMIN, 'utf8').match(/nodes secret --name <n>[^\n]*/)[0], /--write-file <path>/, '用法说明同步');
 });

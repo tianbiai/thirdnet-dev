@@ -1,6 +1,6 @@
 # 外部技能依赖与 ThirdNet 覆盖约定
 
-> 本文件是 `flow-frontend` 技能的附属参考，编码前用 Read 打开：6 个外部技能的来源与安装命令，以及 ThirdNet 对它们的适用范围约定。技能正文只留一句「6 个都装了才能写代码，缺就停」。
+> 本文件是 `flow-frontend` 技能的附属参考，编码前用 Read 打开：6 个外部技能的来源与安装命令，以及 ThirdNet 对它们的适用范围约定。技能正文只留一句「适用范围内 6 个都装了才能写代码，缺就停」。
 
 ## 外部技能依赖检查（编码前必做）
 
@@ -11,7 +11,7 @@
 | `vue-best-practices`、`vue-pinia-best-practices`、`vue-router-best-practices`、`vue-jsx-best-practices`、`create-adaptable-composable` | [vuejs-ai/skills](https://github.com/vuejs-ai/skills) |
 | `frontend-design` | [anthropics/skills](https://github.com/anthropics/skills) 的 `skills/frontend-design` |
 
-编写任何前端代码前，先在当前可用技能列表里确认这 6 个技能都存在（用裸名或其所属插件的 `插件名:技能名` 前缀名，如 `vue-best-practices:vue-best-practices`；`thirdnet-fullstack:` 旧前缀已失效）。**任一缺失：停止，不写代码，不用模型自身知识代替**，向用户给出安装命令后等待（ZCode 等其他环境用其等价的插件安装入口）：
+编写适用范围内的前端代码前，先在当前可用技能列表里确认这 6 个技能都存在（用裸名或其所属插件的 `插件名:技能名` 前缀名，如 `vue-best-practices:vue-best-practices`；`thirdnet-fullstack:` 旧前缀已失效）。**任一缺失：停止，不写代码，不用模型自身知识代替**，向用户给出安装命令后等待（Claude Code 的安装命令如下；ZCode 的入口见本段之后）：
 
 ```text
 /plugin marketplace update thirdnet-plugins
@@ -22,6 +22,8 @@
 /plugin install create-adaptable-composable@thirdnet-plugins
 /plugin install frontend-design@thirdnet-plugins
 ```
+
+ZCode 没有 `/plugin` 命令，在「设置 → 插件管理 → 发现页」里操作：市场列表里没有 `thirdnet-plugins` 时先点 `+` 添加（填 GitHub 仓库 `tianbiai/thirdnet-dev`），再逐个点 Get 安装这六个插件。
 
 安装后须重启会话。备选：`/plugin marketplace add vuejs-ai/skills` 后 `/plugin install vue-skills-bundle@vue-skills` 一次装齐前 5 个（会多装 3 个技能）；已装官方 `frontend-design@claude-plugins-official` 的机器不必重复安装。
 

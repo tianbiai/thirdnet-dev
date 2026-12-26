@@ -37,7 +37,7 @@
 ## 线上热修：切发布分支
 
 - 前提：正式环境当前对应的修订号 r0 已知（发正式的回执里有）。
-- 步骤：加载 `tool-svn-release`：`branch create --name release-<YYYYMMDD> --rev r0` → 在分支的工作副本上改 → 提交（同「只提交改动」）→ 按「发到测试环境」「发正式环境」发布，`BRANCH` 传分支路径 → 修完合回主干：`merge plan --from <分支> --path <主干工作副本>` → 无冲突 → `merge apply --yes` → 提交；需要留源码快照时 `tag create`。
+- 步骤：加载 `tool-svn-release`：`branch create --name release-<YYYYMMDD> --rev r0`（不带 `--yes` 先出计划，确认后加上）→ 在分支的工作副本上改 → 提交（同「只提交改动」）→ 按「发到测试环境」「发正式环境」发布，`BRANCH` 传分支路径 → 修完合回主干：`merge plan --from <分支> --path <主干工作副本>` → 无冲突 → `merge apply --yes` → 提交；需要留源码快照时 `tag create`（同样先出计划）。
 - 完成：分支与主干都有这次修复的提交；`branch list` 能看到分支。
 
 ## 回滚

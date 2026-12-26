@@ -1,10 +1,10 @@
 # Thirdnet Plugins
 
-Claude Code 全栈开发插件集合，为 .NET 后端和 Vue 前端提供专业开发辅助，并配套全栈协调与文档转换技能。
+Claude Code / ZCode 全栈开发插件集合，为 .NET 后端和 Vue 前端提供专业开发辅助，并配套全栈协调与文档转换技能。
 
 ## 插件列表
 
-### thirdnet-fullstack (v4.3.1)
+### thirdnet-fullstack (v4.4.0)
 
 ThirdNet 全栈 Admin 开发插件，是 ThirdNet 自有前后端开发技能的**唯一来源**——后端 .NET 10 微服务、前端 Vue 3 工程规范与全栈协调技能一体，统一 `thirdnet-fullstack:` 命名空间；通用 Vue 规范与设计方向技能（`vue-best-practices` 等 6 个）不内置，经插件市场引用外部插件，须另行安装。
 
@@ -16,11 +16,11 @@ ThirdNet 全栈 Admin 开发插件，是 ThirdNet 自有前后端开发技能的
 - **手册（1）** `framework-guide`：框架类库与各模板「提供了什么、结构在哪」
 - **工具（13）** `tool-upgrade` 模板升级 · `tool-prototype` 原型分支同步 · `tool-mcp` Postgres MCP 装配 · `tool-token-usage` Token 消耗分析 · `tool-md-to-word` Markdown 转 Word · `tool-digital-twin` 园区数字孪生 · `tool-env-config-extract` 部署配置提取；发布运维六个（由 `flow-release` 协调）：`tool-svn-release` SVN 提交与发布分支 · `tool-config-export` 按环境配置交接单 · `tool-deploy-standard` 接入发布标准 · `tool-jenkins-admin` Jenkins 供给 · `tool-jenkins-release` Jenkins 构建与部署 · `tool-release-maintain` 发布运维
 
-**文档驱动：** 所有功能变更必须同步更新对应的 `changelog.md` 与 `spec.md`（`plan.md` 须存在，只在变更影响服务拆分 / 开发顺序 / 里程碑时才要求本次已更新），Stop Hook 在文档未更新时阻断完成；PreToolUse 钩子按编辑文件类型核验对应技能是否已加载，未加载则拦截写入并提示调用（钩子不自动加载技能）；Admin 解决方案根（`backend/{ProjectName}.Admin/`）带测试底座 `e2e/` 时，Stop Hook 还要求功能变更有对应用例与测试报告（测试门）。
+**文档驱动：** 所有功能变更必须同步更新对应的 `changelog.md` 与 `spec.md`（`plan.md` 须存在，只在变更影响服务拆分 / 开发顺序 / 里程碑时才要求本次已更新），Stop Hook 在文档未更新时阻断完成；Claude Code 的 PreToolUse 钩子按编辑文件类型核验对应技能是否已加载，未加载则拦截写入并提示调用（钩子不自动加载技能；ZCode 上不拦截，靠自觉）；Admin 解决方案根（`backend/{ProjectName}.Admin/`）带测试底座 `e2e/` 时，Stop Hook 还要求功能变更有对应用例与测试报告（测试门）。
 
-**使用方式**：全栈场景由 `thirdnet-fullstack` 进入，按任务路由逐环节加载阶段技能（默认在主会话顺序推进，用户要求并行时才派发 `backend-developer` / `frontend-developer` 子代理）；纯后端 / 纯前端单侧任务直接用 `flow-backend` / `flow-frontend`，建项用 `flow-scaffold`，查框架与模板结构用 `framework-guide`；提交、发布、回滚、接入发布标准与发布运维由 `flow-release` 进入（审批只在 Jenkins 页面由人点击，技能只提醒）。写代码前用 Skill 工具加载对应技能；PreToolUse 钩子按文件类型核验，未加载会拦截写入。
+**使用方式**：全栈场景由 `thirdnet-fullstack` 进入，按任务路由逐环节加载阶段技能（默认在主会话顺序推进，用户要求并行时才派发 `backend-developer` / `frontend-developer` 子代理）；纯后端 / 纯前端单侧任务直接用 `flow-backend` / `flow-frontend`，建项用 `flow-scaffold`，查框架与模板结构用 `framework-guide`；提交、发布、回滚、接入发布标准与发布运维由 `flow-release` 进入（审批只在 Jenkins 页面由人点击，技能只提醒）。写代码前用 Skill 工具加载对应技能；Claude Code 的 PreToolUse 钩子按文件类型核验，未加载会拦截写入（ZCode 上不拦截，靠自觉）。
 
-### tool-md-to-word (v0.1.4)
+### tool-md-to-word (v0.2.0)
 
 将 Markdown 文件转换为 Word (.docx) 文件，支持标题、粗体、斜体、代码、列表、表格等格式。已并入 `thirdnet-fullstack` 插件（技能 `thirdnet-fullstack:tool-md-to-word`）。
 
@@ -38,16 +38,18 @@ git clone https://github.com/tianbiai/thirdnet-dev.git
 
 然后在 Claude Code 中执行 `claude` 打开后，通过 `/plugin marketplace add` 指向本仓库的 `.claude-plugin/marketplace.json`（或仓库根目录），再用 `/plugin install thirdnet-fullstack@thirdnet-plugins` 安装全栈开发插件。
 
-安装 `thirdnet-fullstack` 后，还需安装它引用的 6 个外部技能（从 3.0.0 起不再随插件内置）：`/plugin install vue-best-practices@thirdnet-plugins`，其余 `vue-pinia-best-practices`、`vue-router-best-practices`、`vue-jsx-best-practices`、`create-adaptable-composable`、`frontend-design` 同样格式。未安装时编辑前端代码会被合规门拦截。安装外部技能需要能访问 GitHub；安装后须重启会话，调用名是 `插件名:技能名`（如 `vue-best-practices:vue-best-practices`）。已装官方市场 `frontend-design` 的机器不必重复安装它。
+安装 `thirdnet-fullstack` 后，还需安装它引用的 6 个外部技能（从 3.0.0 起不再随插件内置）：`/plugin install vue-best-practices@thirdnet-plugins`，其余 `vue-pinia-best-practices`、`vue-router-best-practices`、`vue-jsx-best-practices`、`create-adaptable-composable`、`frontend-design` 同样格式。未安装时编辑前端代码会被 Claude Code 的合规门拦截，流程技能也会在编码前停下。安装外部技能需要能访问 GitHub；安装后须重启会话，调用名是 `插件名:技能名`（如 `vue-best-practices:vue-best-practices`）。已装官方市场 `frontend-design` 的机器不必重复安装它。
+
+ZCode 没有 `/plugin` 命令：在「设置 → 插件管理 → 发现页」里先点 `+` 添加市场（GitHub 仓库 `tianbiai/thirdnet-dev`），再点 Get 安装 `thirdnet-fullstack` 与上面 6 个外部插件，装完重启会话。
 
 ## 目录结构
 
 ```
 thirdnet-dev/
 ├── .claude-plugin/
-│   └── marketplace.json              # 插件集合注册清单 (v0.113.2)
+│   └── marketplace.json              # 插件集合注册清单 (v0.114.0)
 ├── plugins/
-│   └── thirdnet-fullstack/           # 全栈开发插件（v4.3.1）
+│   └── thirdnet-fullstack/           # 全栈开发插件（v4.4.0）
 │       ├── .claude-plugin/           # 只放清单与变更记录：plugin.json、CHANGELOG.md
 │       ├── hooks/                    # 钩子注册与脚本（5 个：2 prompt + 3 command），必须在插件根
 │       ├── agents/                   # 子代理：backend-developer / frontend-developer

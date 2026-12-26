@@ -318,7 +318,7 @@ END $$;
 
 ### 为什么必须 timestamptz
 
-实体审计字段为 `DateTime created_time`，`HasDefaultValueSql("now()")`。模板使用 Npgsql 10（`Npgsql` 与 Npgsql EF Provider 均为 10.0.1）且未开启 `Npgsql.EnableLegacyTimestampBehavior`，`DateTime` / `DateTime?` **默认即映射为 `timestamptz`**（`timestamp with time zone`，带时区、库内存 UTC），无需任何列类型配置——模型快照中全部时间列均为 `timestamp with time zone`。不要显式把时间列改成 `timestamp without time zone`（不带时区）：混用时区时（服务器时区不一致、跨时区查询、跨节点部署）数据会错位——因此 `timestamptz` 是**硬性约定**而非建议。
+实体审计字段为 `DateTime created_time`，`HasDefaultValueSql("now()")`。模板使用 Npgsql 10（补丁版本以生成的 `.csproj` 为准）且未开启 `Npgsql.EnableLegacyTimestampBehavior`，`DateTime` / `DateTime?` **默认即映射为 `timestamptz`**（`timestamp with time zone`，带时区、库内存 UTC），无需任何列类型配置——模型快照中全部时间列均为 `timestamp with time zone`。不要显式把时间列改成 `timestamp without time zone`（不带时区）：混用时区时（服务器时区不一致、跨时区查询、跨节点部署）数据会错位——因此 `timestamptz` 是**硬性约定**而非建议。
 
 ### 落地方式
 
@@ -343,7 +343,7 @@ builder.Property(x => x.last_active_time).HasColumnType("timestamptz");
 
 ### 配套：应用层写入必须用 DateTime.UtcNow
 
-`timestamptz` 列要求写入的 `DateTime` 为 `Kind == Utc`。应用层对**业务时间字段**赋值（如 `login_date`、`lockout_end`、`last_active_time`、各类计划/截止时间，以及批量入库时提供的时间值）时，**必须用 `DateTime.UtcNow`，禁止 `DateTime.Now`**——后者 `Kind == Local`，Npgsql 会抛 `InvalidCastException`。
+`timestamptz` 列要求写入的 `DateTime` 为 `Kind == Utc`。应用层对**业务时间字段**赋值（如 `login_date`、`lockout_end`、`last_active_time`、各类计划/截止时间，以及批量入库时提供的时间值）时，**必须用 `DateTime.UtcNow`，禁止 `DateTime.Now`**——后者 `Kind == Local`，Npgsql 会抛 `InvalidCastException`（只按本地时间判断、不落库的场景除外，如后台任务按本地时段决定是否执行）。
 
 ```csharp
 user.last_active_time = DateTime.UtcNow;  // ✅

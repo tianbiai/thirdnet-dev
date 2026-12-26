@@ -508,6 +508,11 @@ const ENV_INFO_RULES = [
   { hit: /AI-Q(?![A-Za-z0-9])/,
     allow: ['CHANGELOG.md', 'docs/superpowers/'],
     why: '具体项目名不进技能与发布框架：说明做法时写条件与原因（如「应小型项目简化流程的需要」），不写哪个项目' },
+  // 4.4.0：清单扩充——当示例用过的工程名、框架仓库名、SVN 上的业务目录、模板作者机器上的路径。端名（Cockpit 等）、配置键、
+  // 园区领域词不在其列；「SVN/future」在正文里多写成 ^/future/<项目>，所以按「路径分隔符 + future + 分隔符 + 字母」认
+  { hit: /(?<![A-Za-z])protohub(?![A-Za-z])|(?<![A-Za-z])smartpark(?![A-Za-z])|ThirdNet\.AI|[\/\\]future[\/\\][A-Za-z_]|e:\\test\\pic/i,
+    allow: ['CHANGELOG.md', 'docs/superpowers/'],
+    why: '具体项目名、框架仓库名与个人机器路径不进技能与发布框架：示例用 {Project}、<项目名> 这类占位，仓库写「框架仓」，本机路径写「模板作者机器上的路径」' },
 ]
 function envInfoErrors(sources) {
   const errors = []
@@ -538,6 +543,115 @@ function inEnvScan(rel) {
 }
 
 export { envInfoErrors, ENV_INFO_RULES, inEnvScan }
+
+// ---- 宿主中立（4.4.0）----
+// 插件同时在 Claude Code 与 ZCode 上使用，两边的工具名与环境变量并不相同：派子代理的工具前者叫 Task、后者叫 Agent；
+// CLAUDE_PLUGIN_ROOT 只在钩子命令里由宿主展开，技能正文里的命令写了它，在 ZCode 上会按字面执行而失败。
+// 另有一条技能自己的约定：提交一律经 tool-svn-release（计划 → 用户确认 → 执行），别的技能不该出现自己执行 svn commit -m 的步骤。
+// 4.3.1 之前这几类写法散在 flow-review / flow-deliver / flow-test / tool-md-to-word / tool-token-usage / tool-prototype 里，
+// 发版断言与测试全绿却查不出来，收进这里。hostNeutralErrors(sources)：sources 是 { 路径: 文本 }（与过期说法共用），
+// 只看技能目录（SKILL.md 与 references/）与 agents/*.md，返回「路径:行号 原因」。
+// hit 命中即报；allow 是允许出现的路径片段；exempt 豁免同一行的说明性措辞（「不直接 svn commit」「交给 tool-svn-release」这类）。
+const HOST_NEUTRAL_RULES = [
+  { hit: /Task 工具|Task 派发|Task →|两个 Task|(?<![A-Za-z0-9_.])Task\(/,
+    exempt: /Agent/,
+    why: '派子代理的工具名随宿主变（Claude Code 是 Task，ZCode 是 Agent）：正文写「派子代理」，要点明工具时两种宿主各写一个' },
+  { hit: /\$\{CLAUDE_PLUGIN_ROOT\}/,
+    why: 'CLAUDE_PLUGIN_ROOT 只在钩子命令里由宿主展开，技能正文里的命令用它会在 ZCode 上按字面执行而失败：写成 <技能目录>/scripts/…（hooks.json 不受此限）' },
+  { hit: /svn commit[^\n]*?\s-m\b/,
+    allow: ['skills/tool-svn-release/'],
+    exempt: /不直接|不执行|不自动|交给|由它/,
+    why: '技能自己不执行 svn commit -m：提交交给 tool-svn-release（计划 → 用户确认 → 执行）' },
+]
+function hostNeutralErrors(sources) {
+  const errors = []
+  for (const [where, text] of Object.entries(sources || {})) {
+    if (!/\/skills\/[^/]+\/(?:SKILL\.md|references\/.+\.md)$/.test(where) && !/\/agents\/[^/]+\.md$/.test(where)) continue
+    if (typeof text !== 'string') continue
+    String(text).split(/\r?\n/).forEach((line, i) => {
+      for (const rule of HOST_NEUTRAL_RULES) {
+        if (!rule.hit.test(line)) continue
+        if ((rule.allow ?? []).some(fragment => where.includes(fragment))) continue
+        if (rule.exempt && rule.exempt.test(line)) continue
+        errors.push(`${where}:${i + 1} ${rule.why}`)
+      }
+    })
+  }
+  return errors
+}
+
+// ---- 篇幅预算（4.4.0）----
+// 技能正文要短：每次只替换不追加，细节放 references/，同一句话只写一处。4.0.x 两轮评审瘦身后到 4.3.1，26 个老技能的
+// 入口正文又涨了 8.6%、参考文件涨了 10.1%——每修一轮长一点，此前没有任何检查管这件事。
+// SKILL_SIZE_BUDGET 记每个技能入口正文（SKILL.md）与参考文件（references/ 下全部 .md）各自的字符数上限（换行统一按 LF 计），
+// 取值是 4.4.0 改完后的实测值。超出即 FAIL：把细节移到 references/ 或删减；确需增长时改这里并在变更记录里写明原因。
+// 新增技能时在这里登记；技能改名或删除时同步删条目。
+const SKILL_SIZE_BUDGET = {
+  'be-api': { entry: 25043, refs: 26086 },
+  'be-auth': { entry: 36460, refs: 7039 },
+  'be-cache': { entry: 13160, refs: 11261 },
+  'be-data': { entry: 21446, refs: 60355 },
+  'be-dict': { entry: 13339, refs: 0 },
+  'be-job': { entry: 14098, refs: 0 },
+  'fe-admin': { entry: 5831, refs: 12827 },
+  'fe-api': { entry: 21460, refs: 23523 },
+  'fe-dict': { entry: 11431, refs: 0 },
+  'fe-miniapp': { entry: 4022, refs: 6327 },
+  'fe-style': { entry: 6324, refs: 11852 },
+  'flow-backend': { entry: 11716, refs: 0 },
+  'flow-deliver': { entry: 15999, refs: 29631 },
+  'flow-frontend': { entry: 14034, refs: 13366 },
+  'flow-plan': { entry: 4686, refs: 19098 },
+  'flow-release': { entry: 9217, refs: 15081 },
+  'flow-review': { entry: 14247, refs: 42993 },
+  'flow-scaffold': { entry: 7853, refs: 32067 },
+  'flow-test': { entry: 26104, refs: 90273 },
+  'framework-guide': { entry: 10036, refs: 110031 },
+  'thirdnet-fullstack': { entry: 8838, refs: 11897 },
+  'tool-config-export': { entry: 3220, refs: 2579 },
+  'tool-deploy-standard': { entry: 8544, refs: 87217 },
+  'tool-digital-twin': { entry: 13400, refs: 117780 },
+  'tool-env-config-extract': { entry: 9841, refs: 26383 },
+  'tool-jenkins-admin': { entry: 6368, refs: 10009 },
+  'tool-jenkins-release': { entry: 6069, refs: 7385 },
+  'tool-mcp': { entry: 5432, refs: 8775 },
+  'tool-md-to-word': { entry: 2627, refs: 0 },
+  'tool-prototype': { entry: 12079, refs: 8100 },
+  'tool-release-maintain': { entry: 3327, refs: 12020 },
+  'tool-svn-release': { entry: 4394, refs: 6134 },
+  'tool-token-usage': { entry: 7470, refs: 7058 },
+  'tool-upgrade': { entry: 16688, refs: 19152 },
+}
+// skillSizeErrors(sources)：sources 是 { 路径: 文本 }，按「plugins/<插件>/skills/<技能>/SKILL.md」与「…/references/**/*.md」
+// 归集后逐技能比预算，只比 sources 里出现的技能。返回「路径 原因」。
+function skillSizeErrors(sources) {
+  const errors = []
+  const used = {}
+  for (const [where, text] of Object.entries(sources || {})) {
+    const m = /^plugins\/[^/]+\/skills\/([^/]+)\/(SKILL\.md|references\/.+\.md)$/.exec(where)
+    if (!m || typeof text !== 'string') continue
+    const slot = m[2] === 'SKILL.md' ? 'entry' : 'refs'
+    used[m[1]] ??= { entry: 0, refs: 0, entryPath: `skills/${m[1]}/SKILL.md`, refsPath: `skills/${m[1]}/references/` }
+    used[m[1]][slot] += text.replace(/\r\n?/g, '\n').length
+  }
+  for (const [skill, u] of Object.entries(used)) {
+    const budget = SKILL_SIZE_BUDGET[skill]
+    if (!budget) { errors.push(`${u.entryPath} 不在篇幅预算表里：新增技能时在 SKILL_SIZE_BUDGET 登记入口正文与参考文件的字符数`); continue }
+    for (const slot of ['entry', 'refs']) {
+      const over = u[slot] - budget[slot]
+      if (over > 0) errors.push(`${u[`${slot}Path`]} 超出篇幅预算 ${over} 字符（预算 ${budget[slot]}，现 ${u[slot]}）：把细节移到 references/ 或删减；确需增长时改 SKILL_SIZE_BUDGET 并在变更记录里写明原因`)
+    }
+  }
+  return errors
+}
+// skillSizeBudgetStaleErrors(sources)：预算表里有、sources 里却没有入口正文的技能（改名或删除后忘了同步预算表）。
+function skillSizeBudgetStaleErrors(sources) {
+  const present = new Set(Object.keys(sources || {}).map(w => /^plugins\/[^/]+\/skills\/([^/]+)\/SKILL\.md$/.exec(w)?.[1]).filter(Boolean))
+  return Object.keys(SKILL_SIZE_BUDGET).filter(skill => !present.has(skill))
+    .map(skill => `skills/${skill}/ 篇幅预算表里有它、技能目录里没有：技能改名或删除后同步删掉 SKILL_SIZE_BUDGET 的条目`)
+}
+
+export { hostNeutralErrors, HOST_NEUTRAL_RULES, skillSizeErrors, skillSizeBudgetStaleErrors, SKILL_SIZE_BUDGET }
 
 // ---- 规则的单一出处（4.0.0）----
 // 同一段内容只在它的归属技能里写全，别处一行指向。机制同过期说法：每条给命中式、允许出现的路径片段与原因，

@@ -8,7 +8,7 @@
 
 **路径 1 —— 抽取脚本（当 `.pen` 是普通 JSON 时首选）。**
 ```bash
-python scripts/extract_pen.py <file.pen> --out spec.json
+python <技能目录>/scripts/extract_pen.py <file.pen> --out spec.json
 ```
 若 `.pen` 在磁盘上是 UTF-8 JSON（文本），这条路径可行。脚本把 token、grid uniform、楼栋头信息（楼名/楼层数/单位数）、图例类别、标题拉进一份草稿，把 `id`/`w`/`d`/`x`/`z` 留为 null（等轴矢量插图取不到占地几何，需后续填）。**v1.3 起脚本不再抽取车库占用数字**——车库占用走 `garages[]`（v2.6，含 `capacity`/`occupied`）或停车场 POI 的 `occupancy`（动态数据）。Windows 上始终用 `--out` 并把文件读回来——绝不用 `--stdout`（中文标签在控制台会乱码）。脚本退出码 3 表示「文件加密/二进制」，此时改走路径 2。
 

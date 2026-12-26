@@ -3,13 +3,13 @@ name: tool-md-to-word
 description: 将 Markdown 文件转换为 Word (.docx) 文件。当用户需要 md 转 word、markdown 转 docx、生成 word 文档、导出 docx，或由 flow-deliver 在交付文档时调用，使用此技能。转换只用 scripts/md_to_docx.py，不手写 docx 生成逻辑。
 license: MIT
 metadata:
-  version: "0.1.4"
+  version: "0.2.0"
   author: thirdnet
 ---
 
 # Markdown 转 Word 技能
 
-将用户提供的 Markdown 文件转换为格式良好的 Microsoft Word（.docx）文档。转换脚本 `${CLAUDE_PLUGIN_ROOT}/skills/tool-md-to-word/scripts/md_to_docx.py` 是唯一转换工具——直接调用它，不要手写 docx 生成逻辑。
+将用户提供的 Markdown 文件转换为格式良好的 Microsoft Word（.docx）文档。转换脚本 `<技能目录>/scripts/md_to_docx.py` 是唯一转换工具（`<技能目录>` 即本技能 `SKILL.md` 所在目录）——直接调用它，不要手写 docx 生成逻辑。
 
 > 上游场景：常由 `thirdnet-fullstack:flow-deliver`（交付文档 Step 5）调用本技能做 Markdown → Word 转换。
 
@@ -35,11 +35,11 @@ pip install python-docx Pillow
 ### 3. 调用转换脚本
 
 ```bash
-python ${CLAUDE_PLUGIN_ROOT}/skills/tool-md-to-word/scripts/md_to_docx.py <input.md> [output.docx]
+python <技能目录>/scripts/md_to_docx.py <input.md> [output.docx]
 ```
 
 - `input.md`：输入 Markdown 路径（**必需**）；
-- `output.docx`：输出 Word 路径（**可选**，缺省与输入同名、扩展名换 `.docx`）。
+- `output.docx`：输出 Word 路径（**可选**，缺省与输入同名、扩展名换 `.docx`）。已存在的文件会被直接覆盖（脚本只在控制台提示）——覆盖前先问用户，要保留旧文件就换一个输出名。
 
 ### 4. 校验输出
 
@@ -67,7 +67,7 @@ python ${CLAUDE_PLUGIN_ROOT}/skills/tool-md-to-word/scripts/md_to_docx.py <input
 | `> 引用` | 缩进 + 斜体 |
 | 普通段落 | 正文样式 |
 | **表格** | **Word 表格**（第一行作为表头加粗） |
-| `![alt](url)` 图片 | **嵌入实际图片**（本地路径或 URL 均可，宽度自适应页宽）；普通段落、引用块、列表项里都嵌入，表格单元格里不嵌入、直接写成 `[图片: alt]`；加载失败时同样降级为 `[图片: alt]` 文本 |
+| `![alt](url)` 图片 | **嵌入实际图片**（本地路径或 http(s) URL，单张 ≤ 20 MB，宽度自适应页宽）；普通段落、引用块、列表项里都嵌入，表格单元格里不嵌入、直接写成 `[图片: alt]`；加载失败时同样降级为 `[图片: alt]` 文本 |
 | `---` 分隔线 | 忽略（不产出水平线） |
 
 ## 示例
@@ -81,7 +81,7 @@ python ${CLAUDE_PLUGIN_ROOT}/skills/tool-md-to-word/scripts/md_to_docx.py <input
 
 **执行命令**：
 ```bash
-python ${CLAUDE_PLUGIN_ROOT}/skills/tool-md-to-word/scripts/md_to_docx.py documents/report.md
+python <技能目录>/scripts/md_to_docx.py documents/report.md
 ```
 
 **输出**：
@@ -96,7 +96,7 @@ python ${CLAUDE_PLUGIN_ROOT}/skills/tool-md-to-word/scripts/md_to_docx.py docume
 
 **执行命令**：
 ```bash
-python ${CLAUDE_PLUGIN_ROOT}/skills/tool-md-to-word/scripts/md_to_docx.py notes.md output/notes-v1.docx
+python <技能目录>/scripts/md_to_docx.py notes.md output/notes-v1.docx
 ```
 
 ## 错误处理
@@ -113,7 +113,7 @@ python ${CLAUDE_PLUGIN_ROOT}/skills/tool-md-to-word/scripts/md_to_docx.py notes.
 - 转换后的 Word 文档保留基本块级格式（标题层级、列表、表格、引用）；正文里的行内粗体 / 斜体 / 代码标记不保留字形
 - **字体统一**：所有文本（正文、标题、代码块、引用块等）统一使用**宋体**
 - **表格**：支持 Markdown 表格转换为 Word 表格，第一行自动作为表头加粗
-- **图片**：`![alt](url)` 会嵌入实际图片（相对路径按 Markdown 文件所在目录解析，URL 图片需联网）；加载失败才降级为 `[图片: alt]` 文本并在控制台告警——交付前要 Word 里有图的，先确认图片文件可访问
+- **图片**：`![alt](url)` 会嵌入实际图片（相对路径按 Markdown 文件所在目录解析，URL 图片需联网、只认 http / https；单张不超过 20 MB）；加载失败才降级为 `[图片: alt]` 文本并在控制台告警——交付前要 Word 里有图的，先确认图片文件可访问
 - 代码块去掉围栏后按普通段落输出，不保留语法高亮与等宽字体
 - 超链接只保留文字，不带下划线、不可点击
 - **下划线保留**：不处理 `_text_` 格式的斜体标记，以保留技术文档中的下划线命名（如数据库表名 `t_account_name`）

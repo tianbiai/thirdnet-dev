@@ -4,17 +4,17 @@ description: >
   环节 7·文档与交付。按模板从代码库生成给人看的交付文档：定文档集合 → 扫描代码库 → 用户确认裁剪 → 填充 → 输出
   Markdown（可转 Word），最后给出交付说明。
   审查通过后的交付阶段，或用户直接要交付文档（需求规格说明书 / 系统设计文档 / 用户手册 / 测试用例文档 /
-  数据库表结构文档（数据字典 / 导出表结构）/ 交付套件）时用，未指明类型时询问并推荐全部 4 类；
-  只产出文档，不写可执行的测试、不起环境、不改代码，要补用例跑回归走 flow-test，要提交发布走 flow-release；表结构文档需要 dbhub 已连接，未连接走 tool-mcp。
+  数据库表结构文档 / 交付套件）时用，未指明类型时询问并推荐四类；
+  只产出文档，不写可执行的测试、不改代码，要补用例跑回归走 flow-test，要提交发布走 flow-release；表结构文档需要 dbhub 已连接，未连接走 tool-mcp。
 license: MIT
 metadata:
-  version: "1.10.0"
+  version: "1.11.0"
   author: thirdnet
 ---
 
 # 文档与交付（环节 7）
 
-> **定位**：本技能是功能开发完成后的**文档交付**技能，与 `flow-review` 同级——前者产出审查报告，本技能产出可交付的项目文档。属于质量/交付类技能，**不触发** PreToolUse 编码门禁，也不修改任何代码（扫描阶段只读）。本技能只依赖本插件自有技能，不涉及外部技能，直接可用。
+> **定位**：本技能是功能开发完成后的**文档交付**技能，与 `flow-review` 同级——前者产出审查报告，本技能产出可交付的项目文档。属于质量/交付类技能，**不触发** Claude Code 的编码合规门，也不修改任何代码（扫描阶段只读）。本技能只依赖本插件自有技能，不涉及外部技能（截图见 Step 3.5），直接可用。
 
 基于代码库现有功能模块，按模板生成四类标准交付文档（亦可生成用户自定义的其它文档类型）。
 
@@ -29,7 +29,7 @@ metadata:
 - **代码库已完成对应功能**：文档与代码同源，扫描阶段只读；仓库没有前端代码等降级情形按「步骤」各步的说明处理。
 - **流程内进入时手上有的**（交付说明要用）：`flow-plan` 产出的 `spec.md` / `specs/{页面}.md`（功能与业务规则的依据）、`flow-test` 的测试结论、`flow-review` 的审查结论。单独使用时没有就不写，不臆造。
 - **文档集合已确认**（见「步骤」Step 1）：文档集合、覆盖范围、目标读者、是否要 Word、项目名称与文档版本。
-- **按类型的前提**：含数据库表结构文档 → dbhub MCP 已连接（未连接先走 `tool-mcp`）；含用户手册 → mock 前端能启动、Playwright MCP 可用（不可用按 Step 3.5 的「优雅降级」）。
+- **按类型的前提**：含数据库表结构文档 → dbhub MCP 已连接（未连接先走 `tool-mcp`）；含用户手册 → mock 前端能启动、宿主的浏览器自动化可用（见 Step 3.5；不可用按「优雅降级」）。
 
 ## 步骤
 
@@ -39,8 +39,8 @@ metadata:
 
 - 用户**明确点名一类**（如"生成用户手册"）→ 文档集合 = 该类，直接进入 Step 2（单类路径）。
 - 用户**点名多类**（如"出用户手册和测试用例"）→ 文档集合 = 所点各类（批量路径）。
-- 用户**未指明或含糊**（如"帮我生成项目文档""写个交付文档"）→ 用 `AskUserQuestion` **一次**问清，不要替用户决策：
-  - **文档集合**（multiSelect）：`全部 4 类（交付套件，推荐）` / 需求规格说明书 / 系统设计文档 / 用户手册 / 测试用例文档 / 数据库表结构文档 / 自定义。交付 / 归档 / 验收场景默认推荐"全部 4 类"。**数据库表结构文档是技术参考类（非业务交付）**，需 PostgreSQL MCP（dbhub）已连接，详见 Step 3.7。
+- 用户**未指明或含糊**（如"帮我生成项目文档""写个交付文档"）→ 用 `AskUserQuestion` 问清（四问一次发出；表结构 / 自定义文档另问），不要替用户决策：
+  - **文档集合**（multiSelect，四个选项）：`需求规格说明书` / `系统设计文档` / `用户手册` / `测试用例文档`——交付 / 归档 / 验收场景默认推荐四类全选。选完再问一句要不要追加**数据库表结构文档**（技术参考类，非业务交付；需 PostgreSQL MCP（dbhub）已连接，见 Step 3.7）或**自定义文档**。
   - **覆盖范围**（整库 / 某个微服务 / 某些模块；若用户给了模块名则以之为准）
   - **目标读者**（开发 / 测试 / 业务方 / 终端用户——决定语言深浅，尤其用户手册 vs 设计文档差异巨大）
   - **是否需要 Word 输出**（默认只出 Markdown；要 Word 则在 Step 5 转换）
@@ -49,7 +49,7 @@ metadata:
 
 ### Step 2　扫描代码库（只读，派 Explore 子代理）
 
-按文档集合读取 [references/doc-scan-guide](references/doc-scan-guide.md)，**通过 Task 工具派发 Explore 子代理**采集（避免在主上下文里逐文件读，缓解长文档生成的上下文压力）。子代理只读、不修改任何文件，产出一份**功能模块清单**（结构化摘要）：
+按文档集合读取 [references/doc-scan-guide](references/doc-scan-guide.md)，**派 Explore 子代理**采集（派子代理的工具：Claude Code 是 Task，ZCode 是 Agent；避免在主上下文里逐文件读，缓解长文档生成的上下文压力）。子代理只读、不修改任何文件，产出一份**功能模块清单**（结构化摘要）：
 
 | 文档类型       | 采集重点（详见 doc-scan-guide）                                                                   |
 | -------------- | ------------------------------------------------------------------------------------------------- |
@@ -81,11 +81,11 @@ metadata:
 
 - **范围**：严格按 Step 3 用户**裁剪后**的模块清单截图，不截无关模块。
 - **以 mock 模式启动前端**：确认 `VITE_MOCK_ENABLED=true`（字符串，非布尔）。两类模板的 env 约定相反——Admin（Web）模板只有单一 `.env`、默认连真实 API，用 `VITE_MOCK_ENABLED=true npm run dev` 启动（默认端口 3000）；小程序模板 `.env.development` 默认就是 Mock，直接 `npm run dev:h5`（没有 `dev` 脚本）。mock 模式下前端用内置假数据完整运行全部模块、登录直接放行、无需后端——既保证截图真实，又零外部依赖与数据风险。
-- **逐页截图**：用 **Playwright MCP**（`playwright@claude-plugins-official` 插件，仓库无需任何 npm 依赖；会话内未启用时见下方「优雅降级」）的 `browser_navigate` / `browser_snapshot` / `browser_take_screenshot`（`fullPage: true`），从主界面点左侧菜单进入每个模块（贴近用户真实路径），列表页与新增/编辑弹窗分别截图，落盘到 `docs/images/user-manual/{模块key}-{视图}.png`。
+- **逐页截图**：用 **Playwright MCP**（Claude Code 上是 `playwright@claude-plugins-official` 插件，ZCode 上加载自带的 `control-browser` 技能；仓库无需任何 npm 依赖；会话内没有时见下方「优雅降级」）的 `browser_navigate` / `browser_snapshot` / `browser_take_screenshot`（`fullPage: true`；ZCode 上按该技能的等价操作），从主界面点左侧菜单进入每个模块（贴近用户真实路径），列表页与新增/编辑弹窗分别截图，落盘到 `docs/images/user-manual/{模块key}-{视图}.png`。
 - **同步记录功能流程**：截图过程中记录每个模块的入口路径、按钮文案、字段标签、操作顺序——这是 Step 4「操作步骤」「字段说明」文案的**权威来源**，手册文字必须与截图页面一致，杜绝臆造。
 - **产出**：一份「截图清单」（模块 → 图片相对路径 → 关键操作/字段记录），供 Step 4 把模板中的截图占位符（`![...](images/...)`）替换为真实相对路径。
 
-> **优雅降级**：仓库无前端代码、mock 数据缺失、dev server 启动超时/端口占用、或 Playwright MCP 不可用（备选 Playwright CLI 也无）时，**不阻断**手册生成——模板截图占位符原样保留，在文末「备注」列出「待补截图清单：模块 → 失败原因」，并提示用户环境就绪后可单独重跑本步补齐。降级判定依据来自 Step 2 扫描产出的「mock 截图可行性摘要」（见 doc-scan-guide 用户手册采集表）。
+> **优雅降级**：仓库无前端代码、mock 数据缺失、dev server 启动超时/端口占用、或宿主的浏览器自动化不可用（Playwright MCP / CLI 与 control-browser 都没有）时，**不阻断**手册生成——模板截图占位符原样保留，在文末「备注」列出「待补截图清单：模块 → 失败原因」，并提示用户环境就绪后可单独重跑本步补齐。降级判定依据来自 Step 2 扫描产出的「mock 截图可行性摘要」（见 doc-scan-guide 用户手册采集表）。
 
 ### Step 3.6　批量事实确认（仅批量路径）
 
@@ -102,7 +102,7 @@ metadata:
 
 数据库表结构文档的表 / 字段 / 类型 / 注释来自**实时 PostgreSQL**，不经代码扫描。**仅当文档集合中包含数据库表结构文档时执行本步**（单类、或批量路径含它均执行）——不含则跳过。详细操作见 [references/database-schema-extract-guide](references/database-schema-extract-guide.md)，要点：
 
-- **前置硬依赖**：确认 dbhub MCP（服务名 `postgres`）已 `✔ Connected`（看会话内是否可用 `execute_sql` / `search_objects`，或 `/mcp`）。**未连接则中止**——引导用户先跑 `thirdnet-fullstack:tool-mcp` 挂 dbhub 并批准连接后重试，**不降级为代码扫描**。
+- **前置硬依赖**：确认 dbhub MCP（服务名 `postgres`）已连接（看会话内是否可用 `execute_sql` / `search_objects`，或宿主的 MCP 状态页：Claude Code 用 `/mcp`，ZCode 看「设置 → MCP」）。**未连接则中止**——引导用户先跑 `thirdnet-fullstack:tool-mcp` 挂 dbhub 并批准连接后重试，**不降级为代码扫描**。
 - **选库与范围**：dbhub 已连到具体 DSN（`tool-mcp` 时定）；本步用 `AskUserQuestion` 让用户选要文档化的 schema / 表（默认全部用户表，排除系统 schema；`public` 框架表是否纳入由用户定）。
 - **提取**：用 dbhub 两工具——`search_objects` 枚举 schema / 表 / 列 / 索引；`execute_sql` 跑 catalog SQL（指南内嵌即用片段）取**表用途（`obj_description`）+ 字段注释（`col_description`）+ 类型 + 可空 + 默认值 + 主键 / 唯一**，并发现字典表取枚举取值。
 - **「备注」= 结构 + 语义标注**：结构元数据（主键 / 可空 / 默认 / 唯一）+ 语义（审计字段 `created_by/time` 等、枚举字典映射；推断项标「（推断）」）。`xmin` 乐观锁是系统列、不进字段表，文档说明里统一一句话带过。
@@ -201,7 +201,7 @@ metadata:
 | `thirdnet-fullstack:flow-plan` | 其 `references/backend-spec-template.md` 是系统设计文档的数据 / 接口表结构参考来源；`references/page-spec-template.md` 是用户手册功能点梳理的参考 |
 | `thirdnet-fullstack:tool-md-to-word` | Step 5 Word 转换执行者（用 Skill 工具加载） |
 | `thirdnet-fullstack:tool-env-config-extract` | Step 3.8 部署配置清单的生成者：涉及配置项或部署方式变化时刷新 `deploy/.env.example` 与 `docs/deployment-config.md`（用 Skill 工具加载） |
-| Playwright MCP（`playwright@claude-plugins-official` 插件） | 用户手册 Step 3.5 截图执行者：`browser_navigate` / `browser_snapshot` / `browser_take_screenshot` 逐页截图 |
+| Playwright MCP（Claude Code 的 `playwright@claude-plugins-official` 插件；ZCode 用自带的 `control-browser` 技能） | 用户手册 Step 3.5 截图执行者：`browser_navigate` / `browser_snapshot` / `browser_take_screenshot` 逐页截图 |
 | `thirdnet-fullstack:tool-mcp` | 数据库表结构文档 Step 3.7 的前置：装配 `@bytebase/dbhub` Postgres MCP，让本技能经 `execute_sql` / `search_objects` 直查实时库 |
 | `thirdnet-fullstack:thirdnet-fullstack` | 入口技能，全栈开发完成后可串联本技能做文档交付（用 Skill 工具加载） |
 | `thirdnet-fullstack:flow-release` | 下一个环节：交付完成后的提交与发布（用 Skill 工具加载）；交付说明的「发布就绪」一项是它的输入 |

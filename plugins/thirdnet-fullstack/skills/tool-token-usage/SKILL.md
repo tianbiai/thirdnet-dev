@@ -6,7 +6,7 @@ description: >
   只凭拿得到的日志与报告下结论，数据不可得时明确标注、不估算。
 license: MIT
 metadata:
-  version: "1.4.3"
+  version: "1.4.4"
   author: thirdnet
 ---
 
@@ -14,7 +14,7 @@ metadata:
 
 查询当前会话的 Token 占用情况，**先判定消耗是否正常、识别异常（消耗过大）项**，再分析各类构成的占比与原因，并给出节省 Token 的优化建议。覆盖**整个上下文窗口全部上下文**（系统提示 / 工具定义 / MCP 工具 / 全部对话历史）与**子代理全部消耗**。
 
-统计脚本 `${CLAUDE_PLUGIN_ROOT}/skills/tool-token-usage/scripts/analyze_token_usage.py` 是唯一的数据采集工具（仅 Python 标准库，无需安装依赖）——直接调用它，不要手写日志解析逻辑；脚本同时按统一阈值输出「正常性体检」判定（报告开头总评横幅 + 逐项 ✅/⚠️/❌），原因诊断与优化建议则由代理基于脚本输出续写（阈值表与知识库见 `references/optimization-guide.md`）。
+统计脚本 `<技能目录>/scripts/analyze_token_usage.py` 是唯一的数据采集工具（`<技能目录>` 即本技能 `SKILL.md` 所在目录；仅 Python 标准库，无需安装依赖）——直接调用它，不要手写日志解析逻辑；脚本同时按统一阈值输出「正常性体检」判定（报告开头总评横幅 + 逐项 ✅/⚠️/❌），原因诊断与优化建议则由代理基于脚本输出续写（阈值表与知识库见 `references/optimization-guide.md`）。
 
 ## 两个统计口径（报告中分开呈现，不得混用）
 
@@ -47,10 +47,10 @@ metadata:
 
 ```bash
 # 自动选取最新主会话
-python ${CLAUDE_PLUGIN_ROOT}/skills/tool-token-usage/scripts/analyze_token_usage.py
+python <技能目录>/scripts/analyze_token_usage.py
 
 # 常用参数
-python ${CLAUDE_PLUGIN_ROOT}/skills/tool-token-usage/scripts/analyze_token_usage.py \
+python <技能目录>/scripts/analyze_token_usage.py \
   --session sess_xxx      # 指定会话（缺省自动取最新主会话）
   --window 200000         # 指定上下文窗口大小（模型未知时计算剩余空间）
   --top 6                 # Top-N 最大消息条数（默认 8）
@@ -59,7 +59,7 @@ python ${CLAUDE_PLUGIN_ROOT}/skills/tool-token-usage/scripts/analyze_token_usage
 场景 d（Claude transcript 基础统计）：
 
 ```bash
-python ${CLAUDE_PLUGIN_ROOT}/skills/tool-token-usage/scripts/analyze_token_usage.py --source claude \
+python <技能目录>/scripts/analyze_token_usage.py --source claude \
   --transcript ~/.claude/projects/<项目目录>/<会话>.jsonl   # 缺省自动取最新；~/.claude 缺失时回退 ~/.codebuddy/projects（WorkBuddy）
 ```
 
@@ -96,36 +96,38 @@ python ${CLAUDE_PLUGIN_ROOT}/skills/tool-token-usage/scripts/analyze_token_usage
 
 ```markdown
 ## Token 占用分析报告
-> **体检总评：🔴 异常**（1 ❌ / 2 ⚠️）—— 异常项：MCP 工具定义占窗口、剩余空间、子代理消耗
+> **体检总评：🔴 异常**（1 ❌ / 2 ⚠️）—— 异常（消耗过大）项：MCP 工具定义占窗口、剩余空间、子代理累计消耗 / 主会话累计输入
 
 ### 1. 会话概况
 | 指标 | 数值 |
 |------|------|
 | 会话 / 模型 / 调用次数 / 时长 | ... |
-| 当前窗口占用 | 99,989（窗口 200K 的 50.0%，剩余 100,011） |
+| 当前窗口占用 | 131,400（窗口 200K 的 65.7%，剩余 68,600） |
 | 累计消耗（配额口径） | 输入 1,301,587（含缓存读 1,216,832）+ 输出 42,117 |
 
 ### 2. 消耗正常性体检
 | 检查项 | 数值 | 判定 | 阈值与说明 |
 |--------|------|:----:|------------|
 | System prompt 占窗口 | 2.7%（~5,400） | ✅ | 正常 ≤10%；>20% 异常 |
-| 内置工具定义占窗口 | 18.5%（~20,220） | ➖ | 客户端注入基线，不可优化——仅展示 |
-| MCP 工具定义占窗口 | 26.1%（~12,700），最大 playwright | ❌ | 正常 ≤10%；>20% 异常 |
-| 消息历史占窗口 | 31.2%（~34,069） | ✅ | 正常 ≤50%；>70% 异常 |
-| 剩余空间 | 37.1% | ⚠️ | 正常 ≥40%；<20% 异常（接近 autocompact） |
+| 内置工具定义占窗口 | 10.1%（~20,200） | ➖ | 客户端注入基线，不可优化——仅展示 |
+| MCP 工具定义占窗口 | 20.4%（~40,800），最大 playwright | ❌ | 正常 ≤10%；>20% 异常 |
+| 消息历史占窗口 | 32.0%（~64,000） | ✅ | 正常 ≤50%；>70% 异常 |
+| 剩余空间 | 34.3% | ⚠️ | 正常 ≥40%；<20% 异常（接近 autocompact） |
 | 缓存读 / 累计输入 | 93.5% | ✅ | 正常 ≥80%；<60% 异常 |
 | 子代理累计消耗 / 主会话累计输入 | 1.8× | ⚠️ | 正常 ≤1×；>3× 异常 |
-| 累计输入 / 窗口占用 | 13.0× | ➖ | 参考项不判级：数十倍属正常机制（白名单） |
+| 累计输入 / 窗口占用 | 9.9× | ➖ | 参考项不判级：数十倍属正常机制（白名单） |
 
-**异常项（消耗过大）**：MCP 工具定义占窗口 ❌；剩余空间、子代理消耗 ⚠️
+**异常项（消耗过大）**：MCP 工具定义占窗口 ❌；剩余空间、子代理累计消耗 ⚠️
 
 ### 3. 上下文窗口分类占比
-System prompt（3 段）          ~2,700 ( 2.7%) ░░
-内置工具定义（36 个）         ~20,220 (18.5%) ██████
-MCP：playwright（25 个）       ~6,361 ( 5.8%) ██
-消息：assistant / reasoning   ~34,069 (31.2%) ███████████
-消息：tool / text（工具结果） ~24,641 (22.6%) ████████
-...
+分母为窗口总量；分类合计 130,400 = 末次输入（另有输出 1,000）。
+消息：assistant / reasoning   ~38,800 (19.4%) ██████
+MCP 工具：playwright（25 个） ~24,600 (12.3%) ████
+消息：tool / text（工具结果） ~22,800 (11.4%) ████
+内置工具定义（36 个）         ~20,200 (10.1%) ███
+MCP 工具：postgres（14 个）   ~16,200 ( 8.1%) ██
+System prompt（3 段）          ~5,400 ( 2.7%) █
+消息：user / text               ~2,400 ( 1.2%) ░
 
 ### 4. Top 消耗项（最大消息 / 最大 MCP 服务器）
 - ~3,806 · 工具结果 · 读取 CHANGELOG.md（2.51.0 节全文入上下文）
@@ -134,7 +136,9 @@ MCP：playwright（25 个）       ~6,361 ( 5.8%) ██
 ### 5. 子代理消耗（独立上下文）
 | 子代理 | 累计 tokens | 来源 |
 |--------|------------:|------|
-| Explore（agent_xxx…） | 549,110 | 父日志×2 段 |
+| general-purpose（agent_xxx…） | 1,793,747 | 父日志×2 段 |
+| Explore（agent_yyy…） | 549,110 | 父日志 |
+| 合计 | 2,342,857（主会话累计输入的 1.8×） | |
 
 ### 6. 原因分析（聚焦体检异常项）
 （❌/⚠️ 项逐一对号：现象 → 原因，引用数据佐证）
@@ -152,14 +156,14 @@ MCP：playwright（25 个）       ~6,361 ( 5.8%) ██
 分析一下当前会话的 token 占用，看看哪里消耗最多
 ```
 
-**执行**：运行脚本（自动路径）→ 照抄体检总评与判定表（定位 ❌/⚠️ 异常项，如 MCP 工具 ❌、消息 reasoning ⚠️）→ 对异常项按 `references/optimization-guide.md` 诊断原因 → 输出报告与建议。
+**执行**：运行脚本（自动路径）→ 照抄体检总评与判定表（定位 ❌/⚠️ 异常项，如 MCP 工具定义 ❌、剩余空间与子代理消耗 ⚠️）→ 对异常项按 `references/optimization-guide.md` 诊断原因 → 输出报告与建议。
 
 ### 场景二：粘贴 /context 输出分析（Claude Code）
 
 **用户输入**：
 ```
 这是 /context 的输出：
-Context Left: 62.30% (75,171 of 120,676 tokens)
+Context Left: 37.30% (45,004 of 120,676 tokens)
 System prompt: 2,654 tokens (2.2%)
 System tools: 8,231 tokens (6.8%)
 MCP tools: 31,467 tokens (26.1%)
@@ -167,7 +171,7 @@ Messages: 33,319 tokens (27.6%)
 帮我分析哪里占得多，怎么省
 ```
 
-**执行**：按 `references/context-report-guide.md` 归一化（百分数 × 总量折算）→ 按 `references/optimization-guide.md` §1 阈值逐项判定（MCP tools 26.1% ❌、剩余空间 37.1% ⚠️、其余 ✅）→ 给出禁用低频 MCP 服务器、compact 等建议。
+**执行**：按 `references/context-report-guide.md` 归一化（百分数 × 总量折算）→ 按 `references/optimization-guide.md` §1 阈值逐项判定（MCP tools ❌、剩余空间 ⚠️、System prompt 与 Messages ✅；System tools 只展示，缓存读 / 子代理不可得）→ 给出禁用低频 MCP 服务器、compact 等建议。
 
 ## 注意事项
 

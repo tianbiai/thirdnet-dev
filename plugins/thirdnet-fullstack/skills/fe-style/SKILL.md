@@ -8,7 +8,7 @@ description: >
   小程序以模板 --tn-* token 为准，不套用本技能。
 license: MIT
 metadata:
-  version: "1.2.1"
+  version: "1.2.2"
   author: thirdnet
 ---
 
@@ -16,7 +16,7 @@ metadata:
 
 ## 适用范围
 
-Web 前端项目（Admin / 用户 Web）的默认视觉参考，基于 Apple 官网设计系统提炼。小程序工程（`frontend/minigram/`，ThirdNet 小程序模板）的落地视觉以模板 `--tn-*` 双主题 token 为准（详见 `fe-miniapp`），本技能仅作色彩 / 间距 / 排版**原则**的参考；references/components.md 的 Element Plus 主题覆盖不适用于小程序。
+Web 前端项目（Admin / 用户 Web）的默认视觉参考，基于 Apple 官网设计系统提炼。小程序工程（`frontend/minigram/`，ThirdNet 小程序模板）不套用本技能，落地视觉以模板 `--tn-*` 双主题 token 为准（详见 `fe-miniapp`）；references/components.md 的 Element Plus 主题覆盖同样不适用于小程序。
 
 **何时使用**：模板生成的 Web 工程（Admin / 用户 Web）的样式实现，或用户明确要求 Apple 风格设计时。**与 `frontend-design` 的分工按页面类型定**：模板 Admin / Web 页面以本技能 + 模板既有 token 为准，`frontend-design` 只作创意参考；非模板的 C 端创意页面（营销页、官网、海报）由 `frontend-design` 主导设计方向，本技能仅作色彩 / 间距 / 排版原则的参考。偏离记录在页面 spec 并经用户确认。
 
@@ -55,7 +55,7 @@ Apple 设计的核心是"克制的戏剧感"——大面积纯黑与近白色作
 
 完整色阶（文字色阶、深色表面 Surface 1-4、阴影值、按钮态）见 [color.md](references/color.md)。
 
-> ⚠️ **Admin 模板**：写样式时以 `styles/variables.css` 的真实 token 为准（如 `--color-primary`/`--color-bg-page`/`--color-text-primary`），**不要**假设本技能的设计意图变量名（`--color-accent` 等）存在。设计意图 → Admin 真实 token 映射见 [components.md](references/components.md)。
+> ⚠️ **Admin 模板**：写样式时以 `src/styles/variables.css` 的真实 token 为准（如 `--color-primary`/`--color-bg-page`/`--color-text-primary`），**不要**假设本技能的设计意图变量名（`--color-accent` 等）存在。设计意图 → Admin 真实 token 映射见 [components.md](references/components.md)。
 
 ## 3. 排版（速查）
 
@@ -64,7 +64,7 @@ Apple 设计的核心是"克制的戏剧感"——大面积纯黑与近白色作
 - **字重克制**：多数文字 400/600；300 仅装饰大字，700 仅粗体卡片标题
 - **行高即层级**：标题压缩到 1.07，正文展开到 1.47
 
-完整类型刻度表（Display Hero 56px → Nano 10px 共 14 级）见 [typography.md](references/typography.md)。
+完整类型刻度表（Display Hero 56px → Nano 10px 共 15 级）见 [typography.md](references/typography.md)。
 
 > ⚠️ **Admin 模板未加载 SF Pro**，沿用 Element Plus 默认字体栈——不要在 Admin 模板里强制 `font-family: 'SF Pro Display'`。
 
@@ -91,7 +91,7 @@ Apple **极少使用阴影**。唯一主阴影（`rgba(0,0,0,0.22) 3px 5px 30px 
 ### Do
 
 - SF Pro Display 用于 20px+，SF Pro Text 用于 20px 以下——遵守光学尺寸边界
-- 所有字号都用负字间距——Apple 全局紧凑
+- 负字间距不只在标题，正文与说明文字也用（取值按刻度表）——Apple 全局紧凑
 - Apple Blue（`#0071e3`）仅用于交互元素——它是唯一的强调色
 - 黑色和浅灰（`#f5f5f7`）交替使用——创造电影节奏
 - CTA 链接用 980px 药丸圆角——Apple 标志性形状
@@ -135,19 +135,19 @@ Apple **极少使用阴影**。唯一主阴影（`rgba(0,0,0,0.22) 3px 5px 30px 
 - [ ] 强调色只有 Apple Blue（`#0071e3`），且只用在交互元素上；没有引入第二个强调色
 - [ ] 阴影最多一个柔和漫射阴影（`rgba(0,0,0,0.22) 3px 5px 30px 0px`），层次靠背景色对比；没有重阴影 / 多层阴影，卡片与容器没有可见边框
 - [ ] 背景只有纯色（纯黑 `#000000` 与浅灰 `#f5f5f7` 交替）；没有纹理、图案、渐变
-- [ ] 字体：SF Pro Display（20px+）/ SF Pro Text（≤19px），所有字号带负字间距；没有给 SF Pro 加宽字间距
+- [ ] 字体：SF Pro Display（20px+）/ SF Pro Text（≤19px），字间距按刻度表逐级取值（正文、说明文字为负值），不自己定
 - [ ] 字重只用 400 / 600（300 仅装饰大字、700 仅粗体卡片标题）；没有 800 / 900
 - [ ] 圆角：按钮 / 卡片 8px、筛选 11px、特性面板 12px，矩形元素不超过 12px；980px 只用于药丸 CTA
 - [ ] 正文左对齐（只有标题居中）；粘性导航用半透明玻璃效果（`backdrop-filter: saturate(180%) blur(20px)`），没有不透明的导航栏
-- [ ] Admin 模板：用 `styles/variables.css` 的真实 token（`--color-primary` 等），没有假设 `--color-accent` 这类设计意图变量存在；没有强制 `font-family: 'SF Pro Display'`
+- [ ] Admin 模板：用 `src/styles/variables.css` 的真实 token（`--color-primary` 等），没有假设 `--color-accent` 这类设计意图变量存在；没有强制 `font-family: 'SF Pro Display'`
 - [ ] 以上的 Don'ts 没有用来改模板既有类（`.page-container`、`el-table` 的 `border stripe`、`.page-title`）
 - [ ] 与 `frontend-design` 的分工按页面类型执行：非模板的 C 端创意页面由它主导设计方向；与本技能的偏离已记进页面 spec 并经用户确认
-- [ ] 小程序工程没有套用本技能的 Element Plus 主题覆盖（以模板 `--tn-*` token 为准）
+- [ ] 小程序工程没有套用本技能（以模板 `--tn-*` token 为准）
 
 ## 相关规则
 
 - `flow-frontend`：前端开发环节的流程与端通用约定（SFC 行数上限、代码注释规范、按钮防重复点击）。
 - `fe-admin`：Admin 模板既有类与 CRUD 页面布局——本技能的 Don'ts 不改模板既有类，边界见它的「CRUD 页面开发」。
-- `fe-miniapp`：小程序工程的视觉以模板 `--tn-*` 双主题 token 为准，本技能只作色彩 / 间距 / 排版原则的参考。
+- `fe-miniapp`：小程序工程的视觉以模板 `--tn-*` 双主题 token 为准，不套用本技能。
 - `framework-guide`：Web 模板的全局样式与 Element Plus 主题覆盖在哪（[web-template.md](../framework-guide/references/web-template.md)）、小程序的 `--tn-*` token 在哪（[minigram-template.md](../framework-guide/references/minigram-template.md)）。
 - `frontend-design`（外部技能）：非模板的 C 端创意页面由它主导设计方向。

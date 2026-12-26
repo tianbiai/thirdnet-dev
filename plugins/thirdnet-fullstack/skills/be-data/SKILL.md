@@ -6,7 +6,7 @@ description: >
   只管后端数据访问：接口层在 be-api，缓存域在 be-cache，批量落库任务在 be-job，框架类清单在 framework-guide。
 license: MIT
 metadata:
-  version: "1.4.2"
+  version: "1.4.3"
   author: thirdnet
 ---
 
@@ -57,9 +57,9 @@ public class UserModel
 
 ### 时间字段类型（timestamptz）
 
-所有 `DateTime` / `DateTime?` 属性**统一映射为 `timestamp with time zone`（`timestamptz`）**。模板使用 Npgsql 10（`Npgsql` 与 Npgsql EF Provider 均为 10.0.1）且未开启 `Npgsql.EnableLegacyTimestampBehavior`，`DateTime` / `DateTime?` **默认即映射为 `timestamptz`**，新实体无需任何列类型配置（不要显式写 `HasColumnType` / `SetColumnType`，更不能配置成 `timestamp without time zone`）；`timestamptz` 在数据库内统一存 UTC，可避免服务器时区不一致或跨时区查询时数据错位。
+所有 `DateTime` / `DateTime?` 属性**统一映射为 `timestamp with time zone`（`timestamptz`）**。模板使用 Npgsql 10（补丁版本以生成的 `.csproj` 为准）且未开启 `Npgsql.EnableLegacyTimestampBehavior`，`DateTime` / `DateTime?` **默认即映射为 `timestamptz`**，新实体无需任何列类型配置（不要显式写 `HasColumnType` / `SetColumnType`，更不能配置成 `timestamp without time zone`）；`timestamptz` 在数据库内统一存 UTC，可避免服务器时区不一致或跨时区查询时数据错位。
 
-与列类型绑定的硬规则——**应用层对任何时间字段赋值时必须用 `DateTime.UtcNow`，禁止 `DateTime.Now`**：`timestamptz` 列要求写入的 `DateTime` 为 `Kind == Utc`，写 `DateTime.Now`（`Kind == Local`）Npgsql 会直接抛 `InvalidCastException`。
+与列类型绑定的硬规则——**应用层对任何时间字段赋值时必须用 `DateTime.UtcNow`，不用 `DateTime.Now`**（只按本地时间做判断、不落库的场景除外，如后台任务按本地时段决定是否执行）：`timestamptz` 列要求写入的 `DateTime` 为 `Kind == Utc`，写 `DateTime.Now`（`Kind == Local`）Npgsql 会直接抛 `InvalidCastException`。
 
 ```csharp
 // ✅ 正确：业务时间字段用 UTC
@@ -324,7 +324,7 @@ dotnet ef migrations add AddXxxEntity \
   --startup-project Admin/{ProjectName}.Admin.APIService
 
 dotnet ef database update                 # 仅本地调试 / 显式回滚用：正常启动会由 InitializeDatabasesAsync 自动应用
-dotnet ef database update <MigrationName> # 回滚到指定迁移
+dotnet ef database update <MigrationName> # 回滚到指定迁移（Down 迁移可能丢数据或缺 Down 实现：先备份、向用户确认后再执行）
 ```
 
 ## 双数据库上下文区别

@@ -54,7 +54,7 @@
 | 字符串不设 `HasMaxLength`，默认映射 `text` | `be-data` | grep `.HasMaxLength(` → 命中即违例（除非有明确业务约束） |
 | `IAuditableEntity` 5 审计字段（`created_by`/`created_time`/`updated_by`/`updated_time`/`remark`），`ConfigureAuditFields()`；仅 `created_time` 用 `HasDefaultValueSql("now()")`，`updated_time` 无默认值、更新时由 Service 层赋值；中间表/日志表例外 | `be-data` | 审计实体 5 字段齐全且可空性正确；更新路径有 `updated_time = DateTime.UtcNow` |
 | **时间类型**：Npgsql 10 默认把 `DateTime`/`DateTime?` 映射为 `timestamptz`，无需列类型配置；**禁**显式配置成 `timestamp without time zone`（模板无全局循环、也不逐列标注） | `be-data` | 无 `timestamp without time zone` 列类型声明；不要求全局循环或逐列标注 |
-| **时间赋值**：应用层用 `DateTime.UtcNow`，**禁** `DateTime.Now`（`timestamptz` 要求 `Kind==Utc`，否则 Npgsql 抛 `InvalidCastException`） | `be-data` | grep Service/Handler 中 `DateTime.Now` → 命中即 Critical |
+| **时间赋值**：应用层用 `DateTime.UtcNow`，**禁** `DateTime.Now`（`timestamptz` 要求 `Kind==Utc`，否则 Npgsql 抛 `InvalidCastException`） | `be-data` | grep 写入时间字段赋值处的 `DateTime.Now` → 命中即 Critical（只按本地时间判断、不落库的除外） |
 | 数据范围过滤列（`dept_id` 等）**必建索引**；jsonb/array 用 GIN | `be-auth` / `be-data` | 含 `dept_id` 属性的实体有 `HasIndex(x=>x.dept_id)` |
 | DbContext 用 `AddPooledDbContextFactory`，经 `IDbContextFactory<>` + `await using`，**禁**直接注入 `DbContext` | `be-data` | 构造参数为 `IDbContextFactory<>`，无裸 `AdminDbContext` |
 | Admin `OnModelCreating` 自动注册 `xmin` 乐观并发；Service `ServiceDbContext` **不**注册 | `be-data` / `framework-guide` | Admin 有 xmin 循环，Service 无 |

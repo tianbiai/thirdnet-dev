@@ -6,7 +6,7 @@ description: >
   把某个修订号发到测试或正式环境、查发布进度、回滚、上传小程序时使用；只提醒审批、不代点，不管理 Job、不改配置。
 license: MIT
 metadata:
-  version: "0.2.2"
+  version: "0.3.0"
   author: thirdnet
 ---
 
@@ -42,7 +42,7 @@ metadata:
 
 | Job | 必填 | 说明 |
 |---|---|---|
-| `<project>-<component>-build` | — | `REMARK` 可留空（框架 2026.12.2 起不再失败，建议填变更说明）；`BRANCH` 不传按 Jenkinsfile 里填的默认分支（接入时按项目 SVN 布局写入），发别的分支必须显式传；`BUILD_ENV`：构建时配置的前端（`frontendConfigMode=build-time`）**必须**选 `test` 或 `prod`（选 `none` 构建直接失败），环境无关组件用 `none` |
+| `<project>-<component>-build` | `REVISION` | `REVISION` 取提交回报的修订号（不传会构建默认分支的 HEAD，脚本直接拒绝）；`REMARK` 可留空（框架 2026.12.2 起不再失败，建议填变更说明）；`BRANCH` 不传按 Jenkinsfile 里填的默认分支（接入时按项目 SVN 布局写入），发别的分支必须显式传；`BUILD_ENV`：构建时配置的前端（`frontendConfigMode=build-time`）**必须**选 `test` 或 `prod`（选 `none` 构建直接失败），环境无关组件用 `none` |
 | `<project>-<component>-deploy` | `PROJECT` `COMPONENT` `ENV` `BUILD_NUMBER` `REMARK` | `TARGETS`、`SKIP_TEST_GATE` 可选 |
 | `<project>-<component>-rollback` | `PROJECT` `COMPONENT` `ENV` `BUILD_NUMBER` `REASON` | `BUILD_NUMBER` 是要回到的历史构建号 |
 | `<project>-<component>-upload` | `PROJECT` `COMPONENT` `ENV` `BUILD_NUMBER` | 仅微信小程序；`REMARK` 可选 |
@@ -51,6 +51,8 @@ metadata:
 项目名、组件名、Job 名取自项目 `ci/release-manifest.json`。
 
 ## 步骤（一次发布里本技能出现的位置）
+
+每个 `trigger` 先不带 `--yes` 看预览（Job 与参数），给用户确认后再带 `--yes`；下面各步是命令示意，`--yes` 在确认后才加。
 
 1. `probe`：确认发布账号可用。
 2. 构建：`trigger --job <p>-<c>-build --param REVISION=<提交得到的修订号> --param REMARK=<变更说明> --yes`（默认分支以外的分支加 `--param BRANCH=<路径>`；构建时配置的前端加 `--param BUILD_ENV=<test|prod>`），再 `wait --queue <队列号>`；成功后取构建号 N，核对 `release-N.json` 的 `svnRevision` 等于要发的修订号。
@@ -87,7 +89,7 @@ metadata:
 
 ## 完成判据
 
-- [ ] 每次触发都显式带齐必填参数，回滚的 `REASON` 非空，修订号与 `release.json.svnRevision` 一致。
+- [ ] 每次触发都先把预览给用户看过，确认后带齐必填参数执行；回滚的 `REASON` 非空，修订号与 `release.json.svnRevision` 一致。
 - [ ] 挂起审批时只提醒、不代点；没有使用管理员或审批人凭据做发布动作。
 - [ ] 失败时读到了具体日志行并告诉用户原因；没有重复触发同一个失败构建。
 - [ ] 输出与日志里没有任何令牌。

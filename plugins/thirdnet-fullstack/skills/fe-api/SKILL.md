@@ -2,11 +2,11 @@
 name: fe-api
 description: >
   ThirdNet 前端契约层规则：接口契约+策略工厂（I{Entity}Api、Real/Mock 可互换、createXxxApi）、五件套落点、URL、DTO 命名、Mock 生产剥离、认证模块，附代码审查清单。
-  在 ThirdNet 模板工程里新增、修改 src/api/、src/mock/ 模块，或提到 API、接口、Mock、请求适配器、IXxxApi、DTO 时用。
+  在 ThirdNet 模板工程里写或改契约层（src/api/、src/mock/ 的类型、IXxxApi、Real/Mock 实现、工厂、请求适配器）时用。
   只管前端契约层：后端接口归 be-api，字典字段归 fe-dict，页面调用归 fe-admin/fe-miniapp，工程目录、env 在 framework-guide。
 license: MIT
 metadata:
-  version: "2.8.2"
+  version: "2.8.3"
   author: thirdnet
 ---
 
@@ -124,9 +124,9 @@ interface RequestConfig<TData = unknown> {
   /** 静默失败：适配层不弹错误提示，由调用方自行处理（进页即调的辅助数据、轮询、已自行提示的场景） */
   silent?: boolean
 }
+```
 
 > 以上是管理后台工程（web）`common.ts` 的现行类型。小程序工程的 `RequestConfig` 是 `data?: TData`、`params?: Record<string, unknown>`、`silent?: boolean`，没有 `responseType`，另导出 `ApiError { status, message, code? }`（`code` 是后端 `WebApiException` 的 `error`，如 `captcha_required`，由 `adapter.uni.ts` 在 `statusCode >= 400` 时抛出）。web 没有 `ApiError` 类型：适配器抛的是原始 axios 错误，提示文案取自响应体的 `message` / `error_description`。
-```
 
 > **日期时间是字符串**：框架输出进程本地时间 `yyyy-MM-dd HH:mm:ss`（不是 ISO 8601，没有时区后缀）。展示直接用字符串；要做时间运算或比较，先与后端约定时区口径，不要按 UTC 解析。
 
@@ -375,7 +375,7 @@ export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? ''
 // 小程序工程：src/env.ts（没有 config/index.ts，统一从 @/env 取）
 export const API_TARGET: string = import.meta.env.VITE_API_TARGET ?? 'http://localhost:5000'
 export const APP_KEY: string = import.meta.env.VITE_APP_KEY ?? ''       // App Basic 认证的应用标识（非机密）
-export const APP_SECRET: string = import.meta.env.VITE_APP_SECRET ?? '' // App Basic HMAC-SM3 签名密钥
+export const APP_SECRET: string = import.meta.env.VITE_APP_SECRET ?? '' // App Basic HMAC-SM3 签名密钥（随前端 / 小程序包下发、可被提取，只作 App Basic 防误用，不当保密凭据）
 export const MOCK_ENABLED: boolean = import.meta.env.VITE_MOCK_ENABLED === 'true'
 ```
 

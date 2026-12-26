@@ -75,7 +75,7 @@ queryable = queryable.Where(t => t.status == 1);
 ```csharp
 var sql = $@"SELECT * FROM admin.t_sys_user WHERE status = {(int)StatusEnum.Normal}";
 
-// EF 部分索引过滤器同理（be-data「部分索引通用规则」）
+// EF 部分索引过滤器同理（be-data「索引策略」；写法见其参考文件 postgres-best-practices §1.3）
 builder.HasIndex(x => x.user_name)
     .HasFilter($"status = {(int)StatusEnum.Normal}")
     .IsUnique();

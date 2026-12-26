@@ -13,8 +13,9 @@ import os
 import re
 from pathlib import Path
 import io
-import urllib.request
 import urllib.error
+import urllib.parse
+import urllib.request
 
 try:
     from docx import Document
@@ -31,6 +32,27 @@ except ImportError as e:
 
 # Markdown 图片语法 ![alt](path)：路径里不能含右括号
 IMG_PATTERN = r'!\[(.*?)\]\((.*?)\)'
+
+# 单张图片的大小上限（字节）：下载的与本地的共用，超出的按加载失败降级为 [图片: alt]
+MAX_IMAGE_BYTES = 20 * 1024 * 1024
+
+
+def _is_http_url(source: str) -> bool:
+    """只有 http / https 才联网下载；别的写法（ftp://、file:// 等）按本地路径解析，解析不到就降级。
+    畸形 URL（如 http://[ ）让 urlsplit 抛 ValueError 时同样按非 URL 处理，不能让异常逃出加载路径。"""
+    try:
+        return urllib.parse.urlsplit(source).scheme in ('http', 'https')
+    except ValueError:
+        return False
+
+
+class _HttpOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """重定向只跟 http / https，不让一个 http 地址把下载引到别的协议"""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not _is_http_url(newurl):
+            raise urllib.error.URLError(f"拒绝重定向到非 http(s) 地址: {newurl}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 class MarkdownToDocxConverter:
@@ -86,7 +108,7 @@ class MarkdownToDocxConverter:
             绝对路径，如果是 URL 则返回原值
         """
         # 如果是 URL，直接返回
-        if image_path.startswith('http://') or image_path.startswith('https://'):
+        if _is_http_url(image_path):
             return image_path
 
         # 如果是绝对路径，直接返回
@@ -108,27 +130,31 @@ class MarkdownToDocxConverter:
         """
         try:
             # URL 图片
-            if image_source.startswith('http://') or image_source.startswith('https://'):
-                # 下载图片
+            if _is_http_url(image_source):
+                # 下载图片：最多读「上限 + 1」字节，读满即说明超限，不把整张大图拉下来再判断
                 req = urllib.request.Request(
                     image_source,
                     headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'}
                 )
-                with urllib.request.urlopen(req, timeout=30) as response:
-                    image_data = response.read()
-                image_stream = io.BytesIO(image_data)
-                img = Image.open(image_stream)
-                return img, image_stream
+                opener = urllib.request.build_opener(_HttpOnlyRedirectHandler)
+                with opener.open(req, timeout=30) as response:
+                    image_data = response.read(MAX_IMAGE_BYTES + 1)
+                if len(image_data) > MAX_IMAGE_BYTES:
+                    raise ValueError(f"超过单张图片大小上限 {MAX_IMAGE_BYTES // 1024 // 1024} MB")
 
             # 本地文件
-            if os.path.exists(image_source):
+            elif os.path.exists(image_source):
+                if os.path.getsize(image_source) > MAX_IMAGE_BYTES:
+                    raise ValueError(f"超过单张图片大小上限 {MAX_IMAGE_BYTES // 1024 // 1024} MB")
                 with open(image_source, 'rb') as f:
                     image_data = f.read()
-                image_stream = io.BytesIO(image_data)
-                img = Image.open(image_stream)
-                return img, image_stream
 
-            return None, None
+            else:
+                return None, None
+
+            image_stream = io.BytesIO(image_data)
+            img = Image.open(image_stream)
+            return img, image_stream
 
         except Exception as e:
             print(f"  [警告] 无法加载图片 '{image_source}': {e}")
@@ -632,6 +658,10 @@ def main():
     if output_dir and not os.path.exists(output_dir):
         os.makedirs(output_dir)
         print(f"创建目录: {output_dir}")
+
+    # 覆盖已有文件先提示：脚本不做交互确认，要不要换输出名由调用方在调用前与用户确认
+    if os.path.exists(output_path):
+        print(f"[提示] 输出文件已存在，将覆盖: {output_path}")
 
     # 转换
     try:

@@ -93,11 +93,11 @@ Apple 标志性的行内 CTA——透明底、蓝色文字、药丸形容器。
 
 ## Vue 3 CSS 变量集成
 
-> ⚠️ **与 Admin 模板真实 token 的关系**：下文 CSS 变量是 Apple 设计规范的**设计意图**命名。**ThirdNet Admin 模板的 `styles/variables.css` 已经内置了一套真实 token，命名与下文不同**，且**未加载 SF Pro 字体**（沿用 Element Plus 默认字体栈）。在 Admin 模板中写样式时，**务必以 `variables.css` 的真实变量为准**，不要假设下文的 `--color-accent`/`--color-bg-dark`/`--nav-glass-bg`/`--radius-pill` 等存在。
+> ⚠️ **与 Admin 模板真实 token 的关系**：下文 CSS 变量是 Apple 设计规范的**设计意图**命名。**ThirdNet Admin 模板的 `src/styles/variables.css` 已经内置了一套真实 token，命名与下文不同**，且**未加载 SF Pro 字体**（沿用 Element Plus 默认字体栈）。在 Admin 模板中写样式时，**务必以 `variables.css` 的真实变量为准**，不要假设下文的 `--color-accent`/`--color-bg-dark`/`--nav-glass-bg`/`--radius-pill` 等存在。
 
 ### 设计意图 → Admin 模板真实 token 映射
 
-| 设计意图（本技能） | Admin 模板真实 token（`styles/variables.css`） |
+| 设计意图（本技能） | Admin 模板真实 token（`src/styles/variables.css`） |
 |---|---|
 | Apple Blue `--color-accent` | `--color-primary: #0071e3`（运行时由 `stores/theme.ts` 的 6 套预设覆写，见下「Element Plus 主题覆盖」） |
 | `--color-bg-light` | `--color-bg-page: #f4f5f7`（页面底）/ `--color-bg-base: #ffffff`（卡片/表面底） |
@@ -114,7 +114,7 @@ Apple 标志性的行内 CTA——透明底、蓝色文字、药丸形容器。
 下面 `:root` 是**从零搭建 Apple 风格项目时的参考 token 定义**（设计意图命名）。**在 Admin 模板中不要照抄这套变量名**——直接复用 `variables.css` 的真实 token（见上表）。
 
 ```css
-/* styles/variables.css 或 styles/apple-design.css */
+/* src/styles/variables.css 或 src/styles/apple-design.css */
 
 :root {
   /* 背景色 */
@@ -218,7 +218,7 @@ Apple 标志性的行内 CTA——透明底、蓝色文字、药丸形容器。
 
 ## Element Plus 主题覆盖（Admin 模板真实实现）
 
-Admin 模板的 `styles/variables.css` **直接**用 Apple Blue 覆盖 Element Plus 主色（不经过中间变量），。静态只覆写主色与 bg / text / border / fill 几组 `--el-*` 变量；主色阶 `--el-color-primary-light-3/5/7/8/9`、`--el-color-primary-dark-2` 在浅色模式由运行时 `applyColorPreset` 写入（`html.dark` 下另有一套静态深色覆写）：
+Admin 模板的 `src/styles/variables.css` **直接**用 Apple Blue 覆盖 Element Plus 主色（不经过中间变量）。静态只覆写主色与 bg / text / border / fill 几组 `--el-*` 变量；主色阶 `--el-color-primary-light-3/5/7/8/9`、`--el-color-primary-dark-2` 在浅色模式由运行时 `applyColorPreset` 写入（`html.dark` 下另有一套静态深色覆写）：
 
 ```css
 :root {

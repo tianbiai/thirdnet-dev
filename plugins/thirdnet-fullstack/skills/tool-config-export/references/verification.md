@@ -12,6 +12,6 @@
 | 多宿主文件命名 | 已覆盖 | `config/env/<env>/app.env` 与 `<Service>.env` |
 | 零配置项目（键清单里没有键） | 已实测 | 技能冒烟用的静态站项目：`gen` 不生成填写件、`check` 输出「没有配置键（零配置）」并返回 0、`handover` 不生成交接单；`release-status` 判配置就绪（单测另有覆盖） |
 | gen → 填写 → check → handover（真实项目） | 已实测 | test、prod 两个环境各生成 `config/env/<env>/app.env`；填写后 `check` 返回 0（必填 2/2，可选 0/1）；交接单写到 `deploy/config-handover-<env>.md`，断言不含配置值 |
-| 填写件不入库 | 已实测 | `tool-svn-release ignores ensure` 给 `config/` 设 `svn:ignore env` 后，`status` 与 `commit plan` 都不出现 `config/env/` |
+| 填写件不入库 | 已实测 | `tool-svn-release` 的 `ignores ensure --yes` 给 `config/` 设 `svn:ignore env` 后，`status` 与 `commit plan` 都不出现 `config/env/` |
 | 多宿主（`deploy/<Service>.env.example`）真实项目 | 待验证 | 只有单测覆盖 |
 | 基线比对（`--baseline`）真实两版 example | 待验证 | 只有单测覆盖 |

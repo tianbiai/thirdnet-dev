@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const VERSION = '0.1.1';
+export const VERSION = '0.1.2';
 
 export class ConfigExportError extends Error {}
 
@@ -334,6 +334,8 @@ function cmdHandover(opts) {
   const outRel = opts.out || `deploy/config-handover-${env}.md`;
   const outFile = path.join(projectDir, outRel);
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
+  // 覆盖已有交接单先提示：交接单常常已经发给运维，静默换掉会让两边拿到的版本对不上
+  if (fs.existsSync(outFile)) console.log(`[提示] 交接单已存在，将覆盖：${outRel}（要保留旧的一份，用 --out 指定新文件名）`);
   fs.writeFileSync(outFile, renderHandover(sections, env), 'utf8');
   for (const s of sections) console.log(`[${s.host}] 必填 ${s.counts.requiredFilled}/${s.counts.requiredTotal} 已填，可选 ${s.counts.optionalFilled}/${s.counts.optionalTotal} 已填`);
   console.log(`已生成交接单：${outRel}`);

@@ -34,7 +34,7 @@ ThirdNet Admin 模板生成的项目自带测试底座 `e2e/`（位于 Admin 解
 
 四个项目与依赖关系（条数取框架仓 704 条那版底座的实跑记录）：`admin`（H5 下 611 条、微信运行时下 610 条）与 `minigram`（H5 下 67 条、微信运行时下 68 条——`OPELOG-APP-001` 在微信运行时下归它；运行时可选、默认微信，项目没有小程序前端时不启用）并行跑；`admin-config`（19 条：`01-auth/config-*.spec.ts` 四个、`config-heartbeat`、`config-upload-policy`）等 admin / minigram 全部跑完才启动；`minigram-config`（7 条）再等它。0.0.83 起 `FLOW-APPSCOPE-005` 归 `admin`，它的两个数各多 1。逐目录相加与按项目的实跑数差 1 条（admin 少 1、minigram 多 1），拿不准时以项目内 `npx playwright test --list` 为准。依赖项目一律全量跑、不受 `--grep` 与文件过滤影响——只跑某几条时显式写 `--project=admin` / `--project=minigram` 再加 `--grep`；点名配置项目、或过滤条件碰到它们，都会把依赖的 `admin` 与 `minigram` 整体拉进来，等于全量（默认全量跑 695 条，另 10 条微服务用例带原因跳过；带 `--with-service` 时 705 条全跑——0.0.81 / 0.0.82 的底座分别是 694 / 704 条；微信运行时下 Playwright 约 26 ~ 33 分钟、整轮 30 分钟上下）。
 
-**底座自带的跳过**：现行底座（Admin 模板 0.0.83）没有框架 `test.fixme`——此前按 `test.fixme` 钉住的 D15 ~ D21 回归用例已全部修复转正（`e2e/README.md`「产品缺陷记录」记 D1 ~ D22 全部已修复），框架日后登记新缺陷时才会再出现（记在 `e2e/README.md`「产品缺陷记录」）。没带 `--with-service` 时 10 条微服务用例带原因跳过（微服务域横扫 6 条 + `FLOW-SVC-001 ~ 004`），H5 下另有 3 条仅微信用例（`MP-RT-101 ~ 103`）。它们不是本轮查出的，`thirdnet-fullstack:flow-test` 的编排器在结果附录里给它们打标签、不计入分级；条数随模板版本变，以附录为准。
+**底座自带的跳过**：现行底座（Admin 模板 0.0.83 的底座，0.0.84 未动 `e2e/`）没有框架 `test.fixme`——此前按 `test.fixme` 钉住的 D15 ~ D21 回归用例已全部修复转正（`e2e/README.md`「产品缺陷记录」记 D1 ~ D22 全部已修复），框架日后登记新缺陷时才会再出现（记在 `e2e/README.md`「产品缺陷记录」）。没带 `--with-service` 时 10 条微服务用例带原因跳过（微服务域横扫 6 条 + `FLOW-SVC-001 ~ 004`），H5 下另有 3 条仅微信用例（`MP-RT-101 ~ 103`）。它们不是本轮查出的，`thirdnet-fullstack:flow-test` 的编排器在结果附录里给它们打标签、不计入分级；条数随模板版本变，以附录为准。
 
 ## 项目自维护（升级永不触碰）
 
