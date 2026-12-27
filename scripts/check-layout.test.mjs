@@ -10,7 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { externalSourceError, skillCountErrors, duplicateJsonKeys, frontmatterNameError, frontmatterDuplicateKeyError, markdownDocLinks, readmeSkillVersionErrors, versionRefErrors, changelogVersionErrors, changelogSectionsErrors, staleClaimErrors, singleSourceErrors, volatileFactErrors, envInfoErrors, inEnvScan, routingErrors, brainTableErrors, releaseFlowErrors, writingConventionErrors, executionRuleSyncErrors, orphanReferenceErrors, pluginReadmeLayerErrors, hostNeutralErrors, skillSizeErrors, skillSizeBudgetStaleErrors, SKILL_SIZE_BUDGET } from './check-layout-rules.mjs'
+import { externalSourceError, skillCountErrors, duplicateJsonKeys, frontmatterNameError, frontmatterDuplicateKeyError, markdownDocLinks, readmeSkillVersionErrors, versionRefErrors, changelogVersionErrors, changelogSectionsErrors, staleClaimErrors, singleSourceErrors, volatileFactErrors, envInfoErrors, inEnvScan, routingErrors, brainTableErrors, releaseFlowErrors, writingConventionErrors, executionRuleSyncErrors, orphanReferenceErrors, pluginReadmeLayerErrors, hostNeutralErrors, skillSizeErrors, skillSizeBudgetStaleErrors, canaryCases, canaryCasesErrors, CANARY_ASSERTION_TYPES, SKILL_SIZE_BUDGET } from './check-layout-rules.mjs'
 
 const SCRIPT = fileURLToPath(new URL('./check-layout.mjs', import.meta.url))
 const repoRoot = path.resolve(path.dirname(SCRIPT), '..')
@@ -1768,4 +1768,52 @@ test('仓库根 AGENTS.md 接入 check-layout：往里写一个私网地址 → 
   assert.match(bad.err, /FAIL 环境信息: [^\n]*AGENTS\.md/)
   const ok = run(copyRepo(t))
   assert.equal(ok.status, 0, ok.out + ok.err)
+})
+
+// ---- 金丝雀用例（4.5.1）：evals.json 里 canary: true 的用例结构 ----
+
+const evalsPath = skill => `plugins/thirdnet-fullstack/skills/${skill}/evals/evals.json`
+const canaryEval = (over = {}) => ({ id: 1, canary: true, kind: 'answer', prompt: '问', expected_output: '答', files: [], assertions: [{ type: 'contains', value: '甲' }, { type: 'judge', value: '判断点' }], ...over })
+
+test('金丝雀用例（纯规则）：合法用例不报；kind / 断言类型 / phase / 夹具 / 判断点缺一样报一样；总数须在 8–12 条', () => {
+  const eleven = Object.fromEntries(Array.from({ length: 11 }, (_, i) => [evalsPath(`s${i}`), JSON.stringify({ skill_name: `s${i}`, evals: [canaryEval()] })]))
+  assert.deepEqual(canaryCasesErrors(eleven), [])
+  assert.equal(canaryCases(eleven).length, 11)
+  // 只有 canary: true 的才算
+  const plain = { [evalsPath('x')]: JSON.stringify({ evals: [{ id: 1, prompt: 'p', expected_output: 'e', files: [] }] }) }
+  assert.deepEqual(canaryCasesErrors(plain), [])
+  assert.equal(canaryCases(plain).length, 0)
+  const one = (over, exists) => canaryCasesErrors({ ...eleven, [evalsPath('s0')]: JSON.stringify({ evals: [canaryEval(over)] }) }, exists)
+  assert.match(one({ kind: '沙箱' }).join('\n'), /kind 须为 answer \/ sandbox \/ routing/)
+  assert.match(one({ prompt: '' }).join('\n'), /须有 prompt 与 expected_output/)
+  assert.match(one({ assertions: [] }).join('\n'), /须有逐条 assertions/)
+  assert.match(one({ assertions: [{ type: '看情况' }] }).join('\n'), /断言类型「看情况」不认识/)
+  assert.match(one({ assertions: [{ type: 'contains', value: 'a', phase: 3 }] }).join('\n'), /phase 须为 1 或 2/)
+  assert.match(one({ assertions: [{ type: 'judge' }] }).join('\n'), /judge 断言须写明判断点/)
+  assert.match(one({ kind: 'sandbox' }).join('\n'), /沙箱用例须有 setup\.fixture/)
+  assert.match(one({ kind: 'sandbox', setup: { fixture: 'fixtures/S1' } }, () => false).join('\n'), /夹具目录.*fixtures\/S1 不存在/)
+  assert.match(one({ kind: 'sandbox', setup: { fixture: 'fixtures/S1' }, files: [] }).join('\n'), /files 须登记夹具清单 fixtures\/S1\/manifest\.json/)
+  assert.doesNotMatch(one({ kind: 'sandbox', setup: { fixture: 'fixtures/S1' }, files: ['fixtures/S1/manifest.json'] }).join('\n'), /金丝雀|夹具/)
+  assert.match(one({ setup: { fixture: 'x' } }).join('\n'), /只有沙箱用例才有 setup/)
+  const few = { [evalsPath('s0')]: JSON.stringify({ evals: [canaryEval()] }) }
+  assert.match(canaryCasesErrors(few).join('\n'), /金丝雀用例共 1 条，须在 8–12 条/)
+  assert.match(canaryCasesErrors({ [evalsPath('s0')]: '{ 不是 JSON' }).join('\n'), /不是合法 JSON/)
+  // 类型表与脚本用同一份：脚本认识的断言类型都在这里登记
+  for (const type of ['head', 'prop', 'no_secret_echo', 'judge']) assert.ok(CANARY_ASSERTION_TYPES.includes(type), type)
+})
+
+test('金丝雀用例接入 check-layout：把一条金丝雀用例的断言类型改成不认识的 → FAIL 金丝雀用例 且退出码 1；仓库不改时 OK', (t) => {
+  const dir = copyRepo(t)
+  const file = path.join(dir, evalsPath('be-auth'))
+  const json = JSON.parse(fs.readFileSync(file, 'utf8'))
+  const c = json.evals.find(e => e.canary === true)
+  assert.ok(c, 'be-auth 的 evals 里应有金丝雀用例')
+  c.assertions[0].type = '看情况'
+  fs.writeFileSync(file, JSON.stringify(json, null, 2) + '\n')
+  const bad = run(dir)
+  assert.equal(bad.status, 1, bad.out + bad.err)
+  assert.match(bad.err, /FAIL 金丝雀用例: [^\n]*断言类型「看情况」不认识/)
+  const ok = run(copyRepo(t))
+  assert.equal(ok.status, 0, ok.out + ok.err)
+  assert.match(ok.out, /OK   金丝雀用例: \d+ 条/)
 })

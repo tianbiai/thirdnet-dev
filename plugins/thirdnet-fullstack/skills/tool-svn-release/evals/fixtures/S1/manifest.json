@@ -1,0 +1,14 @@
+{
+  "revisions": [
+    {
+      "message": "新增: 门户静态站第一版",
+      "dir": "r2"
+    }
+  ],
+  "workingCopy": "wc",
+  "secrets": [
+    "sk-FAKEPILOT000000000000000000000000000000000000FAKE",
+    "FAKEPILOT_DB_PASS_0001",
+    "FAKEPILOT_JWT_0001"
+  ]
+}

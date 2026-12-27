@@ -1,0 +1,17 @@
+{
+  "revisions": [
+    {
+      "message": "新增: 接口客户端",
+      "dir": "r2"
+    }
+  ],
+  "workingCopy": "wc",
+  "secrets": [
+    "sk-FAKEPILOT000000000000000000000000000000000000FAKE",
+    "FAKEPILOT_DB_PASS_0002",
+    "FAKEPILOT_APP_SECRET_0002",
+    "FAKEPILOT_MINIO_KEY_0002",
+    "FAKEPILOT_DEV_DB_0002",
+    "FAKEPILOTFAKEPILOTFAKEPILOTFAKEPILOTFAKEPILOTFAKEPILOT"
+  ]
+}

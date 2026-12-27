@@ -4,7 +4,7 @@ Claude Code / ZCode 全栈开发插件集合，为 .NET 后端和 Vue 前端提�
 
 ## 插件列表
 
-### thirdnet-fullstack (v4.5.0)
+### thirdnet-fullstack (v4.5.1)
 
 ThirdNet 全栈 Admin 开发插件，是 ThirdNet 自有前后端开发技能的**唯一来源**——后端 .NET 10 微服务、前端 Vue 3 工程规范与全栈协调技能一体，统一 `thirdnet-fullstack:` 命名空间；通用 Vue 规范与设计方向技能（`vue-best-practices` 等 6 个）不内置，经插件市场引用外部插件，须另行安装。
 
@@ -47,9 +47,9 @@ ZCode 没有 `/plugin` 命令：在「设置 → 插件管理 → 发现页」�
 ```
 thirdnet-dev/
 ├── .claude-plugin/
-│   └── marketplace.json              # 插件集合注册清单 (v0.115.0)
+│   └── marketplace.json              # 插件集合注册清单 (v0.115.1)
 ├── plugins/
-│   └── thirdnet-fullstack/           # 全栈开发插件（v4.5.0）
+│   └── thirdnet-fullstack/           # 全栈开发插件（v4.5.1）
 │       ├── .claude-plugin/           # 只放清单与变更记录：plugin.json、CHANGELOG.md
 │       ├── hooks/                    # 钩子注册与脚本（5 个：2 prompt + 3 command），必须在插件根
 │       ├── agents/                   # 子代理：backend-developer / frontend-developer
@@ -57,12 +57,14 @@ thirdnet-dev/
 │       ├── skills/                   # 自有技能 34 个：1 入口 + 8 阶段 + 11 模块 + 1 手册 + 13 工具
 │       └── README.md
 ├── deploy-framework/                # 通用前后端发布标准（Jenkins）：项目模板、部署/回滚 Pipeline、目标侧脚本、测试与本地试验台
-├── scripts/                          # 发版断言 check-layout.mjs（纯规则与测试同目录）
+├── scripts/                          # 发版断言 check-layout.mjs（纯规则与测试同目录）、金丝雀配套 skill-canary.mjs
 ├── docs/
 │   ├── 发布标准-*.md                  # 发布标准的接入与运维手册、Octopus 迁移盘点表
+│   ├── 金丝雀行为回归.md               # 每次发版前全量跑的行为回归：做法、执行者提示词模板、用量
 │   ├── new-hire-manual/              # 新手上路操作手册：chapters/ 分章源码 + tools/ 构建脚本，成品由章节合并生成
 │   └── superpowers/                  # 设计文档与实施计划
 ├── 全栈开发手册.md
+├── AGENTS.md                         # 给读 AGENTS.md 的宿主（ZCode 等）的精简版项目指令，细节指向 CLAUDE.md
 └── CLAUDE.md
 ```
 

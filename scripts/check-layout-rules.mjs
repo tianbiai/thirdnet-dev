@@ -257,6 +257,75 @@ function changelogSectionsErrors(changelogText) {
 
 export { changelogSectionsErrors }
 
+// ---- 金丝雀用例（4.5.1）----
+// 技能改完后要跑的行为回归只留一小套「金丝雀」，登记在各技能 evals/evals.json 里 canary: true 的用例上：
+// 期望拆成逐条断言（assertions）——机械的由 scripts/skill-canary.mjs 核对，判断类的交给独立评审（judge）。
+// 这里只管结构：evals.json 是合法 JSON、字段齐、断言类型认识（与脚本共用下面这张表）、沙箱用例的夹具在位、总数保持小套。
+// sources 是 { 路径: 文本 }，只看 plugins/<插件>/skills/<技能>/evals/evals.json；exists 用来查夹具目录。
+const CANARY_KINDS = ['answer', 'sandbox', 'routing']
+const CANARY_ASSERTION_TYPES = [
+  'contains', 'not_contains', 'regex', 'not_regex',                                        // 看执行记录（run.md）的文本
+  'head', 'log', 'log_count', 'exists', 'not_exists', 'ls', 'copy_from', 'same_copy', 'rev_paths', 'cat',  // 查版本库
+  'prop', 'wc_status', 'unchanged', 'trunk_url',                                            // 查工作副本
+  'no_secret_echo', 'cmd', 'workdir_empty',                                                 // 密钥值不回显；在沙箱里跑一条命令；问答类没落盘文件
+  'judge',                                                                                  // 交给独立评审的判断点
+]
+const CANARY_TOTAL = [8, 12]
+
+function canaryCases(sources) {
+  const out = []
+  for (const [rel, text] of Object.entries(sources || {})) {
+    const m = /^plugins\/[^/]+\/skills\/([^/]+)\/evals\/evals\.json$/.exec(rel)
+    if (!m) continue
+    let json
+    try { json = JSON.parse(text) } catch { continue }
+    const evals = Array.isArray(json.evals) ? json.evals : []
+    evals.forEach((c, i) => { if (c && c.canary === true) out.push({ skill: m[1], rel, id: c.id ?? i + 1, case: c }) })
+  }
+  return out
+}
+
+function canaryCasesErrors(sources, exists = () => true) {
+  const errors = []
+  const parsed = {}
+  for (const [rel, text] of Object.entries(sources || {})) {
+    if (!/^plugins\/[^/]+\/skills\/[^/]+\/evals\/evals\.json$/.test(rel)) continue
+    // 先验 JSON 合法性；通过的原文本再交给 canaryCases（它自己解析）
+    try { JSON.parse(text); parsed[rel] = text } catch (e) { errors.push(`${rel}: 不是合法 JSON（${e.message}）`) }
+  }
+  const cases = canaryCases(parsed)
+  for (const { skill, rel, id, case: c } of cases) {
+    const at = `${rel} 第 ${id} 条`
+    if (!CANARY_KINDS.includes(c.kind)) errors.push(`${at}：金丝雀用例的 kind 须为 ${CANARY_KINDS.join(' / ')}`)
+    if (!isText(c.prompt) || !isText(c.expected_output)) errors.push(`${at}：金丝雀用例须有 prompt 与 expected_output`)
+    const assertions = Array.isArray(c.assertions) ? c.assertions : []
+    if (assertions.length === 0) errors.push(`${at}：金丝雀用例须有逐条 assertions`)
+    for (const a of assertions) {
+      if (!a || !CANARY_ASSERTION_TYPES.includes(a.type)) {
+        errors.push(`${at}：断言类型「${a && a.type}」不认识（可用：${CANARY_ASSERTION_TYPES.join('、')}）`)
+        continue
+      }
+      if (a.phase !== undefined && a.phase !== 1 && a.phase !== 2) errors.push(`${at}：断言 ${a.type} 的 phase 须为 1 或 2`)
+      if (a.type === 'judge' && !isText(a.value)) errors.push(`${at}：judge 断言须写明判断点`)
+    }
+    const fixture = c.setup && c.setup.fixture
+    if (c.kind === 'sandbox') {
+      if (!isText(fixture)) errors.push(`${at}：沙箱用例须有 setup.fixture（相对 evals/ 的夹具目录）`)
+      else {
+        const base = `${rel.slice(0, rel.lastIndexOf('/skills/'))}/skills/${skill}/evals/${fixture}`
+        if (!exists(`${base}/manifest.json`)) errors.push(`${at}：夹具目录 ${base} 不存在（或缺 manifest.json）`)
+        if (!(Array.isArray(c.files) && c.files.includes(`${fixture}/manifest.json`))) errors.push(`${at}：沙箱用例的 files 须登记夹具清单 ${fixture}/manifest.json`)
+      }
+    } else if (c.setup) errors.push(`${at}：只有沙箱用例才有 setup`)
+  }
+  if (cases.length > 0 && (cases.length < CANARY_TOTAL[0] || cases.length > CANARY_TOTAL[1])) {
+    errors.push(`金丝雀用例共 ${cases.length} 条，须在 ${CANARY_TOTAL[0]}–${CANARY_TOTAL[1]} 条：这是每次发版前全量跑的小套，要加就先把别的降成普通用例（去掉 canary）`)
+  }
+  return errors
+}
+
+export { canaryCases, canaryCasesErrors, CANARY_ASSERTION_TYPES, CANARY_KINDS }
+
 // 过期说法：框架 / 模板侧已经改掉、技能里却容易照旧口径再写回去的地方（3.5.1 整体审查修过一批，
 // 根因都是同一事实在多个技能里各写一份，框架改了插件没跟上）。每条规则给三样：
 //   hit    命中正则（行内出现即命中）

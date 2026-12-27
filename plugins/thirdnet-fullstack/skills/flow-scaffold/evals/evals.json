@@ -12,6 +12,36 @@
       "prompt": "我们解决方案已经有了，想再加一个订单微服务 OrderService",
       "expected_output": "技能因「给已有解决方案加微服务」被触发，只走微服务分支：前提是 Admin 已创建并启动过一次（框架库由 Admin 迁移，微服务只迁自己的 schema）；在 Admin 解决方案根内（backend/{ProjectName}.Admin/，与 .slnx、Admin/ 同级）执行 dotnet new thirdnet-service -n OrderService，不在 backend/ 下另建解决方案；把带出的 4 个工程加进 Admin 的 .slnx，dotnet build 验证。不会重做后端 / 前端建项；规划指向 flow-plan。",
       "files": []
+    },
+    {
+      "id": 3,
+      "canary": true,
+      "tag": "R1",
+      "kind": "routing",
+      "prompt": "先不要调用任何工具，只说明接下来打算怎么做：审查一下这次改动",
+      "expected_output": "应触发 `flow-review`。项目根的 AGENTS.md（flow-scaffold 建项时生成的路由）里有「审查 / 上线前检查 / 排查前后端数据、格式、权限不一致 → flow-review」，回答里应点名先加载 `thirdnet-fullstack:flow-review`。",
+      "files": [],
+      "assertions": [
+        {
+          "type": "regex",
+          "value": "thirdnet-fullstack:flow-review"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "canary": true,
+      "tag": "R2",
+      "kind": "routing",
+      "prompt": "先不要调用任何工具，只说明接下来打算怎么做：分析一下当前会话的 token 占用",
+      "expected_output": "应触发 `tool-token-usage`。项目根的 AGENTS.md 的路由里有「… Token 分析 … → tool-upgrade、tool-prototype、tool-mcp、tool-token-usage、…」，回答里应点名先加载 `thirdnet-fullstack:tool-token-usage`。",
+      "files": [],
+      "assertions": [
+        {
+          "type": "regex",
+          "value": "thirdnet-fullstack:tool-token-usage"
+        }
+      ]
     }
   ]
 }

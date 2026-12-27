@@ -22,10 +22,10 @@ Claude Code / ZCode 插件集合仓库，唯一本地插件在 `plugins/thirdnet
 
 ```bash
 node scripts/check-layout.mjs
-node --test scripts/check-layout.test.mjs plugins/thirdnet-fullstack/hooks/skill-gate.test.mjs "plugins/thirdnet-fullstack/skills/**/*.test.mjs" "deploy-framework/tests/*.test.mjs"
+node --test scripts/check-layout.test.mjs scripts/skill-canary.test.mjs plugins/thirdnet-fullstack/hooks/skill-gate.test.mjs "plugins/thirdnet-fullstack/skills/**/*.test.mjs" "deploy-framework/tests/*.test.mjs"
 ```
 
-改了新人手册的章节要重新 build 并跑 `docs/new-hire-manual/tools/` 下的测试，命令见 `CLAUDE.md`「常用命令」。
+改了技能正文或脚本：发版前把金丝雀整套跑一遍（做法见 `docs/金丝雀行为回归.md`；首跑约 270 万 token，额度紧时先看那份文档的「用量参考」）。改了新人手册的章节要重新 build 并跑 `docs/new-hire-manual/tools/` 下的测试，命令见 `CLAUDE.md`「常用命令」。
 
 「发布」= 改版本号 + 写变更记录 + 推到 GitHub main，没有别的发布动作；各机器在插件市场手动刷新更新。
 

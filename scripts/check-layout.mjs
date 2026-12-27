@@ -30,7 +30,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { EXTERNAL_SKILLS } from '../plugins/thirdnet-fullstack/hooks/skill-gate.mjs';
-import { externalSourceError, skillCountErrors, duplicateJsonKeys, frontmatterNameError, frontmatterVersion, frontmatterDuplicateKeyError, markdownDocLinks, readmeSkillVersionErrors, versionRefErrors, changelogVersionErrors, changelogSectionsErrors, staleClaimErrors, singleSourceErrors, volatileFactErrors, envInfoErrors, inEnvScan, routingErrors, brainTableErrors, releaseFlowErrors, writingConventionErrors, executionRuleSyncErrors, orphanReferenceErrors, pluginReadmeLayerErrors, hostNeutralErrors, skillSizeErrors, skillSizeBudgetStaleErrors, SKILL_SIZE_BUDGET } from './check-layout-rules.mjs';
+import { externalSourceError, skillCountErrors, duplicateJsonKeys, frontmatterNameError, frontmatterVersion, frontmatterDuplicateKeyError, markdownDocLinks, readmeSkillVersionErrors, versionRefErrors, changelogVersionErrors, changelogSectionsErrors, staleClaimErrors, singleSourceErrors, volatileFactErrors, envInfoErrors, inEnvScan, routingErrors, brainTableErrors, releaseFlowErrors, writingConventionErrors, executionRuleSyncErrors, orphanReferenceErrors, pluginReadmeLayerErrors, hostNeutralErrors, skillSizeErrors, skillSizeBudgetStaleErrors, SKILL_SIZE_BUDGET, canaryCases, canaryCasesErrors } from './check-layout-rules.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const marketplace = JSON.parse(fs.readFileSync(path.join(repoRoot, '.claude-plugin/marketplace.json'), 'utf8'));
@@ -219,6 +219,25 @@ if (tf) {
   }
   if (entryFail === 0) console.log(`OK   自有技能入口与引用: ${entryCount} 个技能的 name 与目录名一致，${linkCount} 条指向 .md 的相对链接目标均存在，无参考文件孤儿`);
   fail += entryFail;
+}
+// ---- 金丝雀用例断言：evals.json 里 canary: true 的用例字段齐、断言类型认识、沙箱夹具在位、总数保持小套（4.5.1）----
+{
+  const skillsDir = tf ? path.join(repoRoot, tf.source, 'skills') : null
+  const sources = {}
+  if (skillsDir && fs.existsSync(skillsDir)) {
+    for (const e of fs.readdirSync(skillsDir, { withFileTypes: true })) {
+      const file = path.join(skillsDir, e.name, 'evals', 'evals.json')
+      if (e.isDirectory() && fs.existsSync(file)) sources[relPosix(file)] = fs.readFileSync(file, 'utf8')
+    }
+  }
+  const errors = canaryCasesErrors(sources, rel => fs.existsSync(path.join(repoRoot, rel)))
+  for (const e of errors) console.error(`FAIL 金丝雀用例: ${e}`)
+  if (errors.length === 0) {
+    const cases = canaryCases(sources)
+    const by = kind => cases.filter(c => c.case.kind === kind).length
+    console.log(`OK   金丝雀用例: ${cases.length} 条（问答 ${by('answer')} / 沙箱 ${by('sandbox')} / 路由 ${by('routing')}），evals.json 合法、字段齐、断言类型认识、夹具在位`)
+  }
+  fail += errors.length;
 }
 // ---- 过期说法断言：技能 / 子代理 / 仓库级文档与 Stop 提示词里不得再出现已纠正的旧口径 ----
 // 同一事实曾在多个技能里各写一份，框架侧改了插件没跟上（3.5.1 整体审查修了一批）；这里逐行拦，规则与豁免词见 check-layout-rules.mjs
