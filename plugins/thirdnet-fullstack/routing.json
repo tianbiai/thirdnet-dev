@@ -12,7 +12,7 @@
     "tool": ["tool-upgrade", "tool-prototype", "tool-mcp", "tool-token-usage", "tool-md-to-word", "tool-digital-twin", "tool-env-config-extract", "tool-svn-release", "tool-config-export", "tool-deploy-standard", "tool-jenkins-admin", "tool-jenkins-release", "tool-release-maintain"]
   },
   "stages": [
-    { "order": 1, "skill": "flow-scaffold", "name": "建项", "produces": ["项目骨架", "README.md", "MCP 配置"], "next": [2] },
+    { "order": 1, "skill": "flow-scaffold", "name": "建项", "produces": ["项目骨架", "README.md", "AGENTS.md", "MCP 配置"], "next": [2] },
     { "order": 2, "skill": "flow-plan", "name": "规划", "produces": ["plan.md", "spec.md", "specs/{页面}.md", "changelog.md"], "next": [3, 4] },
     { "order": 3, "skill": "flow-frontend", "name": "前端开发", "produces": ["契约文件", "页面", "changelog 条目", "页面 spec"], "next": [4] },
     { "order": 4, "skill": "flow-backend", "name": "后端开发", "produces": ["后端八件套", "changelog.md", "spec.md"], "next": [5] },

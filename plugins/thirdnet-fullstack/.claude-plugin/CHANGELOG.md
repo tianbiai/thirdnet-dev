@@ -1,5 +1,40 @@
 # Changelog
 
+## 4.5.0 - 2026-12-27
+
+**ZCode 上技能不自动触发：脚手架生成路由文件，文档改为显式点名**——本机实测 ZCode 给模型的技能清单只有技能名与路径、不带 description（各插件皆然；技能评测里冷启动 0/3 不加载），并确认 ZCode 把工作区 `AGENTS.md` 加载进主会话与子代理（`CLAUDE.md` 两边都不加载）。本版让建项出来的项目自带一份「任务 → 该加载的技能」的路由文件，并把文档里「AI 会自动加载」的说法改成宿主中立。篇幅：34 个入口正文合计 394,713 字符（−90：`flow-scaffold` −102、入口技能 +12），参考文件不变。
+
+### Added
+
+- **`flow-scaffold`（1.2.0）——项目根 `AGENTS.md` 路由文件**：步骤 8 在写完 `README.md` 后跑 `scripts/gen-agents-md.mjs`（零依赖），在项目根生成 `AGENTS.md`：两张表（要做的事 → 先加载、写或改什么 → 加载）逐行取自插件根 `routing.json` 的 `tasks` / `modules`，不另抄一份；带起止注释，重跑只换自己那一段，别的内容不动（插件升级后重跑即刷新）。项目根已有 `CLAUDE.md` 且没有 `@AGENTS.md` 时补一行（Claude Code 由此读到它）；没有 `CLAUDE.md` 时不创建——Claude Code 默认读项目里的 `AGENTS.md`（官方文档，未在本机实测）。`routing.json` 建项环节的 `produces` 与入口技能环节表同步加 `AGENTS.md`；目录布局树、「产出文档」表、完成判据各加一项；技能描述与插件 README、全栈开发手册的两张技能总表同步写上「写项目根 README 与 AGENTS.md 路由」。
+- **发版断言：仓库根 `AGENTS.md` 纳入扫描**：「过期说法」「单一出处」「不写死」「环境信息」四组的仓库级文档清单加入 `AGENTS.md`（本仓自己也在仓库根新添了一份精简版 `AGENTS.md`，给读 `AGENTS.md` 的宿主用，细节仍指向 `CLAUDE.md`）。
+
+### Changed
+
+- **文档改口径**：仓库根 `README.md`、插件 `README.md`「使用方式」、`CLAUDE.md`「已知差异」、《全栈开发手册》（§3.7.2、第 4 章开头）、新人手册（8.3、9.2、11.3 与附录 B，手册版本 1.7）——写明不展示技能描述的宿主（如当前 ZCode）上技能不会自动触发：任务开头点名 `/thirdnet-fullstack:<技能名>`，或靠建项生成的 `AGENTS.md`；已有项目在项目根跑 `node <技能目录>/scripts/gen-agents-md.mjs` 补一份。
+- **`flow-scaffold` 入口正文腾篇幅**：第 2 步那条「存储路径例外」缩成一行指向（`project-creation.md`「配置口径」里已有全文，要动配置的三种情况都在那里）；步骤 9 末尾与「内置模块对照」后的两句重复表述删掉。
+- 篇幅预算表同步：`flow-scaffold` 入口 7,853 → 7,751、入口技能入口 8,838 → 8,850（+0.14%，环节表那一格）。
+- `CLAUDE.md`「常用命令」补新脚本的测试命令，可执行脚本七处 → 八处。
+
+### 测试
+
+- 新脚本 `gen-agents-md.test.mjs` 6 条（先红后绿）：渲染（两表逐行取自清单、竖线转义、空清单报错）/ 写入与刷新（新建、有标记只换那一段、没标记追加在末尾、跟随 CRLF）/ CLI（空目录新建且重跑字节不变、不建 `CLAUDE.md`；已有 `AGENTS.md` 保留原内容、清单变了只换路由段；已有 `CLAUDE.md` 补一行且只补一次；`--stdout` 不写文件；清单缺失退出码 1、参数不认识退出码 2）。
+- `check-layout.test.mjs` 94 → 95：仓库副本里往 `AGENTS.md` 写一个私网地址 → FAIL 环境信息且退出码 1，仓库不改时 OK。
+- `node scripts/check-layout.mjs` 全过：版本五处（4.5.0，目录清单 0.115.0）、篇幅、`AGENTS.md` 纳入后的四组扫描。
+- 全量 `node --test`：21 个测试文件 467 条通过（原 20 个 460 条）；新人手册 `tools/build.py` 重新合并（1,845 行）与 `test_build.py` / `test_transcript_prompts.py`（15 + 2 条）通过。
+- 行为实测（本机 ZCode）：把生成出来的 `AGENTS.md` 放进一个空工作区，新开会话只说一句任务——「审查一下这次改动」→ 会话按路由表加载 `thirdnet-fullstack:flow-review`，「分析一下当前会话的 token 占用」→ 加载 `thirdnet-fullstack:tool-token-usage`，2/2（技能评测里没有路由文件时是 0/3）。两个会话引用的表格行与 `routing.json` 逐字一致；是否加载由会话自述其工具调用与技能首行标题核对，没有读宿主日志。
+
+### 未验证
+
+- Claude Code 一侧按官方文档（没有 `CLAUDE.md` 时读 `AGENTS.md`、`@AGENTS.md` 桥接），本机没装 `claude` 命令，没有实测；`flow-scaffold` 建项全过程没有真跑，只跑了脚本的单测。
+- 路由文件对会话开头行为的影响只在本机 ZCode 上试了很小样本（见「测试」），是否足以替代点名要看后续使用。
+- 34 个技能的 `when_to_use` 与描述里的触发词没有动（对当前 ZCode 无效）；钩子注入路由的做法没有做。
+- 只在 ZCode + Windows / Git Bash 上验证。
+
+### 版本同步
+
+- 插件 4.4.1 → 4.5.0：`plugin.json`、入口技能 `metadata.version`、marketplace 条目、插件 README 版本行、仓库根 `README.md` 与 `CLAUDE.md`；目录清单 0.114.1 → 0.115.0；`flow-scaffold` 1.1.5 → 1.2.0；新人手册版本 1.7。
+
 ## 4.4.1 - 2026-12-27
 
 **技能评测后的修复与「变更记录两节」断言**——用 10 条既有评测用例让不带上下文的子代理带着技能真跑一遍并逐条评审（发布套三条在本机临时 SVN 仓库上真做，结果用 svn 命令机械核对），挖出一处脚本缺陷和几处技能写得不够明白、代理会读错的地方，本版修掉。篇幅：34 个入口正文合计 394,803 字符（不变：`be-auth` −7、`tool-svn-release` −18、`flow-plan` +25），参考文件合计 +288（0.034%）。

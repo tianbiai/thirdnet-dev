@@ -6,7 +6,7 @@ description: >
   或需要查「这件事该走哪几步、加载哪些技能」时使用。各环节的做法与编码规则在对应技能里，本技能不复述。
 license: MIT
 metadata:
-  version: "4.4.1"
+  version: "4.5.0"
   author: thirdnet
 ---
 
@@ -20,7 +20,7 @@ metadata:
 
 | 序号 | 环节 | 执行技能 | 产出文档 | 何时进入 | 做什么 |
 |---|---|---|---|---|---|
-| 1 | 建项 | `flow-scaffold` | `项目骨架`、`README.md`、`MCP 配置` | 新建项目，或给已有解决方案加微服务 | 用模板把项目骨架建起来 |
+| 1 | 建项 | `flow-scaffold` | `项目骨架`、`README.md`、`AGENTS.md`、`MCP 配置` | 新建项目，或给已有解决方案加微服务 | 用模板把项目骨架建起来 |
 | 2 | 规划 | `flow-plan` | `plan.md`、`spec.md`、`specs/{页面}.md`、`changelog.md` | 新模块、新功能、跨端改造、需求变更 | 需求分析、写 spec、把需求分解成任务清单 |
 | 3 | 前端开发 | `flow-frontend` | `契约文件`、`页面`、`changelog 条目`、`页面 spec` | 规划完成，或单侧前端任务，或轻量路径 | 先定义接口契约并冻结，再做页面，Mock 下可独立运行 |
 | 4 | 后端开发 | `flow-backend` | `后端八件套`、`changelog.md`、`spec.md` | 契约冻结后，或单侧后端任务，或轻量路径 | 按契约实现：实体 → 数据 → 接口 → 权限 → DI → 菜单 |

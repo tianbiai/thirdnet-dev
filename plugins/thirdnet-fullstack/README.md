@@ -4,7 +4,7 @@ ThirdNet 全栈 Admin 开发插件—— Claude Code / ZCode 插件，为后端 
 
 是 ThirdNet 自有前后端开发技能的**唯一来源**：后端 .NET 微服务与 ThirdNet 前端工程规范收录于此，统一 `thirdnet-fullstack:` 命名空间；通用 Vue 规范与设计方向技能不内置，经插件市场引用 6 个外部技能（见下「外部技能（引用，6 个）」），安装本插件后需另行安装。
 
-- **版本**：4.4.1（目录清单 `thirdnet-plugins` v0.114.1）
+- **版本**：4.5.0（目录清单 `thirdnet-plugins` v0.115.0）
 - **许可**：MIT（仅指 ThirdNet 自有技能；外部技能沿用各自上游许可）
 
 ## 技术栈
@@ -25,7 +25,7 @@ ThirdNet 全栈 Admin 开发插件—— Claude Code / ZCode 插件，为后端 
 ### 阶段（8 个）
 | 技能 | 用途 |
 |------|------|
-| `flow-scaffold` | 建项：用模板把项目骨架建起来——后端 `dotnet new thirdnet-admin`、管理后台前端、小程序（可选）、微服务（可选），默认装配 Postgres MCP，写项目根 README，并做建后验证 |
+| `flow-scaffold` | 建项：用模板把项目骨架建起来——后端 `dotnet new thirdnet-admin`、管理后台前端、小程序（可选）、微服务（可选），默认装配 Postgres MCP，写项目根 README 与 `AGENTS.md` 路由，并做建后验证 |
 | `flow-plan` | 规划：需求澄清（最多 3 轮）、写后端 `spec.md` / 前端 `spec.md` 与页面规格、把需求分解成任务清单写进 `plan.md`；各类文档模板在这里 |
 | `flow-frontend` | 前端开发：契约五件套并冻结 → 页面 → Mock 下验证 → 记 changelog，带回可测清单；另有前端工程的通用约定（接口调用与加载、按钮防重复点击、SFC 行数上限、外部技能依赖） |
 | `flow-backend` | 后端开发：按契约实现——实体 → 数据 → 接口 → 权限 → DI → 菜单 → 编译与 Swagger 自查，带回可测清单；另有后端工程的通用约定（架构三层、技术栈版本锚点、配置文件约定、代码注释） |
@@ -167,7 +167,7 @@ claude --plugin-dir /path/to/thirdnet-dev/plugins/thirdnet-fullstack
 - **全栈场景**：由 `thirdnet-fullstack` 进入，按它的任务路由逐环节加载阶段技能（默认在主会话顺序推进；用户要求并行时才派发 `backend-developer` / `frontend-developer`）。
 - **建项**：`flow-scaffold`；**纯后端 / 纯前端单侧任务**：直接用 `flow-backend` / `flow-frontend`；**查框架与模板结构**：`framework-guide`。
 - **提交、发布、回滚、接入发布标准、发布运维**：由 `flow-release` 进入，按它的场景编排加载发布工具；审批只在 Jenkins 页面由人点击，技能只提醒。
-- **写代码前须用 Skill 工具加载对应技能**；Claude Code 上 PreToolUse 钩子按编辑的文件类型核验，未加载对应技能时拦截写入并提示调用（钩子不自动加载技能）；ZCode 上没有这道拦截，是否加载靠自觉（差异见仓库根 `CLAUDE.md`「已知差异」）。
+- **写代码前须用 Skill 工具加载对应技能**；Claude Code 上 PreToolUse 钩子按编辑的文件类型核验，未加载对应技能时拦截写入并提示调用（钩子不自动加载技能）；ZCode 上没有这道拦截，是否加载靠自觉（差异见仓库根 `CLAUDE.md`「已知差异」）。另：ZCode 当前版本给模型的技能清单不带 description（只有技能名与路径），技能不会自动触发——任务开头点名 `/thirdnet-fullstack:<技能名>`，或靠 `flow-scaffold` 建项时在项目根生成的 `AGENTS.md`（任务 → 该加载的技能，取自 `routing.json`；ZCode 每次会话与子代理都加载它，Claude Code 在项目没有 `CLAUDE.md` 时默认读它，已有 `CLAUDE.md` 时由脚本补一行 `@AGENTS.md`；已有项目在项目根跑 `node <技能目录>/scripts/gen-agents-md.mjs` 补一份，`<技能目录>` 指插件里 `flow-scaffold` 的目录）。
 
 ## 开发约定
 

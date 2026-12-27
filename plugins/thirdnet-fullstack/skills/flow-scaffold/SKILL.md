@@ -2,12 +2,12 @@
 name: flow-scaffold
 description: >
   环节 1·建项。用模板把项目骨架建起来：后端 dotnet new thirdnet-admin、管理后台前端、小程序（可选）、
-  微服务（可选），默认装配 Postgres MCP，写项目根 README，并做建后验证。
+  微服务（可选），默认装配 Postgres MCP，写项目根 README 与 AGENTS.md 路由，并做建后验证。
   新建项目（全栈 / 仅后端 / 仅管理后台 / 仅小程序）或给已有解决方案加微服务时用；
   只管建项，规划在 flow-plan，各工程的结构说明在 framework-guide，已有工程跟模板新版走 tool-upgrade。
 license: MIT
 metadata:
-  version: "1.1.5"
+  version: "1.2.0"
   author: thirdnet
 ---
 
@@ -46,7 +46,7 @@ metadata:
 
 - 在 `backend/` 目录内执行 `dotnet new thirdnet-admin -n {ProjectName} -o {ProjectName}.Admin`：`-n` 传裸 `{ProjectName}` 作为命名空间前缀，`-o` 保留 `.Admin` 文件夹名，产出 `backend/{ProjectName}.Admin/`。
 - 模板自带解决方案 `{ProjectName}.slnx`（Admin / Tools 两个文件夹共 4 个工程）、本地环境 `docker-compose.yml` 与可直接使用的开发配置——**不要手动建解决方案、不要再执行 `dotnet new sln`、不要让用户手填连接串、不要手动跑迁移**；在解决方案根 `docker compose up -d` 之后直接 `dotnet run`，首次启动自动迁移、对账、播种。
-- 本地开发不用改 `appsettings.json`，只有一处例外（Admin 模板 ≤ 0.0.83）：它的 `Storage:Local:RootPath` 模板值是模板作者机器上的本地路径，`Startup.cs` 的 `Configure` 读到非空值就无条件创建该目录（不看环境）——本机没有这个盘（或无权写入）时后端一启动就崩（0.0.84 起为空串，不会遇到）。此时在**不入库的开发配置** `Admin/{ProjectName}.Admin.APIService/appsettings.Development.json` 里加 `"Storage": { "Local": { "RootPath": "" } }` 置空（留空回退到项目内 `uploads/`，目录不存在会自动创建），不要去改入库的 `appsettings.json`。生产部署用环境变量覆盖（服务器 `deploy/.env` 经 Docker Compose `env_file` 注入；占位串没替换时启动会被拒绝），清单由 `tool-env-config-extract` 在交付前生成，建项阶段不用管。
+- 本地开发不用改 `appsettings.json`（随包的开发配置已可用）；要动配置的只有三种情况——模板 ≤ 0.0.83 的上传目录、连自己的数据库、生产部署——做法见 project-creation「配置口径」。
 - 记下已安装的 Admin 模板版本，步骤 6 按它分支：不带参数的 `dotnet new uninstall` 列出各模板包的版本（`dotnet new list` 只列模板名与短名，不显示版本）。
 
 **3. 管理后台前端**（建了后端就默认建；仅后端时跳过）: 命令、品牌参数、依赖与启动、安装后验证清单、安装类常见问题见 [web-creation](references/web-creation.md)。落点约束：在 `frontend/` 目录内执行，项目名固定传 `web`（落地 `frontend/web/`）；`create-thirdnet-admin` 的项目名即目录名，没有 `--out-dir` 参数，只能用 cwd 控制落点——仅当用户明确要求独立目录时才传自定义项目名。
@@ -63,16 +63,16 @@ metadata:
 
 **7. Postgres MCP**（建了后端时默认装配，可跳过）: 后端跑起来后用 Skill 工具加载 `tool-mcp`——它读取随包开发配置里的连接串，让你确认暴露框架库（`DefaultConnectionString`）还是业务库（`ConnectionString`）。MCP 配置按宿主写（Claude Code：`.mcp.json`；ZCode：`.zcode/config.json`），落到**项目根**（用户打开 IDE 的那一层，不是解决方案根），并按版本库类型加入版本库根的忽略规则（git：`.gitignore`；SVN：`svn:global-ignores` / `svn:ignore`，做法见 project-creation「忽略规则」）。用户说不需要就跳过，之后随时用 `tool-mcp` 补装。
 
-**8. 项目根 README**: 在项目根创建 `README.md`，记录三端协调说明与目录布局（指向 `backend/` 与 `frontend/{web,minigram}/`）。
+**8. 项目根 README 与路由文件**: 在项目根创建 `README.md`，记录三端协调说明与目录布局（指向 `backend/` 与 `frontend/{web,minigram}/`）；再跑 `node <技能目录>/scripts/gen-agents-md.mjs` 生成 `AGENTS.md`（任务 → 该加载的技能，取自插件根 `routing.json`；宿主每次会话与子代理都会加载，不靠自动触发；已有 `CLAUDE.md` 时会补一行 `@AGENTS.md`）。
 
 **9. 验证**: 逐端过安装后验证清单（在对应参考文件里）。硬门槛：
 
-- 后端：`GET http://localhost:5000/health/ready` 返回 200（后端是纯 API，根地址 404 属正常）；`dotnet sln {ProjectName}.slnx list` 看到 4 个工程。种子账号 admin（初始密码写在项目 `Admin/{ProjectName}.Admin.Database/SeedData.cs` 的播种代码里），首次登录强制改密。启动即崩、日志停在创建上传目录那一步的，按第 2 步的例外把开发配置里的 `Storage:Local:RootPath` 置空后重启。
+- 后端：`GET http://localhost:5000/health/ready` 返回 200（后端是纯 API，根地址 404 属正常）；`dotnet sln {ProjectName}.slnx list` 看到 4 个工程。种子账号 admin（初始密码写在项目 `Admin/{ProjectName}.Admin.Database/SeedData.cs` 的播种代码里），首次登录强制改密。启动即崩、日志停在创建上传目录那一步的，按第 2 步的例外处理。
 - 管理后台前端：`npm run dev` 后访问 `http://localhost:3000` 登录页正常；Mock 模式（`VITE_MOCK_ENABLED=true`）可无后端独立运行。
 - 小程序：`npm run dev:h5` 可用 Mock 登录；`npm run type-check` 0 错误。
 - 微服务：在 Admin 解决方案根 `dotnet build` 通过，`dotnet sln {ProjectName}.slnx list` 有 8 个工程。
 
-模板内置了哪些功能见 `framework-guide` 手册的 [admin-template.md](../framework-guide/references/admin-template.md)「内置模块对照」——建完项要先看一遍，已有功能不重复做。建完项要新增**业务模块**，进 ② 规划。
+模板内置了哪些功能见 `framework-guide` 手册的 [admin-template.md](../framework-guide/references/admin-template.md)「内置模块对照」——建完项要先看一遍，已有功能不重复做。
 
 ## 目标目录布局
 
@@ -81,6 +81,7 @@ metadata:
 ```
 {项目根}/
 ├── README.md                 # 项目总览 + 三端协调说明
+├── AGENTS.md                 # 任务 → 该加载的技能（步骤 8 的脚本生成，宿主每次会话都加载）
 ├── MCP 配置（按宿主）       # Postgres MCP（建了后端时默认装配；含真实账密，不入库）
 ├── backend/                  # .NET Admin 后端（dotnet new thirdnet-admin）
 │   └── {ProjectName}.Admin/  # Admin 解决方案根（.slnx 所在目录）：模板产物有 {ProjectName}.slnx、docker-compose.yml、e2e/（Admin 模板 ≥ 0.0.71 起带）、Admin/、Tools/ 等；plan.md/changelog.md/spec.md 由 ② 规划生成，建项不产出
@@ -100,6 +101,7 @@ metadata:
 |---|---|
 | 项目骨架 | 目标目录布局（见上） |
 | `README.md` | 项目根：三端协调说明与目录布局 |
+| `AGENTS.md` | 项目根：任务 → 该加载的技能，`scripts/gen-agents-md.mjs` 按插件根 `routing.json` 生成，插件升级后重跑刷新 |
 | MCP 配置（按宿主，可选） | 项目根；被版本库根的忽略规则（git：`.gitignore`；SVN：`svn:global-ignores` / `svn:ignore`）忽略 |
 | changelog 三件套（前端） | 模板自带（Web 在 `public/`、小程序在 `src/static/`）；仅在缺失或损坏时按 [markdown-viewer](references/markdown-viewer.md) 与 [marked-js-setup](references/marked-js-setup.md) 重新生成 |
 
@@ -113,7 +115,7 @@ metadata:
 - [ ] 建了微服务：[service-creation](references/service-creation.md) 的生成后校验通过
 - [ ] 模板版本 ≥ 0.0.72 时没有多写 `e2e/target.json`；0.0.71 及更早时已登记前端工程位置
 - [ ] MCP 配置已装配或用户明确说不需要；版本库根的忽略规则（git / SVN 各自机制，见 [忽略规则](references/project-creation.md)）盖住了 MCP 配置与 `appsettings.Development.json`
-- [ ] 项目根 `README.md` 已写
+- [ ] 项目根 `README.md` 已写、`AGENTS.md` 路由已生成
 
 **发现不合规项时，先修正再交付，不要遗留问题。**
 
