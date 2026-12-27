@@ -234,7 +234,8 @@ if (tf) {
         if (e.isFile() && e.name.endsWith('.md')) sources[relPosix(path.join(agentsDir, e.name))] = fs.readFileSync(path.join(agentsDir, e.name), 'utf8');
       }
     }
-    for (const file of ['CLAUDE.md', 'README.md', '全栈开发手册.md', `${tf.source}/README.md`]) {
+    // 仓库级文档含 AGENTS.md（4.5.0 起：ZCode 等宿主读它当项目指令，和 CLAUDE.md 一样属于对外口径）
+    for (const file of ['CLAUDE.md', 'AGENTS.md', 'README.md', '全栈开发手册.md', `${tf.source}/README.md`]) {
       if (fs.existsSync(path.join(repoRoot, file))) sources[relPosix(path.join(repoRoot, file))] = fs.readFileSync(path.join(repoRoot, file), 'utf8');
     }
     // 新人手册的分章源码与《截图清单》同样在范围内：成品 新手上路操作手册.md 由章节合并生成，不重复扫

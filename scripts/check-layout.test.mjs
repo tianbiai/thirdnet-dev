@@ -1757,3 +1757,15 @@ test('CHANGELOG 两节接入 check-layout：首个版本条目把「### 测试�
   assert.equal(ok.status, 0, ok.out + ok.err)
   assert.doesNotMatch(ok.out + ok.err, /缺少「### (测试|未验证)」一节/)
 })
+
+test('仓库根 AGENTS.md 接入 check-layout：往里写一个私网地址 → FAIL 环境信息 且退出码 1；仓库不改时 OK', (t) => {
+  // AGENTS.md 是 ZCode 等宿主读的项目指令，和 CLAUDE.md / README 一样属于对外口径：过期说法、单一出处、不写死、环境信息四组一并扫
+  const dir = copyRepo(t)
+  const file = path.join(dir, 'AGENTS.md')
+  fs.appendFileSync(file, '\n部署机：192.168.1.5\n')
+  const bad = run(dir)
+  assert.equal(bad.status, 1, bad.out + bad.err)
+  assert.match(bad.err, /FAIL 环境信息: [^\n]*AGENTS\.md/)
+  const ok = run(copyRepo(t))
+  assert.equal(ok.status, 0, ok.out + ok.err)
+})
