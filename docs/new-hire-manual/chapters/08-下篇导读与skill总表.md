@@ -7,7 +7,7 @@
 | 词 | 大白话 |
 |----|--------|
 | 插件 | 给 AI 装的一整套「工作手册 + 检查员」。装了 thirdnet-fullstack 插件，AI 就知道这个团队的项目该怎么建、代码该怎么写、测试该怎么跑。 |
-| skill（技能） | 插件里的一本本「操作手册」。每一本管一类活：建项目、写页面、跑测试、做审查……AI 遇到对应的活就会翻开照着做。插件里有 27 个自有 skill，按「入口、阶段、模块、手册」四层加上一组工具来分，另外装了 6 个外部通用 skill。 |
+| skill（技能） | 插件里的一本本「操作手册」。每一本管一类活：建项目、写页面、跑测试、做审查……AI 遇到对应的活就会翻开照着做。插件里有 34 个自有 skill，按「入口、阶段、模块、手册」四层加上一组工具来分，另外装了 6 个外部通用 skill。 |
 | 提示词 | 你在对话框里对 AI 说的话。不用背命令，用平常的话说清楚要做什么就行；想更稳，可以直接叫 skill 的名字（见 8.3）。 |
 
 ## 8.2 一张地图：每个阶段谁在干活
@@ -17,12 +17,12 @@
 | 阶段 | 你可以直接点名的 skill | 背后自动用上的 skill | 去哪章细看 |
 |------|----------------------|----------------------|-----------|
 | 建项 | thirdnet-fullstack、flow-scaffold | tool-mcp（建后端时默认装数据库 MCP）、framework-guide（查模板结构） | 第 9 章 |
-| 需求 | thirdnet-fullstack、flow-plan | — | 第 10 章 |
+| 需求 | thirdnet-fullstack、flow-plan | framework-guide（查模板和框架已有哪些功能，避免重复做） | 第 10 章 |
 | 开发 | thirdnet-fullstack、flow-frontend、flow-backend | 模块 skill：fe-api、fe-admin、fe-miniapp、fe-dict、fe-style、be-api、be-data、be-auth、be-cache、be-job、be-dict；6 个外部通用 skill；你要求并行时还会派子代理 frontend-developer / backend-developer | 第 11 章 |
 | 测试 | flow-test | — | 第 12 章 |
 | 审查与交付 | flow-review、flow-deliver | tool-md-to-word（要 Word 时）；tool-env-config-extract（本次改了配置项时，交付前刷新部署配置清单）；收尾检查（四道门） | 第 13 章 |
 | 发布 | flow-release | tool-svn-release（提交与发布分支）、tool-config-export（配置交接单）、tool-jenkins-release（构建、部署、小程序上传）；审批由人在 Jenkins 页面点 | 13.5 |
-| 接入发布标准、Jenkins 配置、发布运维 | tool-deploy-standard、tool-jenkins-admin、tool-release-maintain | tool-svn-release、tool-config-export | 14.5 |
+| 接入发布标准、Jenkins 配置、发布运维 | tool-deploy-standard、tool-jenkins-admin、tool-release-maintain | tool-svn-release、tool-env-config-extract、tool-config-export | 14.5 |
 | 进阶与专项 | tool-prototype、tool-upgrade、tool-token-usage、tool-digital-twin、tool-env-config-extract | — | 第 14 章 |
 
 **34 个 skill 总表**
@@ -86,7 +86,7 @@
 | `tool-jenkins-admin` | 管理员用：配置 Jenkins（插件、凭据、账号、节点、Job、备份、配置快照） | 14.5 |
 | `tool-release-maintain` | 发布运维：巡检、审计、备份演练、框架升级、排障、验收 | 14.5 |
 
-> 另外还有 6 个外部通用 skill（vue-best-practices 等）——不随 thirdnet-fullstack 一起装，要按 1.3 第 4 步单独安装；装好后 AI 写 Vue 代码时会自己参考，不用你点名。
+> 另外还有 6 个外部通用 skill（vue-best-practices 等）——不随 thirdnet-fullstack 一起装，要按 1.3 第 4 步单独安装；装好后 AI 写 Vue 代码时会自己参考，不用你点名。少装了任何一个，AI 写前端代码前会停下来、给你安装命令，装好再继续。
 
 ## 8.3 让 skill 干活的三种方式
 
@@ -123,6 +123,8 @@
 - 改后端、前端代码前，先加载对应的 skill（插件会拦一下，没加载不让写）；
 - 改完代码，给规范提醒；
 - 你想收工时，自动做收尾检查（文档、注释、审查、测试四道门，见 6.3）。
+
+这些是 Claude Code 上的自动动作；用 ZCode 时合规门不拦、收尾检查不生效，见附录 B。
 
 ## 8.4 把话说清楚的四个要素
 
