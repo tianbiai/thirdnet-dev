@@ -132,7 +132,7 @@ thirdnet-fullstack 另引用 6 个外部技能（不在本仓库内，使用前�
 - **路由**：任务 → 技能的映射、合规门的「路径 → 必需技能」规则只在 `routing.json` 里改，技能正文与其他文档只指向它，不复述整表。
 - **术语**：运行时文本统一称「入口技能」（`thirdnet-fullstack`）；发版断言的「大脑一致」标签里「大脑」即指它。
 - **新增或改名技能时要动的地方**：① `routing.json`；② 技能目录、frontmatter `name`（须等于目录名）与 `metadata.version`；③ 插件版本号五处（见上「版本号多处同步」）与「N 个自有技能」计数六处（`plugin.json` 与 marketplace 条目的 description、插件 README、仓库根 README、仓库根 `CLAUDE.md`、`全栈开发手册.md`）；④ 其他 `SKILL.md` 里对它的引用与相对链接；⑤ `hooks/`（合规门名单与提示）与 `agents/`（子代理强制调用的技能）；⑥ 文档与手册（插件 README 的技能清单与旧名对照、`CHANGELOG.md`、`全栈开发手册.md`、`docs/new-hire-manual`）。
-- **发版前自检**：跑「常用命令」里的 `node scripts/check-layout.mjs` 与各份 `node --test`；改了技能正文或脚本时把金丝雀整套跑一遍（`docs/金丝雀行为回归.md`；2026-12-27 首跑约 270 万 token，大头是 P1，模板已给执行记录加篇幅上限）；每条新约定先补断言与测试，再改正文。
+- **发版前自检**：跑「常用命令」里的 `node scripts/check-layout.mjs` 与各份 `node --test`；改了技能正文或脚本时把金丝雀整套跑一遍（`docs/金丝雀行为回归.md`）；每条新约定先补断言与测试，再改正文。
 
 ## 常用命令
 
