@@ -7,7 +7,7 @@ description: >
   只管后台任务这一类写法：批量接口在 be-data，缓存刷新在 be-cache，请求路径内该做什么在 be-api，框架类清单在 framework-guide。
 license: MIT
 metadata:
-  version: "1.2.2"
+  version: "1.3.0"
   author: thirdnet
 ---
 
@@ -354,8 +354,7 @@ public class LogCleanupTask : BackgroundRunner
 
 - **自动启动**：应用启动后自动开始执行
 - **优雅停止**：应用关闭时优雅停止
-- **异常恢复**：即使发生异常，任务也会继续循环执行
-- **取消令牌**：在 `WorkAsync` 中检查 `cancellationToken` 以响应停止请求
+- **异常恢复**：即使发生异常，任务也会继续循环执行——所以任务跑失败是静默的，新任务上线前手动触发一次、核对日志与数据
 - **资源释放**：长时间运行的任务注意释放资源，避免内存泄漏
 
 ## 代码审查清单
@@ -369,11 +368,12 @@ public class LogCleanupTask : BackgroundRunner
 - [ ] 注册方式正确：`AddSingleton` + `AddHostedService` 指向同一个实例，需要暴露接口时加接口转发那一行
 - [ ] 类名与文件名以 `Task` / `Job` / `Worker` 结尾
 - [ ] 模板没有现成基建的需求（如异步导出）先在 `spec.md` 写明方案并经用户确认
+- [ ] 新任务上线前手动触发过一次，日志与数据都对（任务失败不影响任何接口响应，不跑一次发现不了）
 
 ## 相关规则
 
 - `flow-backend`：后端开发环节的流程与端通用约定（代码注释规范）；DI 管道里各步注册什么在其「步骤」。
 - `framework-guide`：后台任务相关类的清单与文件位置（[backend-framework.md](../framework-guide/references/backend-framework.md)「后台任务与异步缓存」）；内置任务在 DI 管道的第几步见 [startup-pipeline.md](../framework-guide/references/startup-pipeline.md)。
-- `be-data`：后台任务里的统计聚合用原生 SQL 下推；大批量写入用 `IDbAsyncBulk`。
+- `be-data`：后台任务里的统计聚合用原生 SQL 下推（带 DML 的走 `ExecuteSql*` 或只枚举）；大批量写入用 `IDbAsyncBulk`。
 - `be-cache`：后台任务常刷新缓存（缓存决策与聚合结果缓存）。
 - `be-api`：请求路径内不做的事交到这里。

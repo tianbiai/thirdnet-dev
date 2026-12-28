@@ -2,7 +2,7 @@
 
 ## 完整请求生命周期
 
-以下是一个带权限校验的 API 请求从登录到授权的完整流程。
+带权限校验的 API 请求从登录到授权的完整流程。
 
 ### 1. 用户登录
 
@@ -42,7 +42,7 @@
          │
          ├── 授权：控制器类上的 ManagerUser 策略（AdminControllerBase）
          │     └── 只认 Bearer 方案认证成功的身份，且 user_type 缺省或为 admin；
-         │           小程序令牌 → 403，API Key / 应用签名 → 401
+         │           不叠 `[ProviderAuthorize]` 时：小程序令牌 → 403，API Key / 应用签名 → 401；叠了见正文「范围授权」
          │
          ├── AdminControllerBase.OnActionExecuting()
          │     └── OperatorContext.Initialize(userId, userType)
@@ -136,4 +136,12 @@ public class CachePermissionProvider(RoleCache roleCache) : IPermissionProvider
 
 ## 新增权限保护模块的完整步骤
 
-新增权限保护模块的 5 步流程（定义权限字符串 → Controller 标注 `[PermissionAuthorize]` → 在 `MenuSync.BuildDefinitions()` 里定义菜单树 → 分配权限给角色 → Service 层用 `OperatorContext`）见本技能正文（Skill 已注入的 SKILL.md）「新增权限保护模块的步骤」（含代码示例）。菜单是代码定义、启动自动对账入库，**不要往 `admin.t_sys_menu` 手插 SQL**。另外 `PermissionCatalog` 会在启动时自动扫描所有 `[PermissionAuthorize]` 写入权限目录表（只读的「权限查看」页），无需手动注册权限字符串；它不管菜单，菜单仍要走第 3 步的代码定义。
+新增权限保护模块的 5 步流程（定义权限字符串 → Controller 标注 `[PermissionAuthorize]` → 在 `MenuSync.BuildDefinitions()` 里定义菜单树 → 分配权限给角色 → Service 层用 `OperatorContext`）见本技能正文「新增权限保护模块的步骤」（含代码示例）。菜单是代码定义、启动自动对账入库，**不要往 `admin.t_sys_menu` 手插 SQL**。另外 `PermissionCatalog` 会在启动时自动扫描所有 `[PermissionAuthorize]` 写入权限目录表（只读的「权限查看」页），无需手动注册权限字符串；它不管菜单，菜单仍要走第 3 步的代码定义。
+
+## 预置角色走种子
+
+种子（`SeedData` / 业务种子）里建预置角色、挂菜单、绑账号的三条，都是真实项目里排查很久的坑：
+
+1. **角色挂真实 `dept_id`**（如根部门，模板 `SeedData` 的 `admin` 角色即是）。`role/list` 只返回「自己拥有的角色 ∪ 可见部门下的角色」（`SysRoleService.GetList`），`dept_id = 0` 的角色谁也看不见。
+2. **写完角色-菜单 / 账号-角色关联后，收尾失效缓存**：角色菜单缓存、角色权限缓存、持角色用户的权限缓存——链路同 `SysRoleService.AssignMenus`（`RoleCache.RemoveRoleMenuCache` + `RemoveRolePermissionCache`，再经 `UserCacheInvalidation` 清用户权限缓存与令牌）。关联落库前只要有过一次登录或授权解析，空权限列表就被缓存到 TTL，账号持续 403，而库里数据全是对的。
+3. **排障查 Redis 时按带前缀的键名找**：物理键带部署前缀 `RedisExtension:KeyPrefix`，只按业务键名去 `SCAN` 会找不到。

@@ -7,7 +7,7 @@ description: >
   只管前端 TS / Vue 侧：后端枚举定义与字典表归 be-dict，页面模板归 fe-admin / fe-miniapp，流程与通用约定在 flow-frontend。
 license: MIT
 metadata:
-  version: "1.2.1"
+  version: "1.2.2"
   author: thirdnet
 ---
 
@@ -208,7 +208,7 @@ const canDisable = computed(() => row.value.status === StatusEnum.Normal)
 
 镜像 TS enum 的约定：
 
-- 优先复用模板已有的通用枚举（`api/types/enums.ts`：`StatusEnum`、`MenuTypeEnum`、`VisibleEnum` 等），不够用时再新建。新建的命名 `{Entity}{Property}Enum`（如 `OrderStatusEnum` 镜像后端 `OrderStatusEnum`），**成员数值与后端 `[EnumMeta]` 显式赋值逐一一致**，每个成员加 JSDoc 并标注「镜像后端 XxxEnum，调整须两端同步」；放 `api/types/enums.ts`（通用）或 `api/types/{module}.ts`（模块专属）。
+- 优先直接 `import` 模板已有的通用枚举（`api/types/enums.ts`：`StatusEnum`、`MenuTypeEnum`、`VisibleEnum` 等），不够用时再新建。新建的命名 `{Entity}{Property}Enum`（如 `OrderStatusEnum` 镜像后端 `OrderStatusEnum`），**成员数值照后端 `[EnumMeta]` 的显式赋值原样抄、逐一一致，不凭印象**（记反一个值，SQL、Mock 与页面会一起错）；每个成员加 JSDoc 并标注「镜像后端 XxxEnum，调整须两端同步」；放 `api/types/enums.ts`（通用）或 `api/types/{module}.ts`（模块专属）。
 - 仅**参与业务判断**的字段才需要镜像 enum；纯展示 / 提交 / 筛选场景维持 `number` + `useDict` 即可（与 `fe-api` 核心约定 #7 一致）。
 - 表格列的显示**仍走后端 `*_label`**，不要因为有了镜像 enum 就改回前端翻译。
 

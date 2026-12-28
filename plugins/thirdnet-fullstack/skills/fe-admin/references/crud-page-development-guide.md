@@ -5,7 +5,7 @@
 
 **标准参考实现**：`src/views/api/blacklist/index.vue` — 展示了 useCrudTable + PaginationBar + useDialogFocus + validators 的完整组合（删除确认走 `remove()` 内置的 `confirmAction`）。开发新页面时，参考此文件的代码结构。
 
-> **目录结构**：Admin 模板属管理后台工程，契约层照模板既有布局——Real + 工厂在 `api/modules/manager/`、Mock 在 `mock/api/manager/` 与 `mock/data/manager/`，接口契约与类型在 `api/interfaces/`、`api/types/`（对齐 `fe-api`「前端按工程分端」）。下文以模板自带的 IP 黑名单模块为例，它的五个文件即此落点：`api/interfaces/api-blacklist.ts`、`api/modules/manager/api-blacklist.ts`、`api/types/api-blacklist.ts`、`mock/api/manager/api-blacklist.ts`、`mock/data/manager/api-blacklist.ts`；URL 前缀固定 `/api/manager/...`（由工程所属端决定）。
+> **目录结构**：Admin 模板属管理后台工程，契约层照模板既有布局——Real + 工厂在 `api/modules/manager/`、Mock 在 `mock/api/manager/` 与 `mock/data/manager/`，接口契约与类型在 `api/interfaces/`、`api/types/`（对齐 `fe-api`「前端按工程分端」）。下文以模板自带的 IP 黑名单模块为例，它的五个文件即此落点：`api/interfaces/api-blacklist.ts`、`api/modules/manager/api-blacklist.ts`、`api/types/api-blacklist.ts`、`mock/api/manager/api-blacklist.ts`、`mock/data/manager/api-blacklist.ts`；URL 前缀固定 `/api/manager/...`（由工程所属端决定）。新增模块要同步哪些模板 Mock 数据见 [mock-sync-checklist](../../flow-frontend/references/mock-sync-checklist.md)。
 >
 > 富文本字段（运营文案、公告正文等 HTML）用 `RichTextEditor` 组件（参考 `src/views/app/application/index.vue`）；图表用 `useECharts`（参考 `src/views/app/analytics/index.vue`）。依赖随脚手架一起装好（模板 `package.json` 已含 `@wangeditor-next/editor` / `editor-for-vue` 与 `echarts`），版本以生成项目的 `package.json` 为准；只有在旧版本模板生成的项目里确实缺包时才补装。
 
@@ -428,3 +428,15 @@ async function handleSubmit() {
   </template>
 </el-dialog>
 ```
+
+## 页面壳拆分（触发行数上限时）
+
+页面超过 `flow-frontend` 的 SFC 行数上限时，页面留在 `src/views/{模块}/index.vue`，拆出去的子组件与 composable 放同目录的 `components/`、`composables/`。接口约定（推荐写法；模板自带页面的子组件写法并不统一，接手时照同目录既有风格）：
+
+| 子组件 | 推荐接口 | 模板现有写法 |
+|---|---|---|
+| 筛选栏 | `defineModel('query')` + `@search` / `@reset`，筛选项自己加载 | `UserSearchBar` 参数自持、`emit('search', params)`；`RoleSearchBar` props `queryParams` |
+| 表格 | props `data` / `loading`；`action` 事件带回（动作、row、`$event`） | 多在页面内联 |
+| 弹窗 | `modelValue` + `loading` prop + `submit`，校验在子组件 | `UserEditDialog` `modelValue` + `submit`、父组件经 `ref.setLoading` 复位；`RoleEditDialog` props `visible` |
+
+通用：子组件 `export type` 表单类型给父页面 `import type`；触发按钮 `saveTriggerEl($event)`，`@opened` / `@close` 经 fallthrough 落到子组件根 `el-dialog`；帮助文案外置 `.ts`。与查询条件多处 `v-model` 紧耦合的搜索栏不要硬拆，先拆表格与弹窗。

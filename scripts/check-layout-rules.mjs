@@ -490,6 +490,12 @@ const STALE_CLAIM_RULES = [
   { hit: /非本机[^\n。；]{0,24}HTTPS?\b|JENKINS_URL[^\n。；]{0,24}必须(?:用|是)\s*`?HTTPS?\b|不是本机地址时必须用\s*`?HTTPS?\b/i,
     exempt: /不再|已改|改为|旧口径|历史口径|原口径|4\.3\.1|CHANGELOG|STUB_JENKINS|echo "/,
     why: 'Jenkins 地址的协议：4.3.1 起 http:// 与 https:// 都放行（内网 Jenkins 常用 HTTP，令牌明文的风险由使用方接受），只拒绝写错的协议；「非本机必须 HTTPS」是旧口径' },
+  // 4.6.0：dotnet nuget locals 清缓存是选项 --clear（或 -c），不是位置参数。位置参数写法在 .NET 10 SDK 上报
+  //    「'clear' was not matched」退出 1——命令后面接了管道时失败被吞，「取最新」的前提就落空（flow-scaffold「模板安装」）。
+  //    命中式与测试夹具都不留连写的旧命令字面量（发版验收的 grep 连脚本一起扫）。
+  { hit: /locals\s+http-cache\s+clear\b/i,
+    exempt: /--clear|旧写法|旧口径|已改|改为|不要|CHANGELOG/,
+    why: 'dotnet nuget locals 清缓存是选项 --clear（或 -c），不是位置参数：位置参数写法在 .NET 10 SDK 上报「\'clear\' was not matched」退出 1（flow-scaffold「模板安装」）' },
 ]
 for (const [oldName, newName] of Object.entries(OLD_SKILL_NAMES)) {
   STALE_CLAIM_RULES.push({
@@ -675,26 +681,26 @@ function hostNeutralErrors(sources) {
 // 取值是 4.4.0 改完后的实测值。超出即 FAIL：把细节移到 references/ 或删减；确需增长时改这里并在变更记录里写明原因。
 // 新增技能时在这里登记；技能改名或删除时同步删条目。
 const SKILL_SIZE_BUDGET = {
-  'be-api': { entry: 25043, refs: 26086 },
-  'be-auth': { entry: 36453, refs: 7039 },
+  'be-api': { entry: 25302, refs: 26086 },
+  'be-auth': { entry: 36639, refs: 7595 },
   'be-cache': { entry: 13160, refs: 11261 },
-  'be-data': { entry: 21446, refs: 60355 },
-  'be-dict': { entry: 13339, refs: 0 },
-  'be-job': { entry: 14098, refs: 0 },
-  'fe-admin': { entry: 5831, refs: 12827 },
-  'fe-api': { entry: 21460, refs: 23523 },
-  'fe-dict': { entry: 11431, refs: 0 },
+  'be-data': { entry: 21596, refs: 60878 },
+  'be-dict': { entry: 13399, refs: 0 },
+  'be-job': { entry: 14156, refs: 0 },
+  'fe-admin': { entry: 5831, refs: 13705 },
+  'fe-api': { entry: 21460, refs: 23654 },
+  'fe-dict': { entry: 11475, refs: 0 },
   'fe-miniapp': { entry: 4022, refs: 6327 },
   'fe-style': { entry: 6324, refs: 11852 },
   'flow-backend': { entry: 11716, refs: 0 },
   'flow-deliver': { entry: 15999, refs: 29631 },
-  'flow-frontend': { entry: 14034, refs: 13366 },
+  'flow-frontend': { entry: 14179, refs: 14521 },
   'flow-plan': { entry: 4711, refs: 19098 },
   'flow-release': { entry: 9217, refs: 15081 },
-  'flow-review': { entry: 14247, refs: 42993 },
-  'flow-scaffold': { entry: 7751, refs: 32067 },
-  'flow-test': { entry: 26104, refs: 90273 },
-  'framework-guide': { entry: 10036, refs: 110031 },
+  'flow-review': { entry: 14325, refs: 43053 },
+  'flow-scaffold': { entry: 7751, refs: 32161 },
+  'flow-test': { entry: 26331, refs: 90981 },
+  'framework-guide': { entry: 10036, refs: 110013 },
   'thirdnet-fullstack': { entry: 8850, refs: 12057 },
   'tool-config-export': { entry: 3220, refs: 2579 },
   'tool-deploy-standard': { entry: 8544, refs: 87217 },

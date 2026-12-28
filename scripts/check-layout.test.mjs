@@ -522,6 +522,21 @@ test('过期说法：Jenkins 地址「非本机必须 HTTPS」是旧口径（4.3
   assert.deepEqual(staleClaimErrors({ 'a.md': 'Agent 离线：出站 443/HTTPS 到 Jenkins、代理/证书' }), [])
 })
 
+test('过期说法：dotnet nuget locals 清缓存写成位置参数是旧写法（现行是选项 --clear / -c）命中即报；现行写法、带「已改 / 旧写法」的说明不报', () => {
+  const old = text => staleClaimErrors({ 'a.md': text }).some(e => /a\.md:\d+ /.test(e) && e.includes('--clear'))
+  // 旧写法用拼接写法，规则文件与本夹具里都不留连写的字面量
+  assert.ok(old('dotnet nuget locals http-cache ' + 'clear'))
+  assert.ok(old('dotnet nuget locals http-cache ' + 'CLEAR'))
+  assert.ok(old('# 2. 安装最新模板\ndotnet nuget locals http-cache ' + 'clear\ndotnet new install ThirdNet.Admin.Template --force'))
+  // 现行写法不报（长选项、短选项、列出路径）
+  assert.deepEqual(staleClaimErrors({ 'a.md': 'dotnet nuget locals http-cache --clear' }), [])
+  assert.deepEqual(staleClaimErrors({ 'a.md': 'dotnet nuget locals http-cache -c' }), [])
+  assert.deepEqual(staleClaimErrors({ 'a.md': 'dotnet nuget locals http-cache --list' }), [])
+  // 说明性的提及：同一行写明旧写法 / 已改 / --clear 的不报
+  assert.ok(!old('旧写法 `dotnet nuget locals http-cache ' + 'clear` 已改为 `--clear`'))
+  assert.ok(!old('不要再写 dotnet nuget locals http-cache ' + 'clear'))
+})
+
 test('环境信息：私网与公网 IP 字面量、具体项目名不进技能与发布框架；回环、占位示例段、掩码与组播、通配符写法、版本号与登记的已知项不报', () => {
   const doc = { 'plugins/thirdnet-fullstack/skills/x/SKILL.md': '' }
   const sk = text => envInfoErrors({ ...doc, 'plugins/thirdnet-fullstack/skills/x/SKILL.md': text })
@@ -694,17 +709,17 @@ test('过期说法：修后的真实技能文档行不误报（与技能正文�
   const ok = [
     "| API Key 走 `Authorization: Bearer sk-…`（WebAPI 0.0.41 起），`X-API-Key` 请求头已停收 | `be-auth` | grep `X-API-Key` → 命中即违例（调用方文档、HttpClient 默认头、测试代码都要改） |",
     "| 管理端业务控制器继承 `AdminControllerBase`（类上 `ManagerUser` 策略，WebAPI 0.0.41 起）；不继承它的只有两类——登录 / 刷新这类不经过管理端登录令牌的控制器，和给 API Key 调、按 scope 开放的控制器（动作标 `[ProviderAuthorize]` 或叠加 `ApiKey` 策略）；四种组合见 `be-auth`「范围授权」 | `be-auth` / `be-api` | `Controllers/Manager/` 下不继承 `AdminControllerBase` 的控制器逐个核对属于哪一类；没有已删除的 `[AllowMiniAppUser]` 与 `ManagerUserTypeGuardAttribute` 残留 |",
-    "| App 端两层认证：登录前端点 `[Authorize(AuthenticationSchemes = AppAuthSchemes.AppBasic)]`，用户态端点 `[Authorize(Policy = AppAuthSchemes.AppUserPolicy)]`；miniapp 令牌打管理端业务端点由 `AdminControllerBase` 类上的 `ManagerUser` 策略拒绝（403），API Key 与应用签名是 401（WebAPI 0.0.41 起；0.0.39 及更早继承的是不带策略的 `[Authorize]`，小程序令牌同样被默认策略的角色检查拒绝，带小程序令牌访问管理端的匿名端点才由全局过滤器 `ManagerUserTypeGuardAttribute` 拦下，403 `invalid_user_type`，已删除）。`PasswordChangeRequiredAttribute` 是框架级全局守卫（`AddThirdNetDefaultMvc` 随 `AddMvc` 默认注册），Service 宿主同样生效 | `be-auth` | App 控制器只用 `AppAuthSchemes` 常量；Startup 注册 `AppBasic` scheme 与 `AppUserPolicy`；Service 的 Startup 不应重复注册守卫，微服务的管理端业务控制器同样继承 `AdminControllerBase` |",
+    "| App 端两层认证：登录前端点 `[Authorize(AuthenticationSchemes = AppAuthSchemes.AppBasic)]`，用户态端点 `[Authorize(Policy = AppAuthSchemes.AppUserPolicy)]`；miniapp 令牌、API Key 与应用签名打管理端业务端点，由 `AdminControllerBase` 类上的 `ManagerUser` 策略拒绝（WebAPI 0.0.41 起；401 / 403 的区分、叠加 `[ProviderAuthorize]` 时的情况与 0.0.39 及更早的旧守卫见 be-auth「认证」「范围授权」）。`PasswordChangeRequiredAttribute` 是框架级全局守卫（`AddThirdNetDefaultMvc` 随 `AddMvc` 默认注册），Service 宿主同样生效 | `be-auth` | App 控制器只用 `AppAuthSchemes` 常量；Startup 注册 `AppBasic` scheme 与 `AppUserPolicy`；Service 的 Startup 不应重复注册守卫，微服务的管理端业务控制器同样继承 `AdminControllerBase` |",
     "| 需改密令牌可访问的非白名单端点（守卫未在该宿主生效 / 端点误标 `[AllowDuringPasswordChange]` / 改用 `[AllowAnonymous]` 规避） | `be-auth` | 对照 `be-auth` 白名单清单核端点特性；守卫是框架级的，Service 宿主同样生效、Startup 未重复注册 |",
     "- 全局守卫只剩这一项（WebAPI 0.0.41 起）。WebAPI 0.0.41 起没有按命名空间拒收小程序令牌的 `ManagerUserTypeGuardAttribute`（0.0.39 及更早有，已删除）：终端隔离改由模板 `AdminControllerBase` 上的 `ManagerUser` 策略表达（见 [admin-template.md](admin-template.md)「控制器基类与操作者上下文」），不继承该基类、走默认策略的管理端接口对小程序令牌返回 403——拦它的是授权层的应用角色检查（小程序令牌没有应用角色声明），响应体为空，0.0.39 及更早也是这样；旧守卫是动作过滤器，授权放行后才执行，0.0.39 及更早带小程序令牌访问管理端的匿名接口时才由它拒绝（403 `invalid_user_type`），现在匿名接口带小程序令牌访问则放行；只标 `[ProviderAuthorize]` 的接口按 scope 判定（带该 scope 的小程序令牌也放行）；现在只有刷新接口在「请求体里的刷新令牌属于另一个终端」时仍返回 401 `invalid_user_type`。",
     "- 请求头（WebAPI 0.0.41 起）：`Authorization: Bearer sk-…`，值为明文 API Key（如 `sk-a1b2c3d4...`）。JWT 的 `OnMessageReceived` 遇到 `sk-` 前缀就跳过，由 `ApiKeyAuthenticationHandler.TryExtractBearerApiKey` 从 Bearer 里取 Key；`X-API-Key` 请求头已停收，还发旧请求头的调用方按未带凭据处理（Key 不用重新生成）。令牌、Key、应用签名都走 `Authorization` 头，一个请求只能带一种凭据。",
-    "- **与管理员体系双向隔离**（WebAPI 0.0.41 起）：管理端业务控制器继承 `AdminControllerBase`，类上的 `ManagerUser` 策略只收管理端登录令牌（Bearer，`user_type` 缺省或为 admin）——小程序令牌打这类端点是 403，API Key 与管理端应用签名是 401；不继承该基类、仍走默认策略的管理端接口对小程序令牌也是 403——拦它的是默认策略的应用角色检查（读令牌的应用角色声明，小程序令牌没有），授权层拒绝的响应体为空，0.0.39 及更早同样如此（`AuthManagerController` 从 WebAPI 0.0.41 起已不走默认策略：`login` / `refresh` 标只认应用签名的 `ApplicationSignature`，任何令牌都是 401；`info` / `logout` / `reissue` 标 `ManagerUser`，小程序令牌 403）；只标 `[ProviderAuthorize]` 的接口按 scope 判定，带该 scope 的小程序令牌放行（见下文「范围授权」）；匿名端点带小程序令牌访问照常放行（WebAPI 0.0.39 及更早带小程序令牌访问管理端的匿名端点，由全局动作过滤器 `ManagerUserTypeGuardAttribute` 拦下，403 `invalid_user_type`；该过滤器与放行标记 `[AllowMiniAppUser]` 已删除；现在只有刷新接口在「请求体里的刷新令牌属于另一个终端」时仍返回 401 `invalid_user_type`）。manager 令牌打 `/api/app/*` 拒收（refresh 链路校验 `user_type=miniapp` + `app_id` 归属）。微服务宿主同理：管理端业务控制器继承自带 Common 副本里的 `AdminControllerBase`。约定：管理端业务控制器必须继承 `AdminControllerBase`。",
+    "- **与管理员体系双向隔离**（WebAPI 0.0.41 起）：管理端业务控制器继承 `AdminControllerBase`，类上的 `ManagerUser` 策略只收管理端登录令牌（Bearer，`user_type` 缺省或为 admin）——不叠 `[ProviderAuthorize]` 时，小程序令牌打这类端点是 403，API Key 与管理端应用签名是 401；不继承该基类、仍走默认策略的管理端接口对小程序令牌也是 403——拦它的是默认策略的应用角色检查（读令牌的应用角色声明，小程序令牌没有），授权层拒绝的响应体为空，0.0.39 及更早同样如此（`AuthManagerController` 从 WebAPI 0.0.41 起已不走默认策略：`login` / `refresh` 标只认应用签名的 `ApplicationSignature`，任何令牌都是 401；`info` / `logout` / `reissue` 标 `ManagerUser`，小程序令牌 403）；只标 `[ProviderAuthorize]` 的接口按 scope 判定，带该 scope 的小程序令牌放行（见下文「范围授权」）；匿名端点带小程序令牌访问照常放行（WebAPI 0.0.39 及更早带小程序令牌访问管理端的匿名端点，由全局动作过滤器 `ManagerUserTypeGuardAttribute` 拦下，403 `invalid_user_type`；该过滤器与放行标记 `[AllowMiniAppUser]` 已删除；现在只有刷新接口在「请求体里的刷新令牌属于另一个终端」时仍返回 401 `invalid_user_type`）。manager 令牌打 `/api/app/*` 拒收（refresh 链路校验 `user_type=miniapp` + `app_id` 归属）。微服务宿主同理：管理端业务控制器继承自带 Common 副本里的 `AdminControllerBase`。",
     "- **选项 `ThirdNetGuardOptions`**（配置节 `ThirdNetGuard`，未配置的项取默认值）：`EnablePasswordChangeGuard`（默认 true，关闭位只用于个别宿主的临时豁免）；错误码与文案 `PasswordChangeRequiredErrorCode`（`password_change_required`）/ `PasswordChangeRequiredMessage`（请先修改密码后再继续操作）。被拦抛 `WebApiException(403)`，由 `CustomExceptionFilter` 转为结构化错误，前端按 `error` 码分流。WebAPI 0.0.39 及更早另有 `EnableUserTypeGuard` / `InvalidUserTypeErrorCode` / `InvalidUserTypeMessage` 三项，已随终端守卫删除，留在配置里没有影响。",
     "| `IAccountTokenTimeCache` | 存取失效时间戳。框架默认的 `DefaultAccountTokenTimeCache` 恒返回未命中（失效检查永不生效）；Admin 与 Service 都经 `AddAdminCacheServices()` 换成模板生成层的 `TokenCache`（见 framework-guide 手册 [backend-framework.md](../framework-guide/references/backend-framework.md)「可复用扩展点」）。 |",
     "- [ ] 管理端业务控制器继承 `AdminControllerBase`——终端隔离靠它类上的 `ManagerUser` 策略（WebAPI 0.0.41 起；不再有 `[AllowMiniAppUser]` 与用户类型守卫），给 API Key 调的接口放在不继承它的控制器上并标 `[ProviderAuthorize]` 或 `ApiKey` 策略；「应用签名换令牌」的端点标 `ApplicationSignature`，没有只在类上挂默认 `[Authorize]`",
     "| `AdminControllerBase` | `{ProjectName}.Common.Controllers` | `Tools/{ProjectName}.Common/Controllers/AdminControllerBase.cs` | 抽象 `[ApiController]` + `[Authorize(Policy = ThirdNetPolicies.ManagerUser)]`（Admin 模板 0.0.81 起；Admin 模板 0.0.78 及更早，对应 WebAPI 0.0.39 及更早，是不带策略的 `[Authorize]`——默认策略收 API Key（ApiKey 身份跳过角色检查），API Key 与管理端应用签名能进管理端业务接口；小程序令牌过不了默认策略的应用角色检查，另由全局过滤器 `ManagerUserTypeGuardAttribute` 按控制器命名空间拒收（403 `invalid_user_type`；该过滤器与放行标记 `[AllowMiniAppUser]` 已随 WebAPI 0.0.41 删除））。`ManagerUser` 只接受管理端登录令牌（Bearer 方案，`user_type` 缺省或为 admin），小程序令牌、API Key、管理端应用签名在授权层被拒。属性 `CurrentUserId`/`CurrentUserName`/`CurrentDeptId`；`IActionFilter` 在 Action 前自动 `IOperatorContext.Initialize(CurrentUserId, User.GetUserType())`。 |",
     "- Service 不注册 `IApiKeyValidator`（沿用框架默认的 `DefaultApiKeyValidator`，no-op）——默认情况下 API Key 认证一律失败。要接受 API Key 的微服务自行注册（照 Admin 的 `CachedApiKeyValidator`），且目标端点标 `[ProviderAuthorize]` 或 `ApiKey` 策略（WebAPI 0.0.41 起默认策略不再收 API Key）；请求头是 `Authorization: Bearer sk-…`，`X-API-Key` 已停收（见 be-auth）",
-    "> **全局守卫不需要在 Service 里添加**：框架已随 `AddMvc` 默认注册 `PasswordChangeRequiredAttribute`（`AddThirdNetDefaultMvc` 内；Service 经第 1 步 `AddAdminCommonInfrastructure` → `AddThirdNetMvcWithPostgresql` 间接调用），Service 的 Startup 保持上面的 `services.AddAdminCommonControllers();` 即可。行为影响：需改密的管理员令牌调 Service 端点返回 403 `password_change_required`；登录后自服务端点须在强制改密期间可用的，标 `[AllowDuringPasswordChange]`，或在该 Service 的 appsettings 配 `ThirdNetGuard:EnablePasswordChangeGuard=false`（优先用特性豁免）。终端隔离不走过滤器：微服务自己的管理端业务控制器继承自带 Common 副本里的 `AdminControllerBase`（类上 `ManagerUser` 策略，随模板下发的 `HealthManagerController` 就是这么写的），就拒收小程序令牌、API Key 与管理端应用签名——小程序令牌打这类端点是 403，API Key 与应用签名是 401；匿名端点带小程序令牌访问照常放行；刷新接口在「请求体里的刷新令牌属于另一个终端」时仍返回 401 `invalid_user_type`（管理端 `refresh` / `public-refresh` 与小程序 `/api/app/auth/refresh`，均在 Admin）。规则与白名单清单见 be-auth「需改密令牌服务端强制」「认证」。",
+    "> **全局守卫不需要在 Service 里添加**：框架已随 `AddMvc` 默认注册 `PasswordChangeRequiredAttribute`（`AddThirdNetDefaultMvc` 内；Service 经第 1 步 `AddAdminCommonInfrastructure` → `AddThirdNetMvcWithPostgresql` 间接调用），Service 的 Startup 保持上面的 `services.AddAdminCommonControllers();` 即可。行为影响：需改密的管理员令牌调 Service 端点返回 403 `password_change_required`；登录后自服务端点须在强制改密期间可用的，标 `[AllowDuringPasswordChange]`，或在该 Service 的 appsettings 配 `ThirdNetGuard:EnablePasswordChangeGuard=false`（优先用特性豁免）。终端隔离不走过滤器：微服务自己的管理端业务控制器继承自带 Common 副本里的 `AdminControllerBase`（类上 `ManagerUser` 策略，随模板下发的 `HealthManagerController` 就是这么写的），就拒收小程序令牌、API Key 与管理端应用签名（状态码见 be-auth「认证」）；匿名端点带小程序令牌访问照常放行；刷新接口在「请求体里的刷新令牌属于另一个终端」时仍返回 401 `invalid_user_type`（管理端 `refresh` / `public-refresh` 与小程序 `/api/app/auth/refresh`，均在 Admin）。规则与白名单清单见 be-auth「需改密令牌服务端强制」「认证」。",
     "| MVC | `PasswordChangeRequiredAttribute` | **框架全局守卫**（`Filters/`）：需改密令牌（`pwd_change_required` 声明）只放行标 `[AllowDuringPasswordChange]` 的端点（403 `password_change_required`，匿名端点自动豁免）。Admin / Service 等全部宿主自动获得，**Startup 不要重复注册**。WebAPI 0.0.41 起只有这一项；0.0.39 及更早另有一项拒收小程序令牌的 `ManagerUserTypeGuardAttribute`，已删除 |",
     "| 授权 | 默认策略 + 三个具名策略 | 默认策略（不带参数的 `[Authorize]`）只收 Basic 与 Bearer；`ManagerUser` 只收管理端登录令牌、`ApiKey` 只收 API Key、`ApplicationSignature` 只认应用签名（登录令牌不是凭据，带令牌调是 401；给「应用签名换令牌」的端点用，WebAPI 0.0.41 起）（策略名在 `ThirdNetPolicies`）。WebAPI 0.0.41 起没有 `Logon` / `Basic` / `Both` 三个旧策略（0.0.39 及更早有，已删除） |",
     "| `JwtOptions` | `type` | 模板值 `SM2`；代码没有读取点，签名算法由 `AddAdminCommonInfrastructure` 固定按国密注册（与 Admin 相同，见 [admin-template.md](admin-template.md) 的 `JwtOptions` 行） |",
@@ -1400,6 +1415,15 @@ test('过期说法：往 flow-backend 写回「CI/CD 直接替换 JSON 属性值
   const r = run(dir)
   assert.equal(r.status, 1, r.out + r.err)
   assert.match(r.err, /FAIL 过期说法: plugins\/thirdnet-fullstack\/skills\/flow-backend\/SKILL\.md:\d+ 生产配置以环境变量覆盖为主/)
+  assert.equal(r.out.includes('OK   过期说法'), false)
+})
+
+test('过期说法：往 flow-scaffold 的参考文档写回位置参数写法的清缓存命令 → FAIL 且退出码 1', (t) => {
+  const dir = copyRepo(t)
+  fs.appendFileSync(path.join(dir, 'plugins/thirdnet-fullstack/skills/flow-scaffold/references/project-creation.md'), '\ndotnet nuget locals http-cache ' + 'clear\n')
+  const r = run(dir)
+  assert.equal(r.status, 1, r.out + r.err)
+  assert.match(r.err, /FAIL 过期说法: plugins\/thirdnet-fullstack\/skills\/flow-scaffold\/references\/project-creation\.md:\d+ dotnet nuget locals 清缓存是选项 --clear/)
   assert.equal(r.out.includes('OK   过期说法'), false)
 })
 

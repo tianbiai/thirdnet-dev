@@ -7,7 +7,7 @@ description: >
   只管后端 C#：前端 TS enum 与下拉 / 提交 / 表格取 *_label 归 fe-dict，类清单在 framework-guide。
 license: MIT
 metadata:
-  version: "1.3.0"
+  version: "1.3.1"
   author: thirdnet
 ---
 
@@ -123,7 +123,7 @@ namespace {ProjectName}.Common.Enums
 | 特性 | 标注位置 | 作用 |
 |------|----------|------|
 | `[SystemDict(dictTypeKey, displayName)]` | 枚举类 | 声明该枚举为系统字典。`dictTypeKey` 是前后端约定的字典类型编码，使用 **snake_case** 且与字段名一致（如 `status`、`menu_type`、`business_type`）；`displayName` 是字典管理页显示名 |
-| `[EnumMeta(label)]` | 枚举成员 | `label`（构造参数，必填）：该成员的中文显示文字。每个成员都标，并从 0 开始**显式赋值**。当前基线（`EnumMetaAttribute` / `EnumHelper` / `SystemEnumDictSync`）未读取 `DbValue`，字典入库值固定为 `value.ToString()`；不要依赖 `DbValue` 做字符串入库（需要字符串存储时在 DTO/实体层另行映射）。 |
+| `[EnumMeta(label)]` | 枚举成员 | `label`（构造参数，必填）：该成员的中文显示文字。每个成员都标，并**显式赋值**；值域以契约为准——模板通用枚举（`StatusEnum` 等）从 0 起，业务枚举可从别的值起，保持两端镜像一致。当前基线（`EnumMetaAttribute` / `EnumHelper` / `SystemEnumDictSync`）未读取 `DbValue`，字典入库值固定为 `value.ToString()`；不要依赖 `DbValue` 做字符串入库（需要字符串存储时在 DTO/实体层另行映射）。 |
 
 完成后 `GET /api/manager/dict/options/priority` 立即可用：
 
@@ -312,7 +312,7 @@ foreach (var m in list)
 ## 代码审查清单
 
 - [ ] 先按「不发版会不会被运营改动」判定了字典类型：选项稳定且代码里有分支判断的用枚举字典（`dict_source=0`，int）；运营维护的用自定义字典（`dict_source=1`，string）——没有把两类混用或"统一类型"
-- [ ] 新枚举定义在 Admin 的 `{ProjectName}.Common` 程序集里（唯一文件），标 `[SystemDict]`，每个成员标 `[EnumMeta]` 并从 0 开始显式赋值；没有为此改 Startup、手动注册或手写迁移
+- [ ] 新枚举定义在 Admin 的 `{ProjectName}.Common` 程序集里（唯一文件），标 `[SystemDict]`，每个成员标 `[EnumMeta]` 并显式赋值（值域按契约，与前端镜像一致）；没有为此改 Startup、手动注册或手写迁移
 - [ ] 响应 DTO 里枚举字段同时带 `<字段>`（int）和 `<字段>_label`（string），label 用 `EnumHelper.GetLabel` 填充；没有把枚举字段声明为 `string` 或枚举名类型
 - [ ] 业务分支判断写枚举成员或 `(int)枚举成员`，没有裸数字 / 裸字符串；原生 SQL 用内插织入枚举常量，确实无法内插的加了行内注释
 - [ ] 前端取选项走枚举字典接口 `GET /api/manager/dict/options/{dict_type}`，没有与自定义字典接口混用

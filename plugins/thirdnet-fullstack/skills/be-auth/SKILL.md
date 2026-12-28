@@ -6,7 +6,7 @@ description: >
   只管后端 C# 侧：按钮级权限与登录页按 fe-admin/fe-miniapp，类清单在 framework-guide。
 license: MIT
 metadata:
-  version: "1.5.3"
+  version: "1.6.0"
   author: thirdnet
 ---
 
@@ -220,7 +220,7 @@ Web 前端**只走** `public-login` / `public-refresh`（浏览器无法保密�
 | `IGetAccountTokenKey` / `AccountTokenKeyProvider` | 从 `HttpContext` 生成失效缓存的 key 段 `{userType}.{userId}`。框架默认的 `DefaultGetAccountTokenKey` 按用户名取键；Admin 与 Service 都注册模板生成层的 `AccountTokenKeyProvider`（`{ProjectName}.Common.Auth`）。 |
 | `IAccountTokenTimeCache` | 存取失效时间戳。框架默认的 `DefaultAccountTokenTimeCache` 恒返回未命中（失效检查永不生效）；Admin 与 Service 都经 `AddAdminCacheServices()` 换成模板生成层的 `TokenCache`（见 framework-guide 手册 [backend-framework.md](../framework-guide/references/backend-framework.md)「可复用扩展点」）。 |
 
-**触发失效**：业务侧**不要直接调用** `_tokenCache.SetTokenInvalidationTime(userId)`——改用统一助手 `UserCacheInvalidation.InvalidateUserAuthAsync(_userCache, _tokenCache, userId)`（`{ProjectName}.Admin.APIService.Services`）：一次清掉用户权限缓存 + 角色缓存，并写入 Token 失效时间，用户下次请求即被中间件拦截重签。详见 be-cache（`UserCacheInvalidation` 的权威定义在此处）。
+**触发失效**：业务侧**不要直接调用** `_tokenCache.SetTokenInvalidationTime(userId)`，改用统一助手 `UserCacheInvalidation.InvalidateUserAuthAsync(_userCache, _tokenCache, userId)`（`{ProjectName}.Admin.APIService.Services`）——一次清掉权限缓存 + 角色缓存并写 Token 失效时间，用户下次请求即被中间件拦截重签；用法以 be-cache 为权威定义。
 
 ### App 用户认证体系（`/api/app/*`）
 
@@ -236,7 +236,7 @@ Web 前端**只走** `public-login` / `public-refresh`（浏览器无法保密�
 - **应用凭证复用框架表**：appkey 即关联的框架应用标识（= `t_applicationinfo.application`），签名密钥为框架表的 `Key`；密钥维护（含重置）走框架「API 应用管理」页，`t_app` 不存密钥。appkey 不存在 / 应用禁用 / 框架 Key 缺失 → 401。与管理员 Basic scheme（框架 `BasicAuthenticationHandler`）相互独立。
 - **模块总开关**：appsettings `AppAuth:Enabled=false` → 所有 `/api/app/*` 返回 503 `app_auth_disabled`（`AppAuthGateAttribute`，类级标注在 App 端控制器）。
 - **令牌时长**：`AppAuth:access_ttl_minutes` 默认 120、`AppAuth:refresh_ttl_days` 默认 7（`AppAuthOptions`）；refresh_token 一次性轮换（使用即作废换新，跨应用拒收，`t_app.status` 现值复查——中途禁用在 refresh 时生效）。
-- **与管理员体系双向隔离**（WebAPI 0.0.41 起）：管理端业务控制器继承 `AdminControllerBase`，类上的 `ManagerUser` 策略只收管理端登录令牌（Bearer，`user_type` 缺省或为 admin）——小程序令牌打这类端点是 403，API Key 与管理端应用签名是 401；不继承该基类、仍走默认策略的管理端接口对小程序令牌也是 403——拦它的是默认策略的应用角色检查（读令牌的应用角色声明，小程序令牌没有），授权层拒绝的响应体为空，0.0.39 及更早同样如此（`AuthManagerController` 从 WebAPI 0.0.41 起已不走默认策略：`login` / `refresh` 标只认应用签名的 `ApplicationSignature`，任何令牌都是 401；`info` / `logout` / `reissue` 标 `ManagerUser`，小程序令牌 403）；只标 `[ProviderAuthorize]` 的接口按 scope 判定，带该 scope 的小程序令牌放行（见下文「范围授权」）；匿名端点带小程序令牌访问照常放行（WebAPI 0.0.39 及更早带小程序令牌访问管理端的匿名端点，由全局动作过滤器 `ManagerUserTypeGuardAttribute` 拦下，403 `invalid_user_type`；该过滤器与放行标记 `[AllowMiniAppUser]` 已删除；现在只有刷新接口在「请求体里的刷新令牌属于另一个终端」时仍返回 401 `invalid_user_type`）。manager 令牌打 `/api/app/*` 拒收（refresh 链路校验 `user_type=miniapp` + `app_id` 归属）。微服务宿主同理：管理端业务控制器继承自带 Common 副本里的 `AdminControllerBase`。约定：管理端业务控制器必须继承 `AdminControllerBase`。
+- **与管理员体系双向隔离**（WebAPI 0.0.41 起）：管理端业务控制器继承 `AdminControllerBase`，类上的 `ManagerUser` 策略只收管理端登录令牌（Bearer，`user_type` 缺省或为 admin）——不叠 `[ProviderAuthorize]` 时，小程序令牌打这类端点是 403，API Key 与管理端应用签名是 401；不继承该基类、仍走默认策略的管理端接口对小程序令牌也是 403——拦它的是默认策略的应用角色检查（读令牌的应用角色声明，小程序令牌没有），授权层拒绝的响应体为空，0.0.39 及更早同样如此（`AuthManagerController` 从 WebAPI 0.0.41 起已不走默认策略：`login` / `refresh` 标只认应用签名的 `ApplicationSignature`，任何令牌都是 401；`info` / `logout` / `reissue` 标 `ManagerUser`，小程序令牌 403）；只标 `[ProviderAuthorize]` 的接口按 scope 判定，带该 scope 的小程序令牌放行（见下文「范围授权」）；匿名端点带小程序令牌访问照常放行（WebAPI 0.0.39 及更早带小程序令牌访问管理端的匿名端点，由全局动作过滤器 `ManagerUserTypeGuardAttribute` 拦下，403 `invalid_user_type`；该过滤器与放行标记 `[AllowMiniAppUser]` 已删除；现在只有刷新接口在「请求体里的刷新令牌属于另一个终端」时仍返回 401 `invalid_user_type`）。manager 令牌打 `/api/app/*` 拒收（refresh 链路校验 `user_type=miniapp` + `app_id` 归属）。微服务宿主同理：管理端业务控制器继承自带 Common 副本里的 `AdminControllerBase`。
 - **密码失败分层防护**（`AppPasswordThrottle`，按 login_name 计连续失败）：≥3 次下次登录必带有效验证码（缺失 400 `captcha_required`、错码 400 `captcha_invalid`）；≥5 次叠加退避 `1s × 2^(failures−5)`（上限 30s，只延迟不拒绝）；成功登录清零。
 - **登录方法扩展点**：`IAppAuthMethodHandler` 按 `method` 字典分发（`password` / `wechat_openid`，`sms` 预留；渠道未配置报 `channel_not_configured`）；处理器只负责「验证凭据、产出渠道用户标识」，匹配级联与令牌签发由 `AppAuthService` 统一处理。
 - **微信服务端统一出口**：App 侧所有微信服务端调用只经 `IWeChatClient`（`Services/AppAuth/WeChatClient.cs`）——不新建 `HttpClient` 直连微信，不另写 access_token 缓存；方法与约定见下「微信服务端统一出口」。
@@ -528,13 +528,15 @@ var visibleDeptIds = await _operatorContext.GetVisibleDeptIds();
        ["列表", "查询", "新增", "修改", "删除"], ["list", "query", "add", "edit", "remove"]));
    ```
 
-   需要新目录时先加一行目录定义（`new("dir:biz", null, "业务管理", MenuTypeEnum.Directory, "", "biz", "", "", "tools", 5, VisibleEnum.Show, StatusEnum.Normal, false, "")`），页面再挂到它下面。页面权限前缀的首段要跟所在目录的 `permission_prefix` 一致（`dir:sys` → `sys:notice`，新目录 `dir:biz` → `biz:notice`）——角色管理里整目录授权会压缩成 `{目录前缀}:*`。写法、合成键约定与对账策略见 framework-guide 手册的 [admin-template.md](../framework-guide/references/admin-template.md)「菜单对账（Data/）」。微服务的菜单写进 `{ServiceName}.API/Data/ServiceMenuSync.cs` 的 `BuildDefinitions()`，用服务专属权限前缀。下次启动服务时自动入库，不执行手工 SQL。
+   需要新目录时先加一行目录定义（`new("dir:biz", null, "业务管理", MenuTypeEnum.Directory, "", "biz", "", "", "tools", 5, VisibleEnum.Show, StatusEnum.Normal, false, "")`），页面再挂到它下面。页面权限前缀的首段要跟所在目录的 `permission_prefix` 一致（`dir:sys` → `sys:notice`，新目录 `dir:biz` → `biz:notice`）——角色管理里整目录授权会压缩成 `{目录前缀}:*`。写法、合成键约定与对账策略见 framework-guide 手册的 [admin-template.md](../framework-guide/references/admin-template.md)「菜单对账（Data/）」。微服务的菜单写进 `{ServiceName}.API/Data/ServiceMenuSync.cs` 的 `BuildDefinitions()`，用服务专属权限前缀。
 
 4. **分配权限给角色**：通过管理后台的角色管理界面，将菜单/按钮权限分配给角色。
 
    > 菜单管理里有一道防提权护栏（Admin 模板 0.0.81 起）：非通配符操作者新增或修改菜单时，权限标识必须是自己持有的码（清空不受影响），否则 403「不能设置自己不具备的权限标识」（`SysMenuService`）。否则只有 `sys:menu:edit` 的操作者可以把菜单标识改成自己没有的权限、再把角色存一遍就拿到它。
    >
    > 权限标识另有三条规则（Admin 模板 0.0.81 起）：**内置按钮的标识不允许修改**——改了返回 400「内置按钮的权限标识与接口授权绑定，不允许修改」（接口授权与前端按钮显隐都绑在标识上，改掉后启动对账还会补插一条原标识的孤儿按钮），客户自建按钮不受影响；**目录 / 页面的标识归管理员**——在菜单管理里改过就保留，启动同步不再改回代码里的值；**改自建菜单的标识时，角色里的权限码快照跟着改**（角色菜单表的 `permission_string` 在同一次保存里改成新码，已分配该菜单的角色重新登录后权限里是新码、不再有旧码）。所以新增模块的按钮标识要一次定好，不要上线后再改。
+
+   > **预置角色走种子时**（种子里建角色、挂菜单、绑账号）：角色挂真实 `dept_id`（`dept_id = 0` 的在 `role/list` 里看不见）；写完角色-菜单 / 账号-角色关联后失效角色菜单、角色权限与持角色用户的权限缓存，否则空权限被缓存到 TTL、账号持续 403；排障查 Redis 时键带 `RedisExtension:KeyPrefix` 前缀。缘由与失效链路见 [rbac-flow](references/rbac-flow.md)「预置角色走种子」。
 
 5. **Service 层使用 OperatorContext**（需要范围校验时）：
 

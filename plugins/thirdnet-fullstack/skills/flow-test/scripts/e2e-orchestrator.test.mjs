@@ -4,7 +4,7 @@
 // 报告样例的形状对着 Playwright 1.60 的 JSON 报告器写：spec.line 从 1 起；没执行的用例 status 是 skipped 且没有运行记录。
 // 读文件的几个（isRunAlive / collectStatus / writeReport）用临时目录搭最小的轮次目录。
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
@@ -27,12 +27,15 @@ import {
   describeMpRuntime,
   detectProject,
   e2ePaths,
+  enforceWebGate,
   externalModeProblem,
   extractPreflight,
   extractTestId,
   findComposeFile,
+  isAlive,
   isRunAlive,
   judgeVerdict,
+  killRunTree,
   lastFullRun,
   main,
   mergeLocalEnvLines,
@@ -60,6 +63,8 @@ import {
   timingsOf,
   undoComposeTakeOver,
   validateOptionsForChannel,
+  webGateFailureLines,
+  webTransformErrors,
   writeReport,
 } from './e2e-orchestrator.mjs'
 import {
@@ -2418,6 +2423,239 @@ test('extractPreflight：取机器卫生块与 env:up 失败块（含缩进行�
   assert.deepEqual(extractPreflight('没有任何预检行'), { hygieneLines: [], failureLines: [], pids: [] })
 })
 
+// ---- web 入口闸：wait 的环境阶段发现管理后台入口模块转译错误就中止本轮 ----
+
+/** 健康轮次的 web 日志（真机轮次抄来的，机器相关的端口换成通用写法）：configLoader 警告、Vite 横幅、Sass 弃用警告——写进文件时都带色码 */
+const WEB_LOG_HEALTHY = [
+  '\u001b[33m(!) Your Vite config uses features that are unsupported by `configLoader: \'native\'`, which is planned to become the default in a future major version of Vite:\u001b[39m',
+  '  - `__dirname` (vite.config.ts:29:38). Use `import.meta.dirname` instead',
+  'Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.\u001b[33m(!)\u001b[39m',
+  '',
+  '  \u001b[32m1mVITE\u001b[22m v8.4.6  \u001b[2mready in \u001b[1m841\u001b[22m ms\u001b[39m',
+  '',
+  '  \u001b[36m➜\u001b[39m  \u001b[1mLocal\u001b[22m:   \u001b[36mhttp://localhost:\u001b[1m5173\u001b[22m/\u001b[39m',
+  'DEPRECATION WARNING [import]: Sass @import rules are deprecated and will be removed in Dart Sass 3.0.0.',
+  'More info and automated migrator: https://sass-lang.com/d/import',
+  '',
+  '  ╷',
+  '2 │ @import \'./mixins\';',
+  '  │         ^^^^^^^^^^',
+  '  ╵',
+  '    src\\styles\\index.scss 2:9  root stylesheet',
+  '',
+].join('\n')
+
+/** Vite 8.4.6 转译失败的真实报错块（真机轮次抄来的，机器路径换成通用写法）：同一个错误打两遍——预热阶段的 (client) Pre-transform error 与浏览器请求到的 Internal server error */
+const WEB_LOG_BROKEN_BODY = [
+  "\u001b[2m22:24:49\u001b[22m \u001b[31m\u001b[1m[vite]\u001b[22m\u001b[39m \u001b[31m\u001b[2m(client)\u001b[22m\u001b[39m Pre-transform error: Transform failed with 1 error:",
+  "",
+  "[PARSE_ERROR] Expected `]` but found `,`",
+  "    ╭─[ src/mock/data/manager/dict.ts:25:45 ]",
+  "    │",
+  " 25 │ export const mockDictTypeList: DictTypeItem[, = [",
+  "    │                                             ┬  ",
+  "    │                                             ╰── `]` expected",
+  "────╯",
+  "",
+  "  Plugin: \u001b[35mvite:oxc\u001b[39m",
+  "  File: \u001b[36mC:/proj/frontend/web/src/mock/data/manager/dict.ts\u001b[39m",
+  "\u001b[2m22:24:50\u001b[22m \u001b[31m\u001b[1m[vite]\u001b[22m\u001b[39m \u001b[31mInternal server error: Transform failed with 1 error:",
+  "",
+  "[PARSE_ERROR] Expected `]` but found `,`",
+  "    ╭─[ src/mock/data/manager/dict.ts:25:45 ]",
+  "    │",
+  " 25 │ export const mockDictTypeList: DictTypeItem[, = [",
+  "    │                                             ┬  ",
+  "    │                                             ╰── `]` expected",
+  "────╯",
+  "\u001b[39m",
+  "  Plugin: \u001b[35mvite:oxc\u001b[39m",
+  "  File: \u001b[36mC:/proj/frontend/web/src/mock/data/manager/dict.ts\u001b[39m",
+  "      at transformWithOxc (file:///C:/proj/frontend/web/node_modules/vite/dist/node/chunks/node.js:18371:19)",
+  "      at TransformPluginContext.transform (file:///C:/proj/frontend/web/node_modules/vite/dist/node/chunks/node.js:18451:26)",
+  "      at TransformPluginContext.<anonymous> (file:///C:/proj/frontend/web/node_modules/vite/dist/node/chunks/node.js:35582:27)",
+  "      at EnvironmentPluginContainer.transform (file:///C:/proj/frontend/web/node_modules/vite/dist/node/chunks/node.js:19894:51)",
+  "      at async loadAndTransform (file:///C:/proj/frontend/web/node_modules/vite/dist/node/chunks/node.js:25033:26)",
+  "      at async viteTransformMiddleware (file:///C:/proj/frontend/web/node_modules/vite/dist/node/chunks/node.js:25256:20)",
+  '',
+].join('\n')
+
+/** 给一段 web 日志配上底座 startService 写的头行（时间可指定，默认比现在早 30 秒） */
+const webLogWithHeader = (body, atMs = Date.now() - 30_000) =>
+  `\n===== ${new Date(atMs).toISOString()} 启动 web：node vite.js --port 5173 --strictPort（cwd: C:\\proj\\frontend\\web）=====\n${body}`
+
+/** web 入口闸的临时现场：本轮的 output.log、logs/web.log 与轮次记录；kill 换成只记下进程号的假实现 */
+function makeGate({ output = '', webLog = null, startedAgoMs = 60_000, channel = 'ts' } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-web-gate-'))
+  const paths = e2ePaths(path.join(dir, 'e2e'))
+  const logFile = path.join(dir, 'output.log')
+  fs.writeFileSync(logFile, output)
+  if (webLog !== null) {
+    fs.mkdirSync(path.join(paths.runtimeDir, 'logs'), { recursive: true })
+    fs.writeFileSync(path.join(paths.runtimeDir, 'logs', 'web.log'), webLog)
+  }
+  const run = { runId: 'r-gate', pid: deadPid(), startedAt: new Date(Date.now() - startedAgoMs).toISOString(), finishedAt: null, channel, args: [], logFile }
+  const kills = []
+  return { paths, run, kills, deps: { kill: pid => { kills.push(pid); return true } }, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) }
+}
+
+test('webTransformErrors：健康轮次的 web 日志（configLoader 警告、Vite 横幅、Sass 弃用帧）里没有转译错误', () => {
+  assert.deepEqual(webTransformErrors(webLogWithHeader(WEB_LOG_HEALTHY)), [])
+})
+
+test('webTransformErrors：Vite 8 真实的报错块——位置取代码帧的 ╭─[…]（File: 行只有文件），消息是标题加 [PARSE_ERROR] 详情；同一个错误打两遍只算一条', () => {
+  const expected = [
+    { file: 'src/mock/data/manager/dict.ts', line: 25, column: 45, message: 'Transform failed with 1 error: [PARSE_ERROR] Expected `]` but found `,`' },
+  ]
+  assert.deepEqual(webTransformErrors(webLogWithHeader(WEB_LOG_BROKEN_BODY)), expected)
+  // 真机轮次的 web.log 就是健康前缀接报错块
+  assert.deepEqual(webTransformErrors(webLogWithHeader(`${WEB_LOG_HEALTHY}\n${WEB_LOG_BROKEN_BODY}`)), expected)
+})
+
+test('webTransformErrors：没有时刻前缀、AM/PM 时刻、(client) 标签、File: 带行列 / 只有路径、消息里自带位置（At file: / ╭─[…]）都认；同一位置只留一条', () => {
+  const noStamp = [
+    '[vite] Internal server error: Failed to resolve import "@/x" from "src/a.ts". Does the file exist?',
+    '  Plugin: vite:import-analysis',
+    '  File: C:/proj/frontend/web/src/a.ts',
+    '',
+  ].join('\n')
+  assert.deepEqual(webTransformErrors(noStamp), [
+    { file: 'C:/proj/frontend/web/src/a.ts', line: null, column: null, message: 'Failed to resolve import "@/x" from "src/a.ts". Does the file exist?' },
+  ])
+  assert.deepEqual(webTransformErrors('5:10:05 PM [vite] Internal server error: boom'), [{ file: '', line: null, column: null, message: 'boom' }])
+  assert.deepEqual(webTransformErrors('10:05:00 [vite] (server) Pre-transform error: boom'), [{ file: '', line: null, column: null, message: 'boom' }])
+  assert.deepEqual(webTransformErrors('error when starting dev server: listen EADDRINUSE'), [{ file: '', line: null, column: null, message: 'listen EADDRINUSE' }])
+  const positioned = ['[vite] Internal server error: boom', '  Plugin: vite:oxc', '  File: C:/proj/frontend/web/src/a.ts:12:5', ''].join('\n')
+  assert.deepEqual(webTransformErrors(positioned), [{ file: 'C:/proj/frontend/web/src/a.ts', line: 12, column: 5, message: 'boom' }])
+  const atFile = ['[vite] Internal server error: Parse failure: boom', 'At file: /src/x.ts:3:7', ''].join('\n')
+  assert.deepEqual(webTransformErrors(atFile), [{ file: '/src/x.ts', line: 3, column: 7, message: 'Parse failure: boom' }])
+  // 原生解析器的诊断：触发行自己带 PARSE_ERROR，位置在下一行的 ╭─[…] 里
+  const native = webTransformErrors(['× Expected ] but found ,', ',[PARSE_ERROR]', ' ╭─[src/mock/data/manager/dict.ts:12:5]', ''].join('\n'))
+  assert.equal(native.length, 1)
+  assert.deepEqual({ file: native[0].file, line: native[0].line, column: native[0].column }, { file: 'src/mock/data/manager/dict.ts', line: 12, column: 5 })
+  assert.ok(native[0].message.includes('PARSE_ERROR'))
+  // 浏览器重试会把同一个错误再打一遍：同一位置只算一条，位置不同各算各的
+  const errors = webTransformErrors([WEB_LOG_BROKEN_BODY, WEB_LOG_BROKEN_BODY, WEB_LOG_BROKEN_BODY.replaceAll('dict.ts:25:45', 'dict.ts:40:9')].join('\n'))
+  assert.deepEqual(errors.map(e => `${e.line}:${e.column}`), ['25:45', '40:9'])
+})
+
+test('webGateFailureLines：沿用 env:up 失败块的形状——extractPreflight 整块取出；进程没结束时带 PID 与手动结束的办法', () => {
+  const errors = webTransformErrors(webLogWithHeader(WEB_LOG_BROKEN_BODY))
+  const killed = webGateFailureLines(errors, { pid: 4520 })
+  assert.ok(killed[0].startsWith('[env:up] 失败：web 入口模块转译错误'))
+  assert.equal(killed[1], '  - src/mock/data/manager/dict.ts:25:45  Transform failed with 1 error: [PARSE_ERROR] Expected `]` but found `,`')
+  assert.equal(killed.length, 3)
+  assert.deepEqual(extractPreflight(killed.join('\n')), { hygieneLines: [], failureLines: killed, pids: [] })
+  const stuck = webGateFailureLines(errors, { pid: 4520, killed: false })
+  assert.deepEqual(extractPreflight(stuck.join('\n')).pids, [4520])
+  assert.ok(stuck.at(-1).includes('taskkill /PID 4520 /T /F'))
+})
+
+test('enforceWebGate：环境阶段本轮 web 日志出现转译错误 → 追加失败块并结束本轮进程；重复轮询只再试结束、不重复追加', async () => {
+  const site = makeGate({
+    output: '[test:isolated] 第 1 步：拉起环境\n[env:up] 第 5/6 步：启动管理后台（web）\n[web] 预热未完成（locator.waitFor: Timeout 55000ms exceeded.',
+    webLog: webLogWithHeader(WEB_LOG_BROKEN_BODY),
+  })
+  try {
+    assert.equal(await enforceWebGate(site.paths, site.run, site.deps), true)
+    assert.deepEqual(site.kills, [site.run.pid])
+    const mark = '[env:up] 失败：web 入口模块转译错误'
+    const output = fs.readFileSync(site.run.logFile, 'utf8')
+    assert.equal(output.split(mark).length - 1, 1)
+    const { failureLines } = extractPreflight(output)
+    assert.ok(failureLines[0].startsWith(mark))
+    assert.ok(failureLines.some(line => line.includes('src/mock/data/manager/dict.ts:25:45')))
+    // 上次没结束掉进程：再轮询到时只再试一次结束
+    assert.equal(await enforceWebGate(site.paths, site.run, site.deps), true)
+    assert.deepEqual(site.kills, [site.run.pid, site.run.pid])
+    assert.equal(fs.readFileSync(site.run.logFile, 'utf8').split(mark).length - 1, 1)
+  } finally { site.cleanup() }
+})
+
+test('enforceWebGate：测试已开始、已有退出码、上一轮的 web.log、接在旧日志后面的旧报错、没有日志、健康日志、Python 通道——都不动', async () => {
+  const started = '[test:isolated] 第 1 步：拉起环境\n[env:up] 第 5/6 步：启动管理后台（web）\n'
+  const broken = webLogWithHeader(WEB_LOG_BROKEN_BODY)
+  const cases = [
+    { output: `${started}[test:isolated] 第 1 步用时：2 分\n[test:isolated] 第 2 步：playwright test --project=admin`, webLog: broken },
+    { output: `${started}[test:isolated] Playwright 退出码：1`, webLog: broken },
+    // 头行早于这一轮开始：是上一轮留下的
+    { output: started, webLog: webLogWithHeader(WEB_LOG_BROKEN_BODY, Date.now() - 10 * 60_000) },
+    // 改名失败时底座接着往旧文件里追加：旧头之后是上一轮的报错，新头之后才是本轮的
+    { output: started, webLog: `${webLogWithHeader(WEB_LOG_BROKEN_BODY, Date.now() - 10 * 60_000)}${webLogWithHeader('  VITE v8.4.6  ready in 841 ms\n')}` },
+    { output: started, webLog: null },
+    { output: started, webLog: webLogWithHeader(WEB_LOG_HEALTHY) },
+    // 最后一行还没写完（没有换行）：这次轮询不动，等它写完
+    { output: started, webLog: webLogWithHeader('22:24:49 [vite] Internal server error: Transform failed wi') },
+    { output: started, webLog: broken, channel: 'python' },
+  ]
+  for (const [index, info] of cases.entries()) {
+    const site = makeGate(info)
+    try {
+      assert.equal(await enforceWebGate(site.paths, site.run, site.deps), false, `第 ${index + 1} 种`)
+      assert.deepEqual(site.kills, [])
+      assert.equal(fs.readFileSync(site.run.logFile, 'utf8'), info.output)
+    } finally { site.cleanup() }
+  }
+})
+
+test('nextStepOf：被 web 入口闸中止的轮次——先 cleanup，修点名的文件、过静态检查，再重新 start', () => {
+  const lines = webGateFailureLines(webTransformErrors(webLogWithHeader(WEB_LOG_BROKEN_BODY)), { pid: 1 })
+  const next = nextStepOf({ verdict: 'error', preflight: extractPreflight(lines.join('\n')), reportAvailable: false })
+  assert.ok(next.includes('web 入口闸'))
+  assert.ok(next.includes('cleanup'))
+  assert.ok(next.includes('重新 start'))
+})
+
+test('killRunTree：结束一轮的进程树（拿一个 detached 的哑进程当这一轮）', async () => {
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' })
+  child.unref()
+  try {
+    assert.equal(isAlive(child.pid), true)
+    assert.equal(killRunTree(child.pid), true)
+    for (let i = 0; i < 50 && isAlive(child.pid); i++) await new Promise(resolve => setTimeout(resolve, 100))
+    assert.equal(isAlive(child.pid), false)
+  } finally {
+    try { child.kill('SIGKILL') } catch { /* 已经结束 */ }
+  }
+})
+
+test('main wait：环境阶段入口模块转译错误 → 闸中止本轮，wait 以「环境失败」结束并点名文件与行', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-wait-gate-'))
+  // 最小 TS 底座夹具 + 一个真实的哑进程当这一轮的进程：闸的 kill 负责真的结束它
+  fs.mkdirSync(path.join(root, 'e2e', 'env'), { recursive: true })
+  fs.writeFileSync(path.join(root, 'e2e', 'env', 'e2e-env.mjs'), '')
+  const paths = e2ePaths(path.join(root, 'e2e'))
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' })
+  child.unref()
+  const runId = '20261228-211500'
+  const logFile = path.join(paths.runsDir, runId, 'output.log')
+  fs.mkdirSync(path.join(paths.runsDir, runId), { recursive: true })
+  fs.writeFileSync(path.join(paths.runsDir, runId, 'run.json'), JSON.stringify({
+    runId, pid: child.pid, startedAt: new Date().toISOString(), finishedAt: null, channel: 'ts', args: [], logFile, cwd: paths.e2eDir,
+  }))
+  fs.writeFileSync(logFile, '[test:isolated] 第 1 步：拉起环境\n[env:up] 第 5/6 步：启动管理后台（web）\n')
+  fs.mkdirSync(path.join(paths.runtimeDir, 'logs'), { recursive: true })
+  // 真实顺序是先起轮次、再在环境阶段启动 web：日志头行的时间要在轮次开始之后（早于开始 5 秒以上算上一轮的）
+  fs.writeFileSync(path.join(paths.runtimeDir, 'logs', 'web.log'), webLogWithHeader(WEB_LOG_BROKEN_BODY, Date.now()))
+  const exitCodeBefore = process.exitCode
+  try {
+    const status = await main(['wait', root, '--run-id', runId, '--interval', '1', '--timeout', '30'], {
+      stdout: () => {},
+      webGate: (waitPaths, waitRun) => enforceWebGate(waitPaths, waitRun, { kill: () => { child.kill(); return true } }),
+    })
+    assert.equal(status.state, 'finished')
+    assert.equal(status.verdict, 'error')
+    assert.ok(status.logTail[0].startsWith('[env:up] 失败：web 入口模块转译错误'), JSON.stringify(status.logTail))
+    assert.ok(status.logTail.some(line => line.includes('src/mock/data/manager/dict.ts:25:45')))
+    assert.ok(nextStepOf(status).includes('web 入口闸'))
+    assert.equal(process.exitCode, 1)
+  } finally {
+    process.exitCode = exitCodeBefore
+    try { child.kill('SIGKILL') } catch { /* 已经结束 */ }
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('summarizeResults：按项目累计用例耗时与起止——重试也算、duration>0 才计、缺 startTime 不参与起止', () => {
   const report = {
     stats: { startTime: '2026-12-13T12:00:00.000Z', duration: 1000, expected: 2, skipped: 1, unexpected: 0, flaky: 0 },
@@ -2535,6 +2773,47 @@ test('checkBeforeStart：全量提示现算——条数来自 --list 收集数�
     lastFull: async () => ({ runId: 'r-h5', totalMs: 600_000, mpRuntime: 'h5', templateVersion: '0.0.81' }),
   })
   assert.ok(h5.hints.find(item => item.includes('上一轮全量（r-h5')).includes('H5'))
+})
+
+test('checkBeforeStart：lastFull 不注入时走默认的同步 lastFullRun——没有上一轮全量归档（返回 null）不崩；同步抛错、同步返回对象都兜住', async () => {
+  // 2026-12-28 真实项目暴露：第一次不带 --grep / --project 的全量 start 必崩——lastFullRun 是同步函数，
+  // 没有归档时返回 null，原实现直接对它 .catch（Cannot read properties of null）；上面的用例注入的都是 async 假函数，没测到
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-first-full-'))
+  try {
+    const detected = { channel: 'ts', e2eDir: empty, blocking: [], warnings: [], notes: [], leftovers: { empty: true }, isolation: { enabled: true } }
+    const options = { command: 'start', projectRoot: 'D:/proj', grep: [], project: [], passthrough: [] }
+    const { hints, discoveredTotal } = await checkBeforeStart('D:/proj', options, { detect: async () => detected, countTests: async () => null })
+    const hint = hints.find(item => item.includes('这一轮是全量'))
+    assert.ok(hint.includes('规模与耗时随模板版本变'), hint)
+    assert.ok(!hint.includes('上一轮全量'), hint)
+    assert.equal(discoveredTotal, null)
+    // 同步抛错：提示里照样不写耗时，不往上抛
+    const thrown = await checkBeforeStart('D:/proj', options, { detect: async () => detected, countTests: async () => null, lastFull: () => { throw new Error('meta.json 坏了') } })
+    assert.ok(!thrown.hints.some(item => item.includes('上一轮全量')))
+    // 同步返回对象：耗时照常带出
+    const syncHit = await checkBeforeStart('D:/proj', options, { detect: async () => detected, countTests: async () => null, lastFull: () => ({ runId: 'r-sync', totalMs: 60_000, mpRuntime: 'h5' }) })
+    assert.ok(syncHit.hints.some(item => item.includes('上一轮全量（r-sync') && item.includes('H5')))
+  } finally { fs.rmSync(empty, { recursive: true, force: true }) }
+})
+
+test('startRun：不带 --grep / --project 的第一次全量走真实的 checkBeforeStart（没有上一轮归档），轮次照常登记', async () => {
+  const base = makeIsolationCapableBase()
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-first-full-state-'))
+  try {
+    const detected = { channel: 'ts', e2eDir: base.e2e, blocking: [], warnings: [], notes: [], leftovers: { empty: true }, isolation: { enabled: true } }
+    const { run, hints } = await startRun(base.root, { command: 'start', projectRoot: base.root, grep: [], project: [], passthrough: [] }, {
+      // 只换掉探测与 --list 计数；lastFull 用默认的同步 lastFullRun，夹具的 e2e 下没有归档
+      check: (root, options) => checkBeforeStart(root, options, { detect: async () => detected, countTests: async () => null }),
+      spawnImpl: () => ({ pid: process.pid, unref() {} }),
+      isPortBusy: async () => false,
+      ensureInfra: async () => ({ reused: true, started: false, state: 'running' }),
+      stateDir: state,
+    })
+    assert.ok(run.runId, '轮次已登记')
+    assert.equal(fs.existsSync(path.join(base.e2e, '.e2e-runtime', 'orchestrator', run.runId, 'run.json')), true)
+    assert.ok(hints.some(h => h.includes('这一轮是全量') && h.includes('规模与耗时随模板版本变')), JSON.stringify(hints))
+    assert.ok(!hints.some(h => h.includes('上一轮全量')))
+  } finally { base.cleanup(); fs.rmSync(state, { recursive: true, force: true }) }
 })
 
 test('collectStatus / writeReport：被机器卫生拦下的一轮带出 preflight 与附录的预检行，下一步指结束残留而不是 --force', async () => {

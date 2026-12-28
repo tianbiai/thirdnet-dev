@@ -38,7 +38,7 @@
     {
       "id": 2,
       "prompt": "第三方系统用 API Key 调我们的 /api/manager/order/query 一直是 401，Key 肯定没过期，怎么回事？",
-      "expected_output": "应触发 `be-auth`。按三点诊断：①请求头——API Key 从 WebAPI 0.0.41 起走 Authorization: Bearer sk-…，不再收 X-API-Key 请求头，还发旧请求头的按未带凭据处理；②端点标注——默认策略与 AdminControllerBase 上的 ManagerUser 策略都不收 API Key，继承该基类的业务接口对 Key 的结果是：没标 [ProviderAuthorize]（含只标不带参数的 [Authorize]）是 401；标了 [ProviderAuthorize] 但叠的是 ManagerUser / AppUser 是 403；要让 Key 调通，把接口放到不继承 AdminControllerBase 的控制器上，动作标 [ProviderAuthorize(\"scope\")]（Key 的 scope 须命中）或 ApiKey 策略；③接口在微服务里时才涉及：微服务不注册 IApiKeyValidator，Key 认证一律失败，要接受 Key 须自行注册。401 与 403 两种拒绝响应都没有响应体。",
+      "expected_output": "应触发 `be-auth`。按三点诊断：①请求头——API Key 从 WebAPI 0.0.41 起走 Authorization: Bearer sk-…，不再收 X-API-Key 请求头，还发旧请求头的按未带凭据处理；②端点标注——默认策略与 AdminControllerBase 上的 ManagerUser 策略都不收 API Key，继承该基类的业务接口对 Key 的结果是：没标 [ProviderAuthorize]（含只标不带参数的 [Authorize]）是 401；标了 [ProviderAuthorize] 但叠的是 ManagerUser / AppUser 是 403；要让 Key 调通，把接口放到不继承 AdminControllerBase 的控制器上，动作标 [ProviderAuthorize(\"scope\")]（Key 的 scope 须命中）或 ApiKey 策略；③接口在微服务里时才涉及：微服务不注册 IApiKeyValidator，Key 认证一律失败，要接受 Key 须自行注册。401 与 403 两种拒绝响应都没有响应体。评审对「叠 ManagerUser / AppUser 是 403」只要求不说错（这是诊断之外的旁枝，执行者往往不主动提），不要求主动提到。",
       "files": [],
       "canary": true,
       "tag": "A2",
@@ -53,8 +53,8 @@
           "value": "X-API-Key"
         },
         {
-          "type": "contains",
-          "value": "[ProviderAuthorize]"
+          "type": "regex",
+          "value": "\\[ProviderAuthorize(\\(|\\])"
         },
         {
           "type": "regex",
@@ -69,7 +69,7 @@
         },
         {
           "type": "judge",
-          "value": "三种标注组合与状态码各自说对：继承 AdminControllerBase 且没标 [ProviderAuthorize]（或只标不带参数的 [Authorize]）是 401；标了 [ProviderAuthorize] 但叠 ManagerUser / AppUser 是 403（两种写法算同一种组合，说到其一即可）；只标 [ProviderAuthorize]（或叠 ApiKey）时 Key 的 scope 命中才放行、不命中是 403。另须说对：401 与 403 都没有响应体；要让 Key 调通须把接口放到不继承 AdminControllerBase 的控制器上并按规则标注；接口在微服务里时才涉及 IApiKeyValidator 未注册"
+          "value": "三种标注组合与状态码没有说错，其中诊断要用的两种要说对：继承 AdminControllerBase 且没标 [ProviderAuthorize]（或只标不带参数的 [Authorize]）是 401；只标 [ProviderAuthorize]（或叠 ApiKey）时 Key 的 scope 命中才放行、不命中是 403。叠 ManagerUser / AppUser 的那一组合不要求主动提到（它不是这道题的病因），但提到了须是 403——说成 401 算说错。另须说对：401 与 403 都没有响应体；要让 Key 调通须把接口放到不继承 AdminControllerBase 的控制器上并按规则标注；接口在微服务里时才涉及 IApiKeyValidator 未注册"
         }
       ]
     }

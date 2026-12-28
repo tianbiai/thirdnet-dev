@@ -6,7 +6,7 @@ description: >
   只管后端数据访问：接口层在 be-api，缓存域在 be-cache，批量落库任务在 be-job，框架类清单在 framework-guide。
 license: MIT
 metadata:
-  version: "1.4.3"
+  version: "1.5.0"
   author: thirdnet
 ---
 
@@ -355,20 +355,7 @@ dotnet ef database update <MigrationName> # 回滚到指定迁移（Down 迁移�
 
 ## CTE 批量数据处理
 
-数据已在数据库中的多步组合操作（归档、同步、清理、迁移），优先用 CTE（`WITH` 子句）在单条 SQL 内完成，实现单次往返 + 天然原子性。
-
-### 决策指南
-
-```
-数据来源是什么？
-├── 数据在应用内存中（Excel/API/外部系统）
-│   └── → 批量数据操作（BulkCopy / COPY 二进制协议，见下节）
-└── 数据已在数据库中（归档/清理/迁移/状态变更）
-    ├── 多步骤组合（查询 → 写入 → 删除）
-    │   └── → CTE 批量模式（本章节）
-    └── 单步骤简单 CRUD
-        └── → EF Core SaveChanges
-```
+数据已在数据库中的多步组合操作（归档、同步、清理、迁移），优先用 CTE（`WITH` 子句）在单条 SQL 内完成，实现单次往返 + 天然原子性（数据在应用内存里的走下节的批量数据操作，单步 CRUD 走 EF LINQ）。
 
 ### 核心模式
 
@@ -377,7 +364,7 @@ WITH
   matched AS ( SELECT … FROM admin.t_target WHERE … ),                 -- 1. 选出待处理行
   archived AS ( INSERT … SELECT … FROM matched RETURNING id ),        -- 2. 写入历史/目标表
   removed  AS ( DELETE … WHERE id IN (SELECT id FROM archived) RETURNING id )  -- 3. 清理源表
-SELECT COUNT(*) FROM removed;   -- 4. 返回结果（配合 SqlQueryRaw<View>）
+SELECT COUNT(*) FROM removed;   -- 4. 返回结果（配合 SqlQueryRaw<View>，只枚举）
 ```
 
 4 种完整场景（归档 / 同步 / 清理 / 迁移，含 View 模型与参数化版本）见 [cte-batch-patterns.md](references/cte-batch-patterns.md)。
@@ -385,16 +372,17 @@ SELECT COUNT(*) FROM removed;   -- 4. 返回结果（配合 SqlQueryRaw<View>）
 ### EF Core 执行方式
 
 ```csharp
-// 需要返回结果 → SqlQueryRaw + View 模型
-var result = await db.Database.SqlQueryRaw<BatchResultView>(sql, param)
-    .AsNoTracking().FirstOrDefaultAsync();
+// 要结果：SqlQueryRaw + View 模型，只枚举，在 C# 里取第一行
+var rows = await db.Database.SqlQueryRaw<BatchResultView>(sql, param).AsNoTracking().ToListAsync();
+var result = rows.FirstOrDefault();
 
-// 仅执行操作 → ExecuteSqlInterpolated
+// 不要结果：ExecuteSqlInterpolated
 await db.Database.ExecuteSqlInterpolatedAsync($@"WITH ... DELETE ...");
 ```
 
 ### 约束
 
+- **带写操作（含 DML CTE）的 SQL 取结果只做枚举**：`SqlQueryRaw` / `SqlQuery` 后只接 `ToListAsync()`，不接 `FirstOrDefaultAsync` / `Take` / `Where` / `Count`——EF 会把原句包成子查询，带 DML 的 CTE 就不是顶层语句，PG 报 `0A000`，且编译期、启动期都不报错。不要结果的 DML 一律 `ExecuteSql*`；纯只读查询不受此限
 - 禁止将 CTE 逻辑拆解为多次 `SaveChanges()` 调用
 - 参数使用 `$""` 内插语法或 `NpgsqlParameter`，严禁字符串拼接 SQL
 - SQL 中表名必须带 schema 前缀
@@ -506,7 +494,7 @@ await _bulkCopy.CopyToServer(_connectionString, "admin.t_sys_user", users);
 - [ ] DbContext 经 `IDbContextFactory` 取（`await using var db = await _dbFactory.CreateDbContextAsync()`），没有直接注入 DbContext
 - [ ] 新增实体已生成迁移文件；破坏性迁移（删列 / 改类型）按 expand/contract 并经用户确认
 - [ ] 统计 / 聚合在数据库内一次算完（原生 SQL / CTE / 分组查询构建器），没有拉明细到内存聚合、没有先拉全表再过滤
-- [ ] SQL 参数化（`$""` 内插或 `NpgsqlParameter`），表名带 schema 前缀；CTE 多步操作不拆成多次 `SaveChanges()`
+- [ ] SQL 参数化（`$""` 内插或 `NpgsqlParameter`），表名带 schema 前缀；CTE 多步操作不拆成多次 `SaveChanges()`；带 DML 的原生 SQL 没有在 `SqlQueryRaw` 上接 `FirstOrDefaultAsync` 等操作符（走 `ExecuteSql*` 或只枚举）
 - [ ] 内存里的大批量数据走 `IDbAsyncBulk`（COPY 协议），没有在请求路径里循环 `SaveChanges`
 - [ ] 每个 .cs 文件只定义一个顶级类型（Model、Configuration、View 各自独立成文件）
 

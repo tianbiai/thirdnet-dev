@@ -4,6 +4,8 @@
 
 > **关于 schema 前缀**：以下示例使用 `contract.`、`product.`、`order_.`、`application.` 等 schema，均来自不同的**微服务项目**（Service 项目各自拥有独立 schema）。Admin 项目的表使用 `admin.` 前缀。实际开发中请替换为你所开发项目的 schema 名称。
 
+> **取结果的写法**：下面 5 个示例都是带写操作的 CTE。EF Core 在 `SqlQueryRaw` / `SqlQuery` 的结果上再接 `FirstOrDefaultAsync` / `Take` / `Where` / `Count` 等操作符时，会把原句包成 `SELECT … FROM ( WITH … ) AS a LIMIT 1`——带 DML 的 CTE 必须是顶层语句，PostgreSQL 报 `0A000`，编译期、启动期都不报错。所以取结果只做枚举（`ToListAsync()` 后在 C# 取第一行）；不要结果的直接 `ExecuteSqlInterpolatedAsync`。
+
 ## 目录
 
 1. [数据归档](#1-数据归档)
@@ -65,10 +67,10 @@ public async Task<int> ArchiveExpiredContracts(DateTime cutoffTime)
         )
         SELECT COUNT(*)::int AS archived_count FROM removed";
 
-    var result = await _dbcontext.Database.SqlQueryRaw<ArchiveResultView>(sql, cutoffTime)
+    var rows = await _dbcontext.Database.SqlQueryRaw<ArchiveResultView>(sql, cutoffTime)
         .AsNoTracking()
-        .FirstOrDefaultAsync();
-    return result?.archived_count ?? 0;
+        .ToListAsync();
+    return rows.FirstOrDefault()?.archived_count ?? 0;
 }
 ```
 
@@ -98,10 +100,10 @@ public async Task<int> ArchiveExpiredContracts(DateTime cutoffTime, string targe
         )
         SELECT COUNT(*)::int AS archived_count FROM removed";
 
-    var result = await _dbcontext.Database.SqlQuery<ArchiveResultView>(sql)
+    var rows = await _dbcontext.Database.SqlQuery<ArchiveResultView>(sql)
         .AsNoTracking()
-        .FirstOrDefaultAsync();
-    return result?.archived_count ?? 0;
+        .ToListAsync();
+    return rows.FirstOrDefault()?.archived_count ?? 0;
 }
 ```
 
@@ -175,9 +177,10 @@ public async Task<SyncResultView> SyncProductStagingData(string batchId)
             (SELECT COUNT(*)::int FROM cleaned) AS cleaned_count
         FROM upserted";
 
-    return await _dbcontext.Database.SqlQueryRaw<SyncResultView>(sql, batchId)
+    var rows = await _dbcontext.Database.SqlQueryRaw<SyncResultView>(sql, batchId)
         .AsNoTracking()
-        .FirstOrDefaultAsync();
+        .ToListAsync();
+    return rows.FirstOrDefault() ?? new SyncResultView();
 }
 ```
 
@@ -246,9 +249,10 @@ public async Task<CascadeCleanupResultView> CascadeCleanupCancelledOrders(DateTi
             (SELECT COUNT(*)::int FROM removed_logs) AS child_removed_count,
             (SELECT COUNT(*)::int FROM removed_orders) AS parent_removed_count";
 
-    return await _dbcontext.Database.SqlQueryRaw<CascadeCleanupResultView>(sql, cutoffTime)
+    var rows = await _dbcontext.Database.SqlQueryRaw<CascadeCleanupResultView>(sql, cutoffTime)
         .AsNoTracking()
-        .FirstOrDefaultAsync();
+        .ToListAsync();
+    return rows.FirstOrDefault() ?? new CascadeCleanupResultView();
 }
 ```
 
@@ -306,10 +310,10 @@ public async Task<int> MigrateApprovedApplications(string approver)
         )
         SELECT COUNT(*)::int AS migrated_count FROM updated";
 
-    var result = await _dbcontext.Database.SqlQueryRaw<MigrationResultView>(sql, approver)
+    var rows = await _dbcontext.Database.SqlQueryRaw<MigrationResultView>(sql, approver)
         .AsNoTracking()
-        .FirstOrDefaultAsync();
-    return result?.migrated_count ?? 0;
+        .ToListAsync();
+    return rows.FirstOrDefault()?.migrated_count ?? 0;
 }
 ```
 
@@ -320,11 +324,11 @@ public async Task<int> MigrateApprovedApplications(string approver)
 ### 方式一：位置参数（FromSqlRaw / ExecuteSqlRaw）
 
 ```csharp
-// 使用 {0}, {1} 占位符，参数按顺序传入
+// 使用 {0}, {1} 占位符，参数按位置传入；带写操作且不需要结果 → ExecuteSqlRaw
 var sql = @"... WHERE status = {0} AND created_at < {1}";
 await _dbcontext.Database.ExecuteSqlRawAsync(sql, status, cutoffTime);
 
-// 查询场景使用 SqlQueryRaw
+// 取结果 → SqlQueryRaw；带写操作的 SQL 只接 ToListAsync()，在 C# 里取第一行
 var result = await _dbcontext.Database.SqlQueryRaw<ResultView>(sql, status, cutoffTime)
     .AsNoTracking()
     .ToListAsync();
@@ -387,7 +391,7 @@ SELECT COUNT(*) FROM step2;
 
 ### 2. 返回统计信息给调用方
 
-最终 `SELECT` 汇总各 CTE 节点的操作结果，通过 View 模型返回给 C# 代码：
+最终 `SELECT` 汇总各 CTE 节点的操作结果，通过 View 模型返回给 C# 代码（调用侧只做枚举，见文首）：
 
 ```csharp
 // View 模型接收 RETURNING 的统计

@@ -14,7 +14,7 @@
 
 ## 管理后台（web）
 
-文件：`api/types/auth.ts`（类型）、`api/interfaces/auth.ts`（契约，并重导出类型）、`api/modules/manager/auth.ts`（Real + 工厂 + 单例）、`mock/api/manager/auth.ts`（Mock 实现）、`mock/data/manager/auth.ts`（`mockCurrentUser`、`mockMenuTree`）。
+文件：`api/types/auth.ts`（类型）、`api/interfaces/auth.ts`（契约，并重导出类型）、`api/modules/manager/auth.ts`（Real + 工厂 + 单例）、`mock/api/manager/auth.ts`（Mock 实现）、`mock/data/manager/auth.ts`（`mockCurrentUser`、`mockMenuTree`——侧边栏与动态路由读的就是它；新增模块要同步哪些模板 Mock 数据见 `flow-frontend` 的 [mock-sync-checklist](../../flow-frontend/references/mock-sync-checklist.md)）。
 
 Token 工具 `src/utils/token.ts`：`sessionStorage`，键名取自 `@/constants/storage-keys` 的 `STORAGE_KEYS`；导出 `getToken` / `setToken` / `getRefreshToken` / `setRefreshToken` / `clearToken`，以及需改密标记的 `setMustChangePwd` / `getMustChangePwd`（登录响应 `must_change_password=true` 时写入，改密成功后清除；刷新浏览器后路由守卫靠它拦住未改密用户）。
 

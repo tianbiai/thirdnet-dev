@@ -83,7 +83,7 @@
 | Service **不**注册 `OperLogFilter`、端点**不**加 `[OperLog]`（操作日志统一由 Admin 处理） | `framework-guide` | Service 控制器无 `[OperLog]` |
 | 数据权限走应用层（`DeptFilterHelper` + `OperatorContext`），**禁** Postgres RLS | `be-auth` / `be-data` | 用 `OperatorContext`，无 RLS |
 | 登录端点 `[OperLog]` 必须 `RecordResponse = false` + `RecordFailure = true`；签发令牌 / 密钥或返回敏感信息的端点必须 `RecordResponse = false` | `be-api` / `be-auth` | `auth/login`、`public-login` 的 `[OperLog(...)]` 两标志齐全；`api-key/create`、`regenerate`、查看完整手机号等敏感端点 `RecordResponse = false` |
-| App 端两层认证：登录前端点 `[Authorize(AuthenticationSchemes = AppAuthSchemes.AppBasic)]`，用户态端点 `[Authorize(Policy = AppAuthSchemes.AppUserPolicy)]`；miniapp 令牌打管理端业务端点由 `AdminControllerBase` 类上的 `ManagerUser` 策略拒绝（403），API Key 与应用签名是 401（WebAPI 0.0.41 起；0.0.39 及更早继承的是不带策略的 `[Authorize]`，小程序令牌同样被默认策略的角色检查拒绝，带小程序令牌访问管理端的匿名端点才由全局过滤器 `ManagerUserTypeGuardAttribute` 拦下，403 `invalid_user_type`，已删除）。`PasswordChangeRequiredAttribute` 是框架级全局守卫（`AddThirdNetDefaultMvc` 随 `AddMvc` 默认注册），Service 宿主同样生效 | `be-auth` | App 控制器只用 `AppAuthSchemes` 常量；Startup 注册 `AppBasic` scheme 与 `AppUserPolicy`；Service 的 Startup 不应重复注册守卫，微服务的管理端业务控制器同样继承 `AdminControllerBase` |
+| App 端两层认证：登录前端点 `[Authorize(AuthenticationSchemes = AppAuthSchemes.AppBasic)]`，用户态端点 `[Authorize(Policy = AppAuthSchemes.AppUserPolicy)]`；miniapp 令牌、API Key 与应用签名打管理端业务端点，由 `AdminControllerBase` 类上的 `ManagerUser` 策略拒绝（WebAPI 0.0.41 起；401 / 403 的区分、叠加 `[ProviderAuthorize]` 时的情况与 0.0.39 及更早的旧守卫见 be-auth「认证」「范围授权」）。`PasswordChangeRequiredAttribute` 是框架级全局守卫（`AddThirdNetDefaultMvc` 随 `AddMvc` 默认注册），Service 宿主同样生效 | `be-auth` | App 控制器只用 `AppAuthSchemes` 常量；Startup 注册 `AppBasic` scheme 与 `AppUserPolicy`；Service 的 Startup 不应重复注册守卫，微服务的管理端业务控制器同样继承 `AdminControllerBase` |
 
 ### A5. 缓存规范
 

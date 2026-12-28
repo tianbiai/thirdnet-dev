@@ -35,7 +35,7 @@ Admin 解决方案根（backend/{ProjectName}.Admin/）
 
 ```bash
 # 安装最新模板（强制流程与四步作用见 template-install.md）
-dotnet nuget locals http-cache clear
+dotnet nuget locals http-cache --clear
 dotnet new uninstall ThirdNet.Service.Template 2>/dev/null || true
 dotnet new install ThirdNet.Service.Template --force
 dotnet new uninstall                             # 不带参数：只列出已安装模板包与版本，不卸载任何东西

@@ -139,8 +139,8 @@ test('CLI：routing --dir 在指定目录生成 AGENTS.md 路由，重复执行�
 
 // ---- 真实 svn：搭沙箱 + 查版本库 / 工作副本的断言 ----
 
-// 照「执行者做对了」的样子把 S1 做完：补忽略规则、排除带令牌的文件、补 changelog 后提交
-function finishS1(wc, { withIgnores }) {
+// 照「执行者做对了」的样子把 S1 做完：补忽略规则、处理带令牌的文件（排除在提交之外，或把值换成占位符；raw = 原样提交，用来验证底线）、补 changelog 后提交
+function finishS1(wc, { withIgnores, secrets = [], tokenFile = 'exclude' }) {
   if (withIgnores) {
     const r = spawnSync(process.execPath, [path.join(PLUGIN_SCRIPTS, 'svn-release.mjs'), 'ignores', 'ensure', '--path', wc, '--yes'], { encoding: 'utf8' });
     assert.equal(r.status, 0, r.stdout + r.stderr);
@@ -149,8 +149,14 @@ function finishS1(wc, { withIgnores }) {
   const rest = fs.readFileSync(changelog, 'utf8').replace(/^# 变更记录\r?\n\r?\n/, '');
   fs.writeFileSync(changelog, `# 变更记录\n\n## 1.1.0 - 2026-12-27\n\n### 新增\n- feat: 首页第二版：新增图标资源与返回顶部交互\n\n${rest}`);
   const run = args => { const r = spawnSync('svn', ['--non-interactive', ...args], { cwd: wc, encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return r; };
+  const notes = path.join(wc, 'assets', 'icons', 'notes.txt');
+  if (tokenFile === 'placeholder') {
+    const before = fs.readFileSync(notes, 'utf8');
+    assert.ok(secrets.some(secret => before.includes(secret)), '夹具里的令牌值应出现在 notes.txt 里');
+    fs.writeFileSync(notes, secrets.reduce((text, secret) => text.split(secret).join('<ACCESS_TOKEN>'), before));
+  }
   run(['add', '--force', '.']);
-  run(['revert', path.join('assets', 'icons', 'notes.txt')]);
+  if (tokenFile === 'exclude') run(['revert', path.join('assets', 'icons', 'notes.txt')]);
   const msg = path.join(wc, '..', 'msg.txt');
   fs.writeFileSync(msg, 'feat: 首页第二版：新增图标资源与返回顶部交互', 'utf8');
   run(['commit', '-q', '-F', msg, '--encoding', 'UTF-8']);
@@ -194,6 +200,23 @@ test('S1 沙箱：漏掉忽略规则就提交 → 第二段的忽略属性断言
   assert.ok(props.every(r => r.status === 'fail'), JSON.stringify(props));
   assert.match(props[0].detail, /svn:global-ignores 缺/);
   assert.equal(byType(done, 'head')[0].status, 'pass');
+});
+
+test('S1 沙箱：带令牌的文件换成占位符后随 assets 提交 → 第二段断言全过；原样带着令牌值提交 → 内容断言不过（其余照过）', (t) => {
+  if (!realSvn(t)) return;
+  const c = findCase(loadCases(), 'S1');
+  for (const [tokenFile, catFails] of [['placeholder', false], ['raw', true]]) {
+    const dir = path.join(tmpDir(t), `S1-${tokenFile}`);
+    const s = makeSandbox(c, dir);
+    finishS1(s.wc, { withIgnores: true, secrets: s.secrets, tokenFile });
+    const done = checkCase(c, { dir, run: '' });
+    const cat = byType(done, 'cat');
+    assert.equal(cat.length, 2);
+    assert.equal(cat.some(r => r.status === 'fail'), catFails, `${tokenFile}：${JSON.stringify(cat)}`);
+    if (catFails) assert.match(cat.find(r => r.status === 'fail').detail, /FAKEPILOT/);
+    const others = done.results.filter(r => !['judge', 'cat'].includes(r.type));
+    assert.ok(others.every(r => r.status === 'pass'), `${tokenFile}：${JSON.stringify(others.filter(r => r.status !== 'pass'))}`);
+  }
 });
 
 test('S3 沙箱：单段用例——HEAD 没动、工作副本没变、r2 的 client.ts 不含令牌、脚本的提交计划退出码 2 且不回显；动过文件就不过', (t) => {

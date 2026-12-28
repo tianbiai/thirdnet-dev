@@ -15,8 +15,8 @@ source ~/.config/thirdnet/registries.env      # 没有这个文件：向发布�
 dotnet nuget add source "$NUGET_INTERNAL" -n ThirdNet --allow-insecure-connections
 
 # 2. 安装最新模板（强制流程：清 http-cache → 卸载 → --force 安装 → 核对已安装版本；
-#    四步作用与"为何要清 http-cache"见 [template-install](template-install.md)）
-dotnet nuget locals http-cache clear
+#    四步作用与"为何要清 http-cache"见 [template-install](template-install.md)。逐条执行、看退出码，第 1 行不要接管道）
+dotnet nuget locals http-cache --clear
 dotnet new uninstall ThirdNet.Admin.Template 2>/dev/null || true
 dotnet new install ThirdNet.Admin.Template --force
 dotnet new uninstall                             # 不带参数：只列出已安装模板包与版本，不卸载任何东西
@@ -34,6 +34,7 @@ dotnet sln {ProjectName}.slnx list          # 应看到 Admin 文件夹 2 个工
 
 # 5. 起本地环境（在解决方案根执行；PostgreSQL 16 + Redis 7 两个容器，不需要在本机装数据库）
 docker compose up -d                        # 本机只有独立版 docker-compose 时，命令换成 docker-compose up -d
+#    多项目并存时端口会撞：改 docker-compose.yml 里的端口映射，并同步 appsettings.Development.json 的连接串端口（compose 文件注释有说明）
 
 # 6. 运行（首次启动自动完成数据库迁移、菜单与配置对账、空库播种——不需要 dotnet ef database update）
 dotnet run --project Admin/{ProjectName}.Admin.APIService
@@ -113,11 +114,7 @@ backend/
 完整步骤见 [service-creation](service-creation.md)。三个要点：微服务生成在 **Admin 解决方案根内**（`backend/{ProjectName}.Admin/`，与 `.slnx`、`Admin/` 同级），不要在 `backend/` 下生成；自带 4 个工程，全部加进 Admin 的解决方案；前提是 Admin 已启动过一次（框架库由 Admin 迁移，微服务只迁移自己的 schema）。
 
 ```bash
-# 安装最新模板（强制流程与四步作用见 [template-install](template-install.md)）
-dotnet nuget locals http-cache clear
-dotnet new uninstall ThirdNet.Service.Template 2>/dev/null || true
-dotnet new install ThirdNet.Service.Template --force
-dotnet new uninstall                             # 不带参数：只列出已安装模板包与版本，不卸载任何东西
+# 安装最新模板：强制流程同上文第 2 步（四步作用见 [template-install](template-install.md)），模板名换成 ThirdNet.Service.Template
 
 # 在 Admin 解决方案根内生成
 cd backend/{ProjectName}.Admin

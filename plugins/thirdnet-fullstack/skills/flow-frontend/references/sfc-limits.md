@@ -43,7 +43,7 @@
    </script>
    ```
 
-2. **UI 区域 → 子组件**：模板拆为专注子组件，props in / events out（SearchBar、FilterPanel、DataTable、PaginationBar、DetailModal 等）。
+2. **UI 区域 → 子组件**：模板拆为专注子组件，props in / events out（SearchBar、FilterPanel、DataTable、PaginationBar、DetailModal 等）。Admin 模板工程按 fe-admin「页面壳拆分」的接口约定拆。
 
 3. **跨组件状态 → Pinia Store**：状态被多个非父子组件共享时，移入 Pinia store。
 

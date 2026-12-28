@@ -67,6 +67,8 @@
 // 另可选借用 e2e/env/lib/machine-hygiene.mjs（底座的机器卫生预检模块，随较新的模板下发）：detect / start 借它
 //   查「本套件没登记的 Playwright」与过高的 CPU 基线（probeMachine + assessMachine，只看不动）；模块不在、
 //   导出对不上或读不到进程清单都静默跳过，不挡一轮——权威的预检仍在底座 up 里，这里只是把那几行提前带出来。
+// 另读 e2e/.e2e-runtime/logs/web.log（底座的管理后台服务日志：每轮起环境时上一轮的改名成 web.prev.log，本轮的首行带启动时间）
+//   做 web 入口闸——只在 wait 的环境阶段看，读不到或对不上就跳过，见 enforceWebGate。
 // ============================================================================
 
 import { spawn, spawnSync } from 'node:child_process'
@@ -94,7 +96,7 @@ import {
 } from './e2e-isolation.mjs'
 import { ensureSharedInfra, sharedInfraStatus, stopSharedInfra } from './e2e-shared-infra.mjs'
 
-export const VERSION = '0.8.0'
+export const VERSION = '0.9.0'
 
 /** 底座的固定测试端口（契约默认值；e2e.local.env 里的 E2E_*_PORT 会覆盖） */
 const DEFAULT_PORTS = { backend: 5100, web: 3100, minigram: 5273, pg: 55432, redis: 56379 }
@@ -138,6 +140,8 @@ const USAGE = [
   '                                    环境保持运行、不跑用例，测完执行 cleanup',
   '  node e2e-orchestrator.mjs status  <项目根> [--run-id ID]',
   '  node e2e-orchestrator.mjs wait    <项目根> [--run-id ID] [--timeout 秒] [--interval 秒]',
+  '                                    等待期间带一道 web 入口闸：环境阶段管理后台的日志出现转译错误就中止本轮、点名文件与行',
+  '                                    （底座的就绪探测只看 GET / 返回 200，入口模块坏了它照样报就绪）；status / report 不触发',
   '  node e2e-orchestrator.mjs report  <项目根> [--run-id ID]',
   '  node e2e-orchestrator.mjs coverage <项目根> [--run-id ID] [--notes 文件]',
   '                                    覆盖对账：清单（端点 / 界面入口 / notes 补充的业务流程）× 本轮用例台账，写 coverage.md；',
@@ -197,6 +201,84 @@ export function extractPreflight(text) {
   }
   const pids = [...new Set(failureLines.join('\n').match(/PID (\d+)/g)?.map(m => Number(m.slice(4))) ?? [])]
   return { hygieneLines, failureLines, pids }
+}
+
+/** web 日志里「启动 web」的头行（底座 startService 写的，时间是 UTC） */
+const WEB_LOG_HEADER = /^===== (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z) 启动 web[：:]/gm
+
+/**
+ * Vite 报转译错误的那一行：时刻 + [vite] +（client / server 标签）+ Internal server error / Pre-transform error；
+ * 启动失败的 error when starting dev server；原生解析器的 PARSE_ERROR
+ */
+const WEB_ERROR_LINE = /^(?:(?:\d{1,2}:\d{2}:\d{2})(?:\s?[AP]M)?\s+)?\[vite\]\s+(?:\([a-z]+\)\s+)?(?:Internal server error|Pre-transform error)\b|^error when starting dev server:|PARSE_ERROR/
+/** 触发行里冒号后的标题（Internal server error 的消息；error when starting dev server 的消息） */
+const WEB_ERROR_HEADLINE = /\[vite\]\s+(?:\([a-z]+\)\s+)?(?:Internal server error|Pre-transform error):\s*(.*)$|^error when starting dev server:\s*(.*)$/
+/** 错误块里不是消息的行：插件名、文件、栈、代码帧、消息里自带位置的 At file: */
+const WEB_ERROR_NOT_MESSAGE = /^\s*(?:Plugin:|File:|At file:|at\s|[│╭╰─╷╵]|\d+ │)/
+
+/**
+ * 从管理后台开发服务器的日志里取转译错误（纯函数）。Vite 8 真实的报错块（单测夹具是真机轮次抄来的）：
+ * 「<时刻> [vite] (client) Pre-transform error: <标题>」或「<时刻> [vite] Internal server error: <标题>」起头，空一行是
+ * 解析器的「[PARSE_ERROR] <详情>」与带「╭─[ <文件>:<行>:<列> ]」的代码帧，末尾是缩进的「Plugin:」「File: <文件>」与栈
+ * （File: 只有文件、没有行列）。同一个错误两种形态各打一遍，按位置去重。Sass 弃用警告、configLoader 警告、启动横幅
+ * 都不长这样，不会误判。
+ * @returns {{ file: string, line: number|null, column: number|null, message: string }[]}
+ */
+export function webTransformErrors(text) {
+  const lines = stripAnsi(String(text ?? '')).split(/\r?\n/)
+  const errors = []
+  const seen = new Set()
+  const locate = block => {
+    const fileLine = block.map(l => l.match(/^\s*File:\s*(.+?)\s*$/)).find(Boolean)
+    const positioned = fileLine?.[1].match(/^(.*):(\d+):(\d+)$/)
+    if (positioned) return { file: positioned[1], line: Number(positioned[2]), column: Number(positioned[3]) }
+    // 消息里自带位置的两种形态：原生诊断的 ╭─[…]、PARSE_ERROR 的 At file: …（位置前是文件、后是行与列，文件名里的冒号不算）
+    const inline = block.join('\n').match(/╭─\[\s*(.+?):(\d+):(\d+)|At file:\s*(.+?):(\d+):(\d+)/)
+    if (inline) return { file: (inline[1] ?? inline[4]).trim(), line: Number(inline[2] ?? inline[5]), column: Number(inline[3] ?? inline[6]) }
+    return fileLine ? { file: fileLine[1], line: null, column: null } : { file: '', line: null, column: null }
+  }
+  for (let i = 0; i < lines.length; i++) {
+    const trigger = lines[i]
+    if (!WEB_ERROR_LINE.test(trigger)) continue
+    // 错误块：到下一个头行或下一行 Vite 输出为止（标题后面的空行是块的一部分，详情在空行之后）
+    const block = [trigger]
+    let j = i + 1
+    for (; j < lines.length && block.length < 80; j++) {
+      if (/^=====/.test(lines[j]) || /\[vite\]/.test(lines[j])) break
+      block.push(lines[j])
+    }
+    i = j - 1
+    const headline = trigger.match(WEB_ERROR_HEADLINE)
+    const title = (headline?.[1] ?? headline?.[2] ?? '').trim()
+    const detail = block.slice(1).map(l => l.trim()).find(l => l !== '' && !WEB_ERROR_NOT_MESSAGE.test(l))
+    const message = title
+      ? (detail ? `${title}${title.endsWith(':') ? ' ' : ' — '}${detail}` : title)
+      : [block[0].trim(), detail].filter(Boolean).join(' ')
+    const { file, line, column } = locate(block)
+    const key = `${file}:${line}:${column}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    errors.push({ file, line, column, message })
+  }
+  return errors
+}
+
+/** web 入口闸的失败块首行里带的标记：nextStepOf 与「已经写过块」的判断都认它 */
+const WEB_GATE_MARK = 'web 入口模块转译错误'
+
+/**
+ * web 入口闸的失败块（纯函数）：沿用底座 env:up 失败块的形状——「[env:up] 失败：」开头，其后是缩进明细与「结束办法」行，
+ * extractPreflight / collectStatus / writeReport 原样识别；进程没能结束时带上 PID，结束办法改成手动结束的办法。
+ */
+export function webGateFailureLines(errors, { pid, killed = true } = {}) {
+  return [
+    `[env:up] 失败：${WEB_GATE_MARK}——编排器在 wait 里中止了本轮（没等界面用例超时）`,
+    ...errors.map(e => `  - ${e.file}${e.line === null ? '' : `:${e.line}:${e.column}`}  ${e.message}`),
+    ...(killed ? [] : [`  - 本轮进程 PID ${pid} 没能结束，它还占着本轮的隔离槽位`]),
+    killed
+      ? '结束办法：执行 cleanup 收掉本轮留下的服务；修掉上面点名的文件、看着该端的静态检查完整输出通过，再重新 start。'
+      : `结束办法：Windows \`taskkill /PID ${pid} /T /F\`，其它平台 \`kill ${pid}\`；然后执行 cleanup，修掉上面点名的文件后重新 start。`,
+  ]
 }
 
 /**
@@ -1061,6 +1143,90 @@ function readRunFile(paths, run, sharedFile, name, finishedAt) {
     }
   }
   return readJson(sharedFile)
+}
+
+/**
+ * 结束一轮的后台进程连同它的子进程（预热用的无头浏览器、已经在跑的 Playwright）。Windows 用 taskkill /T；
+ * 类 Unix 上底座进程是 detached 派生的、自成进程组，先给整组发 SIGTERM，不是组长再只发给它自己。
+ * 返回是否确认结束。
+ */
+export function killRunTree(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false
+  if (process.platform === 'win32') {
+    const result = spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
+    return result.status === 0
+  }
+  for (const target of [-pid, pid]) {
+    try {
+      process.kill(target, 'SIGTERM')
+      return true
+    } catch {
+      // 不是进程组（或组已不在）就只发给它自己
+    }
+  }
+  return false
+}
+
+/**
+ * 本轮的 web 日志正文：只取最后一个「启动 web」头之后的内容。头的时间早于这一轮开始（上一轮留下的——
+ * 底座每轮起环境时把上一轮的改名成 web.prev.log，改名失败时本轮会接着往旧文件里追加）、没有头行或文件不存在，都返回 null。
+ */
+function currentWebLog(readFile, paths, run) {
+  let text
+  try {
+    text = stripAnsi(readFile(path.join(paths.runtimeDir, 'logs', 'web.log')))
+  } catch {
+    return null
+  }
+  // 闸读的是正在写的活日志：末尾没有换行的最后一行可能只写了一半，不参与判断
+  const body = text.endsWith('\n') ? text : text.slice(0, text.lastIndexOf('\n') + 1)
+  const head = [...body.matchAll(WEB_LOG_HEADER)].at(-1)
+  if (!head) return null
+  const startedAt = Date.parse(run.startedAt)
+  if (!Number.isFinite(startedAt) || Date.parse(head[1]) < startedAt - 5000) return null
+  return body.slice(head.index)
+}
+
+/**
+ * web 入口闸（只在 wait 的轮询里调用）：环境阶段里管理后台的开发服务器日志出现转译错误，就判这一轮在环境阶段失败——
+ * 把失败块追加进本轮的 output.log，再结束本轮的进程树；之后 collectStatus 见进程已结束、又没有退出码行，判 error，
+ * 失败块由 extractPreflight 置顶带出。底座的就绪探测只看 GET / 返回 200、预热失败只警告不抛，入口模块图坏了它照样报就绪，
+ * 随后整轮界面用例超时白跑——这道闸把那种轮次拦在环境阶段。
+ * 只在环境阶段生效：output.log 里出现「[test:isolated] 第 2 步」（测试开始）或退出码行之后不再管，免得把跑了一半的轮次杀掉。
+ * 失败块已经写过（上次轮询没结束掉进程）时只再试一次结束，不重复追加。读不到日志、头行对不上一律不动，不挡一轮。
+ * @returns {Promise<boolean>} 是否触发
+ */
+export async function enforceWebGate(paths, run, {
+  readFile = file => fs.readFileSync(file, 'utf8'),
+  appendFile = (file, text) => fs.appendFileSync(file, text),
+  kill = killRunTree,
+} = {}) {
+  if ((run.channel ?? 'ts') !== 'ts') return false
+  let output
+  try {
+    output = stripAnsi(readFile(run.logFile))
+  } catch {
+    return false
+  }
+  if (/\[test:isolated\] (?:第 2 步|Playwright 退出码)/.test(output)) return false
+  if (output.includes(`[env:up] 失败：${WEB_GATE_MARK}`)) {
+    endRun(run, kill)
+    return true
+  }
+  const log = currentWebLog(readFile, paths, run)
+  const errors = log === null ? [] : webTransformErrors(log)
+  if (errors.length === 0) return false
+  appendFile(run.logFile, `\n${webGateFailureLines(errors, { pid: run.pid, killed: endRun(run, kill) }).join('\n')}\n`)
+  return true
+}
+
+/** 结束本轮的进程树；结束不了或结束时报错都按没结束处理（失败块会带上手动结束的办法，不挡 wait） */
+function endRun(run, kill) {
+  try {
+    return kill(run.pid) === true
+  } catch {
+    return false
+  }
 }
 
 /** 由环境脚本的退出码与 Playwright 汇总得出结论 */
@@ -2170,7 +2336,9 @@ async function fullRunScaleText(e2eDir, templateVersion, { countTests = countPla
   parts.push(Number.isInteger(total) && total > 0
     ? `底座收集 ${total} 条用例（默认全量里只在微服务里才成立的用例带原因跳过，带 --with-service 才全跑；规模与耗时随模板版本变）`
     : '规模与耗时随模板版本变（本轮实际条数以 wait 结束后的报告为准）')
-  const last = await lastFull(e2eDir, templateVersion).catch(() => null)
+  // lastFullRun 是同步函数（取不到返回 null，读盘出错同步抛）：先包成 Promise 再兜底——直接 .catch 会在
+  // 「本项目还没有跑完过的全量」时对 null 取 .catch 崩掉，而不带 --grep / --project 的第一次全量 start 正是这种情况
+  const last = await Promise.resolve().then(() => lastFull(e2eDir, templateVersion)).catch(() => null)
   if (last && Number.isFinite(last.totalMs) && last.totalMs > 0) {
     const runtime = last.mpRuntime === 'h5' ? 'H5' : '微信'
     const origin = `${last.runId}${last.templateVersion ? `，模板 ${last.templateVersion}` : ''}`
@@ -2794,6 +2962,10 @@ export function nextStepOf(status) {
       : '按预检输出里的 PID 结束它们（Windows `taskkill /PID <PID> /T /F`）'
     return `这一轮被底座的机器卫生预检拦下：本套件还有没登记的 Playwright 在跑，新一轮会和它抢同一个测试库。${kill}，上一轮是编排轮次的话直接执行 cleanup；结束后再跑 detect，确认 machineHygiene 的 stray 已清空，然后重新 start——不要用 --force 硬闯。`
   }
+  // 编排器的 web 入口闸中止的轮次（环境阶段发现入口模块转译错误）：没有测试结果，不走修复闭环——先清场、修点名的文件再重来
+  if (failureText.includes(WEB_GATE_MARK)) {
+    return '这一轮被编排器的 web 入口闸中止：管理后台的入口模块有转译错误，出错的文件与行在 logTail 里点名。先执行 cleanup 收掉本轮留下的服务；修掉那个文件、看着该端的静态检查完整输出通过后，再重新 start。'
+  }
   let text
   // 测试跑过了就有可对账的用例：覆盖对账在 cleanup 之前做（只读、秒级），报告的覆盖率与未覆盖清单取自它
   const coverage = '先执行 coverage 做覆盖对账（覆盖率与未覆盖清单，退出码 0 才算完成），再 '
@@ -2944,7 +3116,7 @@ export async function runInfraAction({ action, purge = false }, { runCompose, is
 // 入口
 // ----------------------------------------------------------------------------
 
-export async function main(argv, { stdout = emit } = {}) {
+export async function main(argv, { stdout = emit, webGate = enforceWebGate } = {}) {
   // deploy 在 parseArgs 之前分流：它的 --mp-runtime 认 auto（按 wechat 处理），与 start 的取值校验不同
   if ((argv[0] ?? '') === 'deploy') {
     const deploy = parseDeployArgs(argv)
@@ -3007,6 +3179,12 @@ export async function main(argv, { stdout = emit } = {}) {
   for (;;) {
     status = await collectStatus(paths, run)
     if (status.state === 'finished' || options.command !== 'wait') break
+    // web 入口闸：环境阶段发现入口模块转译错误就中止本轮。中止后等进程真的退出（最多几秒）立刻重取状态，不让 wait 白等一个轮询间隔；
+    // 没结束掉就照常走下面的等待，下次轮询再试
+    if (await webGate(paths, run)) {
+      for (let waited = 0; waited < 5 && isAlive(run.pid); waited++) await sleep(1000)
+      if (!isAlive(run.pid)) continue
+    }
     if (Date.now() >= deadline) {
       stdout({ ...status, waitedSeconds: Math.round(options.timeoutSec), next: '等满了 --timeout 这一轮还没结束：再执行一次 wait 继续等，不要重复 start。' })
       process.exitCode = 3

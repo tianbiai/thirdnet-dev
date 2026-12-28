@@ -7,7 +7,7 @@ description: >
   默认只报告不改码（修复回 flow-backend / flow-frontend 后重审），不补用例跑回归（flow-test），不生成交付文档（flow-deliver）。
 license: MIT
 metadata:
-  version: "1.12.1"
+  version: "1.13.0"
   author: thirdnet
 ---
 
@@ -42,7 +42,6 @@ metadata:
 - **功能开发已完成**：受影响模块的产物齐——前端契约与页面、后端八件套、`spec.md` 与 changelog 已更新；缺的在「文档与流程」维度记，不替开发环节补写。
 - **测试结论在手**（带测试底座的项目）：`flow-test` 的用例、报告与测试结论已有，三者要核对一致；没有底座记「无测试底座」。
 - **规范源可用**：审查前端时，6 个外部前端技能须已安装（名单与安装见 `flow-frontend`「外部技能依赖」）——任一缺失不得给出「通过」结论（见「步骤 → 审查执行流程」第 2 步）。
-- **运行校验的环境**：.NET SDK、Node 可用；确实无法运行则跳过，并在报告中注明「未做运行时校验」。
 
 ## 步骤
 
@@ -134,7 +133,7 @@ metadata:
 
 - [ ] 报告无 Critical / Major（有则阻断交付，修复后重跑本技能）
 - [ ] 七个维度都跑过，问题清单按维度分组；每条 finding 有依据（违反的规则与来源技能）、代码位置、修改方案
-- [ ] 运行校验做过：`dotnet build` 0 警告、前端类型检查与构建、相关单元测试；做不了的在报告里注明「未做运行时校验」并写明缺什么
+- [ ] 运行校验做过：`dotnet build` 0 警告、前端类型检查与构建、相关单元测试，报告里逐端写了命令、退出码与结论；做不了的在报告里注明「未做运行时校验」并写明缺什么
 - [ ] 带测试底座的项目核对过：本次改动的用例、报告、测试结论三者一致，没有未归因的失败、没有已隔离的 Critical / Major
 - [ ] 审查了前端时外部技能齐全；缺失时报告开头写明哪些规则源无法核对并附安装命令（见 `flow-frontend`「外部技能依赖」）
 - [ ] 本次新增 / 改动配置项时核对过：`deploy/.env.example` 覆盖了新键（`tool-env-config-extract` 的 `verify` 通过）、无真实密钥、无 `VITE_*`，服务器 `.env` 被忽略规则盖住；漏生产必填键记 Major
@@ -165,7 +164,7 @@ metadata:
 ## 下一步
 
 - 报告的「修改方案汇总」按优先级排序（Critical → Major → Minor），每条指明位置与改法。
-- 用户确认要修后：单侧修复回到 `thirdnet-fullstack:flow-backend` / `flow-frontend`；跨端契约修复回到入口技能 `thirdnet-fullstack`。**修复完成后必须重跑本技能**闭环，直到报告无 Critical/Major——这正是 Stop Hook 强制的循环。
+- 用户确认要修后：单侧修复回到 `thirdnet-fullstack:flow-backend` / `flow-frontend`；跨端契约修复回到入口技能 `thirdnet-fullstack`。**修复完成后先重跑涉及端的静态检查**（后端 `dotnet build` 0 警告、web `vue-tsc -b`、小程序 `vue-tsc --noEmit`——看完整输出不用 `tail` 截断，命令与退出码记入报告），**再重跑本技能**闭环，直到报告无 Critical/Major——这正是 Stop Hook 强制的循环；「已修」凭记忆不算数。
 - 若用户明确“先不修，只看报告”，尊重之；在对话中告知阻断结论即可，不强行改码。
 - 报告无 Critical / Major → `flow-deliver`（带上审查结论与报告路径）。
 - 任务没走完整流程、用户只要一份报告 → 给出阻断结论后停止，不强行改码。

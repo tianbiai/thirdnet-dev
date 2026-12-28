@@ -33,7 +33,7 @@ ZCode 没有 `/plugin` 命令，在「设置 → 插件管理 → 发现页」�
 
 | 外部技能 | ThirdNet 约定 | 权威出处 |
 | -------- | ------------- | -------- |
-| `vue-best-practices` | ① Admin 模板 CRUD 页以单文件模式（`src/views/{module}/index.vue` + `useCrudTable`）为准，其组件拆分建议不强制适用于模板 CRUD 页；拆分适用于非模板项目、复杂自研页面与大型组件重构。② SFC 行数硬上限继续有效：`.vue` > 300 行、`<script setup>` > 200 行、`<template>` > 150 行、`<style scoped>` > 100 行必须重构。③ 小程序模板锁定 Vue 3.4：不用 `useTemplateRef`、`useId`、响应式 props 解构 | ① `fe-admin`「核心原则」；② [sfc-limits](sfc-limits.md)；③ `fe-miniapp` |
+| `vue-best-practices` | ① Admin 模板 CRUD 页以单文件模式（`src/views/{module}/index.vue` + `useCrudTable`）为准，其组件拆分建议不强制适用于模板 CRUD 页；拆分适用于非模板项目、复杂自研页面与大型组件重构。② SFC 行数硬上限继续有效：`.vue` > 300 行、`<script setup>` > 200 行、`<template>` > 150 行、`<style scoped>` > 100 行必须重构。③ 小程序模板锁定 Vue 3.4：不用 `useTemplateRef`、`useId`、响应式 props 解构。④ 它标为「必读」的核心 references 不强制通读：以本表与自有技能为准，按需查阅，跳过不算偏离 | ① `fe-admin`「核心原则」；② [sfc-limits](sfc-limits.md)；③ `fe-miniapp`；④ 本表 |
 | `vue-pinia-best-practices` | Web 用 Pinia 3.x，小程序用 Pinia 2.x（不用 Pinia 3 专属用法）；Admin CRUD 页筛选由 `useCrudTable` 的 `defaultQuery` 内存管理，不入 URL | SKILL「技术栈与工程判定」；`fe-admin` |
 | `vue-router-best-practices` | 仅 Web 工程；小程序禁止 vue-router（`pages.json` + `uni.navigateTo` 等）；无 `src/router/` 时跳过 | SKILL「技术栈与工程判定」的小程序路由例外 |
 | `vue-jsx-best-practices` | 默认 SFC；仅模板语法无法表达的动态渲染才用 `.tsx`，且先加载 `vue-best-practices` | SKILL「用到的技能」 |
