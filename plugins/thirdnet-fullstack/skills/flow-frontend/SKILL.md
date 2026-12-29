@@ -7,7 +7,7 @@ description: >
   页面与契约的写法规则在 fe-* 模块技能里，建项在 flow-scaffold，需求澄清与文档模板在 flow-plan，本技能不复述。
 license: MIT
 metadata:
-  version: "2.13.0"
+  version: "2.13.1"
   author: thirdnet
 ---
 
@@ -67,7 +67,7 @@ URL 前缀由工程所属端决定（管理后台 `/api/manager/...`，小程序
 
 **2. 页面开发**：管理后台用 `fe-admin`（CRUD 指南）+ `vue-best-practices`（外部），小程序用 `fe-miniapp`。Admin 模板提供了完整的 CRUD 页面开发基础设施，新增页面时复用既有 composables / 组件（`useCrudTable`、`PaginationBar`、`useDialogFocus`、`validators`、`confirmAction`、`formatDateTime` 等，并遵守「禁止手写 `usePagination + useActionLoading` 样板」「禁止直接使用 `el-pagination`」等约束）。具体清单与使用方式以 `fe-admin` 为权威源（用 Skill 工具加载），其附属参考 [crud-page-development-guide](../fe-admin/references/crud-page-development-guide.md) 可用 Read 打开。标准参考实现：`src/views/api/blacklist/index.vue`；应用接入类页面（含富文本用法）参考 `src/views/app/application/index.vue`。产出 `src/views/notice/index.vue` 等（小程序在 `src/pages/`）。
 
-**3. Mock 下验证**：类型检查通过；新增模块先按 [mock-sync-checklist](references/mock-sync-checklist.md) 同步模板的 Mock 数据（字典、菜单的两份数据源），再逐页确认有路由、必填下拉有数据（E2E 只跑 Real 模式，Mock 层的问题只有这一步能发现）。后端完成后前端切 `VITE_MOCK_ENABLED=false` 即可对接真实 API。
+**3. Mock 下验证**：类型检查通过；新增模块先按 [mock-sync-checklist](references/mock-sync-checklist.md) 同步模板的 Mock 数据（字典、菜单），再逐页确认有路由、必填下拉有数据（E2E 只跑 Real 模式，Mock 层的问题只有这一步能发现）。后端完成后前端切 `VITE_MOCK_ENABLED=false` 即可对接真实 API。
 
 **4. 记 changelog、带出可测清单**：`changelog.md` 记一条本次变更；可测清单（端点 + 权限串 + 校验规则；页面按钮 + 权限串 + 表单校验）随本环节的产出交给 ⑤ 测试。
 

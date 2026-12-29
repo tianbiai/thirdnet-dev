@@ -6,7 +6,7 @@ description: >
   只管后端接口层：前端契约归 fe-api，实体归 be-data，权限认证归 be-auth，类清单在 framework-guide。
 license: MIT
 metadata:
-  version: "1.9.0"
+  version: "1.9.1"
   author: thirdnet
 ---
 
@@ -269,11 +269,11 @@ public class AppAnnouncementController : ControllerBase
 
 **管理端**：所有变更端点（create/update/delete）必须同时标注 `[PermissionAuthorize]` + `[OperLog]`；仅需登录的自服务端点（如 profile）不挂 `[PermissionAuthorize]`，但 `[OperLog]` 同样不能省（见 controller-service-examples）。仅查询端点只需 `[PermissionAuthorize]`。
 
-**敏感响应**：签发令牌、密钥或响应带手机号、证件号等 PII 的端点，`[OperLog]` 必须标 `RecordResponse = false`——不指望日志脱敏兜底（脱敏按字段名匹配，`contact_phone` 这类业务字段名不一定命中）；审计只保留「谁在何时做了什么」（模板先例：`auth/login`、`auth/public-login`、`api-key/create`），查看敏感信息的查询端点同样挂 `[OperLog]` 记录查看行为。登录类端点一律再加 `RecordFailure = true`（口径见 `be-auth`）。
+**敏感响应**：签发令牌、密钥的端点，`[OperLog]` 必须标 `RecordResponse = false`——可复用的凭据不落日志；响应带手机号、证件号等 PII 的端点同样标上（Admin 模板 ≥ 0.0.86 起 `OperLogRedactor` 已覆盖常见 PII 字段名与裸值，这里仍标上作为第一道防线）。审计只保留「谁在何时做了什么」（模板先例：`auth/login`、`auth/public-login`、`api-key/create`），查看敏感信息的查询端点同样挂 `[OperLog]` 记录查看行为。登录类端点一律再加 `RecordFailure = true`（口径见 `be-auth`）。
 
-**App 端**：不用 `[PermissionAuthorize]`（见上「App 端（用户端）端点模板」），访问控制靠类级 `[Authorize(Policy = AppAuthSchemes.AppUserPolicy)]` 与 Service 内的数据归属校验；写操作按审计需要挂 `[OperLog]`，敏感响应规则同上。
+**App 端**：不用 `[PermissionAuthorize]`（访问控制见上「App 端（用户端）端点模板」）；写操作按审计需要挂 `[OperLog]`，敏感响应规则同上。
 
-**操作日志参数**：Action 不声明 `CancellationToken` 参数（框架 `OperLogFilter` 修复前）——它逐个序列化 Action 参数，该类型序列化抛异常并被整体吞掉，**该 Action 的操作日志整条丢失，接口照常 200**（模板自带控制器都不带）。要取消令牌经 `IHttpContextAccessor` 取 `RequestAborted`。
+**操作日志参数**：Action 可以声明 `CancellationToken` 参数（Admin 模板 ≥ 0.0.86 / Service 模板 ≥ 0.0.70 起 `OperLogFilter` 序列前会剔除）；更早的模板不要声明——序列化抛异常被整体吞掉，**该 Action 的操作日志整条丢失，接口照常 200**。
 
 ## 返回类型规范
 
@@ -441,7 +441,7 @@ queryable = queryable.Where(x => visibleDeptIds.Contains(x.dept_id));
 - [ ] 变更端点标注 `[PermissionAuthorize]` + `[OperLog]`
 - [ ] 查询端点标注 `[PermissionAuthorize]`
 - [ ] App 端控制器直接继承 `ControllerBase`，类级 `[Authorize(Policy = AppAuthSchemes.AppUserPolicy)]` + `[AppAuthGate]` + `[AppUserActive]`；业务端点仅 POST + `[FromBody]`，不用 `[PermissionAuthorize]`（见「App 端（用户端）端点模板」）
-- [ ] 签发令牌 / 密钥或响应带手机号、证件号等 PII 的端点 `[OperLog]` 标 `RecordResponse = false`；登录类端点一律标 `RecordFailure = true`；Action 没有 `CancellationToken` 参数（操作日志会整条丢失）
+- [ ] 签发令牌 / 密钥或响应带手机号、证件号等 PII 的端点 `[OperLog]` 标 `RecordResponse = false`；登录类端点一律标 `RecordFailure = true`；模板早于 Admin 0.0.86 / Service 0.0.70 时 Action 不声明 `CancellationToken`
 - [ ] 新增的登录后自服务端点若必须在强制改密期间可用，已标 `[AllowDuringPasswordChange]`（未标注的端点对需改密令牌一律 403 `password_change_required`；不要改用 `[AllowAnonymous]` 规避守卫）
 
 ### 查询性能

@@ -20,19 +20,19 @@
 - `deploy/` 目录 `svn:ignore`：`.env`。
 - `config/` 目录 `svn:ignore`：`env`（各环境填写件 `config/env/<env>/...` 不入库；`config/` 需先在版本库中，项目用 `config/README.md` 占位）。
 - 只增不删：`ensure` 保留已有条目，只补缺的；`check` 发现缺失退出码 1。不带 `--yes` 的 `ensure` 只出计划（列出要补什么、哪些目录还没入库），退出码 2。磁盘上没有的目录（如纯前端静态站没有 `config/`）不算待办。
-- **新接入项目的顺序**（`deploy/`、`config/` 是刚生成的，还没进版本库，属性设不上；`commit apply` 会在把它们加入版本库的同一次提交里顺带设好 `svn:ignore`，所以一次提交就够）：
-  1. `ignores ensure --yes`：先写能写的（版本库根的 `svn:global-ignores`），把 `config/`、`deploy/` 列为待办，退出码 2 是预期的；
-  2. `commit plan` → 确认 → `commit apply --yes`：把 `ci/`、`deploy/`、`config/README.md` 与根上的属性改动一起入库，同时给新加入的 `deploy/`、`config/` 设好 `svn:ignore`（属性改动随这次提交入库）；
+- **新接入项目的顺序**（`deploy/`、`config/` 是刚生成的，还没进版本库，属性设不上；`commit apply` 会在把它们加入版本库的同一次提交里顺带设好 `svn:ignore`，所以一次提交就够）。写属性也是写操作：先看计划，确认后再加 `--yes`——
+  1. `ignores ensure`（不带 `--yes`）看计划：能写的只有版本库根的 `svn:global-ignores`，`config/`、`deploy/` 列为待办，退出码 2 是预期的；
+  2. `commit plan` → 人确认（忽略规则的计划一并确认）→ `ignores ensure --yes` → `commit apply --yes`：把 `ci/`、`deploy/`、`config/README.md` 与根上的属性改动一起入库，同时给新加入的 `deploy/`、`config/` 设好 `svn:ignore`（属性改动随这次提交入库）；
   3. `ignores check`：确认显示「忽略规则已齐全」。
 
-  已经按老顺序提交过、只差属性改动的存量项目：`ignores ensure --yes` → `commit plan` → 确认 → `commit apply --yes`（只有属性改动且没给 `--message` 时，提交说明默认 `chore: 补齐 SVN 忽略规则`）。
+  已经按老顺序提交过、只差属性改动的存量项目：`ignores ensure` 看计划 → `commit plan` → 人确认 → `ignores ensure --yes` → `commit apply --yes`（只有属性改动且没给 `--message` 时，提交说明默认 `chore: 补齐 SVN 忽略规则`）。
   两个目录早已入库的既有项目只有第 3、4 步。
 
 ## 提交
 
 - 流程固定：`commit plan`（列文件、扫描、提交说明）→ 人确认 → `commit apply --yes`（`svn update` → `svn add` → `svn commit` → 回报修订号）。合并（`merge apply`）后的提交也走同一流程。
 - 提交说明格式：`<类型>: <概要>`，类型限 `feat`、`fix`、`config`、`docs`、`release`、`chore`。不给 `--message` 时从 `changelog.md` 最新条目推导，取不到用 `chore: 提交改动`；只有属性改动（忽略规则）时用 `chore: 补齐 SVN 忽略规则`。
-- 阻断项（不能靠 `--yes` 绕过）：冲突；待提交文件命中拒绝名单（`deploy/.env`、`config/env/**`、`appsettings.Development.json`、`appsettings.Production.json`、`.mcp.json`、`.zcode/`、证书/私钥文件）或内容扫描命中私钥块/访问令牌/`.env` 里带明文敏感值的键；改了代码却没动 `changelog.md` / `spec`（显式 `--allow-no-changelog` 可放行）。「改了代码」只认源文件扩展名：`cs ts tsx js jsx mjs cjs vue html htm wxml wxss cshtml razor css scss less py sql ps1 sh`；`json`、`xml`、`md`、配置示例不算。
+- 阻断项（不能靠 `--yes` 绕过）：冲突；待提交文件命中拒绝名单（`deploy/.env`、`config/env/**`、`appsettings.Development.json`、`appsettings.Production.json`、`.mcp.json`、`.zcode/`、证书/私钥文件）或内容扫描命中私钥块/访问令牌/`.env` 里带明文敏感值的键；改了代码却没动 `changelog.md` / `spec`（显式 `--allow-no-changelog` 可放行——缺文档先补再提交；算不算功能性变更按入口技能 `shared-rules`「Stop 收尾门口径」的文档门判，只有不算的才用开关放行）。「改了代码」只认源文件扩展名：`cs ts tsx js jsx mjs cjs vue html htm wxml wxss cshtml razor css scss less py sql ps1 sh`；`json`、`xml`、`md`、配置示例不算。
 - 未纳管的新目录在 `svn status` 里只有一条目录项，而 `svn add` 会整目录加入：计划会把新目录里的文件逐个过拒绝名单与内容扫描（本身在忽略名单里的目录如 `node_modules` 跳过），命中就阻断；计划与 `status` 里新目录后面标出文件数，`commit plan` 列出文件名（超过 20 个只列前 20 个）。
 - 只有属性改动的条目（忽略规则等）在计划里单列为「属性改动」，随提交一起入库。
 - 提交后的工作副本是混合修订号：只改动到的文件前进到新修订号，其余节点停在旧修订号。所以**是否落后远端不能拿 `svn info` 的修订号去比**，`status` 用 `svn status -u` 判断（远端有、本地没有的改动才叫落后）；`svn update` 一次可把整个工作副本对齐。发布要用的修订号以 `commit apply` 回报的为准。

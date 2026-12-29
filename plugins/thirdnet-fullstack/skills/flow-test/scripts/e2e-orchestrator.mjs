@@ -29,7 +29,10 @@
 //       未覆盖 / 待对账的项写进 <轮次目录>/coverage-notes.json（原因编码 + 手工测试建议）后再跑一次，
 //       退出码 0 才算对账完成（1 = 还有没交代的项，或 notes 写错了）。
 //   node e2e-orchestrator.mjs cleanup <项目根>
-//       关环境，并确认没有残留的进程、端口与容器。
+//       关环境，并确认没有残留的进程、端口与容器（TS 通道）。顺序：先结束本项目还在跑的编排轮次（在它的
+//       output.log 里留一行标记），再调底座的 env:down，最后按底座的启动签名清掉登记之外的残留服务进程
+//       （两轮并发时登记按服务名互相覆盖，留下的进程 env:down 停不到）；使用者自己起的 dev 服务器不碰。
+//       Python 通道只停本轮接管的 compose，在跑的轮次只报告、不强杀。
 //   node e2e-orchestrator.mjs deploy  <项目根> [--mp-runtime wechat|h5|auto]
 //       一键部署（给人工测试）：转调底座的 deploy——起隔离环境、备好可直接登录的测试账号，
 //       在开发者工具里打开小程序。同步长命令（不产生 runId、不后台），底座的人读卡片原样转出；
@@ -69,6 +72,8 @@
 //   导出对不上或读不到进程清单都静默跳过，不挡一轮——权威的预检仍在底座 up 里，这里只是把那几行提前带出来。
 // 另读 e2e/.e2e-runtime/logs/web.log（底座的管理后台服务日志：每轮起环境时上一轮的改名成 web.prev.log，本轮的首行带启动时间）
 //   做 web 入口闸——只在 wait 的环境阶段看，读不到或对不上就跳过，见 enforceWebGate。
+// 另读 <管理后台前端>/node_modules/.vite/lock/*.json（Vite 8 的 command-lock 记录）：同一工程同时只能跑一个 Vite dev，
+//   有活着的 dev 记录时 start 直接拒绝（起轮也会停在「启动管理后台」），见 viteDevLocks。
 // ============================================================================
 
 import { spawn, spawnSync } from 'node:child_process'
@@ -96,7 +101,7 @@ import {
 } from './e2e-isolation.mjs'
 import { ensureSharedInfra, sharedInfraStatus, stopSharedInfra } from './e2e-shared-infra.mjs'
 
-export const VERSION = '0.9.0'
+export const VERSION = '0.10.0'
 
 /** 底座的固定测试端口（契约默认值；e2e.local.env 里的 E2E_*_PORT 会覆盖） */
 const DEFAULT_PORTS = { backend: 5100, web: 3100, minigram: 5273, pg: 55432, redis: 56379 }
@@ -140,8 +145,8 @@ const USAGE = [
   '                                    环境保持运行、不跑用例，测完执行 cleanup',
   '  node e2e-orchestrator.mjs status  <项目根> [--run-id ID]',
   '  node e2e-orchestrator.mjs wait    <项目根> [--run-id ID] [--timeout 秒] [--interval 秒]',
-  '                                    等待期间带一道 web 入口闸：环境阶段管理后台的日志出现转译错误就中止本轮、点名文件与行',
-  '                                    （底座的就绪探测只看 GET / 返回 200，入口模块坏了它照样报就绪）；status / report 不触发',
+  '                                    等待期间带一道 web 入口闸：环境阶段管理后台起不来（转译错误、另一个 Vite dev 占着本工程）就中止本轮、',
+  '                                    点名原因与处置（底座的就绪探测只看 GET / 返回 200）；status / report 不触发',
   '  node e2e-orchestrator.mjs report  <项目根> [--run-id ID]',
   '  node e2e-orchestrator.mjs coverage <项目根> [--run-id ID] [--notes 文件]',
   '                                    覆盖对账：清单（端点 / 界面入口 / notes 补充的业务流程）× 本轮用例台账，写 coverage.md；',
@@ -211,6 +216,8 @@ const WEB_LOG_HEADER = /^===== (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z) 
  * 启动失败的 error when starting dev server；原生解析器的 PARSE_ERROR
  */
 const WEB_ERROR_LINE = /^(?:(?:\d{1,2}:\d{2}:\d{2})(?:\s?[AP]M)?\s+)?\[vite\]\s+(?:\([a-z]+\)\s+)?(?:Internal server error|Pre-transform error)\b|^error when starting dev server:|PARSE_ERROR/
+/** 启动失败的触发行（不是转译错误：开发服务器根本没起来——配置加载失败、端口被占、另一个 Vite dev 占着本工程） */
+const WEB_START_FAIL_LINE = /^error when starting dev server:/
 /** 触发行里冒号后的标题（Internal server error 的消息；error when starting dev server 的消息） */
 const WEB_ERROR_HEADLINE = /\[vite\]\s+(?:\([a-z]+\)\s+)?(?:Internal server error|Pre-transform error):\s*(.*)$|^error when starting dev server:\s*(.*)$/
 /** 错误块里不是消息的行：插件名、文件、栈、代码帧、消息里自带位置的 At file: */
@@ -240,6 +247,8 @@ export function webTransformErrors(text) {
   for (let i = 0; i < lines.length; i++) {
     const trigger = lines[i]
     if (!WEB_ERROR_LINE.test(trigger)) continue
+    // 启动失败的报错（error when starting dev server）不是转译错误：后面按类给处置
+    const startup = WEB_START_FAIL_LINE.test(trigger)
     // 错误块：到下一个头行或下一行 Vite 输出为止（标题后面的空行是块的一部分，详情在空行之后）
     const block = [trigger]
     let j = i + 1
@@ -258,27 +267,77 @@ export function webTransformErrors(text) {
     const key = `${file}:${line}:${column}`
     if (seen.has(key)) continue
     seen.add(key)
-    errors.push({ file, line, column, message })
+    errors.push(startup ? { file, line, column, message, startup: true } : { file, line, column, message })
   }
   return errors
 }
 
 /** web 入口闸的失败块首行里带的标记：nextStepOf 与「已经写过块」的判断都认它 */
 const WEB_GATE_MARK = 'web 入口模块转译错误'
+/** 开发服务器起不来（不是转译错误）时失败块首行的标记 */
+const WEB_GATE_START_MARK = 'web 开发服务器启动失败'
+/** 失败块已经写过（上次轮询没结束掉进程）：两种标记都认，wait 只再试结束、不重复追加 */
+const WEB_GATE_WRITTEN = /\[env:up\] 失败：web (?:入口模块转译错误|开发服务器启动失败)——编排器在 wait 里中止了本轮/
+/** Vite 8 的 command-lock 报错：同一工程（root + config + mode）已有一个 dev 在跑，带上那个进程的进程号 */
+const WEB_LOCK_ERROR = /Found another Vite dev process[\s\S]*?\(PID (\d+)\)/
+
+/**
+ * web 入口闸的失败属于哪一类（纯函数，失败块与下一步提示共用）：
+ *   lock——另一个 Vite dev 占着管理后台工程（上一轮残留的，或使用者自己开的 dev 服务器）：结束那个进程，不改文件；
+ *   generic——开发服务器起不来的其它原因（配置加载失败、端口被占）：按提示处理；
+ *   file——入口模块的转译错误：照点名的文件与行修。
+ * @returns {{ kind: 'lock' | 'generic' | 'file', lockPid: number | null }}
+ */
+export function webGateKind(errors) {
+  const list = Array.isArray(errors) ? errors : []
+  const startup = list.filter(error => error?.startup)
+  if (startup.length === 0) return { kind: 'file', lockPid: null }
+  for (const error of startup) {
+    const hit = String(error.message ?? '').match(WEB_LOCK_ERROR)
+    if (hit) return { kind: 'lock', lockPid: Number(hit[1]) }
+  }
+  return { kind: 'generic', lockPid: null }
+}
 
 /**
  * web 入口闸的失败块（纯函数）：沿用底座 env:up 失败块的形状——「[env:up] 失败：」开头，其后是缩进明细与「结束办法」行，
- * extractPreflight / collectStatus / writeReport 原样识别；进程没能结束时带上 PID，结束办法改成手动结束的办法。
+ * extractPreflight / collectStatus / writeReport 原样识别；首行按类带标记，「结束办法」按类给处置；
+ * 进程没能结束时带上本轮的 PID，结束办法改成先手动结束本轮的办法。
  */
 export function webGateFailureLines(errors, { pid, killed = true } = {}) {
+  const { kind, lockPid } = webGateKind(errors)
+  // 「结束办法」里要做什么：三类各说各的，锁那一类点名要结束的进程
+  const fix = kind === 'lock'
+    ? `另一个 Vite dev 占着管理后台工程（上一轮残留的，或你自己开的 npm run dev）——先结束它：Windows \`taskkill /PID ${lockPid} /T /F\`，其它平台 \`kill ${lockPid}\`；再执行 cleanup 后重新 start，不用改文件。`
+    : kind === 'generic'
+      ? '执行 cleanup 收掉本轮留下的服务；按上面提示处理好管理后台的启动问题后，再重新 start。'
+      : '执行 cleanup 收掉本轮留下的服务；修掉上面点名的文件、看着该端的静态检查完整输出通过，再重新 start。'
+  const brief = kind === 'lock' ? `结束占着工程的 Vite dev（PID ${lockPid}）` : kind === 'generic' ? '按上面提示处理' : '修掉上面点名的文件'
   return [
-    `[env:up] 失败：${WEB_GATE_MARK}——编排器在 wait 里中止了本轮（没等界面用例超时）`,
+    `[env:up] 失败：${kind === 'file' ? WEB_GATE_MARK : WEB_GATE_START_MARK}——编排器在 wait 里中止了本轮（没等界面用例超时）`,
     ...errors.map(e => `  - ${e.file}${e.line === null ? '' : `:${e.line}:${e.column}`}  ${e.message}`),
     ...(killed ? [] : [`  - 本轮进程 PID ${pid} 没能结束，它还占着本轮的隔离槽位`]),
     killed
-      ? '结束办法：执行 cleanup 收掉本轮留下的服务；修掉上面点名的文件、看着该端的静态检查完整输出通过，再重新 start。'
-      : `结束办法：Windows \`taskkill /PID ${pid} /T /F\`，其它平台 \`kill ${pid}\`；然后执行 cleanup，修掉上面点名的文件后重新 start。`,
+      ? `结束办法：${fix}`
+      : `结束办法：Windows \`taskkill /PID ${pid} /T /F\`，其它平台 \`kill ${pid}\`；然后执行 cleanup，${brief}后重新 start。`,
   ]
+}
+
+/**
+ * 被 web 入口闸中止的轮次下一步该做什么（纯函数，nextStepOf 调用）：按失败块里的标记与内容分三类，与失败块的「结束办法」同一口径。
+ * 不含闸的标记时返回 null。
+ */
+export function webGateNextStep(failureText) {
+  const text = String(failureText ?? '')
+  if (!WEB_GATE_WRITTEN.test(text)) return null
+  const lock = text.match(WEB_LOCK_ERROR)
+  if (lock) {
+    return `这一轮被编排器的 web 入口闸中止：另一个 Vite dev 占着管理后台工程（PID ${lock[1]}，上一轮残留的或你自己开的 dev 服务器），不是文件问题。先结束它（Windows \`taskkill /PID ${lock[1]} /T /F\`，其它平台 \`kill ${lock[1]}\`），再执行 cleanup 后重新 start。`
+  }
+  if (text.includes(WEB_GATE_START_MARK)) {
+    return '这一轮被编排器的 web 入口闸中止：管理后台的开发服务器起不来，原因在 logTail 里。先执行 cleanup，按提示处理好启动问题后再重新 start。'
+  }
+  return '这一轮被编排器的 web 入口闸中止：管理后台的入口模块有转译错误，出错的文件与行在 logTail 里点名。先执行 cleanup 收掉本轮留下的服务；修掉那个文件、看着该端的静态检查完整输出通过后，再重新 start。'
 }
 
 /**
@@ -1209,7 +1268,7 @@ export async function enforceWebGate(paths, run, {
     return false
   }
   if (/\[test:isolated\] (?:第 2 步|Playwright 退出码)/.test(output)) return false
-  if (output.includes(`[env:up] 失败：${WEB_GATE_MARK}`)) {
+  if (WEB_GATE_WRITTEN.test(output)) {
     endRun(run, kill)
     return true
   }
@@ -1994,6 +2053,48 @@ function describeLeftovers(leftovers) {
   return parts.join('；')
 }
 
+/** 路径比较用的键：解析成绝对路径，Windows 不分大小写、分隔符统一 */
+function pathKey(value) {
+  const resolved = path.resolve(String(value ?? ''))
+  return process.platform === 'win32' ? resolved.toLowerCase().replace(/\\/g, '/') : resolved
+}
+
+/**
+ * 管理后台工程上还活着的 Vite dev（纯读盘）。Vite 8 的 command-lock 插件给每个 dev / preview / build 在
+ * <web>/node_modules/.vite/lock/ 下写一份记录（pid、root、configFile、mode）；同一工程（root + config + mode）
+ * 已有一个 dev 在跑时再起一个直接报错退出——底座起的管理后台就是这样停在「启动管理后台」的，不拦要等到就绪超时才暴露
+ * （真实项目验证：上一轮残留的 Vite，或使用者自己开着的 npm run dev）。
+ * 只认 command=dev、root 是这个目录、进程还活着的记录（进程已退出的 Vite 自己会清）；目录不存在（工程没装依赖、
+ * Vite 版本不带这个插件）、文件读坏了都当没有，不挡一轮。
+ * @param {string} webDir 管理后台前端目录（绝对路径）
+ * @returns {{ pid: number, url: string | null }[]}
+ */
+export function listViteDevLocks(webDir, { isAlive: alive = isAlive } = {}) {
+  let names
+  try {
+    names = fs.readdirSync(path.join(webDir, 'node_modules', '.vite', 'lock'))
+  } catch {
+    return []
+  }
+  const webKey = pathKey(webDir)
+  const found = []
+  for (const name of names) {
+    if (!name.endsWith('.json')) continue
+    const record = readJson(path.join(webDir, 'node_modules', '.vite', 'lock', name))
+    if (!record || record.command !== 'dev' || !Number.isInteger(record.pid)) continue
+    if (pathKey(record.root) !== webKey) continue
+    if (!alive(record.pid)) continue
+    found.push({ pid: record.pid, url: record.urls?.local?.[0] ?? null })
+  }
+  return found
+}
+
+/** 另一个 Vite dev 占着管理后台工程时的提示：detect 的警告与 start 的拒绝共用 */
+function describeViteDevLocks(locks) {
+  const who = locks.map(lock => `PID ${lock.pid}${lock.url ? `，${lock.url}` : ''}`).join('、')
+  return `管理后台工程有另一个 Vite dev 在跑（${who}）：同一工程同时只能跑一个 Vite dev，起轮会停在「启动管理后台」。上一轮残留的执行 cleanup（会结束它）；你自己开的 dev 服务器自己停掉。`
+}
+
 // ----------------------------------------------------------------------------
 // detect
 // ----------------------------------------------------------------------------
@@ -2145,6 +2246,13 @@ export async function detectProject(projectRoot, { python: customInterpreter = '
     : { liveProcesses: [], ports: [], runningRuns: [], containers: [], containersUnknown: false, empty: true }
   if (!leftovers.empty) warnings.push(`发现上一轮的残留——${describeLeftovers(leftovers)}。开跑前先执行 cleanup。`)
 
+  // 管理后台工程上另一个 Vite dev（上一轮残留的，或使用者自己开着的 npm run dev）：底座起的管理后台会因它起不来。
+  // 本项目有轮次在跑时那个 dev 就是那一轮的，不算
+  const viteDevLocks = channel === 'ts' && layout.web && leftovers.runningRuns.length === 0
+    ? listViteDevLocks(path.resolve(root, layout.web))
+    : []
+  if (viteDevLocks.length > 0) warnings.push(describeViteDevLocks(viteDevLocks))
+
   // 机器卫生（只 TS 通道）：借用底座的模块查「本套件没登记的 Playwright」与过高的 CPU 基线（底座 up 预检的同一套行）。
   // 本项目自己的编排轮次在跑时，它的 Playwright 是「在跑的那一轮」的子进程，不算残留——只提示，不进阻断项
   let machineHygiene = null
@@ -2251,6 +2359,7 @@ export async function detectProject(projectRoot, { python: customInterpreter = '
       vcs,
     },
     leftovers,
+    viteDevLocks,
     machineHygiene,
     blocking,
     warnings,
@@ -2355,6 +2464,14 @@ export async function checkBeforeStart(projectRoot, options, deps = {}) {
   if (detected.blocking.length > 0) {
     throw new Error(`项目还不具备开跑条件，先处理下面 ${detected.blocking.length} 项：\n- ${detected.blocking.join('\n- ')}`)
   }
+  // 本项目还在跑的轮次与占着管理后台工程的 Vite dev：--force 也越不过——带着它们起轮必败，还会留下谁也停不到的孤儿进程
+  const live = detected.leftovers.runningRuns ?? []
+  if (live.length > 0) {
+    throw new Error(`本项目的编排轮次还在跑（${live.join('、')}）：同一套件目录同一时间只跑一轮——等它结束，或执行 cleanup（会先结束它）再 start；--force 越不过这一条`)
+  }
+  if ((detected.viteDevLocks ?? []).length > 0) {
+    throw new Error(`${describeViteDevLocks(detected.viteDevLocks)}--force 越不过这一条。`)
+  }
   if (!detected.leftovers.empty && !options.force) {
     throw new Error(`开跑前先清理残留——${describeLeftovers(detected.leftovers)}。执行 cleanup 后重试；确认那些进程、端口与本项目的测试无关，可以加 --force。`)
   }
@@ -2363,6 +2480,16 @@ export async function checkBeforeStart(projectRoot, options, deps = {}) {
   if (detected.channel === 'ts') {
     if (options.grep.length > 0 && options.project.length === 0) {
       hints.push('只给了 --grep：命中的用例只要落在 admin-config / minigram-config 里（标题多含「登录」），Playwright 会把它们依赖的 admin / minigram 整体拉进来，等于全量。只想跑子集请加 --project=admin 或 --project=minigram。')
+    }
+    if (options.project.length > 0 && options.grep.length === 0) {
+      hints.push('只给了 --project（没带 --grep）：这是所点名的项目自己的全量；没点名的项目（小程序、admin-config）不在本轮，报告的「范围与环境」要写明。')
+    }
+    // 只跑后台时底座起环境仍会启动小程序（第 6 步），与 --project 无关：开发者工具没就绪就得用 H5 起环境，否则停在那一步
+    const devtools = detected.prerequisites?.wechatDevtools?.state
+    if (options.project.length > 0 && !options.project.includes('minigram') && detected.layout?.minigram
+      && options.mpRuntime !== 'h5' && detected.mpRuntime?.requested !== 'h5'
+      && devtools != null && devtools !== 'ok') {
+      hints.push('本轮不跑小程序用例，但底座起环境仍会启动小程序（第 6 步）：微信开发者工具没就绪时这一轮要带 --mp-runtime h5（用户确认后），否则会停在小程序那一步。')
     }
     if (options.project.length === 0 && options.grep.length === 0) {
       // 支持隔离的项目：别的项目可以并行（编排器隔离 + worker 分摊）；老底座仍是一台机器一轮
@@ -2962,9 +3089,12 @@ export function nextStepOf(status) {
       : '按预检输出里的 PID 结束它们（Windows `taskkill /PID <PID> /T /F`）'
     return `这一轮被底座的机器卫生预检拦下：本套件还有没登记的 Playwright 在跑，新一轮会和它抢同一个测试库。${kill}，上一轮是编排轮次的话直接执行 cleanup；结束后再跑 detect，确认 machineHygiene 的 stray 已清空，然后重新 start——不要用 --force 硬闯。`
   }
-  // 编排器的 web 入口闸中止的轮次（环境阶段发现入口模块转译错误）：没有测试结果，不走修复闭环——先清场、修点名的文件再重来
-  if (failureText.includes(WEB_GATE_MARK)) {
-    return '这一轮被编排器的 web 入口闸中止：管理后台的入口模块有转译错误，出错的文件与行在 logTail 里点名。先执行 cleanup 收掉本轮留下的服务；修掉那个文件、看着该端的静态检查完整输出通过后，再重新 start。'
+  // 编排器的 web 入口闸中止的轮次（环境阶段管理后台起不来）：没有测试结果，不走修复闭环——按类处置后重来
+  const gate = webGateNextStep(failureText)
+  if (gate) return gate
+  // 被 cleanup 主动结束的轮次（cleanup 先结束本项目还在跑的轮次，并在它的日志里留了标记）：不是故障
+  if ((status.logTail ?? []).join('\n').includes(CLEANUP_MARK)) {
+    return '这一轮是被 cleanup 主动结束的（见 logTail 末尾），不算一次有效的执行，也不是故障：需要结果就重新 start。'
   }
   let text
   // 测试跑过了就有可对账的用例：覆盖对账在 cleanup 之前做（只读、秒级），报告的覆盖率与未覆盖清单取自它
@@ -2999,7 +3129,168 @@ export function nextStepOf(status) {
   return text
 }
 
-export async function cleanupProject(projectRoot, { runCompose, stateDir: stateDirPath } = {}) {
+/** cleanup 在被它结束的轮次的 output.log 里留的标记：nextStepOf 认它，报告里不把这种轮次当故障 */
+const CLEANUP_MARK = '[orchestrator] 本轮在 cleanup 里被结束'
+
+/** 等进程退出（每 100ms 看一次）；上限用完还活着返回 false */
+async function waitProcessExit(pid, pause, timeoutMs = 10_000) {
+  for (let waited = 0; waited < timeoutMs && isAlive(pid); waited += 100) await pause(100)
+  return !isAlive(pid)
+}
+
+/**
+ * 本项目还在跑的编排轮次：结束它的进程树、等它真退出，并在它的日志里留一行标记。
+ * 不结束它的话，接下来的 env:down 停掉的是它已经起的服务，它的 env:up 接着还会往下拉；底座的进程登记又是按服务名覆盖的，
+ * 两轮并发会把对方的服务登记抹掉，留下谁也停不到的孤儿进程（真实项目验证：四轮环境失败的根因）。
+ * @returns {Promise<string[]>} 确认结束的 runId
+ */
+async function stopLiveRuns(paths, { kill = killRunTree, pause = sleep } = {}) {
+  const stopped = []
+  for (const run of listRuns(paths.runsDir)) {
+    if (!isRunAlive(run)) continue
+    try {
+      fs.appendFileSync(run.logFile, `\n${CLEANUP_MARK}（PID ${run.pid}）——不是故障；要结果就重新 start。\n`)
+    } catch {
+      // 日志写不进去不影响结束进程
+    }
+    if (endRun(run, kill) && await waitProcessExit(run.pid, pause)) stopped.push(run.runId)
+  }
+  return stopped
+}
+
+/**
+ * 全机进程清单 [{ pid, command }]：Windows 走 PowerShell 的 CIM（wmic 在新系统上已移除），类 Unix 走 ps。
+ * 取不到（命令不存在、超时、输出不是约定的格式）返回 null——调用方只记 note，不挡 cleanup。
+ */
+async function listAllProcesses() {
+  if (process.platform === 'win32') {
+    const out = await capture('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+      'Get-CimInstance Win32_Process -Property ProcessId,CommandLine | ConvertTo-Json -Compress'], 30000)
+    if (!out.ok) return null
+    try {
+      const parsed = JSON.parse(out.stdout)
+      const rows = Array.isArray(parsed) ? parsed : parsed ? [parsed] : []
+      return rows.map(row => ({ pid: row.ProcessId, command: String(row.CommandLine ?? '') }))
+    } catch {
+      return null
+    }
+  }
+  const out = await capture('ps', ['-eo', 'pid=,args='], 15000)
+  if (!out.ok) return null
+  return out.stdout.split(/\r?\n/)
+    .map(line => line.trim().match(/^(\d+)\s+(.+)$/))
+    .filter(Boolean)
+    .map(hit => ({ pid: Number(hit[1]), command: hit[2] }))
+}
+
+/** 命令行的可执行文件名（小写、不含目录）：第一个词，带引号时到引号为止 */
+function executableOf(command) {
+  const text = String(command ?? '').trim()
+  const token = text.startsWith('"') ? (text.slice(1).match(/^[^"]*/)?.[0] ?? '') : (text.match(/^\S*/)?.[0] ?? '')
+  return token.replace(/^.*[\\/]/, '').toLowerCase()
+}
+
+/**
+ * 从全机进程清单里挑出「底座为这个项目起的服务进程」（纯函数）。processList 是 listAllProcesses 的输出；dirs 是本项目的
+ * 绝对路径（项目根、e2e 目录、管理后台与小程序前端——嵌套布局里前端不在项目根下面），Windows 不分大小写。
+ * 签名按底座的启动方式（契约：底座 lib/services.mjs 的启动描述）分两类：
+ *   命令行带项目路径的——node + env/lib/wechat-stub.mjs（微信接口桩）、带 --strictPort 的前端开发服务器（底座一律带；
+ *   使用者自己 npm run dev 不带，不会被挑中）、e2e/node_modules 下的 Playwright（用例进程）；
+ *   命令行不带路径的——后端与 Service 是以发布目录为 cwd 起的 `dotnet <程序集>.dll`，按 dllNames（发布目录顶层的 *.dll）认；
+ *   别的 dotnet（build / publish / MSBuild 节点）的程序集不在发布目录里，不挑。
+ * 可执行文件这一层不能省：排障用的 shell 命令行里也常有项目路径和 .e2e-runtime。自己与父进程不挑。
+ * @param {{ pid: number, command: string }[]} processList
+ * @param {string[]} dirs
+ * @param {{ dllNames?: Iterable<string>, e2eDir?: string, minigramDir?: string }} [options] dllNames 不给就不按程序集名认 dotnet
+ * @returns {{ pid: number, kind: 'backend' | 'wechat-stub' | 'web' | 'minigram' | 'playwright' }[]}
+ */
+export function matchProjectProcesses(processList, dirs, { dllNames = [], e2eDir, minigramDir } = {}) {
+  const win = process.platform === 'win32'
+  const norm = value => (win ? String(value).toLowerCase() : String(value)).replace(/\\/g, '/')
+  const keys = (Array.isArray(dirs) ? dirs : []).map(dir => norm(pathKey(dir)))
+  const dlls = new Set([...dllNames].map(name => norm(String(name).replace(/^.*[\\/]/, ''))))
+  const miniKey = minigramDir ? norm(pathKey(minigramDir)) : null
+  const playwrightKeys = e2eDir ? ['playwright/', '@playwright/test/'].map(seg => `${norm(pathKey(e2eDir))}/node_modules/${seg}`) : []
+  const found = []
+  for (const item of Array.isArray(processList) ? processList : []) {
+    const pid = item?.pid
+    const command = String(item?.command ?? '')
+    if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid || pid === process.ppid || !command) continue
+    const exe = executableOf(command)
+    const kind = exe === 'dotnet' || exe === 'dotnet.exe' ? backendKind(command)
+      : exe === 'node' || exe === 'node.exe' ? nodeKind(norm(command)) : null
+    if (kind) found.push({ pid, kind })
+  }
+  return found
+
+  /** `dotnet <程序集>.dll`：程序集是发布目录顶层的才认（命令行里没有项目路径，别的项目同名的不在本项目的发布目录里） */
+  function backendKind(command) {
+    const arg = (command.trim().replace(/^"[^"]*"\s*/, '').replace(/^\S*\s+/, '').match(/^\S+/)?.[0] ?? '').replace(/^"|"$/g, '')
+    return /\.dll$/i.test(arg) && dlls.has(norm(arg.replace(/^.*[\\/]/, ''))) ? 'backend' : null
+  }
+  function nodeKind(text) {
+    if (!keys.some(key => text.includes(key))) return null
+    if (/[\\/]env[\\/]lib[\\/]wechat-stub\.mjs\b/.test(text)) return 'wechat-stub'
+    if (playwrightKeys.some(key => text.includes(key))) return 'playwright'
+    if (/--strictPort\b/i.test(text)) return miniKey && text.includes(miniKey) ? 'minigram' : 'web'
+    return null
+  }
+}
+
+/** 本项目的绝对路径（项目根、e2e 目录、管理后台与小程序前端），连同真实路径——进程命令行里出现哪个都算本项目 */
+function projectProcessDirs(info) {
+  const dirs = new Set([info.root, info.paths.e2eDir])
+  for (const rel of [info.layout?.web, info.layout?.minigram]) if (rel) dirs.add(path.resolve(info.root, rel))
+  for (const dir of [...dirs]) {
+    try {
+      dirs.add(fs.realpathSync.native(dir))
+    } catch {
+      // 目录不存在就按原样比
+    }
+  }
+  return [...dirs]
+}
+
+/** 发布目录顶层的程序集名：底座以发布目录为 cwd 起 `dotnet <程序集>.dll`（后端与 Service），命令行里没有路径，按它认 */
+function publishedDllNames(info) {
+  try {
+    return fs.readdirSync(path.join(info.paths.e2eDir, '.e2e-runtime', 'backend')).filter(name => /\.dll$/i.test(name))
+  } catch {
+    return []
+  }
+}
+
+/**
+ * 按底座的启动签名结束登记之外的本项目服务进程（env:down 之后还活着的那些）。
+ * listProcesses / kill / sleep 可注入（单测）。列不出进程返回 unknown，不挡 cleanup。
+ */
+async function sweepProjectProcesses(info, { listProcesses: list = listAllProcesses, kill = killRunTree, pause = sleep } = {}) {
+  let processes
+  try {
+    processes = await list()
+  } catch {
+    processes = null
+  }
+  if (!Array.isArray(processes)) return { killed: [], failed: false, unknown: true }
+  const killed = []
+  let failed = false
+  const options = { dllNames: publishedDllNames(info), e2eDir: info.paths.e2eDir, minigramDir: info.layout?.minigram ? path.resolve(info.root, info.layout.minigram) : undefined }
+  for (const item of matchProjectProcesses(processes, projectProcessDirs(info), options)) {
+    let done = false
+    try {
+      done = kill(item.pid) === true && await waitProcessExit(item.pid, pause)
+    } catch {
+      done = false
+    }
+    if (done) killed.push(`${item.kind}（PID ${item.pid}）`)
+    else failed = true
+  }
+  return { killed, failed, unknown: false }
+}
+
+export async function cleanupProject(projectRoot, {
+  runCompose, stateDir: stateDirPath, listProcesses, kill = killRunTree, sleep: pause = sleep,
+} = {}) {
   const info = inspectProject(projectRoot)
   const { paths } = info
   if (info.channel === 'python') {
@@ -3038,7 +3329,12 @@ export async function cleanupProject(projectRoot, { runCompose, stateDir: stateD
   if (!info.entryExists) {
     throw new Error(`「${paths.e2eDir}」下没有 env/e2e-env.mjs，不是完整的测试底座，无法调用 env:down。请人工确认没有残留的测试进程与容器。`)
   }
+  // 1. 本项目还在跑的编排轮次：先结束（在它的日志里留标记），等它真退出再关环境
+  const stoppedRuns = await stopLiveRuns(paths, { kill, pause })
+  // 2. 底座的 env:down：按登记停服务
   const down = spawnSync(process.execPath, [paths.entry, 'down'], { cwd: paths.e2eDir, stdio: 'inherit', windowsHide: true })
+  // 3. 登记之外的残留：按底座的启动签名结束本项目的服务进程（两轮并发时登记互相覆盖留下的）；使用者自己起的 dev 服务器不在签名之内
+  const sweep = await sweepProjectProcesses(info, { listProcesses, kill, pause })
   // 按底座实际生效的配置查残留（隔离文件 < e2e.local.env < 进程环境变量）；多项目并行的项目连同槽位派生的
   // 微信接口桩 / Service / 微信自动化端口一起查
   const effectiveEnv = info.effectiveEnv
@@ -3053,13 +3349,17 @@ export async function cleanupProject(projectRoot, { runCompose, stateDir: stateD
     external,
   })
   const notes = []
+  if (stoppedRuns.length > 0) notes.push(`已先结束本项目还在跑的编排轮次（${stoppedRuns.join('、')}）：它们的 output.log 里有「${CLEANUP_MARK}」标记，不算故障。`)
+  if (sweep.killed.length > 0) notes.push(`已结束进程登记之外的本项目服务进程：${sweep.killed.join('、')}（多半是两轮并发时登记互相覆盖留下的）。`)
+  if (sweep.failed) notes.push('有登记之外的本项目服务进程没能结束（多半没权限）：按下面的端口 / 进程提示手动结束。')
+  if (sweep.unknown) notes.push('列不出全机进程（PowerShell / ps 不可用）：没法按启动签名清登记之外的残留；下一轮起不来时先查 .e2e-runtime 下被占用的目录与端口。')
   if (sharedInfraMode) {
     notes.push('共享测试基础设施（thirdnet-e2e-shared，127.0.0.1:55450 / 56395）由编排器统一管理，cleanup 不停止它——别的项目可能正在用。确认所有项目都跑完、要释放端口时执行 infra down。')
   }
   if (leftovers.containersUnknown && !external) notes.push('docker 命令不可用，没法确认底座的一次性容器是否已经销毁。')
   if (leftovers.liveProcesses.length > 0) notes.push('env:down 已经执行，但底座登记的进程还活着：多半是别的套件目录起的，确认后手动结束。')
-  if (leftovers.ports.length > 0) notes.push('端口仍被占用：用 netstat -ano | findstr :<端口> 找到占用进程，确认与本项目无关后结束它；刚被正常关闭的连接约 1 分钟后自行释放。')
-  return { downExitCode: down.status ?? 1, leftovers, notes, empty: leftovers.empty }
+  if (leftovers.ports.length > 0) notes.push('端口仍被占用：用 netstat -ano | findstr :<端口> 找到占用进程，确认与本项目无关后结束它；刚被正常关闭的连接约 1 分钟后自行释放。只按端口 / 进程号结束，不要 taskkill /IM 按映像名全杀。')
+  return { downExitCode: down.status ?? 1, stoppedRuns, killedProcesses: sweep.killed, leftovers, notes, empty: leftovers.empty && !sweep.failed }
 }
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))

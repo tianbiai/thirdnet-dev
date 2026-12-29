@@ -6,7 +6,7 @@ description: >
   不触发 Jenkins、不审批、不管理 Job；发布编排走 flow-release，原型分支（.Proto）走 tool-prototype。
 license: MIT
 metadata:
-  version: "0.4.1"
+  version: "0.4.2"
   author: thirdnet
 ---
 

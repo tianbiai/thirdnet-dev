@@ -496,6 +496,30 @@ const STALE_CLAIM_RULES = [
   { hit: /locals\s+http-cache\s+clear\b/i,
     exempt: /--clear|旧写法|旧口径|已改|改为|不要|CHANGELOG/,
     why: 'dotnet nuget locals 清缓存是选项 --clear（或 -c），不是位置参数：位置参数写法在 .NET 10 SDK 上报「\'clear\' was not matched」退出 1（flow-scaffold「模板安装」）' },
+  // ---- 4.7.0：对照框架仓 12-26 发版的模板（create-thirdnet-uniapp 0.0.11 / create-thirdnet-admin 0.0.54 / Admin 模板 0.0.86）收口的五条过渡口径。
+  //      提旧口径须写明「此前 / 旧口径 / 没升级」或带版本限定；现行口径的那一行自带豁免词，不靠它放过写反的句子 ----
+  // 小程序生产构建的守卫（IM-29）：没注入 VITE_API_TARGET / VITE_APP_KEY / VITE_APP_SECRET 时 build:h5 / build:mp-weixin 在构建期
+  // 直接退出 1，不再静默产出登录必然失败的包——无凭据环境的编译验证走 `:proto` 演示构建
+  { hit: /\[ \]\s*`?npm run build:mp-weixin`?\s*成功|npm run build:h5\s*&&\s*npm run build:mp-weixin(?![^\n]{0,2}:proto)|未注入即构建[^\n。；]{0,12}登录必然失败/,
+    exempt: /旧口径|历史口径|此前|已改|改为|不再|0\.0\.10\s*(?:及更早|及以前)|≤\s*0\.0\.10|CHANGELOG/,
+    why: '小程序生产构建有守卫（IM-29，create-thirdnet-uniapp 0.0.11 起）：没注入 VITE_API_TARGET / VITE_APP_KEY / VITE_APP_SECRET 时 build:h5 / build:mp-weixin 在构建期直接退出 1，不再静默产出登录必然失败的包——编译验证走 `:proto` 演示构建（flow-scaffold「建小程序工程」、tool-upgrade「升级后验证」）' },
+  // 操作日志参数：OperLogFilter 序列 Action 参数前剔除 CancellationToken（Admin 模板 0.0.86 / Service 模板 0.0.70 起），Action 可以按惯例声明
+  { hit: /Action[^\n。；]{0,16}不声明\s*`?CancellationToken/,
+    exempt: /更早|早于|旧口径|历史口径|此前|已改|改为|不再|≤\s*0\.0\.(?:85|69)|CHANGELOG/,
+    why: 'Admin 模板 0.0.86 / Service 模板 0.0.70 起 OperLogFilter 序列 Action 参数前会剔除 CancellationToken，Action 可以按惯例声明；「不声明」只对更早的模板成立，提它须带版本限定（be-api「操作日志」）' },
+  // 操作日志脱敏：Admin 模板 0.0.86 起 OperLogRedactor 覆盖常见 PII 字段名后缀（*phone / *mobile / *idcard）与裸值，不再只按字段名匹配
+  { hit: /不指望(?:日志)?脱敏兜底|脱敏按字段名匹配/,
+    exempt: /旧口径|历史口径|此前|已改|改为|不再|0\.0\.85\s*(?:及更早|及以前)|≤\s*0\.0\.85|CHANGELOG/,
+    why: '操作日志的脱敏不只按字段名匹配（Admin 模板 0.0.86 起 OperLogRedactor 覆盖 *phone / *mobile / *idcard 后缀、精确 PII 键与裸值）；签发令牌 / 密钥与带 PII 的端点仍标 `RecordResponse = false` 作为第一道防线（be-api「敏感响应」）' },
+  // 管理后台的菜单 Mock 只有一份数据源：menu.ts 的 mockMenuList，auth.ts 的 mockMenuTree 由它投影（create-thirdnet-admin 0.0.54 起）
+  { hit: /两份数据源/,
+    exempt: /0\.0\.53\s*(?:及更早|及以前)|≤\s*0\.0\.53|旧口径|历史口径|此前|已改|改为|不再|投影|CHANGELOG/,
+    why: '管理后台的菜单 Mock 只有一份数据源：`menu.ts` 的 `mockMenuList`，`auth.ts` 的 `mockMenuTree` 由它投影而来（create-thirdnet-admin 0.0.54 起）——新增模块只改 `mockMenuList`（flow-frontend mock-sync-checklist ②）' },
+  // 测试底座按行声明的 scopes 各造一把 API Key（Admin 模板 0.0.86 随包下发的底座）：业务自定义 scope 写在那一行的 scopes 里，
+  // 不再登记 knownDefects
+  { hit: /E2E-LIM-001/,
+    exempt: /没升级|更早|旧底座|旧口径|历史口径|此前|已改|改为|不再|不用再|0\.0\.85\s*(?:及更早|及以前)|≤\s*0\.0\.85|CHANGELOG/,
+    why: '测试底座按行的 scopes 为每组 scope 组合各造一把 API Key（Admin 模板 0.0.86 随包下发的底座）：业务自定义 scope 写在那一行的 `scopes` 里，不再登记 `knownDefects` 的 `E2E-LIM-001`——只有没升级的底座才登记（flow-test case-design「业务自定义 scope」）' },
 ]
 for (const [oldName, newName] of Object.entries(OLD_SKILL_NAMES)) {
   STALE_CLAIM_RULES.push({
@@ -681,26 +705,26 @@ function hostNeutralErrors(sources) {
 // 取值是 4.4.0 改完后的实测值。超出即 FAIL：把细节移到 references/ 或删减；确需增长时改这里并在变更记录里写明原因。
 // 新增技能时在这里登记；技能改名或删除时同步删条目。
 const SKILL_SIZE_BUDGET = {
-  'be-api': { entry: 25302, refs: 26086 },
-  'be-auth': { entry: 36639, refs: 7595 },
+  'be-api': { entry: 25259, refs: 26086 },
+  'be-auth': { entry: 36639, refs: 7943 },
   'be-cache': { entry: 13160, refs: 11261 },
   'be-data': { entry: 21596, refs: 60878 },
   'be-dict': { entry: 13399, refs: 0 },
   'be-job': { entry: 14156, refs: 0 },
   'fe-admin': { entry: 5831, refs: 13705 },
-  'fe-api': { entry: 21460, refs: 23654 },
+  'fe-api': { entry: 21460, refs: 23688 },
   'fe-dict': { entry: 11475, refs: 0 },
   'fe-miniapp': { entry: 4022, refs: 6327 },
   'fe-style': { entry: 6324, refs: 11852 },
   'flow-backend': { entry: 11716, refs: 0 },
   'flow-deliver': { entry: 15999, refs: 29631 },
-  'flow-frontend': { entry: 14179, refs: 14521 },
+  'flow-frontend': { entry: 14173, refs: 14477 },
   'flow-plan': { entry: 4711, refs: 19098 },
   'flow-release': { entry: 9217, refs: 15081 },
   'flow-review': { entry: 14325, refs: 43053 },
-  'flow-scaffold': { entry: 7751, refs: 32161 },
-  'flow-test': { entry: 26331, refs: 90981 },
-  'framework-guide': { entry: 10036, refs: 110013 },
+  'flow-scaffold': { entry: 7751, refs: 32453 },
+  'flow-test': { entry: 26303, refs: 91385 },
+  'framework-guide': { entry: 10036, refs: 110141 },
   'thirdnet-fullstack': { entry: 8850, refs: 12057 },
   'tool-config-export': { entry: 3220, refs: 2579 },
   'tool-deploy-standard': { entry: 8544, refs: 87217 },
@@ -712,9 +736,9 @@ const SKILL_SIZE_BUDGET = {
   'tool-md-to-word': { entry: 2627, refs: 0 },
   'tool-prototype': { entry: 12079, refs: 8100 },
   'tool-release-maintain': { entry: 3327, refs: 12020 },
-  'tool-svn-release': { entry: 4376, refs: 6262 },
+  'tool-svn-release': { entry: 4376, refs: 6426 },
   'tool-token-usage': { entry: 7470, refs: 7058 },
-  'tool-upgrade': { entry: 16688, refs: 19152 },
+  'tool-upgrade': { entry: 16687, refs: 19152 },
 }
 // skillSizeErrors(sources)：sources 是 { 路径: 文本 }，按「plugins/<插件>/skills/<技能>/SKILL.md」与「…/references/**/*.md」
 // 归集后逐技能比预算，只比 sources 里出现的技能。返回「路径 原因」。

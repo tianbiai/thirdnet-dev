@@ -108,7 +108,7 @@ frontend/minigram/
 | 应用名落点 | `manifest.json` 的 `name`、`pages.json` 的 `navigationBarTitleText`、`brand.ts` 的 `APP_NAME` 三处是同一个应用名 |
 | `.env.development` | `VITE_API_TARGET` 等于 `--api-target`；`VITE_MOCK_ENABLED=true`，带演示凭据（`mock-appkey` / `mock-app-secret`，仅开发 / 演示用） |
 | 类型检查 | `npm run type-check`（小程序工程是 `vue-tsc --noEmit`）无报错 |
-| 生产产物 | `npm run build:mp-weixin`（不带 `:proto`）的产物里不应出现 `mock-appkey` / `mock-app-secret`：`.env` 与 `.env.production` 的凭据留空，未注入即构建则登录必然失败（模板刻意让配置缺失显性化） |
+| 生产产物 | `npm run build:mp-weixin`（不带 `:proto`）的产物里不应出现 `mock-appkey` / `mock-app-secret`：`.env` 与 `.env.production` 的凭据留空，未注入 `VITE_API_TARGET` / `VITE_APP_KEY` / `VITE_APP_SECRET` 即构建会被 `build-guards` 在构建期拒绝（脚手架 ≥ 0.0.11 起；此前是静默产出登录必然失败的包） |
 
 ## 内置模块职责
 
@@ -187,7 +187,7 @@ frontend/minigram/
 
 - **规范豁免**：通用 env 矩阵默认 `.env.development` 连真实 API；本工程有意开启 Mock——App 端日常开发以前端独立联调为主。这是本工程对通用矩阵的唯一显式偏离。
 - **发布检查**：构建命令不带 `:proto`（`--mode prototype` 产出全 Mock 演示包）；生产构建且 Mock 关闭时 `vite.config.ts` 里内联的 `mockDataStripPlugin()` 把 `/mock/data/` 导入替换为空桩（每个具名导出的桩是 `{}`——没有跟 Web 工程的「按原导出形状生成」），Mock 代码被 tree-shaking 移除。
-- 凭据分层：演示凭据只落 `.env.development` / `.env.prototype`；`.env` 与 `.env.production` 留空，未注入即构建 → 产物无有效凭据、登录必然失败（刻意让配置缺失显性化）。
+- 凭据分层：演示凭据只落 `.env.development` / `.env.prototype`；`.env` 与 `.env.production` 留空，未注入即构建会被 `build-guards` 在构建期拒绝并点名缺哪几个变量（刻意让配置缺失显性化）；无后端的演示包走 `:proto` 脚本。
 
 ## 微信端配置
 

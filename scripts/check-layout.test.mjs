@@ -537,6 +537,38 @@ test('过期说法：dotnet nuget locals 清缓存写成位置参数是旧写法
   assert.ok(!old('不要再写 dotnet nuget locals http-cache ' + 'clear'))
 })
 
+test('过期说法：4.7.0 收口的五条过渡口径——小程序生产构建「未注入即构建登录必然失败 / build:mp-weixin 成功」、Action 不声明 CancellationToken、不指望日志脱敏兜底、菜单 Mock 两份数据源、业务 scope 登记 E2E-LIM-001——写回即报；现行口径与带版本限定的说法不报', () => {
+  const hit = (text, word) => staleClaimErrors({ 'a.md': text }).some(e => /^a\.md:\d+ /.test(e) && e.includes(word))
+  // 旧口径（取自 4.6.0 的正文）
+  assert.ok(hit('**操作日志参数**：Action 不声明 `CancellationToken` 参数（框架 `OperLogFilter` 修复前）——它逐个序列化 Action 参数', 'CancellationToken'))
+  assert.ok(hit('| ② | 菜单——**两份数据源都要加** | `menu.ts` 的 `mockMenuList`', 'mockMenuList'))
+  assert.ok(hit("这一行登记 `knownDefects: [{ credential: 'apiKey', id: 'E2E-LIM-001' }]`（底座机制，按已知缺陷计、不红）", 'scopes'))
+  assert.ok(hit('- [ ] `npm run build:mp-weixin` 成功', ':proto'))
+  assert.ok(hit('npm run build:h5 && npm run build:mp-weixin   # 双端构建通过', ':proto'))
+  assert.ok(hit('未注入即构建则登录必然失败（模板刻意让配置缺失显性化）', ':proto'))
+  assert.ok(hit('不指望日志脱敏兜底（脱敏按字段名匹配，`contact_phone` 这类业务字段名不一定命中）', 'RecordResponse'))
+  // 带版本限定的历史说法不报
+  for (const line of [
+    'create-thirdnet-uniapp 0.0.10 及更早没有守卫：未注入即构建则登录必然失败',
+    'Admin 模板 0.0.85 及更早的 OperLogFilter 有缺陷：Action 不声明 `CancellationToken` 参数',
+    'create-thirdnet-admin 0.0.53 及更早菜单是两份数据源，都要加',
+  ]) assert.deepEqual(staleClaimErrors({ 'a.md': line }), [], line)
+  // 现行口径（取自 4.7.0 的正文；正文改了这些行时同步这里）不报
+  for (const line of [
+    '**操作日志参数**：Action 可以声明 `CancellationToken` 参数（Admin 模板 ≥ 0.0.86 / Service 模板 ≥ 0.0.70 起 `OperLogFilter` 序列前会剔除）；更早的模板不要声明——序列化抛异常被整体吞掉，**该 Action 的操作日志整条丢失，接口照常 200**。',
+    '- [ ] 签发令牌 / 密钥或响应带手机号、证件号等 PII 的端点 `[OperLog]` 标 `RecordResponse = false`；登录类端点一律标 `RecordFailure = true`；模板早于 Admin 0.0.86 / Service 0.0.70 时 Action 不声明 `CancellationToken`',
+    '**敏感响应**：签发令牌、密钥的端点，`[OperLog]` 必须标 `RecordResponse = false`——可复用的凭据不落日志；响应带手机号、证件号等 PII 的端点同样标上（Admin 模板 ≥ 0.0.86 起 `OperLogRedactor` 已覆盖常见 PII 字段名与裸值，这里仍标上作为第一道防线）。',
+    '| ② | 菜单 | `menu.ts` 的 `mockMenuList`（`MenuItem[]`，菜单管理页读；`auth.ts` 的 `mockMenuTree` 由它投影而来，侧边栏与动态路由读的就是这份投影——create-thirdnet-admin ≥ 0.0.54 起只改这一处） | 页面没有路由，访问 `/模块/页面` 直接 `No match` |',
+    '`mock/data/manager/auth.ts`（`mockCurrentUser`、`mockMenuTree`——由 `menu.ts` 的 `mockMenuList` 投影而来，侧边栏与动态路由读的就是它；',
+    '**业务自定义 scope**：不用再登记 `knownDefects`；没升级的底座才按已知缺陷登记 `E2E-LIM-001`，并在业务用例里钉住真实行为（无 / 错 scope → 401 / 403）。',
+    '- [ ] `npm run build:mp-weixin:proto` 成功（编译验证用演示构建：直接跑 `build:mp-weixin` 会被脚手架 ≥ 0.0.11 的 `build-guards` 拒绝',
+    'npm run build:h5:proto && npm run build:mp-weixin:proto   # 双端编译验证走演示构建；生产构建要先注入 VITE_* 三个变量，否则被 build-guards 拒绝',
+    '未注入 `VITE_API_TARGET` / `VITE_APP_KEY` / `VITE_APP_SECRET` 即构建会被 `build-guards` 在构建期拒绝（脚手架 ≥ 0.0.11 起；此前是静默产出登录必然失败的包）',
+    '- 凭据分层：演示凭据只落 `.env.development` / `.env.prototype`；`.env` 与 `.env.production` 留空，未注入即构建会被 `build-guards` 在构建期拒绝并点名缺哪几个变量（刻意让配置缺失显性化）；无后端的演示包走 `:proto` 脚本。',
+    'public override async Task WorkAsync(CancellationToken cancellationToken)',
+  ]) assert.deepEqual(staleClaimErrors({ 'a.md': line }), [], line)
+})
+
 test('环境信息：私网与公网 IP 字面量、具体项目名不进技能与发布框架；回环、占位示例段、掩码与组播、通配符写法、版本号与登记的已知项不报', () => {
   const doc = { 'plugins/thirdnet-fullstack/skills/x/SKILL.md': '' }
   const sk = text => envInfoErrors({ ...doc, 'plugins/thirdnet-fullstack/skills/x/SKILL.md': text })
@@ -1424,6 +1456,17 @@ test('过期说法：往 flow-scaffold 的参考文档写回位置参数写法�
   const r = run(dir)
   assert.equal(r.status, 1, r.out + r.err)
   assert.match(r.err, /FAIL 过期说法: plugins\/thirdnet-fullstack\/skills\/flow-scaffold\/references\/project-creation\.md:\d+ dotnet nuget locals 清缓存是选项 --clear/)
+  assert.equal(r.out.includes('OK   过期说法'), false)
+})
+
+test('过期说法：往 be-api 与 case-design 写回 4.7.0 收口的旧口径（Action 不声明 CancellationToken、登记 E2E-LIM-001）→ FAIL、退出码 1 并报出两处；现行口径整份仓库不报', (t) => {
+  const dir = copyRepo(t)
+  fs.appendFileSync(path.join(dir, 'plugins/thirdnet-fullstack/skills/be-api/SKILL.md'), '\n**操作日志参数**：Action 不声明 `CancellationToken` 参数（框架 `OperLogFilter` 修复前）。\n')
+  fs.appendFileSync(path.join(dir, 'plugins/thirdnet-fullstack/skills/flow-test/references/case-design.md'), "\n这一行登记 `knownDefects: [{ credential: 'apiKey', id: 'E2E-LIM-001' }]`（底座机制）。\n")
+  const r = run(dir)
+  assert.equal(r.status, 1, r.out + r.err)
+  assert.match(r.err, /FAIL 过期说法: plugins\/thirdnet-fullstack\/skills\/be-api\/SKILL\.md:\d+ Admin 模板 0\.0\.86 \/ Service 模板 0\.0\.70 起 OperLogFilter/)
+  assert.match(r.err, /FAIL 过期说法: plugins\/thirdnet-fullstack\/skills\/flow-test\/references\/case-design\.md:\d+ 测试底座按行的 scopes 为每组 scope 组合各造一把 API Key/)
   assert.equal(r.out.includes('OK   过期说法'), false)
 })
 

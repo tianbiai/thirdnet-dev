@@ -41,7 +41,8 @@ cd minigram && npm install && npm run dev:h5
 
 - [ ] `npm run dev:h5` 可用 Mock 登录：账号 `demo` + 密码 `123456`（微信静默登录走演示 code `mock-wx-code`）
 - [ ] `npm run type-check` 0 错误
-- [ ] `npm run build:mp-weixin` 成功，且 `dist/build/mp-weixin` 的 js / wxml 不含 `mock-wx-code`、`mock-app-secret`
+- [ ] `npm run build:mp-weixin:proto` 成功（编译验证用演示构建：直接跑 `build:mp-weixin` 会被脚手架 ≥ 0.0.11 的 `build-guards` 拒绝——报「生产构建缺少必需的环境变量：VITE_API_TARGET、VITE_APP_KEY、VITE_APP_SECRET」属预期；`:proto` 产物含 `mock-wx-code` / `mock-app-secret` 也属预期）
+- [ ] 生产构建成功：注入三个 `VITE_*`（`.env.production.local` 或 CI）后跑 `npm run build:mp-weixin`，且 `dist/build/mp-weixin` 的 js / wxml 不含 `mock-wx-code`、`mock-app-secret`——无泄漏检查只对这一步成立
 - [ ] `.template-version.json` 的 `templateIdentity` 为 `ThirdNet.Uniapp.Minigram`
 - [ ] 应用名已替换（登录页标题、导航栏不再是默认的 `ThirdNet 小程序`）
 

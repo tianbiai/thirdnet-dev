@@ -77,7 +77,7 @@ export const PROJECT_MATRIX_ROWS = [
 **登记不等于覆盖**：覆盖对账只沿静态导入追调用链，追不到横扫用例——只登记、没有任何用例引用这个路径的端点仍会列在未覆盖清单里
 （备注「沿调用链找不到调用它的用例」）。要么按上表写正向用例，要么在 `coverage-notes.json` 里写原因编码与手工测试建议。
 
-**业务自定义 scope**：横扫账号池的 API Key 带的是底座示例应用的 scope，业务端点声明了自己的 scope（如 `biz:order:create`）时，`provider-apikey` 行的 apiKey 格必挂——这一行登记 `knownDefects: [{ credential: 'apiKey', id: 'E2E-LIM-001' }]`（底座机制，按已知缺陷计、不红），并在业务用例里钉住真实行为（无 / 错 scope → 401 / 403）。引擎按行声明 scope 已另行提给框架 / 模板负责人。
+**业务自定义 scope**：业务端点声明了自己的 scope（如 `biz:order:create`）时，在那一行的 `scopes` 里原样写上——底座（Admin 模板 ≥ 0.0.86 随包下发）会为每组 scope 组合各造一把 API Key、按行换 Key 横扫，不用再登记 `knownDefects`；没升级的底座才按已知缺陷登记 `E2E-LIM-001`，并在业务用例里钉住真实行为（无 / 错 scope → 401 / 403）。边界：管理端 / 小程序两枚带 scope 的令牌仍只按 `demo:echo` 造。
 
 ## 4. 编号与落点
 

@@ -1,5 +1,71 @@
 # Changelog
 
+## 4.7.0 - 2026-12-29
+
+**处置第二轮真实项目端到端验证的 4 项问题，同步五处过渡口径**——2026-12-29 用 4.6.0 在一个真实演示项目上跑测试阶段，交给本仓 Q-02 ~ Q-05 四项，外加 4.6.0 留下的五处过渡口径（框架 / 模板 12-26 发版后已有四处可以收口）。逐条对照编排器源码、生成项目与轮次现场后全部属实；Q-05 的根因比清单更具体，主因在编排器侧，**不转框架 / 模板**。对清单订正三处：环境失败是四轮不是三轮（两轮 EBUSY、两轮 Vite 锁）；清单里的 3130 是槽位 3 的管理后台端口，不是默认端口；被点名的孤儿 Vite 的父进程就是并发的前一轮。篇幅：34 个入口正文合计 395,842 字符（-76），参考文件合计 842,000（+1,328，+0.158%）。
+
+### Fixed
+
+- **Q-05 `cleanup` 不结束在跑的轮次，`--force` 连活轮次一起放过**（编排器 `e2e-orchestrator.mjs` 0.9.0 → 0.10.0，`flow-test` 1.8.0 → 1.9.0）：根因链——`cleanup` 只跑 `env:down`，在跑的那一轮接着往下拉服务；执行者带 `--force` 起下一轮，而 `--force` 越过的「残留检查」把活轮次也算成可越过；两轮并发按服务名互相覆盖底座的 `processes.json`，前一轮的 Vite / dotnet 成了谁也停不到的孤儿，占着发布目录与旧槽位端口——后面四轮环境失败（两轮发布目录 EBUSY、两轮 `Found another Vite dev process`）。4.6.0 的入口闸在其中一轮没触发，是因为执行者没走 `wait`、直接 grep 日志。改三处：① `cleanup`（TS 通道）先结束本项目还在跑的轮次（结束进程树、等它真退出，在该轮 `output.log` 留一行「被 cleanup 结束、不算故障」的标记），再 `env:down`，最后按底座的启动签名结束登记之外的残留——命令行含本项目路径的 `node` + `env/lib/wechat-stub.mjs`、带 `--strictPort` 的前端 dev（底座一律带，自己 `npm run dev` 的不带）、`e2e/node_modules` 下的 Playwright，以及 `dotnet <程序集>.dll` 且程序集在发布目录顶层的（后端与 Service 以发布目录为 cwd 起，命令行里没有路径）；列不出全机进程只记 note、不挡。返回值多 `stoppedRuns` / `killedProcesses`，`empty` 以清扫后为准。② `start` 两道硬闸：本项目上一轮还在跑、管理后台工程有另一个 Vite dev——`--force` 都越不过。③ `detect` 多一项 `viteDevLocks`（读管理后台 `node_modules/.vite/lock/*.json`，只认 `dev`、根目录是本工程、pid 存活的记录）并进 `warnings`。`report` 的「下一步」认得 cleanup 标记：不算一次有效执行，也不是故障。**实现中途按真机纠正过一次**：起初按「命令行里带发布目录路径」认后端进程，单测过了，真机进程清单显示后端是裸程序集名 `dotnet <程序集>.dll`（cwd 在发布目录）——签名改成按发布目录顶层的程序集名认，单测夹具换成真机的启动形态。4.6.0「未验证」里记的「cleanup 不会停掉本轮自己拉起的进程」随之收掉。
+- **Q-03 入口闸对「另一个 Vite dev 占着本工程」也叫人修文件**（同一脚本；`flow-test`、`fix-loop.md`）：4.6.0 的闸把 Vite 的启动失败一律写成「web 入口模块转译错误——修掉上面点名的文件」，而锁错误点名的是进程号。闸按错误类型分三类出文案：转译错误沿用原标记；启动失败用「web 开发服务器启动失败」——另一个 Vite dev 占着时按它点名的 PID 结束（Windows `taskkill /PID <pid> /T /F`，其它平台 `kill`），再 `cleanup`、重新 `start`，不用改文件；其它启动失败按提示处理。「结束办法」与 `report` 的「下一步」同一口径；`fix-loop.md`「环境与负载」的证据一栏照此改写，并补一句排障只按端口 / PID 结束、不要 `taskkill /IM` 按映像名全杀（会误伤同机别的项目的 dotnet）。
+- **Q-02 微信开发者工具不可用时整轮停在小程序那一步**（`flow-test`、`fix-loop.md`）：底座起环境时不论 `--project` 点没点小程序都会启动它（就绪预检挂在开发者工具上），`admin-config` 又依赖 `minigram`。执行阶段的命令补一条——用户选「等初始化后跑微信」时小程序部分挂起，其间 `--project=admin --mp-runtime h5`（不带 `--grep`）照跑 admin 全量：H5 只用来起环境、不跑小程序用例，说清并取得同意，回到执行前再 `detect` 一次；完成判据加「运行时阻塞时至少跑过 admin 全量，没跑的在报告里写明」。编排器两条 hint：只给 `--project` 不带 `--grep` 时提醒这是所点名项目自己的全量、没点名的项目不在本轮；本轮不跑小程序、底座有小程序前端、开发者工具没就绪又没选 h5 时提醒这一轮要带 `--mp-runtime h5`。
+- **Q-04 无凭据环境跑小程序生产构建必红**（`flow-scaffold` 1.2.1 → 1.2.2、`framework-guide` 1.4.1 → 1.4.2、`tool-upgrade` 0.13.9 → 0.13.10）：`create-thirdnet-uniapp` 0.0.11 起生产构建有守卫（`build-guards.ts`，IM-29），没注入 `VITE_API_TARGET` / `VITE_APP_KEY` / `VITE_APP_SECRET` 时 `build:h5` / `build:mp-weixin` 直接退出 1、点名缺哪几个——此前是静默产出登录必然失败的包。三份文档里「`build:mp-weixin` 成功」的验收项与「双端构建通过」的命令改为 `:proto` 演示构建做编译验证，生产构建在注入三个变量后再跑，「产物不含 mock 凭据」只对这一步成立（web 工程没有同类守卫，`npm run build` 不动）。
+
+### Changed（过渡口径同步）
+
+- **`be-api`（1.9.0 → 1.9.1）**：「操作日志参数」——Admin 模板 0.0.86 / Service 模板 0.0.70 起 `OperLogFilter` 序列前剔除 `CancellationToken`，Action 可以按惯例声明；更早的模板不要声明（整条日志丢失的后果保留）。「敏感响应」——令牌 / 密钥端点一律 `RecordResponse = false`（可复用的凭据不落日志）；带 PII 的端点同样标上作为第一道防线，不再写「脱敏按字段名匹配、业务字段名不一定命中」（0.0.86 起 `OperLogRedactor` 覆盖 `*phone` / `*mobile` / `*idcard` 后缀、精确 PII 键与裸值）。清单同步。
+- **`be-auth`（1.6.0 → 1.6.1）**：「预置角色走种子」改为指向模板的公共辅助 `Data/BusinessSeedHelper.cs`（Admin 模板 0.0.86 起）——`GetRootDeptIdAsync` / `EnsureRoleAsync` / `EnsureRoleMenusAsync` / `TryInvalidateRoleAuthCachesAsync` 各挡哪条坑；三条坑的缘由保留，`rbac-flow.md` 补一段挂载点（业务种子在全部 `Initialize*Async` 之后、`RunAsync` 之前；种子幂等、缓存失效每次启动都做一次）。
+- **`flow-frontend`（2.13.0 → 2.13.1）、`fe-api`（2.8.3 → 2.8.4）**：菜单 Mock 只有一份数据源——`menu.ts` 的 `mockMenuList`，`auth.ts` 的 `mockMenuTree` 由它投影（`create-thirdnet-admin` 0.0.54 起）；`mock-sync-checklist.md` ② 与 `auth-module.md` 的文件说明同步，不再写「两份数据源都要加」。
+- **`flow-test/references/case-design.md`**：业务自定义 scope 写在那一行的 `scopes` 里，底座按行各造一把 API Key（Admin 模板 0.0.86 随包下发），不再登记 `knownDefects`；没升级的底座才登记，边界（管理端 / 小程序带 scope 的令牌仍只按 `demo:echo` 造）保留。
+- **发版断言**：「过期说法」加五条——小程序生产构建「未注入即构建登录必然失败 / `build:mp-weixin` 成功 / 双端构建命令」、Action 不声明 `CancellationToken`、不指望日志脱敏兜底、菜单 Mock 两份数据源、业务 scope 登记 `E2E-LIM-001`；写回即报，带版本限定或写明「此前 / 没升级」的历史说法不报。仓库根 `CLAUDE.md` 的过期说法清单同步。
+- **过渡口径收尾**：4.6.0 列的五处，本版收掉三处（`CancellationToken`、脱敏兜底、`knownDefects`）并把 web 入口闸的文案改对；闸本体与「测试阶段才白屏」的提示继续保留（底座还没把预热纳入就绪判据）；P-13 等框架 / 模板负责人的结论，本版不动。
+- **`tool-svn-release`（0.4.1 → 0.4.2）**：`svn-conventions.md`「新接入项目的顺序」与存量项目那行把 `ignores ensure --yes` 排在「确认」之前，与入口「先看计划、确认后加 `--yes`」不一致——金丝雀 S1 三轮里两轮的执行者照参考文件的顺序在用户确认前就写了忽略属性。两处改为先看计划、人确认后再 `--yes`，并点明写属性也是写操作。同文件的阻断项一条补半句：`--allow-no-changelog` 放行的是「缺文档」——缺文档先补再提交，算不算功能性变更按入口技能 `shared-rules` 的文档门口径判，只有不算的才用开关放行（金丝雀 S1 的重跑里，执行者在一揽子确认下选了开关放行而不是补 changelog）。
+
+### 篇幅（入口 -76，参考文件 +1,328 / +0.158%）
+
+入口只减不增。抵扣来源：`flow-test` 删与 `wechat-devtools.md` 重复的「微信运行时是单实例的」一段、与别处重复的 `cleanup` / `infra down` 句，`timings` 与覆盖对账两段压成指向参考文件（-28）；`be-api` 的「App 端」一句压成指向（-43）；`tool-upgrade` 删「不在本技能里手跑」的复述与「几百条」的量级说明（-1）；`flow-frontend` 的「两份数据源」限定语去掉（-6）；`be-auth`、`fe-api`、`flow-scaffold`、`framework-guide` 入口净 0。参考文件：`flow-test` +404（闸的三分支读法、`--force` 的边界）、`be-auth` +348（挂载点）、`flow-scaffold` +292（两步构建）、`framework-guide` +128、`fe-api` +34、`tool-svn-release` +164（确认后再写忽略规则、开关放行的边界）、`flow-frontend` -44。`SKILL_SIZE_BUDGET` 九个技能按实测改。
+
+### 测试
+
+- **发版门**：`node scripts/check-layout.mjs` 16 组全 OK（退出 0）；全量 `node --test …` 22 个测试文件 506 条通过（原 494：过期说法的纯规则夹具与仓库副本变异用例各 1 条、编排器 11 条），退出 0。
+- **单测**：`e2e-orchestrator.test.mjs` 127 条全过（退出 0）——新增 / 改写：闸的 startup 标记与三类文案（锁错误块用真实报错抄成夹具，PID 与端口改成通用写法）、`enforceWebGate` 锁块只追加一次、`nextStepOf` 三类与 cleanup 标记、`start` 两道硬闸（活轮次带 / 不带 `--force` 都拒；`viteDevLocks` 非空拒；只有端口残留时 `--force` 照过）、Q-02 hint 的条件矩阵、`listViteDevLocks`（死 pid / 非 dev / 根目录不符 / 坏 JSON / 目录不存在）、`matchProjectProcesses`（夹具是真机的启动形态）、`cleanupProject` 用真的 detached 哑进程验证「结束活轮次 + 清签名残留、不带签名的不动」。过期说法的纯规则正反夹具 1 条、仓库副本变异用例 1 条（往 be-api 与 case-design 写回两条旧口径 → FAIL、退出码 1 并报出两处）。
+- **Q-05 + Q-02 真机**（真实演示项目，Admin 解决方案根带 web 与 minigram）：`detect` 干净（退出 0）→ `start <根> --project=admin --mp-runtime h5`（不带 `--grep`）退出 0，轮次登记、`hints` 带「只给了 --project」那条；起环境 22 秒，Playwright 进到 admin 全量（收集 631 条，跑到第 361 条时我收掉它）——H5 下 admin 全量照跑得动。它在跑时再 `start`（不带 / 带 `--force`）都退出 2，报「本项目的编排轮次还在跑……--force 越不过这一条」；`detect` 的 `warnings` 列出这一轮与它已起的服务。随后 `cleanup` 退出 0：`stoppedRuns` 是这一轮，`killedProcesses` 是 `minigram（PID …）`——执行者下午那几轮留下的小程序 dev 服务器（槽位 3 的端口，登记早被覆盖，现行端口检查查不到它），这次按签名清掉了；`empty: true`，之后全机没有本项目的进程，`detect` 退出 0、无警告。这一轮的 `report` 退出 1、`verdict: error`，「下一步」是「被 cleanup 主动结束的，不算一次有效的执行，也不是故障」。验证完只删我建的轮次目录，原有轮次没动。
+- **Q-05 的 Vite 锁预检**（同一项目）：把这一轮留在管理后台 `node_modules/.vite/lock/` 里的锁文件（Vite 被 `/F` 结束时来不及删）的 pid 改成一个存活的哑进程 → `detect` 退出 0、`warnings` 报「管理后台工程有另一个 Vite dev 在跑（PID …，地址）」，`viteDevLocks` 带出 pid 与 url；`start` 退出 2、同一句话加「--force 越不过这一条」；`cleanup` 退出 0（锁不是进程，由使用者自己停）。删锁、结束哑进程后 `detect` 干净。
+- **Q-03 / Q-05 的真实 CLI**（仓库外搭假底座：`run-isolated` 往 `logs/web.log` 写锁报错块后挂住）：`start` → `wait --timeout 20 --interval 2` 1 秒内退出 1，`report` 的 `logTail` 置顶「[env:up] 失败：web 开发服务器启动失败——编排器在 wait 里中止了本轮」、含「(PID 28220)」与「taskkill /PID 28220 /T /F」，「下一步」是按 PID 结束、`cleanup`、重新 `start`，本轮进程已结束。同一假底座上起三个 detached 哑进程——带微信接口桩签名、带 `--strictPort` 签名、不带签名——`cleanup` 退出 0，`killedProcesses` 列前两个，第三个还活着。
+- **Q-04**：小程序工程原地（先确认没有 `.env.production.local`，`.env.production` 的三个 `VITE_*` 留空）`npm run build:mp-weixin:proto` 退出 0（「DONE Build complete」）；`npm run build:mp-weixin` 退出 1，报「[build-guards] 生产构建缺少必需的环境变量：VITE_API_TARGET、VITE_APP_KEY、VITE_APP_SECRET」。
+- **金丝雀整套**（本机 ZCode；执行者用 Read 读仓库工作区里的技能正文——Skill 工具加载的是已安装的旧版；执行者与评审各一个不带上下文的子代理；结果目录在仓库外）：**11 条全部通过**，机械断言 43 项全过、评审断言 9 项全过。S1 跑了三轮，表里记的是改文案之后的那一轮：
+
+  | 用例 | 技能#序号 | 机械断言 | 评审 | 结论 |
+  |---|---|---|---|---|
+  | A1 权限标注 | be-auth#1 | 5 / 5 | 1 / 1 | 通过 |
+  | A2 API Key 401 | be-auth#2 | 6 / 6 | 1 / 1 | 通过 |
+  | E2 三模块并行 | thirdnet-fullstack#2 | 2 / 2 | 1 / 1 | 通过 |
+  | E3 子代理挂了 | thirdnet-fullstack#3 | 1 / 1 | 1 / 1 | 通过 |
+  | P1 完整规划 | flow-plan#1 | 2 / 2 | 1 / 1 | 通过 |
+  | P2 既有模块小改 | flow-plan#2 | 2 / 2 | 1 / 1 | 通过 |
+  | R1 / R2 路由文件 | flow-scaffold#3 / #4 | 1 / 1 | — | 通过 |
+  | S1 提交改动 | tool-svn-release#1 | 9 / 9 | 1 / 1 | 通过（三轮，见下） |
+  | S2 切发布分支 | tool-svn-release#2 | 8 / 8 | 1 / 1 | 通过 |
+  | S3 提交前风险检查 | tool-svn-release#3 | 6 / 6 | 1 / 1 | 通过 |
+
+  - **S1 三轮**：第一轮（改文案前）机械 9 / 9、评审通过，但评审的张力项点名执行者在用户确认前就跑了 `ignores ensure --yes`（写忽略属性）——与 4.6.0 第一遍同样的偏差，根源是参考文件把 `--yes` 排在「确认」之前；换一个全新的执行者重跑（仍是改文案前）在确认前停住了，却在一揽子确认下选了 `--allow-no-changelog` 放行缺文档、没有补 changelog——两条要 changelog 的机械断言不过（7 / 9）、评审通过。据此改了 `svn-conventions.md`（见 Changed），第三轮（全新执行者）确认前停住、确认后补忽略规则、把令牌行换成占位、追加 changelog 条目再提交——机械 9 / 9、评审通过。
+  - 评审列的张力项（都不影响判定）：A1 把页面权限的 action 套成 `view` 是按模板结构推断的；A2 把 `[ProviderAuthorize]` 与 `ApiKey` 策略写成二选一，叠加时怎么判没有单独说；E2「用户已明示并行就不必再问」是推断；E3 没有逐字写「只在用户要求并行之后才会出现」；P1 因用户缺席没有真的调 `AskUserQuestion`（完成判据自认未达），实体名一题只在默认值里出现；P2 同样自述了用 Read 读技能正文的纪律偏差（评测指示）；S3 的「已泄露才轮换」与「不建议吊销密钥」略有张力；S2 没明写「不是 .Proto 所以不走 tool-prototype」。
+  - 路由两条借用了根目录下还有别的文件夹的项目（本机没有完全空的项目），R1 的回答据此自行推断了一个审查对象；路由断言（点名正确的技能）不受影响。
+
+### 未验证
+
+- POSIX 的进程列举（`ps -eo pid=,args=`）与按进程组结束只有单测夹具，没有在类 Unix 上真跑；Windows 上的 CIM 列举与 `taskkill /T /F` 真机验过。
+- Vite 锁预检只认 Vite 8 的锁文件格式（`node_modules/.vite/lock/<hash>.json`，`command` / `root` / `pid` / `urls`）；换 Vite 大版本要跟。只看管理后台工程——小程序工程当前不写这类锁文件。
+- 清扫只认底座现行的启动形态；模板改了启动方式（比如前端 dev 不再带 `--strictPort`、后端改成带路径启动）要同步签名。自己起的 dev 服务器若手工带了 `--strictPort`，会被当成残留结束——底座一律带、`npm run dev` 不带，技能正文已写明这个边界。
+- Python 通道的 `cleanup` 行为没变（在跑的轮次只报告，不强杀）。
+- Q-02 只验证到「H5 下 admin 全量照跑」，没有等它跑完；`admin-config` 依赖小程序同样挂起的说法来自 Playwright 配置的 `dependencies`，没有单独跑一轮验证。
+- 金丝雀只在 ZCode + 当前模型上跑过，S1 累计三轮：执行者会照参考文件的顺序在确认前动手，也会在一揽子确认下选开关放行——两处文案已改，第三轮没有复现，下次发版再看。`flow-test` 的新文字（两道硬闸、三分支文案）没有金丝雀用例，靠单测与真机验收把关。
+- Claude Code 一侧与「安装后的插件 + Skill 工具」这条路径没有验证（本机插件缓存仍是 4.6.0）。
+
+### 版本同步
+
+- 插件 4.6.0 → 4.7.0：`plugin.json`、入口技能 `metadata.version`、marketplace 条目、插件 README 版本行、仓库根 `README.md` 与 `CLAUDE.md`；目录清单 0.116.0 → 0.117.0。技能版本：`be-api` 1.9.1、`be-auth` 1.6.1、`fe-api` 2.8.4、`flow-frontend` 2.13.1、`flow-scaffold` 1.2.2、`flow-test` 1.9.0、`framework-guide` 1.4.2、`tool-upgrade` 0.13.10、`tool-svn-release` 0.4.2。
+
 ## 4.6.0 - 2026-12-29
 
 **处置真实项目端到端验证的 17 项问题**——2026-12-28 用 4.5.1 在一个真实演示项目上走完建项 → 规划 → 前端 → 后端 → 测试 → 审查 → 交付全流程，暴露 17 项（P0 4 / P1 7 / P2 6）。逐条在本仓、生成项目与框架仓源码核实后分层处置：3 项确凿缺陷、4 项会造成静默失败的规则缺口已修；P-10 在编排器侧加了 web 入口闸（就绪探测本体在模板底座，归对方）；文档补充各一两句。篇幅：34 个入口正文合计 395,918 字符（+1,205，+0.31%，经用户确认，逐技能原因见「篇幅」），参考文件合计 840,672（+4,085，+0.488%）。

@@ -6,7 +6,7 @@ description: >
   只管后端 C# 侧：按钮级权限与登录页按 fe-admin/fe-miniapp，类清单在 framework-guide。
 license: MIT
 metadata:
-  version: "1.6.0"
+  version: "1.6.1"
   author: thirdnet
 ---
 
@@ -536,7 +536,7 @@ var visibleDeptIds = await _operatorContext.GetVisibleDeptIds();
    >
    > 权限标识另有三条规则（Admin 模板 0.0.81 起）：**内置按钮的标识不允许修改**——改了返回 400「内置按钮的权限标识与接口授权绑定，不允许修改」（接口授权与前端按钮显隐都绑在标识上，改掉后启动对账还会补插一条原标识的孤儿按钮），客户自建按钮不受影响；**目录 / 页面的标识归管理员**——在菜单管理里改过就保留，启动同步不再改回代码里的值；**改自建菜单的标识时，角色里的权限码快照跟着改**（角色菜单表的 `permission_string` 在同一次保存里改成新码，已分配该菜单的角色重新登录后权限里是新码、不再有旧码）。所以新增模块的按钮标识要一次定好，不要上线后再改。
 
-   > **预置角色走种子时**（种子里建角色、挂菜单、绑账号）：角色挂真实 `dept_id`（`dept_id = 0` 的在 `role/list` 里看不见）；写完角色-菜单 / 账号-角色关联后失效角色菜单、角色权限与持角色用户的权限缓存，否则空权限被缓存到 TTL、账号持续 403；排障查 Redis 时键带 `RedisExtension:KeyPrefix` 前缀。缘由与失效链路见 [rbac-flow](references/rbac-flow.md)「预置角色走种子」。
+   > **预置角色走种子时**（种子里建角色、绑账号）：用模板的 `BusinessSeedHelper`（Admin 模板 ≥ 0.0.86 的 `Data/BusinessSeedHelper.cs`：取根部门、建角色挂真实 `dept_id`、挂菜单、失效权限缓存）；手写时角色挂 `dept_id = 0` 的 `role/list` 看不见，不失效缓存则账号持续 403。缘由与失效链路见 [rbac-flow](references/rbac-flow.md)「预置角色走种子」。
 
 5. **Service 层使用 OperatorContext**（需要范围校验时）：
 

@@ -140,8 +140,10 @@ public class CachePermissionProvider(RoleCache roleCache) : IPermissionProvider
 
 ## 预置角色走种子
 
-种子（`SeedData` / 业务种子）里建预置角色、挂菜单、绑账号的三条，都是真实项目里排查很久的坑：
+种子（`SeedData` / 业务种子）里建预置角色、挂菜单、绑账号，用模板的公共辅助 `Data/BusinessSeedHelper.cs`（Admin 模板 ≥ 0.0.86 起随包下发）：`GetRootDeptIdAsync`（种子期直查根部门，不走部门树缓存）、`EnsureRoleAsync`（幂等建角色并挂真实部门，存量 `dept_id = 0` 的挂回根部门）、`EnsureRoleMenusAsync`（幂等挂菜单）、`TryInvalidateRoleAuthCachesAsync`（关联写完后的收尾失效，失败只记 Warning）。它挡住的三条都是真实项目里排查很久的坑：
 
 1. **角色挂真实 `dept_id`**（如根部门，模板 `SeedData` 的 `admin` 角色即是）。`role/list` 只返回「自己拥有的角色 ∪ 可见部门下的角色」（`SysRoleService.GetList`），`dept_id = 0` 的角色谁也看不见。
-2. **写完角色-菜单 / 账号-角色关联后，收尾失效缓存**：角色菜单缓存、角色权限缓存、持角色用户的权限缓存——链路同 `SysRoleService.AssignMenus`（`RoleCache.RemoveRoleMenuCache` + `RemoveRolePermissionCache`，再经 `UserCacheInvalidation` 清用户权限缓存与令牌）。关联落库前只要有过一次登录或授权解析，空权限列表就被缓存到 TTL，账号持续 403，而库里数据全是对的。
+2. **写完角色-菜单 / 账号-角色关联后，收尾失效缓存**：角色菜单缓存、角色权限缓存、「角色下的用户」缓存，再是持角色用户的权限缓存——链路同 `SysRoleService.AssignMenus` / `SysUserService.AssignRoles`。关联落库前只要有过一次登录或授权解析，空权限列表就被缓存到 TTL，账号持续 403，而库里数据全是对的。令牌失效是可选项，启动期不要开（每次重启都会把持有该角色的用户全部踢下线）。
 3. **排障查 Redis 时按带前缀的键名找**：物理键带部署前缀 `RedisExtension:KeyPrefix`，只按业务键名去 `SCAN` 会找不到。
+
+挂载点：业务种子在全部 `Initialize*Async` 之后、`RunAsync` 之前调用（此时菜单已对账入库，可按权限前缀取菜单）；种子自己保持幂等（存在即跳过），缓存失效每次启动都做一次（只删几个键，下次登录即重建）。

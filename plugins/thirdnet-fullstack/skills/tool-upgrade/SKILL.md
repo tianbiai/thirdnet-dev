@@ -3,7 +3,7 @@ name: tool-upgrade
 description: 把用 ThirdNet 模板生成的旧项目（.NET Admin/Service 后端、Vue 前端、uni-app 小程序）升级到模板最新版本：工具只做 diff 对比，由 AI 逐文件判定并直接改文件（Edit/Write），默认前后端齐升、内网优先，不就范围与网络询问用户。当用户说升级 / 更新 / 同步模板、模板出新版了、迁移模板项目、thirdnet-migrate、老项目跟随新包，或要调和自己的改动与模板变更时使用。只用于 ThirdNet 模板生成的已有项目：首次建项走 flow-scaffold，业务开发走 flow-* 各环节。
 license: MIT
 metadata:
-  version: "0.13.9"
+  version: "0.13.10"
   author: thirdnet
 ---
 
@@ -187,12 +187,12 @@ npm test                               # Vitest 通过
 # 前端·小程序（frontend/minigram/）
 npx create-thirdnet-uniapp@latest check --registry <npm源>
 npm run type-check                     # 小程序工程是 vue-tsc --noEmit，0 错误
-npm run build:h5 && npm run build:mp-weixin   # 双端构建通过
+npm run build:h5:proto && npm run build:mp-weixin:proto   # 双端编译验证走演示构建；生产构建要先注入 VITE_* 三个变量，否则被 build-guards 拒绝
 ```
 
 ## 升级后回归（带测试底座时）
 
-Admin 解决方案根（`backend/{ProjectName}.Admin/`，`.slnx` 所在目录）带测试底座 `e2e/`（ThirdNet Admin 模板下发）时，编译通过不等于升级兼容——按「两轮协议」跑项目内自己的用例。**两轮都经 `thirdnet-fullstack:flow-test` 的编排器执行**（`start` → `wait` → `report` → `cleanup`，后台执行、统一出报告并清理环境），不在本技能里手跑 `npm run test:isolated`——手跑没有编排器报告，Claude Code 的 Stop 测试门认不出这一轮：
+Admin 解决方案根（`backend/{ProjectName}.Admin/`，`.slnx` 所在目录）带测试底座 `e2e/`（ThirdNet Admin 模板下发）时，编译通过不等于升级兼容——按「两轮协议」跑项目内自己的用例。**两轮都经 `thirdnet-fullstack:flow-test` 的编排器执行**（`start` → `wait` → `report` → `cleanup`），不在本技能里手跑 `npm run test:isolated`——手跑没有编排器报告，Claude Code 的 Stop 测试门认不出这一轮：
 
 0. **先接线（仅升到 Admin 模板 0.0.71 时）**：`e2e/` 第一次随升级进项目、且本次升到的 Admin 模板版本是 0.0.71 及更早（`e2e/` 自 0.0.71 起随包下发，所以实际只有 0.0.71）时，项目若是入口技能建的嵌套布局（前端在 Admin 解决方案根外面两层），先在 `e2e/target.json` 写 `{ "webDir": "../../frontend/web" }`（有小程序且 `frontend/minigram/` 存在时加 `"minigramDir": "../../frontend/minigram"`），否则旧底座只扫两层内、找不到前端工程；升到 0.0.72 起底座自动识别嵌套布局，跳过这一步。`target.json` 归项目所有，升级不覆盖；已经写过的跳过。
 1. **第一轮（`e2e/` 模板文件未更新时，其余升级已落地）**：委派 `flow-test` 跑全量——此时跑的是旧版套件对升级后的项目，**红 = 升级不兼容**，逐条归因后写进升级报告。
@@ -202,7 +202,7 @@ Admin 解决方案根（`backend/{ProjectName}.Admin/`，`.slnx` 所在目录）
    - 新版底座自带的跳过（没带 `--with-service` 时的微服务用例、H5 下的仅微信用例，以及框架日后登记缺陷时才会有的 `test.fixme`——现行底座有没有这类隔离随模板版本变，以附录标签为准）编排器会打标签、不计入分级；两轮对照时把它们与本项目的隔离分开记，别记成升级带来的问题。
 4. **写报告**：升级报告附回归结论（两轮各自的通过 / 失败 / 隔离数、风险级别、报告路径）与版本对照（升级前后的模板版本）。
 
-全量是几百条的量级、远超单条命令的时限（规模与耗时随模板版本变，`start` 的提示里有本轮的实际数字），由编排器后台执行，不要在前台阻塞等待。不带测试底座（旧版模板生成的项目）时跳过本节，在报告里写明「无测试底座，未做运行期回归」——不要主动把底座拷进项目。
+全量由编排器后台执行并出报告、清环境，不要在前台阻塞等待。不带测试底座（旧版模板生成的项目）时跳过本节，在报告里写明「无测试底座，未做运行期回归」——不要主动把底座拷进项目。
 
 ## 升级收尾与 Stop 收尾门的衔接
 

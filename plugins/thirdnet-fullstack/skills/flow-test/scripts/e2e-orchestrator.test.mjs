@@ -37,7 +37,9 @@ import {
   judgeVerdict,
   killRunTree,
   lastFullRun,
+  listViteDevLocks,
   main,
+  matchProjectProcesses,
   mergeLocalEnvLines,
   nestedFrontendDir,
   nextStepOf,
@@ -64,6 +66,8 @@ import {
   undoComposeTakeOver,
   validateOptionsForChannel,
   webGateFailureLines,
+  webGateKind,
+  webGateNextStep,
   webTransformErrors,
   writeReport,
 } from './e2e-orchestrator.mjs'
@@ -2253,7 +2257,7 @@ test('cleanupProject（TS 共享模式）：残留检查覆盖槽位全部端口
     const runtimeDir = path.join(base.e2e, '.e2e-runtime')
     fs.mkdirSync(runtimeDir, { recursive: true })
     fs.writeFileSync(path.join(runtimeDir, 'e2e.isolated.env'), renderIsolatedEnv(identity))
-    const cleaned = await cleanupProject(base.root, { stateDir: state })
+    const cleaned = await cleanupProject(base.root, { stateDir: state, listProcesses: async () => [] })
     // 夹具的 env/e2e-env.mjs 直接以 1 退出：这里只验证编排器自己的那一半
     assert.equal(cleaned.downExitCode, 1)
     assert.ok(cleaned.leftovers.ports.includes('后端 5110'), JSON.stringify(cleaned.leftovers))
@@ -2268,8 +2272,93 @@ test('cleanupProject（TS 共享模式）：残留检查覆盖槽位全部端口
 test('cleanupProject（老底座）：不给共享基础设施的说明', async () => {
   const base = makeTsBase({ stubDoctor: null })
   try {
-    const cleaned = await cleanupProject(base.root)
+    const cleaned = await cleanupProject(base.root, { listProcesses: async () => [] })
     assert.ok(!cleaned.notes.some(note => note.includes('共享测试基础设施')), JSON.stringify(cleaned.notes))
+  } finally { base.cleanup() }
+})
+
+/** 起一个 detached 的哑进程（真的在跑，由用例负责收）；extraArgs 会原样出现在它的命令行里 */
+function spawnDummy(...extraArgs) {
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', ...extraArgs], { detached: true, stdio: 'ignore' })
+  child.unref()
+  return child.pid
+}
+
+test('cleanupProject（TS）：先结束本项目还在跑的轮次（日志里留标记），再 env:down，最后按启动签名清登记之外的服务进程；不带签名的不动', async () => {
+  // 2026-12-29 真实项目：cleanup 只跑 env:down、不停在跑的那一轮，带 --force 起的下一轮与它并发改同一份进程登记，
+  // 留下的 Vite / dotnet 占着发布目录与端口，后面四轮环境失败
+  const base = makeIsolationCapableBase()
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-cleanup-live-'))
+  // 残留的后端：底座以发布目录为 cwd 起的 `dotnet <程序集>.dll`，命令行里没有项目路径——按发布目录里的程序集名认
+  const backendDll = path.join(base.e2e, '.e2e-runtime', 'backend', 'Proj.Admin.APIService.dll')
+  fs.mkdirSync(path.dirname(backendDll), { recursive: true })
+  fs.writeFileSync(backendDll, '')
+  const runPid = spawnDummy()
+  const backendPid = spawnDummy('Proj.Admin.APIService.dll')
+  const plainPid = spawnDummy()
+  try {
+    await ensureIdentity({ suiteDir: base.e2e, dir: state, isPortBusy: async () => false })
+    const runDir = path.join(base.e2e, '.e2e-runtime', 'orchestrator', '20261229-151712')
+    fs.mkdirSync(runDir, { recursive: true })
+    const logFile = path.join(runDir, 'output.log')
+    fs.writeFileSync(logFile, '[test:isolated] 第 1 步：拉起环境\n')
+    fs.writeFileSync(path.join(runDir, 'run.json'), JSON.stringify({
+      runId: '20261229-151712', pid: runPid, startedAt: new Date().toISOString(), finishedAt: null, channel: 'ts', args: [], logFile,
+    }))
+    const killed = []
+    const cleaned = await cleanupProject(base.root, {
+      stateDir: state,
+      listProcesses: async () => [
+        { pid: backendPid, command: `dotnet Proj.Admin.APIService.dll` },
+        { pid: plainPid, command: 'node -e setInterval(() => {}, 1000)' },
+      ],
+      kill: pid => { killed.push(pid); return killRunTree(pid) },
+    })
+    assert.deepEqual(cleaned.stoppedRuns, ['20261229-151712'])
+    assert.ok(fs.readFileSync(logFile, 'utf8').includes('[orchestrator] 本轮在 cleanup 里被结束（PID ' + runPid + '）'), '被结束的轮次日志里有标记')
+    assert.equal(isAlive(runPid), false)
+    // 登记之外、带底座启动签名的残留被结束；不带签名的不动
+    assert.deepEqual(cleaned.killedProcesses, [`backend（PID ${backendPid}）`])
+    assert.deepEqual(killed, [runPid, backendPid])
+    assert.equal(isAlive(backendPid), false)
+    assert.equal(isAlive(plainPid), true)
+    assert.equal(cleaned.empty, true)
+    assert.ok(cleaned.notes.some(note => note.includes('已先结束本项目还在跑的编排轮次') && note.includes('20261229-151712')), JSON.stringify(cleaned.notes))
+    assert.ok(cleaned.notes.some(note => note.includes('已结束进程登记之外的本项目服务进程')), JSON.stringify(cleaned.notes))
+    // 再 cleanup 一次：没有在跑的轮次、没有残留
+    const again = await cleanupProject(base.root, { stateDir: state, listProcesses: async () => [] })
+    assert.deepEqual(again.stoppedRuns, [])
+    assert.equal(again.empty, true)
+  } finally {
+    for (const pid of [runPid, backendPid, plainPid]) if (isAlive(pid)) killRunTree(pid)
+    fs.rmSync(state, { recursive: true, force: true })
+    base.cleanup()
+  }
+})
+
+test('cleanupProject（TS）：列不出全机进程只记 note、不算残留；有签名的进程结束不了算没清干净', async () => {
+  const base = makeIsolationCapableBase()
+  try {
+    const blind = await cleanupProject(base.root, { listProcesses: async () => { throw new Error('PowerShell 不在') } })
+    assert.deepEqual(blind.killedProcesses, [])
+    assert.equal(blind.empty, true)
+    assert.ok(blind.notes.some(note => note.includes('列不出全机进程')), JSON.stringify(blind.notes))
+    const stubborn = await cleanupProject(base.root, {
+      listProcesses: async () => [{ pid: 4321, command: 'dotnet x.dll' }],
+      kill: () => false,
+    })
+    assert.deepEqual(stubborn.killedProcesses, [])
+    // 程序集不在发布目录里的 dotnet 不算本项目的：结束不了也不算残留
+    assert.equal(stubborn.empty, true)
+    fs.mkdirSync(path.join(base.e2e, '.e2e-runtime', 'backend'), { recursive: true })
+    fs.writeFileSync(path.join(base.e2e, '.e2e-runtime', 'backend', 'x.dll'), '')
+    const stubbornOurs = await cleanupProject(base.root, {
+      listProcesses: async () => [{ pid: 4321, command: 'dotnet x.dll' }],
+      kill: () => false,
+    })
+    assert.deepEqual(stubbornOurs.killedProcesses, [])
+    assert.equal(stubbornOurs.empty, false)
+    assert.ok(stubbornOurs.notes.some(note => note.includes('没能结束')), JSON.stringify(stubbornOurs.notes))
   } finally { base.cleanup() }
 })
 
@@ -2524,7 +2613,7 @@ test('webTransformErrors：没有时刻前缀、AM/PM 时刻、(client) 标签�
   ])
   assert.deepEqual(webTransformErrors('5:10:05 PM [vite] Internal server error: boom'), [{ file: '', line: null, column: null, message: 'boom' }])
   assert.deepEqual(webTransformErrors('10:05:00 [vite] (server) Pre-transform error: boom'), [{ file: '', line: null, column: null, message: 'boom' }])
-  assert.deepEqual(webTransformErrors('error when starting dev server: listen EADDRINUSE'), [{ file: '', line: null, column: null, message: 'listen EADDRINUSE' }])
+  assert.deepEqual(webTransformErrors('error when starting dev server: listen EADDRINUSE'), [{ file: '', line: null, column: null, message: 'listen EADDRINUSE', startup: true }])
   const positioned = ['[vite] Internal server error: boom', '  Plugin: vite:oxc', '  File: C:/proj/frontend/web/src/a.ts:12:5', ''].join('\n')
   assert.deepEqual(webTransformErrors(positioned), [{ file: 'C:/proj/frontend/web/src/a.ts', line: 12, column: 5, message: 'boom' }])
   const atFile = ['[vite] Internal server error: Parse failure: boom', 'At file: /src/x.ts:3:7', ''].join('\n')
@@ -2549,6 +2638,51 @@ test('webGateFailureLines：沿用 env:up 失败块的形状——extractPreflig
   const stuck = webGateFailureLines(errors, { pid: 4520, killed: false })
   assert.deepEqual(extractPreflight(stuck.join('\n')).pids, [4520])
   assert.ok(stuck.at(-1).includes('taskkill /PID 4520 /T /F'))
+})
+
+/** Vite 8 的 command-lock 报错块（真机轮次 20261229-152230 抄来的，机器路径换成通用写法）：另一个 Vite dev 占着同一工程，底座起的管理后台没起来——不是转译错误 */
+const WEB_LOG_LOCK_BODY = [
+  '\u001b[31merror when starting dev server:',
+  '  Plugin: \u001b[35mvite:command-lock\u001b[31m',
+  '  Error: Found another Vite dev process for this project at http://localhost:3130/ (PID 28220).',
+  '  Pass --bypass-lock to bypass this check.',
+  '    plugin: \'vite:command-lock\',',
+  '',
+].join('\n')
+
+test('webGateFailureLines：另一个 Vite dev 占着本工程（command-lock）——首行是「开发服务器启动失败」，结束办法点名那个进程、不说修文件', () => {
+  // 2026-12-29 真实项目：闸两次命中上一轮残留的 Vite，文案却叫人「修掉上面点名的文件」——点名的其实是个进程号
+  const errors = webTransformErrors(webLogWithHeader(WEB_LOG_LOCK_BODY))
+  assert.equal(errors.length, 1)
+  assert.equal(errors[0].startup, true)
+  assert.deepEqual(webGateKind(errors), { kind: 'lock', lockPid: 28220 })
+  const lines = webGateFailureLines(errors, { pid: 999 })
+  assert.ok(lines[0].startsWith('[env:up] 失败：web 开发服务器启动失败'), lines[0])
+  assert.ok(lines[1].includes('(PID 28220)'), lines[1])
+  assert.ok(lines.at(-1).includes('taskkill /PID 28220 /T /F') && lines.at(-1).includes('kill 28220'), lines.at(-1))
+  assert.ok(!lines.join('\n').includes('修掉上面点名的文件'), lines.join('\n'))
+  // 形状还是 env:up 的失败块：report 整块取出
+  const { failureLines, pids } = extractPreflight(lines.join('\n'))
+  assert.deepEqual(failureLines, lines)
+  assert.deepEqual(pids, [28220])
+  // 本轮进程没能结束时：先结束本轮，再结束那个残留的 dev
+  const stuck = webGateFailureLines(errors, { pid: 999, killed: false })
+  assert.ok(stuck.some(line => line.includes('本轮进程 PID 999 没能结束')))
+  assert.ok(stuck.at(-1).includes('taskkill /PID 999 /T /F') && stuck.at(-1).includes('PID 28220') && !stuck.at(-1).includes('修掉'), stuck.at(-1))
+})
+
+test('webGateFailureLines：开发服务器起不来的其它原因（端口被占）——也叫「开发服务器启动失败」、按提示处理；转译错误的标记与文案不变', () => {
+  const errors = webTransformErrors(webLogWithHeader('error when starting dev server: listen EADDRINUSE\n'))
+  assert.deepEqual(webGateKind(errors), { kind: 'generic', lockPid: null })
+  const lines = webGateFailureLines(errors, { pid: 999 })
+  assert.ok(lines[0].startsWith('[env:up] 失败：web 开发服务器启动失败'), lines[0])
+  assert.ok(lines.at(-1).includes('按上面提示处理好管理后台的启动问题'), lines.at(-1))
+  assert.ok(!lines.at(-1).includes('修掉上面点名的文件'))
+  const broken = webTransformErrors(webLogWithHeader(WEB_LOG_BROKEN_BODY))
+  assert.deepEqual(webGateKind(broken), { kind: 'file', lockPid: null })
+  const file = webGateFailureLines(broken, { pid: 1 })
+  assert.ok(file[0].startsWith('[env:up] 失败：web 入口模块转译错误'))
+  assert.ok(file.at(-1).includes('修掉上面点名的文件'))
 })
 
 test('enforceWebGate：环境阶段本轮 web 日志出现转译错误 → 追加失败块并结束本轮进程；重复轮询只再试结束、不重复追加', async () => {
@@ -2604,6 +2738,39 @@ test('nextStepOf：被 web 入口闸中止的轮次——先 cleanup，修点名
   assert.ok(next.includes('web 入口闸'))
   assert.ok(next.includes('cleanup'))
   assert.ok(next.includes('重新 start'))
+})
+
+test('enforceWebGate：另一个 Vite dev 占着本工程的报错块同样中止本轮；标记是「开发服务器启动失败」，重复轮询不重复追加', async () => {
+  const site = makeGate({
+    output: '[test:isolated] 第 1 步：拉起环境\n[env:up] 第 5/6 步：启动管理后台（web）\n',
+    webLog: webLogWithHeader(WEB_LOG_LOCK_BODY),
+  })
+  try {
+    assert.equal(await enforceWebGate(site.paths, site.run, site.deps), true)
+    assert.deepEqual(site.kills, [site.run.pid])
+    const mark = '[env:up] 失败：web 开发服务器启动失败'
+    assert.equal(fs.readFileSync(site.run.logFile, 'utf8').split(mark).length - 1, 1)
+    // 上次没结束掉进程：再轮询到时只再试一次结束
+    assert.equal(await enforceWebGate(site.paths, site.run, site.deps), true)
+    assert.deepEqual(site.kills, [site.run.pid, site.run.pid])
+    assert.equal(fs.readFileSync(site.run.logFile, 'utf8').split(mark).length - 1, 1)
+  } finally { site.cleanup() }
+})
+
+test('nextStepOf：web 入口闸的三类——锁按 PID 结束、启动失败按提示、转译错误修文件；被 cleanup 结束的轮次不当故障', () => {
+  const ofLines = lines => nextStepOf({ verdict: 'error', preflight: extractPreflight(lines.join('\n')), reportAvailable: false })
+  const lock = ofLines(webGateFailureLines(webTransformErrors(webLogWithHeader(WEB_LOG_LOCK_BODY)), { pid: 1 }))
+  assert.ok(lock.includes('web 入口闸') && lock.includes('PID 28220') && lock.includes('taskkill /PID 28220 /T /F') && lock.includes('重新 start'), lock)
+  assert.ok(!lock.includes('修掉'), lock)
+  const generic = ofLines(webGateFailureLines(webTransformErrors(webLogWithHeader('error when starting dev server: listen EADDRINUSE\n')), { pid: 1 }))
+  assert.ok(generic.includes('开发服务器起不来') && generic.includes('cleanup') && !generic.includes('修掉'), generic)
+  // 不是闸的失败块：交给别的分支
+  assert.equal(webGateNextStep(''), null)
+  assert.equal(webGateNextStep('[env:up] 失败：清空后端发布目录失败'), null)
+  // cleanup 先结束了这一轮：日志里有标记，下一步不说「看 logTail 排障」，也不补 H5 的缺口
+  const killed = nextStepOf({ verdict: 'error', reportAvailable: false, meta: { mpRuntime: 'h5' }, logTail: ['[env:up] 第 4/6 步：发布并启动后端', '[orchestrator] 本轮在 cleanup 里被结束（PID 4321）——不是故障；要结果就重新 start。'] })
+  assert.ok(killed.includes('被 cleanup 主动结束') && killed.includes('重新 start'), killed)
+  assert.ok(!killed.includes('不要用 --force') && !killed.includes('H5'), killed)
 })
 
 test('killRunTree：结束一轮的进程树（拿一个 detached 的哑进程当这一轮）', async () => {
@@ -2794,6 +2961,118 @@ test('checkBeforeStart：lastFull 不注入时走默认的同步 lastFullRun—�
     const syncHit = await checkBeforeStart('D:/proj', options, { detect: async () => detected, countTests: async () => null, lastFull: () => ({ runId: 'r-sync', totalMs: 60_000, mpRuntime: 'h5' }) })
     assert.ok(syncHit.hints.some(item => item.includes('上一轮全量（r-sync') && item.includes('H5')))
   } finally { fs.rmSync(empty, { recursive: true, force: true }) }
+})
+
+test('checkBeforeStart：本项目还有轮次在跑时带不带 --force 都拒绝；管理后台工程有另一个 Vite dev 也拒绝；别的残留 --force 照旧能越', async () => {
+  const leftovers = { empty: false, runningRuns: ['20261229-151712'], liveProcesses: [], ports: [], containers: [] }
+  const base = { channel: 'ts', e2eDir: 'D:/proj/e2e', blocking: [], warnings: [], notes: [], leftovers }
+  const options = { command: 'start', projectRoot: 'D:/proj', grep: ['BIZ-X'], project: ['admin'], passthrough: [] }
+  // 2026-12-29 真实项目暴露：执行者在上一轮还活着时带 --force 又起了一轮，两轮并发改同一份进程登记，留下谁也停不到的孤儿进程
+  await assert.rejects(checkBeforeStart('D:/proj', options, { detect: async () => base }), /还在跑（20261229-151712）[\s\S]*--force 越不过/)
+  await assert.rejects(checkBeforeStart('D:/proj', { ...options, force: true }, { detect: async () => base }), /还在跑（20261229-151712）/)
+  const lock = { ...base, leftovers: { empty: true }, viteDevLocks: [{ pid: 28220, url: 'http://localhost:3130/' }] }
+  await assert.rejects(checkBeforeStart('D:/proj', { ...options, force: true }, { detect: async () => lock }), /另一个 Vite dev 在跑（PID 28220，http:\/\/localhost:3130\/）[\s\S]*--force 越不过/)
+  // 端口 / 登记进程这类别的残留：--force 照旧越过
+  const portsOnly = { ...base, leftovers: { ...leftovers, runningRuns: [], ports: ['后端 5100'] } }
+  const forced = await checkBeforeStart('D:/proj', { ...options, force: true }, { detect: async () => portsOnly })
+  assert.ok(Array.isArray(forced.hints))
+  await assert.rejects(checkBeforeStart('D:/proj', options, { detect: async () => portsOnly }), /开跑前先清理残留/)
+})
+
+test('checkBeforeStart：只跑后台、开发者工具没就绪、又没选 H5——提示底座起环境仍会启动小程序；只给 --project 的是该项目的全量', async () => {
+  const detected = {
+    channel: 'ts', e2eDir: 'D:/proj/e2e', blocking: [], warnings: [], notes: [], leftovers: { empty: true },
+    layout: { minigram: 'frontend/minigram' }, mpRuntime: { requested: 'auto' },
+    prerequisites: { wechatDevtools: { state: 'error' } },
+  }
+  const options = { command: 'start', projectRoot: 'D:/proj', grep: [], project: ['admin'], passthrough: [] }
+  const hintsOf = async (det, opt) => (await checkBeforeStart('D:/proj', opt, { detect: async () => det, countTests: async () => null })).hints
+  // 2026-12-29 真实项目：--project=admin 不带 h5 时编排器放行，底座起环境仍探测开发者工具并停在那一步
+  const hints = await hintsOf(detected, options)
+  const hint = hints.find(item => item.includes('仍会启动小程序'))
+  assert.ok(hint.includes('--mp-runtime h5'), hint)
+  const scope = hints.find(item => item.includes('只给了 --project'))
+  assert.ok(scope.includes('没点名的项目') && scope.includes('范围与环境'), scope)
+  assert.equal((await hintsOf(detected, { ...options, mpRuntime: 'h5' })).some(item => item.includes('仍会启动小程序')), false)
+  assert.equal((await hintsOf({ ...detected, mpRuntime: { requested: 'h5' } }, options)).some(item => item.includes('仍会启动小程序')), false)
+  assert.equal((await hintsOf({ ...detected, prerequisites: { wechatDevtools: { state: 'ok' } } }, options)).some(item => item.includes('仍会启动小程序')), false)
+  assert.equal((await hintsOf({ ...detected, prerequisites: { wechatDevtools: null } }, options)).some(item => item.includes('仍会启动小程序')), false)
+  assert.equal((await hintsOf({ ...detected, layout: {} }, options)).some(item => item.includes('仍会启动小程序')), false)
+  assert.equal((await hintsOf(detected, { ...options, project: ['admin', 'minigram'] })).some(item => item.includes('仍会启动小程序')), false)
+  // 带 --grep 的是子集，不给「自己的全量」那条；全量（都不带）也不给
+  assert.equal((await hintsOf(detected, { ...options, grep: ['BIZ'] })).some(item => item.includes('只给了 --project')), false)
+  assert.equal((await hintsOf(detected, { ...options, project: [] })).some(item => item.includes('只给了 --project')), false)
+})
+
+test('listViteDevLocks：只认 command=dev、root 是这个 web 目录、进程还活着的记录；目录不存在或文件坏了都当没有', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-vite-lock-'))
+  try {
+    const web = path.join(tmp, 'frontend', 'web')
+    assert.deepEqual(listViteDevLocks(web), [])
+    const lockDir = path.join(web, 'node_modules', '.vite', 'lock')
+    fs.mkdirSync(lockDir, { recursive: true })
+    const write = (name, record) => fs.writeFileSync(path.join(lockDir, name), JSON.stringify(record))
+    write('a.json', { command: 'dev', root: web, configFile: path.join(web, 'vite.config.ts'), mode: 'development', pid: 111, urls: { local: ['http://localhost:3000/'], network: [] } })
+    write('b.json', { command: 'dev', root: web, pid: 222, urls: null })
+    write('c.json', { command: 'build', root: web, pid: 111 })
+    write('d.json', { command: 'dev', root: path.join(tmp, 'other-web'), pid: 111 })
+    write('e.json', { command: 'dev', pid: 111 })
+    fs.writeFileSync(path.join(lockDir, 'f.json'), '{not json')
+    assert.deepEqual(listViteDevLocks(web, { isAlive: pid => pid === 111 }), [{ pid: 111, url: 'http://localhost:3000/' }])
+    // 记录的进程已退出（Vite 还没来得及清）：不算
+    assert.deepEqual(listViteDevLocks(web, { isAlive: pid => pid === 222 }), [{ pid: 222, url: null }])
+    assert.deepEqual(listViteDevLocks(web, { isAlive: () => false }), [])
+    // Vite 记录里的 root 是正斜杠；Windows 下路径不分大小写
+    write('g.json', { command: 'dev', root: web.replace(/\\/g, '/').toUpperCase(), pid: 111 })
+    assert.equal(listViteDevLocks(web, { isAlive: pid => pid === 111 }).length, process.platform === 'win32' ? 2 : 1)
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }) }
+})
+
+test('matchProjectProcesses：只挑底座为这个项目起的服务进程——发布目录里的程序集名的 dotnet、node + 微信接口桩、带 --strictPort 的前端 dev、e2e 下的 Playwright；使用者自己的 dev、排障的 shell、别的项目、自己都不挑', () => {
+  const root = path.resolve('D:/proj')
+  const e2e = path.join(root, 'e2e')
+  const web = path.join(root, 'frontend', 'web')
+  const mini = path.resolve('D:/other/frontend/minigram')
+  const options = { dllNames: ['Proj.Admin.APIService.dll', 'Proj.Credential.API.dll', 'Newtonsoft.Json.dll'], e2eDir: e2e, minigramDir: mini }
+  // 启动形态抄自真实项目的进程清单（底座 lib/services.mjs）：后端 / Service 以发布目录为 cwd、参数只有裸的程序集名
+  const list = [
+    { pid: 101, command: 'dotnet Proj.Admin.APIService.dll' },
+    { pid: 102, command: '"C:\\Program Files\\dotnet\\dotnet.exe" Proj.Credential.API.dll' },
+    { pid: 103, command: `node ${root}\\e2e\\env\\lib\\wechat-stub.mjs` },
+    { pid: 104, command: `"C:\\Program Files\\nodejs\\node.exe" ${web}\\node_modules\\vite\\bin\\vite.js --port 3100 --strictPort` },
+    { pid: 105, command: `node ${mini}\\node_modules\\.bin\\..\\@dcloudio\\vite-plugin-uni\\bin\\uni.js --port 5323 --strictPort` },
+    { pid: 113, command: `node ${root}\\e2e\\node_modules\\playwright\\lib\\worker\\workerProcessEntry.js` },
+    { pid: 114, command: `node ${root}\\e2e\\node_modules\\@playwright\\test\\cli.js test --project=admin --workers=4` },
+    { pid: 116, command: `dotnet ${root}\\e2e\\.e2e-runtime\\backend\\Proj.Admin.APIService.dll` },
+    // 使用者自己的 npm run dev（不带 --strictPort）、IDE 的构建、MSBuild 节点、排障的 shell、别的项目的服务、在跑那一轮自己的进程
+    { pid: 106, command: `node ${web}\\node_modules\\vite\\bin\\vite.js` },
+    { pid: 107, command: `dotnet build ${root}\\Admin\\Proj.Admin.APIService.csproj` },
+    { pid: 108, command: `"C:\\Program Files\\Git\\bin\\bash.exe" -c tail -3 ${root}\\e2e\\.e2e-runtime\\logs\\web.log` },
+    { pid: 109, command: 'dotnet x.dll' },
+    { pid: 115, command: '"C:\\Program Files\\dotnet\\dotnet.exe" "C:\\Program Files\\dotnet\\sdk\\10.0.405\\MSBuild.dll" /nodemode:1' },
+    { pid: 110, command: `node ${root}\\e2e\\env\\e2e-env.mjs run-isolated --grep=BIZ-VISIT` },
+    { pid: process.pid, command: 'dotnet Proj.Admin.APIService.dll' },
+  ]
+  assert.deepEqual(matchProjectProcesses(list, [root, web, mini], options), [
+    { pid: 101, kind: 'backend' }, { pid: 102, kind: 'backend' }, { pid: 103, kind: 'wechat-stub' },
+    { pid: 104, kind: 'web' }, { pid: 105, kind: 'minigram' }, { pid: 113, kind: 'playwright' }, { pid: 114, kind: 'playwright' },
+    { pid: 116, kind: 'backend' },
+  ])
+  // 不给程序集名（发布目录不存在）：命令行里没有路径的 dotnet 一个都不认
+  assert.deepEqual(matchProjectProcesses(list, [root, web, mini], { e2eDir: e2e }).map(item => item.pid), [103, 104, 105, 113, 114])
+  // 只给项目根：根下面的（含这里的管理后台前端）都挑得到，前端在别处的挑不到
+  assert.deepEqual(matchProjectProcesses(list, [root], options).map(item => item.pid), [101, 102, 103, 104, 113, 114, 116])
+  // 嵌套布局（入口技能建的：前端在 Admin 解决方案根外面两层）：只给项目根挑不到前端的 dev，调用方要把前端目录一起传进来
+  const nested = path.resolve('D:/elsewhere/frontend/web')
+  const nestedVite = { pid: 112, command: `node ${nested}\\node_modules\\vite\\bin\\vite.js --port 3100 --strictPort` }
+  assert.deepEqual(matchProjectProcesses([nestedVite], [root]), [])
+  assert.deepEqual(matchProjectProcesses([nestedVite], [root, nested]), [{ pid: 112, kind: 'web' }])
+  // Windows 下路径与程序集名都不分大小写
+  const upper = { pid: 111, command: `DOTNET PROJ.ADMIN.APISERVICE.DLL` }
+  assert.equal(matchProjectProcesses([upper], [root], options).length, process.platform === 'win32' ? 1 : 0)
+  assert.deepEqual(matchProjectProcesses(null, [root]), [])
+  assert.deepEqual(matchProjectProcesses(list, []), [])
+  assert.deepEqual(matchProjectProcesses([{ pid: 0, command: 'dotnet Proj.Admin.APIService.dll' }, { pid: 5 }], [root], options), [])
 })
 
 test('startRun：不带 --grep / --project 的第一次全量走真实的 checkBeforeStart（没有上一轮归档），轮次照常登记', async () => {

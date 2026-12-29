@@ -6,7 +6,7 @@ description: >
   只管前端契约层：后端接口归 be-api，字典字段归 fe-dict，页面调用归 fe-admin/fe-miniapp，工程目录、env 在 framework-guide。
 license: MIT
 metadata:
-  version: "2.8.3"
+  version: "2.8.4"
   author: thirdnet
 ---
 
