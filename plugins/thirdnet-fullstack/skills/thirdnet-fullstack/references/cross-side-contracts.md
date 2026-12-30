@@ -14,7 +14,7 @@
 | `{Entity}CreateParams` | `{Entity}Create{Endpoint}Map` | `NoticeCreateParams` → `NoticeCreateManagerMap` |
 | `{Entity}UpdateParams` | `{Entity}Update{Endpoint}Map` | `NoticeUpdateParams` → `NoticeUpdateManagerMap` |
 | `{Entity}Item` | `{Entity}Item{Endpoint}Map` | `NoticeItem` → `NoticeItemManagerMap` |
-| `{Entity}Detail` | `{Entity}Detail{Endpoint}Map` | `NoticeDetail` → `NoticeDetailManagerMap`（详情接口 `getXxxDetail()` 的返回类型；常写成 `extends {Entity}Item` 再补详情独有字段） |
+| `{Entity}Detail` | `{Entity}Detail{Endpoint}Map` | `NoticeDetail` → `NoticeDetailManagerMap`（详情接口 `getById()` 的返回类型；常写成 `extends {Entity}Item` 再补详情独有字段） |
 
 > 端特定 DTO 一律带端段（`{Endpoint}` ∈ Manager/App/Cockpit/Third，以 `be-api` 为权威源）；仅 `DTOs/Shared/` 跨端共用 DTO 不带端段（`{Entity}QueryMap` 形态）。
 

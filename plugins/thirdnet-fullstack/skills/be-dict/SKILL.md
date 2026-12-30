@@ -7,7 +7,7 @@ description: >
   只管后端 C#：前端 TS enum 与下拉 / 提交 / 表格取 *_label 归 fe-dict，类清单在 framework-guide。
 license: MIT
 metadata:
-  version: "1.4.0"
+  version: "1.4.1"
   author: thirdnet
 ---
 

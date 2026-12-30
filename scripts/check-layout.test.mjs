@@ -575,6 +575,9 @@ test('过期说法：4.8.0 收口的两条——帮助页的旧地址 /swagger/{
   assert.ok(hit('| `HelpPage` | `CompanyName` / `Versions` | Swagger 帮助页；`Versions` 是「路由前缀 → 版本标识」分组（模板值 `admin`），访问地址 `/swagger/{key}/swagger.json` |', '/help/'))
   assert.ok(hit('访问地址格式：/swagger/{key}/swagger.json', '/help/'))
   assert.ok(hit('分组文档在 /swagger/{version}/swagger.json', '/help/'))
+  // 4.8.1：命中式放宽——分组名带点号（版本号）或是中文占位时同样算旧地址
+  assert.ok(hit('分组文档在 /swagger/1.0/swagger.json', '/help/'))
+  assert.ok(hit('访问地址 /swagger/{分组名}/swagger.json', '/help/'))
   assert.ok(hit('| TTL 取值符合数据类型（用户/权限 8h、引用数据 24h、token 7d、会话 10min、验证码 5min） | `be-cache` |', 'admin-cache-domains'))
   assert.ok(hit('会话 10 分钟', 'admin-cache-domains'))
   // 带否定 / 版本限定的说法不报

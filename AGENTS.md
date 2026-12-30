@@ -12,7 +12,7 @@ Claude Code / ZCode 插件集合仓库，唯一本地插件在 `plugins/thirdnet
 
 - **顺序**：改技能体系结构时「先改 `plugins/thirdnet-fullstack/routing.json` → 再改入口技能与插件 README → 最后改技能」；任务 → 技能、路径 → 必需技能的映射只在 `routing.json` 里改。
 - **一条规则只写一处**：是什么归 `framework-guide`，必须怎么用留在模块技能，别处一行指向。
-- **不膨胀**：改技能只替换不追加；一轮改动里入口正文合计只减不增，参考文件合计增幅不超过 0.5%；每个技能另有字符数预算（`SKILL_SIZE_BUDGET`）。细节进 `references/`。
+- **不膨胀**：改技能只替换不追加；一轮改动里入口正文合计只减不增，参考文件合计增幅不超过 0.5%，确需超出时在变更记录写明原因并经用户确认；每个技能另有字符数预算（`SKILL_SIZE_BUDGET`）。细节进 `references/`。
 - **保持通用**：技能与 `deploy-framework/` 的文本里不出现 IP 字面量、端口、项目名、内部主机名；随框架 / 模板发版变化的事实（规模、耗时、清单计数）不写死。
 - 新约定先补发版断言（纯规则在 `scripts/check-layout-rules.mjs`，测试在 `check-layout.test.mjs`），再改正文。
 

@@ -36,15 +36,16 @@ public static class MeetingDictSeed
             changed = true;
         }
 
-        // 数据行：按 dict_value 判存在，已有的不覆盖
+        // 数据行：按 dict_value 判存在，已有的不覆盖；新项的 dict_sort 接在现有最大序号之后
         var existing = await db.SysDictDatas
-            .Where(d => d.dict_type == DictType).Select(d => d.dict_value).ToListAsync();
+            .Where(d => d.dict_type == DictType).Select(d => new { d.dict_value, d.dict_sort }).ToListAsync();
+        var nextSort = existing.Select(d => d.dict_sort).DefaultIfEmpty(0).Max() + 1;
         foreach (var (value, label) in Items)
         {
-            if (existing.Contains(value)) continue;
+            if (existing.Any(d => d.dict_value == value)) continue;
             db.SysDictDatas.Add(new SysDictDataModel
             {
-                dict_type = DictType, dict_value = value, dict_label = label, dict_sort = existing.Count + 1,
+                dict_type = DictType, dict_value = value, dict_label = label, dict_sort = nextSort++,
                 status = StatusEnum.Normal, created_by = "system", created_time = DateTime.UtcNow,
             });
             changed = true;

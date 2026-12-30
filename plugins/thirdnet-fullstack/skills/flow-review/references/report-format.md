@@ -211,7 +211,7 @@
    - 分页：PaginatedResponse<T>↔PageListInfo<List<T>>（list/total/index/pages）
    - 权限串逐字：前端 v-permission/usePermission 串 ↔ 后端 [PermissionAuthorize] 串
    - URL action(/detail 等) ≠ 权限 action(query 等)
-   - 约定同步 9 项（含端类型、需改密令牌白名单：后端加 / 去 [AllowDuringPasswordChange] 时前端强制改密流程同步）
+   - 约定同步检查清单全部条目（含端类型、需改密令牌白名单——后端加 / 去 [AllowDuringPasswordChange] 时前端强制改密流程同步——与两端共用的业务规则常量）
 3. 不一致即 Major（契约断裂 Critical）。
 
 【返回】按上述 schema 返回 findings（dimension=C）+ notes（含歧义）。

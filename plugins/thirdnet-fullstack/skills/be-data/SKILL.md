@@ -6,7 +6,7 @@ description: >
   只管后端数据访问：接口层在 be-api，缓存域在 be-cache，批量落库任务在 be-job，框架类清单在 framework-guide。
 license: MIT
 metadata:
-  version: "1.5.1"
+  version: "1.5.2"
   author: thirdnet
 ---
 
@@ -313,23 +313,26 @@ public long parent_id { get; set; }  // 顶级节点 parent_id = 0
 
 ## 迁移命令
 
-> `dotnet ef migrations add` 需手动执行以生成迁移文件；`dotnet ef database update` 无需手动执行——框架在应用启动时通过 InitializeDatabasesAsync() 自动应用（本地调试显式回滚除外）。见 [dbcontext-and-queries](references/dbcontext-and-queries.md)『迁移自动应用』。
+> `dotnet ef migrations add` 需手动执行；`dotnet ef database update` 无需手动执行——框架在应用启动时通过 InitializeDatabasesAsync() 自动应用。见 [dbcontext-and-queries](references/dbcontext-and-queries.md)『迁移自动应用』。
 
-在 Admin 解决方案根（`.slnx` 所在目录）执行，路径相对解决方案根：
+在 Admin 解决方案根（`.slnx` 所在目录）执行：
 
 ```bash
-# 四个参数缺一不可（下同）
+# 四个参数缺一不可；database update 不认 --output-dir
 dotnet ef migrations add AddXxxEntity \
   --project Admin/{ProjectName}.Admin.Database \
   --startup-project Admin/{ProjectName}.Admin.APIService \
   --context AdminDbContext \
   --output-dir Migrations/Admin
 
-dotnet ef database update <MigrationName>   # 参数同上。仅本地调试 / 显式回滚用：正常启动会由 InitializeDatabasesAsync 自动应用；
-                                            # Down 迁移可能丢数据或缺 Down 实现——先备份、向用户确认后再执行
+dotnet ef database update <MigrationName> \
+  --project Admin/{ProjectName}.Admin.Database \
+  --startup-project Admin/{ProjectName}.Admin.APIService \
+  --context AdminDbContext
+# 仅显式回滚用；Down 迁移可能丢数据或缺 Down 实现——先备份、向用户确认后再执行
 ```
 
-`--context` 必须带：启动工程登记了三个上下文（框架库 `ThirdNetDbContext`、业务库 `AdminDbContext`、缓存库 `CacheDbContext`），不带会报 `More than one DbContext was found`。`--output-dir` 也必须带：模板的业务迁移都在 `Migrations/Admin/` 子目录，不带会落到 `Migrations/` 根下、与模型快照的命名空间错开，编译不过。微服务的迁移命令（上下文与目录不同）见 framework-guide 手册的 service-template.md「迁移命令」。
+`--context` 必须带：启动工程登记了三个上下文（框架库 `ThirdNetDbContext`、业务库 `AdminDbContext`、缓存库 `CacheDbContext`），不带会报 `More than one DbContext was found`。`--output-dir` 也必须带：模板的业务迁移在 `Migrations/Admin/` 子目录，不带会落到 `Migrations/` 根、与模型快照命名空间错开，编译不过。微服务的迁移命令见 framework-guide 手册的 service-template.md「迁移命令」。
 
 ## 双数据库上下文区别
 

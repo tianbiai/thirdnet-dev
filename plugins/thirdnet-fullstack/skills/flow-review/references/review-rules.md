@@ -210,12 +210,12 @@
 
 | 规则 | 来源 | 检查方法 |
 |------|------|----------|
-| 命名映射逐项对应：`{Entity}QueryParams`↔`{Entity}Query{Endpoint}Map`（端特定，如 `QueryManagerMap`；Shared 共用时无端段）；`CreateParams`↔`CreateMap`、`UpdateParams`↔`UpdateMap`、`Item`↔`ItemMap`、`Detail`↔`DetailMap`（详情接口 `getXxxDetail()` 返回 `{Entity}Detail`）同理——端特定带端段，Shared 共用无端段；系统模块存量 DTO 不带端段（`UserItemMap`、`UserDetailMap`），按项目实际类名对照 | `thirdnet-fullstack` | 前后端 DTO 类名一一对应 |
+| 命名映射逐项对应：`{Entity}QueryParams`↔`{Entity}Query{Endpoint}Map`（端特定，如 `QueryManagerMap`；Shared 共用时无端段）；`CreateParams`↔`CreateMap`、`UpdateParams`↔`UpdateMap`、`Item`↔`ItemMap`、`Detail`↔`DetailMap`（详情接口 `getById()` 返回 `{Entity}Detail`）同理——端特定带端段，Shared 共用无端段；系统模块存量 DTO 不带端段（`UserItemMap`、`UserDetailMap`），按项目实际类名对照 | `thirdnet-fullstack` | 前后端 DTO 类名一一对应 |
 | 字段逐个对照：名称（snake_case）、类型（`number`↔`long`、`string`↔`string`/`DateTime`（序列化为 `yyyy-MM-dd HH:mm:ss` 本地时间，非 ISO 8601）、`boolean`↔`bool`、`enum`↔`enum` 值同）、可空（`?`↔`?`） | `thirdnet-fullstack` | 字段三要素全匹配 |
 | 分页结构：前端 `PaginatedResponse<T>` ↔ 后端 `PageListInfo<List<T>>`（`list`/`total`/`index`/`pages` 一致；页大小只在请求 `QueryMap.page_size`） | `thirdnet-fullstack` | 字段名一致 |
 | 权限串逐字比对：前端 `v-permission`/`usePermission` 串 ↔ 后端 `[PermissionAuthorize]` 串 | `thirdnet-fullstack` | 两侧串逐字一致，无遗漏 |
 | URL 路由（详情 `GET /{module}/{id}`、`/update`、删除 `POST /{module}/delete/{id}`）≠ 权限 action（`query`/`edit`/`remove`），不混用 | `thirdnet-fullstack` | 详情权限非 `*:detail`；删除路由带 `/{id}` |
-| `约定同步检查清单` 9 项：HTTP 方法、字段命名、响应格式、DTO 后缀、认证流程、权限串格式、API 路由格式、端类型、需改密令牌白名单 | `thirdnet-fullstack` | 9 项逐一核验 |
+| `约定同步检查清单`全部条目：HTTP 方法、字段命名、响应格式、DTO 后缀、认证流程、权限串格式、API 路由格式、端类型、需改密令牌白名单、两端共用的业务规则常量等 | `thirdnet-fullstack` | 逐项核验 |
 | 创建端点 URL 统一 `/create`：存量模块**自身前后端一致**即可不判错，同项目混用报 Minor（见已知歧义） | `fe-api` | 新代码 `/create`；存量模块内一致 |
 
 ---

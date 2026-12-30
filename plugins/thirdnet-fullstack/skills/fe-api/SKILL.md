@@ -22,7 +22,7 @@ metadata:
 - 覆盖：契约层的核心约定、按工程分端的落点（管理后台 `frontend/web/` 与小程序 `frontend/minigram/` 两套既有布局）、五个文件的职责与创建步骤、URL 与 DTO 命名、Mock 开关与生产构建剥离、认证模块。
 - 不在这里：两个工程的完整目录树、env 文件与构建模式——在 `framework-guide` 手册；字典字段的选项来源与业务判断——在 `fe-dict`；页面怎么调用模块（CRUD 页统一 `useCrudTable`）——在 `fe-admin` / `fe-miniapp`；本地覆盖文件的写法——在 `flow-scaffold`。
 
-API 层采用**接口契约的策略工厂模式**——组合策略（`IXxxApi` + Real/Mock 可互换）、简单工厂（`createXxxApi` 按 `MOCK_ENABLED` 选实例）、适配器（Real/Mock 适配 HTTP 与本地数据）三种设计模式：通过 TypeScript 接口定义 API 契约，工厂函数根据 `.env` 配置自动选择 Real 或 Mock 实例。每个模块的职责拆分到独立文件：类型定义、接口契约、真实实现、Mock 数据、Mock 实现各占一个文件；完整约定与示例见下方「文件职责分离」与「创建步骤」。
+API 层采用**接口契约的策略工厂模式**——组合策略（`IXxxApi` + Real/Mock 可互换）、简单工厂（`createXxxApi` 按 `MOCK_ENABLED` 选实例）、适配器（Real/Mock 适配 HTTP 与本地数据）三种设计模式：通过 TypeScript 接口定义 API 契约，工厂函数根据 `.env` 配置自动选择 Real 或 Mock 实例。每个模块的职责拆分到独立文件：类型定义、接口契约、真实实现、Mock 数据、Mock 实现各占一个文件；约定与示例见下文。
 
 ## 核心约定
 
@@ -130,7 +130,7 @@ interface RequestConfig<TData = unknown> {
 
 > **日期时间是字符串**：框架输出进程本地时间 `yyyy-MM-dd HH:mm:ss`（不是 ISO 8601，没有时区后缀）。展示直接用字符串；要做时间运算或比较，先与后端约定时区口径，不要按 UTC 解析。
 
-**枚举规范**：命名格式 `{Entity}{Property}Enum`，每个成员加 JSDoc。何时用 enum 见核心约定 #7（纯前端常量，或业务判断用的后端枚举镜像——数值与后端一致；纯展示字典字段直接 `number`/`string`，详见 `fe-dict` 场景 E）。通用枚举放 `api/types/enums.ts`，模块专属放 `api/types/{module}.ts`。完整枚举示例见下方 3.1。
+**枚举规范**：命名格式 `{Entity}{Property}Enum`，每个成员加 JSDoc。何时用 enum 见核心约定 #7（纯前端常量，或业务判断用的后端枚举镜像——数值与后端一致；纯展示字典字段直接 `number`/`string`，详见 `fe-dict` 场景 E）。通用枚举放 `api/types/enums.ts`，模块专属放 `api/types/{module}.ts`。枚举示例见下方「五件套示例」。
 
 ### 步骤 2：请求适配器
 
@@ -171,7 +171,7 @@ interface RequestConfig<TData = unknown> {
 
 `Row` 后缀是存量写法（列表行经 `transform` 加了计算字段时才用），新模块的行类型统一 `Item`。方法名照模板模块的短名 `getList / getById / create / update / remove`，不把实体名拼进方法名。
 
-**五件套示例**（`order` 模块的五个文件，含 `update` / `remove`）见 [contract-five-files-example](references/contract-five-files-example.md)，写新模块时照它拷贝改名；各文件的要点在下面。
+**五件套示例**（`order` 模块的五个文件，含 `update` / `remove`）见 [contract-five-files-example](references/contract-five-files-example.md)，照它拷贝改名；要点见下。
 
 #### 3.1 类型定义 — `api/types/order.ts`
 

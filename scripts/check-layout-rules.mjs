@@ -521,8 +521,9 @@ const STALE_CLAIM_RULES = [
     exempt: /没升级|更早|旧底座|旧口径|历史口径|此前|已改|改为|不再|不用再|0\.0\.85\s*(?:及更早|及以前)|≤\s*0\.0\.85|CHANGELOG/,
     why: '测试底座按行的 scopes 为每组 scope 组合各造一把 API Key（Admin 模板 0.0.86 随包下发的底座）：业务自定义 scope 写在那一行的 `scopes` 里，不再登记 `knownDefects` 的 `E2E-LIM-001`——只有没升级的底座才登记（flow-test case-design「业务自定义 scope」）' },
   // ---- 4.8.0：第三轮真实项目验证（Admin 模板 0.0.86）挖出的过期说法。模板 appsettings.json 里 HelpPage 的注释仍是旧的
-  //      /swagger/ 写法——照抄注释就会把人引到 404；现行口径的那一行不带 `/swagger/{…}/swagger.json`，不靠豁免词放过写反的句子 ----
-  { hit: /\/swagger\/\{?\w+\}?\/swagger\.json/,
+  //      /swagger/ 写法——照抄注释就会把人引到 404；现行口径的那一行不带 `/swagger/{…}/swagger.json`，不靠豁免词放过写反的句子。
+  //      4.8.1 起分组名不限写法（带点号的版本号、中文占位都算），命中式只要求「/swagger/ + 一段非空白非斜杠 + /swagger.json」 ----
+  { hit: /\/swagger\/[^\s/`|)]+\/swagger\.json/,
     exempt: /404|旧地址|旧口径|旧写法|此前|已改|不再|CHANGELOG/,
     why: '帮助页在 /help/（框架 SwaggerHelper：RoutePrefix help、RouteTemplate help/{documentName}/swagger.json）：UI 是 /help/index.html，分组文档是 /help/{分组名}/swagger.json——分组名一是 API 版本组（业务接口文档），二是 HelpPage:Versions 的键（模板值 admin，指框架自己的运维接口）；/swagger/* 全部 404（framework-guide admin-template「配置节」）' },
   // 缓存 TTL 的档位只在 be-cache 的 admin-cache-domains.md 写全；「会话 10min」是 4.6.0 删掉的查无出处的档，审查清单里曾残留
@@ -715,13 +716,13 @@ function hostNeutralErrors(sources) {
 // 新增技能时在这里登记；技能改名或删除时同步删条目。
 const SKILL_SIZE_BUDGET = {
   'be-api': { entry: 23291, refs: 30750 },
-  'be-auth': { entry: 27823, refs: 20098 },
+  'be-auth': { entry: 27796, refs: 19779 },
   'be-cache': { entry: 13160, refs: 11261 },
-  'be-data': { entry: 20930, refs: 60878 },
-  'be-dict': { entry: 13526, refs: 2895 },
+  'be-data': { entry: 20955, refs: 60878 },
+  'be-dict': { entry: 13526, refs: 3035 },
   'be-job': { entry: 14156, refs: 0 },
   'fe-admin': { entry: 5831, refs: 13776 },
-  'fe-api': { entry: 17327, refs: 29569 },
+  'fe-api': { entry: 17301, refs: 29569 },
   'fe-dict': { entry: 11475, refs: 0 },
   'fe-miniapp': { entry: 4022, refs: 6327 },
   'fe-style': { entry: 6324, refs: 11852 },
@@ -730,11 +731,11 @@ const SKILL_SIZE_BUDGET = {
   'flow-frontend': { entry: 14252, refs: 14780 },
   'flow-plan': { entry: 4836, refs: 19812 },
   'flow-release': { entry: 9217, refs: 15081 },
-  'flow-review': { entry: 14348, refs: 43224 },
+  'flow-review': { entry: 14348, refs: 43248 },
   'flow-scaffold': { entry: 7767, refs: 32453 },
   'flow-test': { entry: 21919, refs: 99462 },
   'framework-guide': { entry: 10036, refs: 110654 },
-  'thirdnet-fullstack': { entry: 8850, refs: 12176 },
+  'thirdnet-fullstack': { entry: 8850, refs: 12171 },
   'tool-config-export': { entry: 3220, refs: 2579 },
   'tool-deploy-standard': { entry: 8544, refs: 87217 },
   'tool-digital-twin': { entry: 13400, refs: 117780 },
