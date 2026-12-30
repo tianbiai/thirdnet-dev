@@ -2,6 +2,12 @@
 
 > 一份模板管两端，差异写在同一节里。位置：后端在 Admin 解决方案根 `backend/{ProjectName}.Admin/changelog.md`；Web 在 `public/changelog.md`、小程序在 `src/static/changelog.md`（这两个由模板自带，只在缺失或损坏时按 `flow-scaffold` 的 markdown-viewer.md / marked-js-setup.md 重新生成）。新建时写初始版本 `v0.1.0`。
 >
+> **前端 changelog 的续写规则**：模板自带的 `public/changelog.md`（小程序的 `src/static/changelog.md` 同理）里是**模板自身的发布史**，项目的变更史接在它前面写、两者不混：
+>
+> - 项目条目从 `v0.1.0` 起（与后端 changelog 的初始版本一致，是独立的版本序列），按时间倒序写在「版本历史」最前面；首条的类型里注明「项目首条，起于模板 vX.Y.Z」。
+> - 模板的条目原样保留在后面——不删、不改、不重新编号；模板升级带来的新模板条目由 `tool-upgrade` 按升级流程并入，不当作项目变更。
+> - 模板生成的项目（`create-thirdnet-admin` ≥ 0.0.55）已分「项目历史 / 模板基线」两节：项目条目只写进「项目历史」，「模板基线」不动。
+>
 > 后端记录服务的版本演变和 API / 数据库变更；前端记录页面的功能变更。
 
 ## 版本历史

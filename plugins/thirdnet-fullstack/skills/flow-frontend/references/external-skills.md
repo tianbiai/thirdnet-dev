@@ -27,6 +27,8 @@ ZCode 没有 `/plugin` 命令，在「设置 → 插件管理 → 发现页」�
 
 安装后须重启会话。备选：`/plugin marketplace add vuejs-ai/skills` 后 `/plugin install vue-skills-bundle@vue-skills` 一次装齐前 5 个（会多装 3 个技能）；已装官方 `frontend-design@claude-plugins-official` 的机器不必重复安装。
 
+**参考文件在哪个目录**：本仓按 git-subdir 引用这 5 个 vuejs-ai 技能，每个技能的目录就是它那个插件的根（没有 `skills/<名>/` 这一层）。`vue-best-practices` 的参考文件在它 `SKILL.md` 同一层的 `references/`（复数），`vue-pinia` / `vue-router` / `vue-jsx` 三个是 `reference/`（单数），`create-adaptable-composable` 没有参考文件。读它们的参考文件时，以技能清单给出的 `SKILL.md` 所在目录拼相对路径，不要另外假设一层技能目录。
+
 ## ThirdNet 覆盖约定
 
 外部技能的内容随上游更新，本仓库不修改。下表是 ThirdNet 对它们的适用范围约定，**冲突时以本表为准**：

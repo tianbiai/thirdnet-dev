@@ -91,7 +91,7 @@
 |------|------|----------|
 | 缓存域三区域：`Reader`(public virtual)/`Remove`(public virtual)/`Query`(private, `SqlQueryRaw`)，继承 `RedisCacheManager` | `be-cache` | 类含三区域、可见性正确 |
 | TTL 参数类型：`GetSingle`/`AddOrUpdate`/`RemoveSingle` 用 `TimeSpan?`；`GetMultiple`/`AddOrUpdateMultiple` 用 `DateTimeOffset?` | `be-cache` | 方法签名匹配 |
-| TTL 取值符合数据类型（用户/权限 8h、引用数据 24h、token 7d、会话 10min、验证码 5min、在线 540s、`AppItemCache` 30min、`AppUserTagCache` 2min、首页/仪表盘聚合结果 30 秒–5 分钟） | `be-cache` | TTL 常量与表一致 |
+| TTL 取值符合数据类型（用户/权限 8h、引用数据 24h、token 7d、验证码 5min、在线 540s；各档与内置缓存域的 TTL 全表见 `be-cache` 的 admin-cache-domains.md，不复述） | `be-cache` | TTL 常量与表一致 |
 | 全部 Singleton，注册于 `AddAdminCacheServices()` | `be-cache` | `AddSingleton<XxxCache>()`，非 Scoped/Transient |
 | Cache-Aside「变更后删除」：`SaveChangesAsync` → `RemoveXxx`；多键用 `RemoveMultiple`/`GetMultiple`，**禁**循环 `RemoveSingle` | `be-cache` | 变更方法在 SaveChanges 后 Remove；无循环单键 |
 | 单实体单 View + 单 key，**禁** `BriefView`+`DetailView` 拆 key | `be-cache` | 每实体一个 `{Entity}View` |
@@ -151,7 +151,7 @@
 
 | 规则 | 来源 | 检查方法 |
 |------|------|----------|
-| 布局类结构：`page-container`→`page-header`(`page-title`+`HelpBubble`)→`search-bar`→`toolbar`→`el-table`(v-loading/border/stripe/`#empty`)→`PaginationBar`→`el-dialog` | `fe-admin` | 页面结构匹配 |
+| 布局类结构：`page-container`→`page-header`(`page-title`+`HelpBubble`+`ModuleHelp`)→`search-bar`→`toolbar`→`el-table`(v-loading/border/stripe/`#empty`)→`PaginationBar`→`el-dialog` | `fe-admin` | 页面结构匹配；`HelpBubble` 与 `ModuleHelp` 都接入、按模式互斥 |
 | 列表页**必须**用 `useCrudTable`，**禁**手写 `usePagination+useActionLoading` 样板 | `fe-admin` / `thirdnet-fullstack` | 用 `useCrudTable` |
 | **禁**直接用 `el-pagination`，必须 `PaginationBar` | `fe-admin` | grep `<el-pagination` → 命中即违例 |
 | 编辑弹窗**必须**用 `useDialogFocus` | `fe-admin` | 弹窗用 `useDialogFocus` |
@@ -293,7 +293,7 @@
 | 权限全覆盖：所有变更端点带 `[PermissionAuthorize]`；公开端点（登录/刷新）例外且有理由 | `be-auth` | 端点权限覆盖核查 |
 | refresh_token 单次失效（刷新即作废旧 token） | `be-auth` | 刷新逻辑作废旧 token |
 | 需改密令牌可访问的非白名单端点（守卫未在该宿主生效 / 端点误标 `[AllowDuringPasswordChange]` / 改用 `[AllowAnonymous]` 规避） | `be-auth` | 对照 `be-auth` 白名单清单核端点特性；守卫是框架级的，Service 宿主同样生效、Startup 未重复注册 |
-| 文件上传/下载的路径校验、类型白名单、大小限制 | 通用准则 | 检查上传/下载处理 |
+| 文件上传/下载的路径校验、类型白名单、大小限制 | 通用准则 | 检查上传/下载处理；落库的路径字段须校验归属——相对路径、不含 `://`、解析后落在存储根下，不接受客户端传来的任意路径原样入库（模板辅助 `IFileUrlResolver.NormalizeStoragePathOrThrow`，不过 400 `invalid_file_path`） |
 | 敏感操作有审计日志（`[OperLog]`） | `be-api` | 变更端点有 OperLog |
 | 前端不硬编码权限列表、不存敏感信息到 localStorage（Admin Web 用 sessionStorage） | `thirdnet-fullstack` / `fe-api` | 权限动态获取；存储介质正确 |
 | 越权风险：前端隐藏按钮 ≠ 后端无校验，后端必须独立鉴权 | 通用准则 | 后端端点独立鉴权 |

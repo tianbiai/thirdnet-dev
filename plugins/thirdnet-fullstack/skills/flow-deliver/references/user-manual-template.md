@@ -31,13 +31,13 @@
 
 > 忘记密码请联系系统管理员重置。
 
-> ![登录页面截图](images/login.png)
+> ![登录页面截图](images/user-manual/login.png)
 
 ### 2.2 界面总览
 
 [系统主界面各区域说明：顶部导航 / 左侧菜单 / 内容区 / 用户中心。附截图占位。]
 
-> ![主界面截图](images/main.png)
+> ![主界面截图](images/user-manual/main.png)
 
 ---
 
@@ -76,7 +76,7 @@
 
 - 在列表中找到目标行，点击「编辑」修改；点击「删除」移除（删除前会有二次确认）
 
-> ![操作截图](images/[module]-operate.png)
+> ![操作截图](images/user-manual/[module]-operate.png)
 
 #### 常见疑问
 

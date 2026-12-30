@@ -83,7 +83,7 @@ CRUD 列表页核心 Composable，组合 `usePagination` + `useActionLoading`，
 |------|------|------|
 | 表格状态 | `loading` | 加载中 |
 | | `tableData` | 表格数据 |
-| | `queryParams` | 搜索参数（可读写） |
+| | `queryParams` | 搜索参数（`Ref`：模板里自动解包、直接 `queryParams.xxx`；脚本里读写要 `queryParams.value.xxx`） |
 | 分页 | `pagination` | `{ page_index, page_size, total }` |
 | | `pageQuery` | 计算后的分页参数 |
 | | `handleCurrentChange` | 页码变更回调 |
@@ -231,7 +231,7 @@ Props：
 
 ### ModuleHelp（`src/components/ModuleHelp.vue`）
 
-使用者版模块帮助，仅在**非 Mock 模式**渲染，与 `HelpBubble` 按模式互斥——任一模式下页头只有一个问号。模板的 24 个菜单页都同时接入两者（参考工程 `__tests__/components/moduleHelp.test.ts` 的覆盖守护会检查），新增菜单页照做：
+使用者版模块帮助，仅在**非 Mock 模式**渲染，与 `HelpBubble` 按模式互斥——任一模式下页头只有一个问号。模板的 24 个菜单页都同时接入两者（参考工程 `__tests__/components/moduleHelp.test.ts` 的覆盖守护会检查；生成项目不带测试），新增菜单页照做：
 
 ```typescript
 /** 模块帮助（使用者版，非 Mock 模式显示）：用途 + 适用场景，与 Mock 开发帮助相互独立 */

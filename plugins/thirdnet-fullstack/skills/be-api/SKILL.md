@@ -6,7 +6,7 @@ description: >
   只管后端接口层：前端契约归 fe-api，实体归 be-data，权限认证归 be-auth，类清单在 framework-guide。
 license: MIT
 metadata:
-  version: "1.9.1"
+  version: "1.10.0"
   author: thirdnet
 ---
 
@@ -17,15 +17,17 @@ metadata:
 - 仅适用于 ThirdNet 模板生成的项目（Admin 解决方案根有 .template-version.json）或使用 ThirdNet.Vibe 框架的后端。
 - 只管接口层：`Controllers/{端}/` 下的 Controller、`Services/{域}/` 下的 Service、`DTOs/{端}/` 下以 `Map` 结尾的 DTO、`Startup.cs` 里各端 Service 的 DI 注册，以及与接口直接绑定的返回类型、错误处理、部门数据过滤和写后缓存失效。
 - 只管后端 C# 的 Controller / Service / DTO；前端 `api/`、`mock/` 的 TypeScript 契约层（IXxxApi / Real / Mock / 工厂）归 `fe-api`。
-- 不在这里：实体 / EF 配置 / 迁移 / 查询下推在 `be-data`；权限字符串、认证体系、需改密令牌在 `be-auth`；缓存域写法在 `be-cache`；枚举字典字段的 `<字段>_label` 在 `be-dict`；基类、扩展方法、DTO、过滤器在哪个命名空间与文件——在 `framework-guide` 手册，本技能不附类型速查表。
+- 不在这里：实体 / EF 配置 / 迁移 / 查询下推在 `be-data`；权限字符串、认证体系、需改密令牌在 `be-auth`；缓存域写法在 `be-cache`；枚举字典字段的 `<字段>_label` 在 `be-dict`；基类、扩展方法、DTO、过滤器在哪个命名空间与文件——在 `framework-guide` 手册，本技能只给基类的 `using`（见下），不附类型速查表。
 
 ## Controller 规范
 
 ### AdminControllerBase
 
-所有管理端 Controller **必须继承 AdminControllerBase**（而非 ControllerBase）：
+所有管理端 Controller **必须继承 AdminControllerBase**（而非 ControllerBase）。基类在模板生成层的 `{ProjectName}.Common.Controllers`，**不在全局 using 里**（全局只有 `ThirdNet.Vibe.*` 三条）——每个 Controller 文件都要带下面这行，漏了首轮编译报 CS0246：
 
 ```csharp
+using {ProjectName}.Common.Controllers;
+
 [Route("api/manager/notice")]
 public class NoticeManagerController : AdminControllerBase
 {
@@ -45,11 +47,11 @@ AdminControllerBase 提供：
 - 自动初始化 `IOperatorContext`（在 OnActionExecuting 中调用）
 - 内置 `[ApiController]` 和 `[Authorize(Policy = ThirdNetPolicies.ManagerUser)]`（WebAPI 0.0.41 / Admin 模板 0.0.81 起；WebAPI 0.0.39 / Admin 模板 0.0.78 及更早是不带策略的 `[Authorize]`）——`ManagerUser` 只收管理端登录令牌，小程序令牌、API Key、管理端应用签名在授权层就被拒，这是终端隔离的落点
 
-> **两类例外**（直接继承 `ControllerBase`，不继承 `AdminControllerBase`）：
-> 1. **不经过管理端登录令牌的端点**——典型是 `AuthManagerController`：登录、刷新要用管理端应用签名（Basic）。基类上的 `ManagerUser` 只认 Bearer 方案的身份，会把 Basic 请求拒掉；而且基类的 `OnActionExecuting` 会按 JWT Claims 初始化 `OperatorContext`，没有管理端令牌时无从初始化。这类控制器**类上不挂默认 `[Authorize]`**，逐端点标注（WebAPI 0.0.41 起）：「应用签名换令牌」的端点（机对机的 `login` / `refresh`）标 `[Authorize(Policy = ThirdNetPolicies.ApplicationSignature)]`——只认 Basic 方案，登录令牌在这里不是凭据（带管理端或小程序令牌调是 401）；不要只写 `[Authorize(AuthenticationSchemes = "Basic")]`，也不要沿用类上的默认 `[Authorize]`（类级与动作级的授权声明是「都要满足」，默认策略收 Bearer，登录令牌就能代替签名换到令牌——WebAPI 0.0.39 及更早就是这样）；要用管理端令牌的端点（`info` / `logout` / `reissue`）标 `[Authorize(Policy = ThirdNetPolicies.ManagerUser)]`；浏览器用的 `public-login` / `public-refresh` 与验证码接口（`captcha`、`captcha-status`）标 `[AllowAnonymous]`。
-> 2. **给 API Key 调、或按 scope 开放的接口**（WebAPI 0.0.41 起）：动作标 `[ProviderAuthorize("scope")]`，或再叠加 `ApiKey` 策略。基类的 `ManagerUser` 会拒收 API Key；范围授权不读当前用户，也不需要 `OperatorContext`。模板随包带的范例控制器——`ProviderScopeDemoController`、`ApiKeyScopeDemoController` 属于这一类；`ManagerScopeDemoController` 只给带 scope 的管理端登录令牌用，仍继承基类。范例清单见 framework-guide 手册的「范例接口」，组合规则与 401 / 403 见 be-auth「范围授权」。
+> **两类例外**（直接继承 `ControllerBase`，不继承 `AdminControllerBase`）——基类的 `ManagerUser` 只认 Bearer 方案的身份，`OnActionExecuting` 还要按 JWT Claims 初始化 `OperatorContext`，没有管理端令牌时两者都无从谈起：
+> 1. **不经过管理端登录令牌的端点**——典型是 `AuthManagerController`：登录、刷新用管理端应用签名（Basic）。类上不挂默认 `[Authorize]`，逐端点标注：应用签名换令牌的 `login` / `refresh` 标 `ApplicationSignature` 策略（登录令牌不是凭据，带着调是 401），用管理端令牌的 `info` / `logout` / `reissue` 标 `ManagerUser`，浏览器用的 `public-login` / `public-refresh` 与验证码接口标 `[AllowAnonymous]`。
+> 2. **给 API Key 调、或按 scope 开放的接口**：动作标 `[ProviderAuthorize("scope")]`，或再叠加 `ApiKey` 策略；范围授权不读当前用户，也不需要 `OperatorContext`。
 >
-> 除这两类外，管理端业务控制器一律继承 `AdminControllerBase`。
+> 两类的逐端点写法、版本差异（WebAPI 0.0.41 起 / 0.0.39 及更早）与范例控制器见 [endpoint-templates](references/endpoint-templates.md)「不继承 AdminControllerBase 的两类控制器」；组合规则与 401 / 403 见 be-auth「范围授权」。除这两类外，管理端业务控制器一律继承 `AdminControllerBase`。
 
 ### 端类型分层组织（Manager / App / Cockpit / Third / Shared）
 
@@ -153,71 +155,7 @@ AdminControllerBase 提供：
 
 以下为**管理端（Manager）** Controller 模板（路由 `api/manager/xxx/...`，类 `XxxManagerController`，注入 `XxxManagerService`）。Cockpit / Third 等按需端把 `Manager` 段换成对应端、路由前缀同步即可；**App 端不是换端段**——它是另一套约定，见下文「App 端（用户端）端点模板」。
 
-```csharp
-// ====== 列表查询 ======
-[ProducesResponseType(typeof(PageListInfo<List<XxxItemManagerMap>>), 200)]
-[PermissionAuthorize("module:xxx:list")]
-[HttpGet("list")]
-public async Task<IActionResult> GetList([FromQuery] XxxQueryManagerMap query)
-{
-    var result = await _xxxManagerService.GetList(query, CurrentUserId);
-    return Ok(result);
-}
-
-// ====== 详情查询 ======
-[ProducesResponseType(typeof(XxxDetailManagerMap), 200)]
-[PermissionAuthorize("module:xxx:query")]
-[HttpGet("{id}")]
-public async Task<IActionResult> GetById(long id)
-{
-    var result = await _xxxManagerService.GetById(id, CurrentUserId);
-    return Ok(result);
-}
-
-// ====== 新增 ======
-[ProducesResponseType(200)]
-[PermissionAuthorize("module:xxx:add")]
-[OperLog(Title = "Xxx管理", BusinessType = BusinessTypeEnum.Create)]
-[HttpPost("create")]
-public async Task<IActionResult> Add([FromBody] XxxCreateManagerMap dto)
-{
-    await _xxxManagerService.Add(dto, CurrentUserId, CurrentUserName);
-    return Ok();
-}
-
-// ====== 更新 ======
-[ProducesResponseType(typeof(IdResult), 200)]
-[PermissionAuthorize("module:xxx:edit")]
-[OperLog(Title = "Xxx管理", BusinessType = BusinessTypeEnum.Update)]
-[HttpPost("update")]
-public async Task<IActionResult> Update([FromBody] XxxUpdateManagerMap dto)
-{
-    var result = await _xxxManagerService.Update(dto, CurrentUserId, CurrentUserName);
-    return Ok(result);
-}
-
-// ====== 删除单个 ======
-[ProducesResponseType(200)]
-[PermissionAuthorize("module:xxx:remove")]
-[OperLog(Title = "Xxx管理", BusinessType = BusinessTypeEnum.Delete)]
-[HttpPost("delete/{id}")]
-public async Task<IActionResult> Delete(long id)
-{
-    await _xxxManagerService.Delete(id, CurrentUserId);
-    return Ok();
-}
-
-// ====== 批量删除 ======
-[ProducesResponseType(200)]
-[PermissionAuthorize("module:xxx:remove")]
-[OperLog(Title = "Xxx管理", BusinessType = BusinessTypeEnum.Delete)]
-[HttpPost("delete-batch")]
-public async Task<IActionResult> DeleteBatch([FromBody] List<long> ids)
-{
-    await _xxxManagerService.DeleteBatch(ids, CurrentUserId);
-    return Ok();
-}
-```
+六个动作（列表 / 详情 / 新增 / 更新 / 删除单个 / 批量删除）的完整模板见 [endpoint-templates](references/endpoint-templates.md)「管理端（Manager）端点模板」，写 Controller 时照它拷贝改名。要点：查询用 GET（列表 `[FromQuery]`、详情路由参数 `{id}`），变更用 POST + `[FromBody]`；每个端点都标 `[ProducesResponseType]` 与 `[PermissionAuthorize("module:xxx:action")]`，变更端点再加 `[OperLog]`（组合规则见下文「权限 + 操作日志组合」）。
 
 ### App 端（用户端）端点模板
 
@@ -233,37 +171,7 @@ App 端（`/api/app/*`，小程序 / H5 用户）**不是把 Manager 模板换�
 | DTO | `{Entity}{Action}AppMap`，放 `DTOs/App/{Module}/` | Manager 端 `{Entity}{Action}ManagerMap` 放 `DTOs/Manager/{Module}/` |
 | Service | `Services/{Domain}/AppXxxService.cs`（Scoped） | 同域的管理端 Service 为 `XxxManagerService.cs` |
 
-模板参考实现 `Controllers/App/AppAnnouncementController.cs`（节选）：
-
-```csharp
-[ApiController]
-[Route("api/app/announcement")]
-[Authorize(Policy = AppAuthSchemes.AppUserPolicy)]
-[AppAuthGate]
-[AppUserActive]
-public class AppAnnouncementController : ControllerBase
-{
-    private readonly AppAnnouncementService _appAnnouncementService;
-
-    public AppAnnouncementController(AppAnnouncementService appAnnouncementService)
-    {
-        _appAnnouncementService = appAnnouncementService;
-    }
-
-    /// <summary>
-    /// 公告分页列表
-    /// </summary>
-    [ProducesResponseType(typeof(PageListInfo<List<AnnouncementItemAppMap>>), 200)]
-    [HttpPost("list")]
-    public async Task<IActionResult> GetList([FromBody] AnnouncementQueryAppMap query)
-    {
-        var result = await _appAnnouncementService.GetListAsync(query);
-        return Ok(result);
-    }
-}
-```
-
-新增 App 端点前先读 be-auth 的「App 用户认证体系」（AppBasic / AppUserPolicy / 两套用户域隔离 / 模块开关）。
+模板参考实现 `Controllers/App/AppAnnouncementController.cs`（节选）见 [endpoint-templates](references/endpoint-templates.md)「App 端（用户端）模板参考实现」。新增 App 端点前先读 be-auth 的「App 用户认证体系」（AppBasic / AppUserPolicy / 两套用户域隔离 / 模块开关）。
 
 ### 权限 + 操作日志组合
 
@@ -344,13 +252,16 @@ public class XxxQueryMap : PageQueryDto
 
 ## 错误处理
 
-统一抛 `WebApiException` 并带状态码（由框架转成统一错误结构），不用 `NotFound()` / `BadRequest()` 这类直接结果：
+统一抛 `WebApiException` 并带状态码（由框架转成统一错误结构 `{ code, error, error_description }`），不用 `NotFound()` / `BadRequest()` 这类直接结果：
 
 ```csharp
 throw new WebApiException(HttpStatusCode.NotFound, "记录不存在");
 throw new WebApiException(HttpStatusCode.BadRequest, "参数无效");
-throw new WebApiException(HttpStatusCode.Forbidden, "无权操作");
+// 前端要按错误码分流的，用第三参给稳定的错误码
+throw new WebApiException(HttpStatusCode.Conflict, "该时段已被预约", "slot_conflict");
 ```
+
+错误码约定：第三参是 snake_case 字面量（模板没有 `ErrorCodes` 类），缺省 `server_error`；同一类失败在各处用同一个码（`captcha_required`、`slot_conflict`），前端按 `error` 码分流的端点必须给。框架内置：模型校验 400 `validation_error`；主键查不到 404 `{实体}_not_found`（`FindOrThrowAsync(id, "实体", "实体_not_found")`）；并发 409 `concurrency_conflict`；文件归属 400 `invalid_file_path`（`NormalizeStoragePathOrThrow`）。
 
 模型状态校验不用手写：框架自动注册的 `ValidateModelAttribute` 在 `ModelState` 无效时抛 `WebApiException(400)`——**Controller 无需手查 `ModelState.IsValid`**（过滤器清单见 `framework-guide`「过滤器」）。
 
@@ -388,7 +299,7 @@ public class XxxManagerService
 
 **3. 查询模式**：`AsNoTracking()` + 条件筛选 + 部门数据过滤 + `Select` 投影 + `ToPageListAsync` 分页（`ThirdNet.Vibe.WebAPI.ThirdNetWebApiExtensions` 扩展，框架提供，勿自写分页）。先投影再分页；存在性判断用 `AnyAsync`，不用 `FirstOrDefaultAsync` / `CountAsync`；列表的补充字段按当页 id 批量取。绝不返回实体。统计 / 聚合 / 复杂多表查询下推为原生 SQL（`SqlQueryRaw`），禁止拉明细后在内存聚合——选型见 be-data「统计与复杂查询」。
 
-**4. 变更模式**：验证（`AnyAsync` 预检唯一性）→ 创建实体 → 保存 → 缓存失效。**写入唯一键字段的保存必须用模板扩展 `SaveChangesWithUniqueGuardAsync(db, code, message)`，而非裸 `SaveChangesAsync`**——它捕获唯一约束冲突并转译为与预检一致的 `WebApiException`，兜底 `AnyAsync` 与落库之间的 TOCTOU 竞态（否则裸 `DbUpdateException` 冒泡成 500）。`code`/`message` 与预检命中时保持一致。完整示例见 [controller-service-examples](references/controller-service-examples.md) 的 Add 方法，方法语义见 be-data「保存变更 / 唯一冲突兜底」。日志、埋点、审计等非关键数据的写入不走这里的同步保存：请求内只向后台批量写入器入队，由它定时整批落库（见 be-job「非关键写入：异步批量落库」）。
+**4. 变更模式**：验证（`AnyAsync` 预检唯一性）→ 创建实体 → 保存 → 缓存失效。**写入唯一键字段的保存必须用模板扩展 `SaveChangesWithUniqueGuardAsync(db, code, message)`，而非裸 `SaveChangesAsync`**——它捕获唯一约束冲突并转译为与预检一致的 `WebApiException`，兜底 `AnyAsync` 与落库之间的 TOCTOU 竞态（否则裸 `DbUpdateException` 冒泡成 500）。`code`/`message` 与预检命中时保持一致。完整示例见 [controller-service-examples](references/controller-service-examples.md) 的 Add 方法，方法语义见 be-data「保存变更 / 唯一冲突兜底」。日志、埋点、审计等非关键数据的写入不走这里的同步保存：请求内只向后台批量写入器入队，由它定时整批落库（见 be-job「非关键写入：异步批量落库」）。全部实体带 xmin 乐观并发：并发冲突（两人同时改同一行）不用逐处 catch——框架的 `CustomExceptionFilter` 与异常中间件统一转成 409 `concurrency_conflict`，前端按 `error` 码提示刷新重试。「读出实体、改一两个审计字段、再存」的写法容易被并发的后台写入（心跳、登录时间）打成假 409：这类只改少数列的写入用 `ExecuteUpdateAsync` 按列更新（WHERE 不带 xmin），或写成可整体重跑。
 
 **5. 事务（安全关键操作）**：用框架的 `db.Database.ExecuteInSerializableTransactionAsync(async () => { … })`（`ThirdNet.Vibe.WebAPI` 的 `DatabaseTransactionExtensions`）——SERIALIZABLE 隔离，事务被并发写入中止（40001 / 40P01）时自动重跑，最多 10 次。委托必须自包含：用到的实体在委托内加载或构造、结果用返回值带出、只做对 `db` 的读写与纯计算——缓存 / Redis / HTTP 这类不可重放的副作用（含缓存失效）放在事务之后。不要手写 `BeginTransactionAsync` + catch 里 `RollbackAsync()`：事务被数据库中止后回滚会抛「This NpgsqlTransaction has completed」，盖掉真正的 40001。完整示例见 [controller-service-examples](references/controller-service-examples.md)。
 

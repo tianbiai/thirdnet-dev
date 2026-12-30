@@ -194,7 +194,7 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT TO mcp_reader;  -- 未来
 
 ## 12. 宿主差异：Claude Code 与 ZCode
 
-插件同时在两个宿主上使用，MCP 配置的位置、写法与生效方式不同。ZCode 一列依据 ZCode 官方指南（zcode-guide 0.3.0），未在本机实测过连接：
+插件同时在两个宿主上使用，MCP 配置的位置、写法与生效方式不同。ZCode 一列依据 ZCode 官方指南（zcode-guide 0.3.0），未在本机实测过连接；只有「Windows 上裸 `npx` 报 ENOENT」一条由 2026-12-29 的真实项目验证复现：
 
 | | Claude Code | ZCode |
 |---|---|---|
@@ -203,7 +203,7 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT TO mcp_reader;  -- 未来
 | `${…}` 展开 | 支持 | 配置文件里的服务器不展开（无密版改成由 dbhub 读环境变量 `DSN`） |
 | 生效 | 首次交互式会话弹批准；`claude -p` 等非交互模式不弹、直接加载（§10） | 会话启动时自动信任并连接，没有首次批准 |
 | 状态查看 | `/mcp` 面板、`claude mcp list` | 设置 → MCP |
-| Windows 找不到命令 | — | `spawn npx ENOENT`：`command` 改成 `npx.cmd` 的绝对路径 |
+| Windows 找不到命令 | 原生 Windows 上裸 `npx` 可能同样 `ENOENT`（未实测）：改成 `npx.cmd` 的绝对路径 | 宿主直接起进程、不经 shell，裸 `npx` 必报 `spawn npx ENOENT`：`command` 写 `npx.cmd` 的绝对路径（`where npx`）——范式按平台分支 |
 
 - ZCode 的同名服务器**用户级覆盖工作区级**：工作区里改了不生效时，看用户级配置里有没有同名条目。
 - 首次 `npx` 要下载 dbhub，ZCode 默认 30 秒超时，所以模板给 `timeoutMs: 120000`。

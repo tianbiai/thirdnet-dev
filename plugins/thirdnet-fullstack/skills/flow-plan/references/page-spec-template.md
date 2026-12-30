@@ -28,9 +28,10 @@
 
 ### 强制要求
 
-> ⚠️ 页面右上角必须有帮助说明气泡（仅演示模式显示），点击显示页面说明。
+> ⚠️ 页面页头必须有帮助入口：`HelpBubble`（Mock 模式的开发帮助）与 `ModuleHelp`（非 Mock 模式、给使用者看的模块帮助）两个都接，点击显示页面说明。
 
 **帮助气泡规范**（由 `MOCK_ENABLED` 控制；Admin 模板用现成的 `HelpBubble` / `ModuleHelp` 组件，放在 `page-header` 里，照 `src/views/api/blacklist/index.vue` 写）：
+- **两个组件同时接入、按模式互斥渲染**：`HelpBubble` 给开发看（Mock 模式），`ModuleHelp`（`moduleHelp = { purpose, scenarios }`）给使用者看（非 Mock 模式）——任一模式下页头只有一个问号。内容阈值由参考工程的覆盖守护 `src/__tests__/components/moduleHelp.test.ts` 把关（生成项目不带测试、没有 `npm test`）（用途不少于 20 字、场景不少于 3 条），写法与要求见 `fe-admin`「ModuleHelp」
 - **条件渲染**：`HelpBubble` 组件内部已用 `v-if="MOCK_ENABLED"`（`@/config` 导出的常量）守卫，演示模式显示，生产模式完全移除（DOM 中无残留）
 - **图标**：`QuestionFilled` 或类似图标
 - **交互**：点击弹出帮助内容（气泡/Popover/Drawer）

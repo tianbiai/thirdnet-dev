@@ -6,7 +6,7 @@ description: >
   建项时由 flow-scaffold 默认装配，也可事后补装；只管 Admin 工程，不在插件仓挂 MCP。
 license: MIT
 metadata:
-  version: "0.2.0"
+  version: "0.3.0"
   author: thirdnet
 ---
 
@@ -54,19 +54,19 @@ Admin 有两个库、用途不同，不能替用户决定。用 `AskUserQuestion
 | Claude Code | 项目根 `.mcp.json` | 下次启动时弹「是否批准此项目的 MCP 服务器」，批准后连上 |
 | ZCode | 项目根 `.zcode/config.json` 的 `mcp.servers` | 下次启动会话自动连接，没有首次批准这一步 |
 
-用户说明了宿主就用它；拿不准就问用户平时用哪个工具打开项目。配置写到**用户打开工程的那一层目录**——全栈项目在最外层 `{项目根}/`（与 `README.md` 同级；放进 `backend/{ProjectName}.Admin/` 不会生效），只做后端、直接打开解决方案根时才是解决方案根。范式见 [assets/mcp.json.template](assets/mcp.json.template) 与 [assets/zcode-config.template](assets/zcode-config.template)，把连接串占位换成第 2 步选中的值：
+用户说明了宿主就用它；拿不准就问用户平时用哪个工具打开项目。配置写到**用户打开工程的那一层目录**——全栈项目在最外层 `{项目根}/`（与 `README.md` 同级；放进 `backend/{ProjectName}.Admin/` 不会生效），只做后端、直接打开解决方案根时才是解决方案根。范式见 [assets/mcp.json.template](assets/mcp.json.template) 与 [assets/zcode-config.template](assets/zcode-config.template)，把 `command` 与连接串两个占位换成实际值：
 
 ```jsonc
 // Claude Code：.mcp.json
 { "mcpServers": { "postgres": { "command": "npx", "args": ["-y", "@bytebase/dbhub", "--dsn", "<第2步选中的连接串>"], "env": {} } } }
 
-// ZCode：.zcode/config.json（timeoutMs 给 npx 首次下载留时间）
-{ "mcp": { "servers": { "postgres": { "type": "stdio", "command": "npx", "args": ["-y", "@bytebase/dbhub", "--dsn", "<第2步选中的连接串>"], "env": {}, "timeoutMs": 120000 } } } }
+// ZCode：.zcode/config.json。Windows 的 command 用 npx.cmd 的绝对路径（`where npx`，反斜杠写成 \\），其它平台用 npx
+{ "mcp": { "servers": { "postgres": { "type": "stdio", "command": "<Windows 填 npx.cmd 的绝对路径，其它平台填 npx>", "args": ["-y", "@bytebase/dbhub", "--dsn", "<第2步选中的连接串>"], "env": {}, "timeoutMs": 120000 } } } }
 ```
 
 - **文件已存在**：先读出来，只增改 `postgres` 一项、保留其余服务器与其它键，改完把差异给用户看。
 - **文件已被版本库跟踪**：不写真实连接串，停下问用户——改用无密版，或先移出版本库（`git rm --cached` / `svn delete --keep-local`）再加忽略规则（对已跟踪文件不生效）。
-- **ZCode 的写法严格**：多一个未知键整台服务器会被丢弃，配置文件里也不展开 `${…}`；Windows 上报 `spawn npx ENOENT` 时把 `command` 换成 `npx.cmd` 的绝对路径（`where npx`）。这一段按 ZCode 官方文档写，未在本机实测过连接。
+- **ZCode 的写法严格**：多一个未知键整台服务器会被丢弃，也不展开 `${…}`。**Windows 上 `command` 不能写裸 `npx`**——宿主直接起进程、不经 shell，报 `spawn npx ENOENT`（真实项目验证复现）。其余按 ZCode 官方文档写，未实测连接。
 
 **连接串格式**：`appsettings` 里是 libpq 关键字形式（`Host=h;Port=5432;Username=u;Password=pw;Database=d`）。dbhub 文档里的 DSN 是 URL 形式，**优先转成 URL**：`postgresql://u:pw@h:5432/d`（密码里的特殊字符要 URL 编码；各键的对应关系见深入参考 §5）。
 
@@ -91,16 +91,16 @@ Admin 有两个库、用途不同，不能替用户决定。用 `AskUserQuestion
 | 连不上 | DSN 错 / 未填 | 核对 `appsettings.Development.json` 的值；无密版检查环境变量是否已设并重开终端 |
 | 连不上 | 本机无 Node / npx | `npx -v` 验证；装 Node LTS |
 | Claude Code 显示 `⏸ Pending approval` | 首次未批准 | 在工程目录起交互式 `claude` 批准；或 `claude mcp reset-project-choices` 重弹 |
-| ZCode 报 `spawn npx ENOENT` | 找不到 npx | `command` 换成 `npx.cmd` 的绝对路径 |
+| 报 `spawn npx ENOENT`（Windows） | 裸 `npx` 不经 shell 解析不到 `.cmd`（ZCode 已实测；Claude Code 原生 Windows 同理，未实测） | `command` 换成 `npx.cmd` 的绝对路径（`where npx`），范式已按平台分支 |
 | 首次很慢 | dbhub 首次下载 | 正常，等一会儿；后续走 npx 缓存 |
 | DSN 解析失败 | 连接串格式不对 | 核对是否已转成 URL 形式、特殊字符是否已编码 |
 
 ## 范围与边界
 
 - **只管 Admin 工程**；Service 微服务工程由用户显式要求时手动跑本流程。
-- **不在插件仓自身挂 MCP**：本技能产出的是「让下游 thirdnet 工程开箱即带 Postgres MCP 配置」的能力。
+- **不在插件仓自身挂 MCP**：产出的是让下游工程开箱即带 Postgres MCP 配置的能力。
 - 不替代 `flow-review`——挂 MCP 是工具装配，不是功能性代码变更，不触发 Stop 收尾审查门。
 
 ## 深入参考
 
-三种 scope、批准门与 workspace trust、`claude mcp` 命令、宿主差异（ZCode 配置位置与限制）、dbhub 与废弃 server-postgres 的对照、连接串转换、Windows 环境变量、只读角色、`claude -p` 无提示加载——见 [mcp-deep-dive](references/mcp-deep-dive.md)。
+三种 scope 与批准门、`claude mcp` 命令、宿主差异（含 Windows 上 `npx` 的写法）、连接串转换、只读角色、`claude -p` 无提示加载——见 [mcp-deep-dive](references/mcp-deep-dive.md)。

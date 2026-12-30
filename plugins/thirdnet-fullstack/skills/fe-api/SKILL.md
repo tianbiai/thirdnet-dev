@@ -6,7 +6,7 @@ description: >
   只管前端契约层：后端接口归 be-api，字典字段归 fe-dict，页面调用归 fe-admin/fe-miniapp，工程目录、env 在 framework-guide。
 license: MIT
 metadata:
-  version: "2.8.4"
+  version: "2.9.0"
   author: thirdnet
 ---
 
@@ -169,116 +169,24 @@ interface RequestConfig<TData = unknown> {
 
 #### DTO 命名：`{Entity}QueryParams`、`{Entity}CreateParams`、`{Entity}UpdateParams`、`{Entity}Item`、`{Entity}Detail`（详情接口的返回类型，对应后端 `{Entity}Detail{Endpoint}Map`）
 
+`Row` 后缀是存量写法（列表行经 `transform` 加了计算字段时才用），新模块的行类型统一 `Item`。方法名照模板模块的短名 `getList / getById / create / update / remove`，不把实体名拼进方法名。
+
+**五件套示例**（`order` 模块的五个文件，含 `update` / `remove`）见 [contract-five-files-example](references/contract-five-files-example.md)，写新模块时照它拷贝改名；各文件的要点在下面。
+
 #### 3.1 类型定义 — `api/types/order.ts`
 
-```typescript
-import type { PaginationParams } from './common'
-
-// ---- 枚举 ----
-// 纯前端常量枚举（不依赖后端字典）；字典字段见 #7——纯展示用 number + useDict，业务判断用镜像 enum。
-
-/** 订单状态枚举 */
-export enum OrderStatusEnum {
-  /** 待支付 */
-  Pending = 'pending',
-  /** 已支付 */
-  Paid = 'paid',
-  /** 已取消 */
-  Cancelled = 'cancelled',
-  /** 已完成 */
-  Completed = 'completed',
-}
-
-// ---- 出入参类型 ----
-
-export interface OrderQueryParams extends PaginationParams {
-  status?: OrderStatusEnum
-  order_no?: string
-}
-
-export interface OrderCreateParams {
-  product_id: number
-  quantity: number
-  remark?: string
-}
-
-export interface OrderItem {
-  order_id: number
-  order_no: string
-  product_id: number
-  quantity: number
-  amount: number
-  status: OrderStatusEnum
-  created_at: string
-}
-
-/** 订单详情：列表项 + 详情独有的字段 */
-export interface OrderDetail extends OrderItem {
-  address: string
-}
-```
-
-**要点**：
 - 枚举和出入参类型集中在此文件，全部 `export`
 - `import type` 引入基础类型，`import` 引入其他模块的 enum（enum 是值）
 - 模块专属类型放 `api/types/{module}.ts`，通用基础类型放 `api/types/common.ts`
 
 #### 3.2 接口契约 — `api/interfaces/order.ts`
 
-```typescript
-import type { OrderQueryParams, OrderCreateParams, OrderItem, OrderDetail } from '@/api/types/order'
-import type { PaginatedResponse } from '@/api/types/common'
-
-export interface IOrderApi {
-  getOrderList(params: OrderQueryParams): Promise<PaginatedResponse<OrderItem>>
-  getOrderDetail(id: number): Promise<OrderDetail>
-  createOrder(data: OrderCreateParams): Promise<OrderItem>
-}
-```
-
-**要点**：
 - 只放接口定义，不放任何实现
 - 所有方法签名中的参数和返回值类型都引用 `api/types/` 中的类型
 - 导出接口供 Real 实现、Mock 实现、页面组件引用
 
 #### 3.3 Real 实现 + 工厂 — `api/modules/manager/order.ts`
 
-```typescript
-import { request } from '@/api/request'
-import { MOCK_ENABLED } from '@/config'
-import type { IOrderApi } from '@/api/interfaces/order'
-import type { OrderQueryParams, OrderCreateParams, OrderItem, OrderDetail } from '@/api/types/order'
-import type { PaginatedResponse } from '@/api/types/common'
-import { MockOrderApi } from '@/mock/api/manager/order'
-
-// ---- Real 实现（适配 HTTP）----
-
-class RealOrderApi implements IOrderApi {
-  async getOrderList(params: OrderQueryParams) {
-    return request<PaginatedResponse<OrderItem>>({
-      url: '/api/manager/order/list', method: 'GET', params,
-    })
-  }
-  async getOrderDetail(id: number) {
-    return request<OrderDetail>({ url: `/api/manager/order/${id}`, method: 'GET' })
-  }
-  async createOrder(data: OrderCreateParams) {
-    return request<OrderItem>({ url: '/api/manager/order/create', method: 'POST', data })
-  }
-}
-
-// ---- 工厂函数（Simple Factory）----
-
-export function createOrderApi(): IOrderApi {
-  return MOCK_ENABLED ? new MockOrderApi() : new RealOrderApi()
-}
-
-// ---- 模块实例（模块级单例）----
-
-export const orderApi = createOrderApi()
-```
-
-**要点**：
 - 文件只包含 Real 实现类、工厂函数、模块单例
 - 工厂函数返回接口类型：调用方只看到 `IXxxApi`，不知道具体实现
 - 模块实例是单例：`export const orderApi = createOrderApi()` 模块加载时执行一次
@@ -286,32 +194,6 @@ export const orderApi = createOrderApi()
 
 #### 3.4 Mock 数据 — `mock/data/manager/order.ts`
 
-```typescript
-import type { OrderItem, OrderDetail } from '@/api/types/order'
-import { OrderStatusEnum } from '@/api/types/order'
-
-export const mockOrderList: OrderItem[] = [
-  {
-    order_id: 1, order_no: 'ORD202401001', product_id: 101,
-    quantity: 2, amount: 598.00, status: OrderStatusEnum.Paid,
-    created_at: '2024-01-15 10:30:00',   // 口径同后端输出：yyyy-MM-dd HH:mm:ss（本地时间，不是 ISO 串）
-  },
-  {
-    order_id: 2, order_no: 'ORD202401002', product_id: 102,
-    quantity: 1, amount: 299.00, status: OrderStatusEnum.Pending,
-    created_at: '2024-01-16 14:20:00',
-  },
-]
-
-export const mockOrderDetail: OrderDetail = {
-  order_id: 1, order_no: 'ORD202401001', product_id: 101,
-  quantity: 2, amount: 598.00, status: OrderStatusEnum.Paid,
-  created_at: '2024-01-15 10:30:00',
-  address: '北京市朝阳区示例路 1 号',
-}
-```
-
-**要点**：
 - 只放纯数据导出，不放任何业务逻辑
 - `import type` 引入类型，`import` 引入枚举（enum 是值，不用 `import type`）
 - 枚举字段必须使用 enum 值（如 `OrderStatusEnum.Paid`），禁止硬编码字符串或裸数字
@@ -319,33 +201,6 @@ export const mockOrderDetail: OrderDetail = {
 
 #### 3.5 Mock 实现 — `mock/api/manager/order.ts`
 
-```typescript
-import type { IOrderApi } from '@/api/interfaces/order'
-import type { OrderQueryParams, OrderCreateParams, OrderItem, OrderDetail } from '@/api/types/order'
-import type { PaginatedResponse } from '@/api/types/common'
-import { OrderStatusEnum } from '@/api/types/order'
-import { mockOrderList, mockOrderDetail } from '@/mock/data/manager/order'
-
-export class MockOrderApi implements IOrderApi {
-  async getOrderList(params: OrderQueryParams): Promise<PaginatedResponse<OrderItem>> {
-    const { page_index = 1, page_size = 10 } = params
-    const start = (page_index - 1) * page_size
-    return { list: mockOrderList.slice(start, start + page_size), total: mockOrderList.length, index: page_index, pages: Math.ceil(mockOrderList.length / page_size) }
-  }
-  async getOrderDetail(id: number): Promise<OrderDetail> {
-    if (id !== mockOrderDetail.order_id) throw new Error(`Order ${id} not found`)
-    return mockOrderDetail
-  }
-  async createOrder(data: OrderCreateParams): Promise<OrderItem> {
-    return {
-      order_id: Date.now(), order_no: `ORD${Date.now()}`, ...data,
-      amount: 0, status: OrderStatusEnum.Pending, created_at: '2024-06-01 09:30:00', // yyyy-MM-dd HH:mm:ss，不用 toISOString()
-    }
-  }
-}
-```
-
-**要点**：
 - 只放 Mock 实现类，不硬编码数据（数据从 `@/mock/data/` 导入）
 - 实现 `IXxxApi` 接口，方法签名与接口契约一致
 - 使用 `export class` 导出，供 `api/modules/` 中的工厂函数引用
@@ -355,8 +210,8 @@ export class MockOrderApi implements IOrderApi {
 
 随工程变化的是 Real 实现里的 **URL 前缀**与契约层落点（见「前端按工程分端」）：
 
-- **管理后台工程（`frontend/web/`）**：URL 用 `/api/manager/...`，如 `/api/manager/notice/list`。Admin 模板整站属此工程。
-- **小程序工程（`frontend/minigram/`）**：URL 用 `/api/app/...`，如上面的 `/api/app/order/list`。
+- **管理后台工程（`frontend/web/`）**：URL 用 `/api/manager/...`，如 `/api/manager/order/list`。
+- **小程序工程（`frontend/minigram/`）**：URL 用 `/api/app/...`，业务端点一律 POST，如 `/api/app/announcement/list`（上面的示例是管理后台工程的）。
 - **驾驶舱工程（`frontend/cockpit/`，按需）**：URL 用 `/api/cockpit/...`；契约层布局照 web 或小程序的既有约定择一。
 - **第三方对接**：通常无前端工程（后端被动接收回调/推送）；若需前端调用，URL 用 `/api/third/...`。
 - **其他扩展端**：后端按项目新增端（如 `openapi` 开放接口、`iot` 设备端）时，对应前端工程 URL 用对应前缀；契约层布局同上。
@@ -415,7 +270,7 @@ const orderList = ref<OrderItem[]>([])
 async function loadOrders() {
   loading.value = true
   try {
-    const result = await orderApi.getOrderList({ page_index: 1, page_size: 10 })
+    const result = await orderApi.getList({ page_index: 1, page_size: 10 })
     orderList.value = result.list
   } finally {
     loading.value = false

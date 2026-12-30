@@ -166,7 +166,7 @@
 
 #### 过滤器（Filters/）
 
-`ValidateModelAttribute`（`ModelState` 无效抛 `WebApiException(BadRequest)`）、`CustomExceptionFilter`（捕获 `WebApiException`→结构化 JSON 错误；其它→500 `server_error`）、`DefaultResultHeaderFilter`（加 `X-Content-Type-Options:nosniff`/`X-Frame-Options:deny`）、`AdminSecretAuthorizeAttribute`（校验 `X-Admin-Secret` 头，常量时间比较）。
+`ValidateModelAttribute`（`ModelState` 无效抛 `WebApiException(BadRequest)`，`validation_error`）、`CustomExceptionFilter`（捕获 `WebApiException`→结构化 JSON 错误；其它→500 `server_error`）、`DefaultResultHeaderFilter`（加 `X-Content-Type-Options:nosniff`/`X-Frame-Options:deny`）、`AdminSecretAuthorizeAttribute`（校验 `X-Admin-Secret` 头，常量时间比较）。
 
 **全局守卫**（`AddThirdNetDefaultMvc` 随 `AddMvc` 默认注册，Admin / Service 等全部宿主自动获得——**Startup 不要重复注册**；JWT 信任域横跨宿主，守卫放框架层才能保证各宿主行为一致）：
 

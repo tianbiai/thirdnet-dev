@@ -6,7 +6,7 @@ description: >
   只管后端数据访问：接口层在 be-api，缓存域在 be-cache，批量落库任务在 be-job，框架类清单在 framework-guide。
 license: MIT
 metadata:
-  version: "1.5.0"
+  version: "1.5.1"
   author: thirdnet
 ---
 
@@ -315,17 +315,21 @@ public long parent_id { get; set; }  // 顶级节点 parent_id = 0
 
 > `dotnet ef migrations add` 需手动执行以生成迁移文件；`dotnet ef database update` 无需手动执行——框架在应用启动时通过 InitializeDatabasesAsync() 自动应用（本地调试显式回滚除外）。见 [dbcontext-and-queries](references/dbcontext-and-queries.md)『迁移自动应用』。
 
-在生成项目根目录下执行（路径相对生成项目根）：
+在 Admin 解决方案根（`.slnx` 所在目录）执行，路径相对解决方案根：
 
 ```bash
-# 路径相对生成项目根；三条命令共用相同的 --project / --startup-project（下同）
+# 四个参数缺一不可（下同）
 dotnet ef migrations add AddXxxEntity \
   --project Admin/{ProjectName}.Admin.Database \
-  --startup-project Admin/{ProjectName}.Admin.APIService
+  --startup-project Admin/{ProjectName}.Admin.APIService \
+  --context AdminDbContext \
+  --output-dir Migrations/Admin
 
-dotnet ef database update                 # 仅本地调试 / 显式回滚用：正常启动会由 InitializeDatabasesAsync 自动应用
-dotnet ef database update <MigrationName> # 回滚到指定迁移（Down 迁移可能丢数据或缺 Down 实现：先备份、向用户确认后再执行）
+dotnet ef database update <MigrationName>   # 参数同上。仅本地调试 / 显式回滚用：正常启动会由 InitializeDatabasesAsync 自动应用；
+                                            # Down 迁移可能丢数据或缺 Down 实现——先备份、向用户确认后再执行
 ```
+
+`--context` 必须带：启动工程登记了三个上下文（框架库 `ThirdNetDbContext`、业务库 `AdminDbContext`、缓存库 `CacheDbContext`），不带会报 `More than one DbContext was found`。`--output-dir` 也必须带：模板的业务迁移都在 `Migrations/Admin/` 子目录，不带会落到 `Migrations/` 根下、与模型快照的命名空间错开，编译不过。微服务的迁移命令（上下文与目录不同）见 framework-guide 手册的 service-template.md「迁移命令」。
 
 ## 双数据库上下文区别
 
@@ -371,14 +375,7 @@ SELECT COUNT(*) FROM removed;   -- 4. 返回结果（配合 SqlQueryRaw<View>，
 
 ### EF Core 执行方式
 
-```csharp
-// 要结果：SqlQueryRaw + View 模型，只枚举，在 C# 里取第一行
-var rows = await db.Database.SqlQueryRaw<BatchResultView>(sql, param).AsNoTracking().ToListAsync();
-var result = rows.FirstOrDefault();
-
-// 不要结果：ExecuteSqlInterpolated
-await db.Database.ExecuteSqlInterpolatedAsync($@"WITH ... DELETE ...");
-```
+要结果用 `SqlQueryRaw<View>` 取行后在 C# 里读，不要结果用 `ExecuteSqlInterpolated`——两种写法、参数绑定与 RETURNING 的用法见 [cte-batch-patterns.md](references/cte-batch-patterns.md)「参数绑定模式」「RETURNING」。
 
 ### 约束
 
@@ -400,16 +397,6 @@ await db.Database.ExecuteSqlInterpolatedAsync($@"WITH ... DELETE ...");
 | `[DbBulk]` | 字段映射特性——**实体唯一允许的 Data Annotation** |
 | `PostgresqlToCsvExporter` | 反向导出：`TableToCsv`/`SelectToCsv` |
 
-方法速查：
-
-| 方法 | 用途 | 是否删除数据 |
-|-----|------|-------------|
-| `CopyToServer` | 批量插入 | ❌ |
-| `CopyToServerWithoutUniqueKey` | 条件插入（跳过已存在记录） | ❌ |
-| `MergeToServer` | 存在则更新，不存在则插入（Upsert） | ❌ |
-| `UpdateToServer` | 批量更新 | ❌ |
-| `MergeAndDeleteToServer` | 完整同步（删除目标中多余的记录） | ✅ |
-
 **方法选择决策树**：
 
 ```
@@ -422,15 +409,7 @@ await db.Database.ExecuteSqlInterpolatedAsync($@"WITH ... DELETE ...");
         └── 否 → CopyToServer（纯插入）
 ```
 
-注入方式与连接串（业务库 `ConnectionString` / 框架库 `DefaultConnectionString`）见 [bulk-operations.md](references/bulk-operations.md)「依赖注入」。
-
-```csharp
-// 批量插入（实体带 Model 后缀、表名 t_ 前缀 + snake_case，与实体命名规范一致；表名必须带 schema 前缀）
-await _bulkCopy.InitDefaultMappings<UserModel>();
-await _bulkCopy.CopyToServer(_connectionString, "admin.t_sys_user", users);
-```
-
-`[DbBulk]` 字段映射特性的完整配置（`Ignore` / `ColumnName` / `Type` / `UnknownType`）与 `MergeToServer` / `MergeAndDeleteToServer` 等方法示例见 [bulk-operations.md](references/bulk-operations.md)。
+各方法的签名、参数、调用示例（含 `InitDefaultMappings` 与表名带 schema 前缀的写法）、注入方式与连接串（业务库 `ConnectionString` / 框架库 `DefaultConnectionString`）、`[DbBulk]` 字段映射特性（`Ignore` / `ColumnName` / `Type` / `UnknownType`）见 [bulk-operations.md](references/bulk-operations.md)。
 
 > **批量操作后必须手动删缓存**：BulkCopy 直接改库、绕过 Service 层的缓存失效逻辑，操作完成后必须手动调用对应缓存域的 `Remove` 方法（如 `await _xxxCache.RemoveXxxDic();`），详见 be-cache。
 >
@@ -438,15 +417,7 @@ await _bulkCopy.CopyToServer(_connectionString, "admin.t_sys_user", users);
 
 ## 分组查询构建器（query 框架）
 
-需要**分组/聚合/动态多条件**查询（如按时间/地区/类目多维分组统计、运行时拼装筛选条件）时，框架提供分组查询构建器：它按分组类型与查询数据生成 WHERE / JOIN / GROUP BY / ORDER BY 片段和参数，避免手拼这些片段或写大量条件分支；生成的片段最终仍包进一条原生 SQL 执行（选型见「统计与复杂查询」）。命名空间 `ThirdNet.Vibe.Common`（NuGet 包内 `query/` 目录）。
-
-| 类/接口 | 用途 |
-|---------|------|
-| `ISqlGroupHandler` / `DefaultSqlGroupHandler` | 从分组类型 + 查询数据构建 WHERE/JOIN/GROUP BY/ORDER BY |
-| `NpgsqlGroupHandler` | PostgreSQL 方言特化（分组键保留为独立列） |
-| `WhereQueryType` | 条件类型枚举：`Equals/Between/In/NotIn/Greater/GreaterEquals/Less/LessEquals/Like/NotLike/StartsWith/EndsWith/Contains/NotContains` |
-| `GroupQueryData` / `SqlGroup` | 输入（GroupType/QueryType/Values）/ 输出（GroupKey/Where/Join/OrderBy/参数列表） |
-| `DefaultQueryHandlerFactory` + 各 `IQueryHandler` | 按 `WhereQueryType` 生成条件片段（Between/In/Like/SingleSymbol） |
+需要**分组/聚合/动态多条件**查询（如按时间/地区/类目多维分组统计、运行时拼装筛选条件）时，框架提供分组查询构建器：它按分组类型与查询数据生成 WHERE / JOIN / GROUP BY / ORDER BY 片段和参数，避免手拼这些片段或写大量条件分支；生成的片段最终仍包进一条原生 SQL 执行（选型见「统计与复杂查询」）。命名空间 `ThirdNet.Vibe.Common`（NuGet 包内 `query/` 目录）；入口是 `ISqlGroupHandler`（输入 `GroupQueryData`：分组类型 + `WhereQueryType` 条件与取值；输出 `SqlGroup`：片段与参数），类清单与完整方法签名见 framework-guide 手册的 [backend-framework.md](../framework-guide/references/backend-framework.md)「分组查询构建器」。
 
 **何时用**：维度或筛选条件需运行时动态组合的多维分组统计（前端传任意筛选组合）。**何时不用**：简单单表 CRUD、固定的 1-2 个条件查询（直接 LINQ `Where` 更清晰）；维度与条件固定的统计查询（直接写原生 SQL，见「统计与复杂查询」）。配合 CTE 批量模式可处理"分组统计 → 写回"场景。完整方法签名见 framework-guide 手册的 [backend-framework.md](../framework-guide/references/backend-framework.md)「分组查询构建器」。
 

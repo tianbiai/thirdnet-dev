@@ -72,7 +72,7 @@
 当出现以下任一情况，**不阻断**用户手册生成，转入降级：
 
 - 仓库无前端项目代码 / mock 数据缺失 → 无法启动。
-- dev server 启动超时 / 端口被占用且无法让出。
+- dev server 启动超时 / 端口被占用且无法让出 / 另一个 dev server 占着同一工程（Vite 8 同一工程只能开一个，先停它）。
 - 宿主的浏览器自动化不在会话中（Claude Code 的 Playwright MCP、ZCode 的 `control-browser` 都没有）。
 
 **降级动作**：
@@ -82,5 +82,6 @@
 
 ## 收尾
 
-- 截图全部完成（或降级判定成立）后，**停止后台 dev server**（`TaskStop` 或 `kill`），释放端口。
+- 截图全部完成（或降级判定成立）后，**停止后台 dev server**（`TaskStop` 或 `kill`），释放端口——要停干净：被外层结束的 vite 会成孤儿、留下 `node_modules/.vite/lock/*.json`，下一个实例（你自己的 dev server 或 `flow-test` 的 `start`）被拒绝启动。Git Bash 里按 PID 结束进程树写 `MSYS_NO_PATHCONV=1 taskkill /PID <pid> /T /F`；锁的机理与残留处置见 `flow-test` 的 fix-loop「dev server 的锁」。
+- 停干净后才能进 `flow-test`（底座要求管理后台工程没有别的 Vite dev）。
 - 将「截图清单」或「待补截图清单」交回主上下文，进入 Step 4 填充模板。

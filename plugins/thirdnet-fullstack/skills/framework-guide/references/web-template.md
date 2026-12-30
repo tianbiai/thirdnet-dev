@@ -90,7 +90,7 @@ src/
 │   ├── PaginationBar.vue   # 统一分页栏（CRUD 列表必用，禁用 el-pagination）
 │   ├── RichTextEditor.vue  # 富文本编辑器（wangEditor-next 封装；运营文案等 HTML 字段用；内部异步加载 RichTextEditorCore）
 │   ├── RichTextEditorCore.vue  # 富文本核心（只经 RichTextEditor 加载，不要直接引用）
-│   ├── FileUpload.vue      # 文件 / 图片上传（封装 el-upload，经 fileApi 上传，v-model 绑定返回的 url）
+│   ├── FileUpload.vue      # 文件 / 图片上传（封装 el-upload，经 fileApi 上传；v-model 默认绑 url，`value-key="storage_path"` 绑相对路径）
 │   ├── ResetPwdResultDialog.vue  # 重置密码结果弹层（新密码一次性展示 + 一键复制，关闭即焚毁）
 │   ├── ScopeSelect.vue     # Scope 下拉（0.0.51 起）：API Key 管理与应用管理两个弹窗共用，可多选、可搜索、可手填，值是逗号串
 │   ├── TableEmpty.vue      # 表格空状态

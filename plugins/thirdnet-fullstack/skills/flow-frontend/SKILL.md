@@ -7,7 +7,7 @@ description: >
   页面与契约的写法规则在 fe-* 模块技能里，建项在 flow-scaffold，需求澄清与文档模板在 flow-plan，本技能不复述。
 license: MIT
 metadata:
-  version: "2.13.1"
+  version: "2.14.0"
   author: thirdnet
 ---
 
@@ -63,11 +63,11 @@ metadata:
 
 **冻结的判据**：五个契约文件齐、类型检查过、`I{Entity}Api` 的每个方法都有 URL 与出入参类型。冻结之后契约文件不再改——要改就回到这一步重新冻结，不在页面开发或后端实现的中途改。
 
-URL 前缀由工程所属端决定（管理后台 `/api/manager/...`，小程序 `/api/app/...`）。契约层照各工程的既有布局（管理后台：Real + 工厂在 `src/api/modules/manager/`、Mock 在 `src/mock/api/manager/` 与 `src/mock/data/manager/`；小程序落点在 `fe-api`「前端按工程分端」）。详见 `fe-api`「前端按工程分端」与 `be-api`「前后端对照」（用 Skill 工具加载）。
+URL 前缀由工程所属端决定（管理后台 `/api/manager/...`，小程序 `/api/app/...`）。契约层照各工程的既有布局——落点见 `fe-api`「前端按工程分端」，前后端对照见 `be-api`「前后端对照」（用 Skill 工具加载）。
 
 **2. 页面开发**：管理后台用 `fe-admin`（CRUD 指南）+ `vue-best-practices`（外部），小程序用 `fe-miniapp`。Admin 模板提供了完整的 CRUD 页面开发基础设施，新增页面时复用既有 composables / 组件（`useCrudTable`、`PaginationBar`、`useDialogFocus`、`validators`、`confirmAction`、`formatDateTime` 等，并遵守「禁止手写 `usePagination + useActionLoading` 样板」「禁止直接使用 `el-pagination`」等约束）。具体清单与使用方式以 `fe-admin` 为权威源（用 Skill 工具加载），其附属参考 [crud-page-development-guide](../fe-admin/references/crud-page-development-guide.md) 可用 Read 打开。标准参考实现：`src/views/api/blacklist/index.vue`；应用接入类页面（含富文本用法）参考 `src/views/app/application/index.vue`。产出 `src/views/notice/index.vue` 等（小程序在 `src/pages/`）。
 
-**3. Mock 下验证**：类型检查通过；新增模块先按 [mock-sync-checklist](references/mock-sync-checklist.md) 同步模板的 Mock 数据（字典、菜单），再逐页确认有路由、必填下拉有数据（E2E 只跑 Real 模式，Mock 层的问题只有这一步能发现）。后端完成后前端切 `VITE_MOCK_ENABLED=false` 即可对接真实 API。
+**3. Mock 下验证**：类型检查通过；新增模块先按 [mock-sync-checklist](references/mock-sync-checklist.md) 同步模板的 Mock 数据（字典、菜单），再逐页确认有路由、必填下拉有数据（E2E 只跑 Real 模式，Mock 层的问题只有这一步能发现）。后端完成后前端切 `VITE_MOCK_ENABLED=false` 即可对接真实 API。dev server 同一工程只能开一个（Vite 8 的 `command-lock`）：Real 在跑时 Mock 起不来，先停；用完停干净，否则留孤儿进程与锁文件（见 `flow-test` 的 fix-loop「dev server 的锁」）。
 
 **4. 记 changelog、带出可测清单**：`changelog.md` 记一条本次变更；可测清单（端点 + 权限串 + 校验规则；页面按钮 + 权限串 + 表单校验）随本环节的产出交给 ⑤ 测试。
 
@@ -176,7 +176,7 @@ URL 前缀由工程所属端决定（管理后台 `/api/manager/...`，小程序
 
 ## 演示模式与生产剥离
 
-`VITE_MOCK_ENABLED` 控制开发/演示模式（`true`=演示走 Mock、`false`=生产走真实 API）；生产构建经 `mockDataStripPlugin` + tree-shaking 自动剥离 Mock。每个页面右上角必须有 HelpBubble（Web 用 `ElPopover`/`QuestionFilled`，移动端用 `uni.showModal` 跨端实现），用 `v-if="MOCK_ENABLED"` 而非 `v-show`；辅助文案须用 `MOCK_ENABLED` 条件守卫让生产构建彻底移除（不能仅靠 `v-if`）。Admin 模板项目例外：使用单一 `.env` 文件，详见 `fe-admin`；小程序模板的帮助入口文案集中在 `src/config/helpTexts.ts`，三模式 env（development / prototype 开、production 关）见 `fe-miniapp`。
+`VITE_MOCK_ENABLED` 控制开发/演示模式（`true`=演示走 Mock、`false`=生产走真实 API）；生产构建经 `mockDataStripPlugin` + tree-shaking 自动剥离 Mock。每个页面页头必须有帮助入口——Web 管理后台同时接 `HelpBubble`（Mock 模式）与 `ModuleHelp`（非 Mock 模式），两者按 `MOCK_ENABLED` 互斥渲染（要求见 `fe-admin`「ModuleHelp」）；小程序用 `uni.showModal` 跨端实现。开发帮助用 `v-if="MOCK_ENABLED"` 而非 `v-show`；辅助文案须用 `MOCK_ENABLED` 条件守卫让生产构建彻底移除（不能仅靠 `v-if`）。Admin 模板项目例外：使用单一 `.env` 文件，详见 `fe-admin`；小程序模板的帮助入口文案集中在 `src/config/helpTexts.ts`，三模式 env（development / prototype 开、production 关）见 `fe-miniapp`。
 
 > 完整 `mockDataStripPlugin` 源码、tree-shaking 原理与文案剥离代码示例见 `fe-api` 的 [mock-stripping.md](../fe-api/references/mock-stripping.md)。
 

@@ -7,7 +7,7 @@ description: >
   只管建项，规划在 flow-plan，各工程的结构说明在 framework-guide，已有工程跟模板新版走 tool-upgrade。
 license: MIT
 metadata:
-  version: "1.2.2"
+  version: "1.3.0"
   author: thirdnet
 ---
 
@@ -31,7 +31,7 @@ metadata:
 
 ## 步骤
 
-**0. 一次确认参数**：用一次 `AskUserQuestion` 问完要建的端与下表参数，都有默认值。
+**0. 一次确认参数**：用一次 `AskUserQuestion` 问完要建的端与下表参数，都有默认值。用户已在提示里给齐要建的端与参数（或已书面批准建项方案）时不问，按给出的建并在建项产出里注明。
 
 | 要建什么 | 确认什么 |
 |---|---|
@@ -45,7 +45,7 @@ metadata:
 **2. 后端**（建了后端才做）: 完整 8 步命令、配置口径、忽略规则与生成产物结构树见 [project-creation](references/project-creation.md)（用 Read 打开）。要点：
 
 - 在 `backend/` 目录内执行 `dotnet new thirdnet-admin -n {ProjectName} -o {ProjectName}.Admin`：`-n` 传裸 `{ProjectName}` 作为命名空间前缀，`-o` 保留 `.Admin` 文件夹名，产出 `backend/{ProjectName}.Admin/`。
-- 模板自带解决方案 `{ProjectName}.slnx`（Admin / Tools 两个文件夹共 4 个工程）、本地环境 `docker-compose.yml` 与可直接使用的开发配置——**不要手动建解决方案、不要再执行 `dotnet new sln`、不要让用户手填连接串、不要手动跑迁移**；在解决方案根 `docker compose up -d` 之后直接 `dotnet run`，首次启动自动迁移、对账、播种。
+- 模板自带解决方案 `{ProjectName}.slnx`（Admin / Tools 两个文件夹共 4 个工程）、本地环境 `docker-compose.yml` 与可直接使用的开发配置——**不要手动建解决方案、不要再执行 `dotnet new sln`、不要让用户手填连接串、不要手动跑迁移**；先 `docker info` 确认 Docker 守护进程在跑（没启动时 compose 起不来），再在解决方案根 `docker compose up -d`，然后直接 `dotnet run`，首次启动自动迁移、对账、播种。
 - 本地开发不用改 `appsettings.json`（随包的开发配置已可用）；要动配置的只有三种情况——模板 ≤ 0.0.83 的上传目录、连自己的数据库、生产部署——做法见 project-creation「配置口径」。
 - 记下已安装的 Admin 模板版本，步骤 6 按它分支：不带参数的 `dotnet new uninstall` 列出各模板包的版本（`dotnet new list` 只列模板名与短名，不显示版本）。
 
@@ -61,13 +61,13 @@ metadata:
 - **仅 Admin 模板 0.0.71 及更早**：在 `backend/{ProjectName}.Admin/e2e/` 下用 Write 工具新建 `target.json`（模板不带这个文件，归项目所有、升级不覆盖）登记前端工程位置——`{ "webDir": "../../frontend/web" }`；建了小程序且 `frontend/minigram/` 真实存在时再加 `"minigramDir": "../../frontend/minigram"`（指向不存在的目录，detect 不拦、起环境时才报错）。不写的话旧底座找不到前端工程、起不了测试环境。
 - 「带测试底座」指 Admin 解决方案根（`backend/{ProjectName}.Admin/`，`.slnx` 所在目录）下有 `e2e/`（Admin 模板 0.0.71 起随包下发），不在项目根。插件里只有这里写全，别处一律一行指向。
 
-**7. Postgres MCP**（建了后端时默认装配，可跳过）: 后端跑起来后用 Skill 工具加载 `tool-mcp`——它读取随包开发配置里的连接串，让你确认暴露框架库（`DefaultConnectionString`）还是业务库（`ConnectionString`）。MCP 配置按宿主写（Claude Code：`.mcp.json`；ZCode：`.zcode/config.json`），落到**项目根**（用户打开 IDE 的那一层，不是解决方案根），并按版本库类型加入版本库根的忽略规则（git：`.gitignore`；SVN：`svn:global-ignores` / `svn:ignore`，做法见 project-creation「忽略规则」）。用户说不需要就跳过，之后随时用 `tool-mcp` 补装。
+**7. Postgres MCP**（建了后端时默认装配，可跳过）: 后端跑起来后用 Skill 工具加载 `tool-mcp`——它读取随包开发配置里的连接串，让你确认暴露框架库（`DefaultConnectionString`）还是业务库（`ConnectionString`）；配置落点、按宿主的写法与版本库忽略规则都在它那里。用户说不需要就跳过，之后随时补装。
 
 **8. 项目根 README 与路由文件**: 在项目根创建 `README.md`，记录三端协调说明与目录布局（指向 `backend/` 与 `frontend/{web,minigram}/`）；再跑 `node <技能目录>/scripts/gen-agents-md.mjs` 生成 `AGENTS.md`（任务 → 该加载的技能，取自插件根 `routing.json`；宿主每次会话与子代理都会加载，不靠自动触发；已有 `CLAUDE.md` 时会补一行 `@AGENTS.md`）。
 
 **9. 验证**: 逐端过安装后验证清单（在对应参考文件里）。硬门槛：
 
-- 后端：`GET http://localhost:5000/health/ready` 返回 200（后端是纯 API，根地址 404 属正常）；`dotnet sln {ProjectName}.slnx list` 看到 4 个工程。种子账号 admin（初始密码写在项目 `Admin/{ProjectName}.Admin.Database/SeedData.cs` 的播种代码里），首次登录强制改密。启动即崩、日志停在创建上传目录那一步的，按第 2 步的例外处理。
+- 后端：`GET http://localhost:5000/health/ready` 返回 200（后端是纯 API，根地址 404 属正常）；`dotnet sln {ProjectName}.slnx list` 看到 4 个工程。种子账号 admin（初始密码写在项目 `Admin/{ProjectName}.Admin.Database/SeedData.cs` 的播种代码里），首次登录强制改密。启动即崩、日志停在创建上传目录那一步的，按第 2 步的例外处理。全新库首次启动的日志里有一条 ERROR 级 `Failed executing DbCommand`（EF 探测迁移历史表 `__EFMigrationsHistory`，表尚不存在），属预期，随后正常建表。
 - 管理后台前端：`npm run dev` 后访问 `http://localhost:3000` 登录页正常；Mock 模式（`VITE_MOCK_ENABLED=true`）可无后端独立运行。
 - 小程序：`npm run dev:h5` 可用 Mock 登录；`npm run type-check` 0 错误。
 - 微服务：在 Admin 解决方案根 `dotnet build` 通过，`dotnet sln {ProjectName}.slnx list` 有 8 个工程。

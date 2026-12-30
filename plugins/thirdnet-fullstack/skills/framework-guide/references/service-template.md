@@ -331,17 +331,19 @@ namespace {ServiceName}.API
 
 ### 迁移命令
 
-`dotnet ef migrations add` 需要手动执行以生成迁移文件；`dotnet ef database update` **不需要**——Service 启动时 `InitializeDatabasesAsync()` 自动应用迁移（见上文 Program.cs），只有本地调试要显式回滚到某个迁移时才用。在 Admin 解决方案根执行（路径相对解决方案根）：
+`dotnet ef migrations add` 需要手动执行以生成迁移文件；`dotnet ef database update` **不需要**——Service 启动时 `InitializeDatabasesAsync()` 自动应用迁移（见上文 Program.cs），只有本地调试要显式回滚到某个迁移时才用。在 Admin 解决方案根执行（路径相对解决方案根）。`--context` 必须带：Service 的启动工程同样登记了框架库 `ThirdNetDbContext`，不带会报 `More than one DbContext was found`；微服务的迁移直接在 `Migrations/` 根下，不需要 `--output-dir`（Admin 的业务迁移在子目录，命令见 be-data「迁移命令」）：
 
 ```bash
 dotnet ef migrations add AddOrderEntity \
   --project {ServiceName}/{ServiceName}.Database \
-  --startup-project {ServiceName}/{ServiceName}.API
+  --startup-project {ServiceName}/{ServiceName}.API \
+  --context ServiceDbContext
 
-# 仅显式回滚时使用
+# 仅显式回滚时使用（参数同上）
 dotnet ef database update <MigrationName> \
   --project {ServiceName}/{ServiceName}.Database \
-  --startup-project {ServiceName}/{ServiceName}.API
+  --startup-project {ServiceName}/{ServiceName}.API \
+  --context ServiceDbContext
 ```
 
 ## 连接字符串配置

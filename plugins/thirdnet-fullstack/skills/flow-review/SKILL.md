@@ -7,7 +7,7 @@ description: >
   默认只报告不改码（修复回 flow-backend / flow-frontend 后重审），不补用例跑回归（flow-test），不生成交付文档（flow-deliver）。
 license: MIT
 metadata:
-  version: "1.13.0"
+  version: "1.14.0"
   author: thirdnet
 ---
 
@@ -108,7 +108,7 @@ metadata:
 4. **Controller 的 `Sys` 前缀**——多数 Controller 是 `{Entity}ManagerController`（无 `Sys`），仅 `SysConfigManagerController` 等少数带前缀。读实际类名判定，不要假设必须带或不带 `Sys`。
 5. **DTO 端段**——`be-api` 规定端特定 DTO 带端段（`{Entity}{Action}{Endpoint}Map`），仅 `DTOs/Shared` 跨端共用 DTO 不带端段；跨端对照时按项目实际类名判定，不按无端段字面判错。
 6. **模板内置模块的存量写法 vs 性能规则**——数据分析页串行发 5 个请求、`AppHomeService` 顺序取数等，是受保护内置模块的存量代码（项目不得修改）。性能维度（review-rules 的 E1–E3）只对**本次新写或改动的代码**定级；存量写法在报告里记为已知存量（Info），不判 Major。`tool-digital-twin` 生成的 3D 场景页首屏是 2 个并行请求、有自己的加载纪律，不查「单一汇聚接口」。模板内置的小表内存拼接（如用应用名小表做字典映射）属于已限定集合的补充字段，不算「应用层现算」。
-7. **详情接口的返回类型**——新模块按 `{Entity}Detail` ↔ `{Entity}Detail{Endpoint}Map` 对照（前端 `getXxxDetail()` 返回 `{Entity}Detail`）；存量模块沿用它已有的类型（如模板 `role` 的 `getById` 声明返回 `RoleItem`、后端实际返回 `RoleDetailMap`），前后端字段对得上就不判错，不要为改名而改。
+7. **详情接口的返回类型**——新模块按 `{Entity}Detail` ↔ `{Entity}Detail{Endpoint}Map` 对照（前端 `getById()` 返回 `{Entity}Detail`，方法名照模板短名，见 `fe-api`「DTO 命名」）；存量模块沿用它已有的类型（如模板 `role` 的 `getById` 声明返回 `RoleItem`、后端实际返回 `RoleDetailMap`），前后端字段对得上就不判错，不要为改名而改。
 8. **Admin 模板既有的容器 / 表格样式**——`.page-container` 的边框与阴影、`el-table` 的 `border stripe`、`.page-title` 的 18px 是模板既有类（见 `fe-admin` 的 CRUD 指南），不按 `fe-style` 的 Don'ts（不加边框、不用重阴影）判违规；Don'ts 只约束从零搭建的页面。
 
 > 原则：当技能与技能之间、或技能与项目代码之间出现矛盾，**以项目实际既定约定为准**，把矛盾作为「歧义与待确认」上报，而不是强行按某一条判错。

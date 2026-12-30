@@ -569,6 +569,27 @@ test('过期说法：4.7.0 收口的五条过渡口径——小程序生产构�
   ]) assert.deepEqual(staleClaimErrors({ 'a.md': line }), [], line)
 })
 
+test('过期说法：4.8.0 收口的两条——帮助页的旧地址 /swagger/{key}/swagger.json、缓存 TTL 的「会话 10min」——写回即报；现行口径与带否定的说法不报', () => {
+  const hit = (text, word) => staleClaimErrors({ 'a.md': text }).some(e => /^a\.md:\d+ /.test(e) && e.includes(word))
+  // 旧口径（取自 4.7.0 的正文与模板 appsettings.json 的注释）
+  assert.ok(hit('| `HelpPage` | `CompanyName` / `Versions` | Swagger 帮助页；`Versions` 是「路由前缀 → 版本标识」分组（模板值 `admin`），访问地址 `/swagger/{key}/swagger.json` |', '/help/'))
+  assert.ok(hit('访问地址格式：/swagger/{key}/swagger.json', '/help/'))
+  assert.ok(hit('分组文档在 /swagger/{version}/swagger.json', '/help/'))
+  assert.ok(hit('| TTL 取值符合数据类型（用户/权限 8h、引用数据 24h、token 7d、会话 10min、验证码 5min） | `be-cache` |', 'admin-cache-domains'))
+  assert.ok(hit('会话 10 分钟', 'admin-cache-domains'))
+  // 带否定 / 版本限定的说法不报
+  for (const line of [
+    '`/swagger/{key}/swagger.json` 是旧地址，现行模板上 404',
+    '此前写的 /swagger/{key}/swagger.json 已改为 /help/{分组名}/swagger.json',
+  ]) assert.deepEqual(staleClaimErrors({ 'a.md': line }), [], line)
+  // 现行口径（取自 4.8.0 的正文；正文改了这些行时同步这里）不报
+  for (const line of [
+    '| `HelpPage` | `CompanyName` / `Versions` | Swagger 帮助页：UI 在 `/help/index.html`，分组文档在 `/help/{分组名}/swagger.json`——分组名一是 API 版本组（业务接口文档），二是 `Versions` 配的键（模板值 `admin`，指框架自己的运维接口）；`/swagger/*` 全部 404 |',
+    '**10. 编译与 Swagger 自查**：`dotnet build` 零警告；启动后直连后端的帮助页（`/help`）逐个调用本次端点，别经 Vite dev server 访问（它只代理 `/api/manager` 与 `/uploads`，其它路径回 SPA 页）；`/swagger` 开头的旧地址 404 属正常。',
+    '| TTL 取值符合数据类型（用户/权限 8h、引用数据 24h、token 7d、验证码 5min、在线 540s；全表见 `be-cache` 的 admin-cache-domains.md） | `be-cache` | TTL 常量与表一致 |',
+  ]) assert.deepEqual(staleClaimErrors({ 'a.md': line }), [], line)
+})
+
 test('环境信息：私网与公网 IP 字面量、具体项目名不进技能与发布框架；回环、占位示例段、掩码与组播、通配符写法、版本号与登记的已知项不报', () => {
   const doc = { 'plugins/thirdnet-fullstack/skills/x/SKILL.md': '' }
   const sk = text => envInfoErrors({ ...doc, 'plugins/thirdnet-fullstack/skills/x/SKILL.md': text })
@@ -747,7 +768,7 @@ test('过期说法：修后的真实技能文档行不误报（与技能正文�
     "- 请求头（WebAPI 0.0.41 起）：`Authorization: Bearer sk-…`，值为明文 API Key（如 `sk-a1b2c3d4...`）。JWT 的 `OnMessageReceived` 遇到 `sk-` 前缀就跳过，由 `ApiKeyAuthenticationHandler.TryExtractBearerApiKey` 从 Bearer 里取 Key；`X-API-Key` 请求头已停收，还发旧请求头的调用方按未带凭据处理（Key 不用重新生成）。令牌、Key、应用签名都走 `Authorization` 头，一个请求只能带一种凭据。",
     "- **与管理员体系双向隔离**（WebAPI 0.0.41 起）：管理端业务控制器继承 `AdminControllerBase`，类上的 `ManagerUser` 策略只收管理端登录令牌（Bearer，`user_type` 缺省或为 admin）——不叠 `[ProviderAuthorize]` 时，小程序令牌打这类端点是 403，API Key 与管理端应用签名是 401；不继承该基类、仍走默认策略的管理端接口对小程序令牌也是 403——拦它的是默认策略的应用角色检查（读令牌的应用角色声明，小程序令牌没有），授权层拒绝的响应体为空，0.0.39 及更早同样如此（`AuthManagerController` 从 WebAPI 0.0.41 起已不走默认策略：`login` / `refresh` 标只认应用签名的 `ApplicationSignature`，任何令牌都是 401；`info` / `logout` / `reissue` 标 `ManagerUser`，小程序令牌 403）；只标 `[ProviderAuthorize]` 的接口按 scope 判定，带该 scope 的小程序令牌放行（见下文「范围授权」）；匿名端点带小程序令牌访问照常放行（WebAPI 0.0.39 及更早带小程序令牌访问管理端的匿名端点，由全局动作过滤器 `ManagerUserTypeGuardAttribute` 拦下，403 `invalid_user_type`；该过滤器与放行标记 `[AllowMiniAppUser]` 已删除；现在只有刷新接口在「请求体里的刷新令牌属于另一个终端」时仍返回 401 `invalid_user_type`）。manager 令牌打 `/api/app/*` 拒收（refresh 链路校验 `user_type=miniapp` + `app_id` 归属）。微服务宿主同理：管理端业务控制器继承自带 Common 副本里的 `AdminControllerBase`。",
     "- **选项 `ThirdNetGuardOptions`**（配置节 `ThirdNetGuard`，未配置的项取默认值）：`EnablePasswordChangeGuard`（默认 true，关闭位只用于个别宿主的临时豁免）；错误码与文案 `PasswordChangeRequiredErrorCode`（`password_change_required`）/ `PasswordChangeRequiredMessage`（请先修改密码后再继续操作）。被拦抛 `WebApiException(403)`，由 `CustomExceptionFilter` 转为结构化错误，前端按 `error` 码分流。WebAPI 0.0.39 及更早另有 `EnableUserTypeGuard` / `InvalidUserTypeErrorCode` / `InvalidUserTypeMessage` 三项，已随终端守卫删除，留在配置里没有影响。",
-    "| `IAccountTokenTimeCache` | 存取失效时间戳。框架默认的 `DefaultAccountTokenTimeCache` 恒返回未命中（失效检查永不生效）；Admin 与 Service 都经 `AddAdminCacheServices()` 换成模板生成层的 `TokenCache`（见 framework-guide 手册 [backend-framework.md](../framework-guide/references/backend-framework.md)「可复用扩展点」）。 |",
+    "| `IAccountTokenTimeCache` | 存取失效时间戳。框架默认的 `DefaultAccountTokenTimeCache` 恒返回未命中（失效检查永不生效）；Admin 与 Service 都经 `AddAdminCacheServices()` 换成模板生成层的 `TokenCache`（见 framework-guide 手册 [backend-framework.md](../../framework-guide/references/backend-framework.md)「可复用扩展点」）。 |",
     "- [ ] 管理端业务控制器继承 `AdminControllerBase`——终端隔离靠它类上的 `ManagerUser` 策略（WebAPI 0.0.41 起；不再有 `[AllowMiniAppUser]` 与用户类型守卫），给 API Key 调的接口放在不继承它的控制器上并标 `[ProviderAuthorize]` 或 `ApiKey` 策略；「应用签名换令牌」的端点标 `ApplicationSignature`，没有只在类上挂默认 `[Authorize]`",
     "| `AdminControllerBase` | `{ProjectName}.Common.Controllers` | `Tools/{ProjectName}.Common/Controllers/AdminControllerBase.cs` | 抽象 `[ApiController]` + `[Authorize(Policy = ThirdNetPolicies.ManagerUser)]`（Admin 模板 0.0.81 起；Admin 模板 0.0.78 及更早，对应 WebAPI 0.0.39 及更早，是不带策略的 `[Authorize]`——默认策略收 API Key（ApiKey 身份跳过角色检查），API Key 与管理端应用签名能进管理端业务接口；小程序令牌过不了默认策略的应用角色检查，另由全局过滤器 `ManagerUserTypeGuardAttribute` 按控制器命名空间拒收（403 `invalid_user_type`；该过滤器与放行标记 `[AllowMiniAppUser]` 已随 WebAPI 0.0.41 删除））。`ManagerUser` 只接受管理端登录令牌（Bearer 方案，`user_type` 缺省或为 admin），小程序令牌、API Key、管理端应用签名在授权层被拒。属性 `CurrentUserId`/`CurrentUserName`/`CurrentDeptId`；`IActionFilter` 在 Action 前自动 `IOperatorContext.Initialize(CurrentUserId, User.GetUserType())`。 |",
     "- Service 不注册 `IApiKeyValidator`（沿用框架默认的 `DefaultApiKeyValidator`，no-op）——默认情况下 API Key 认证一律失败。要接受 API Key 的微服务自行注册（照 Admin 的 `CachedApiKeyValidator`），且目标端点标 `[ProviderAuthorize]` 或 `ApiKey` 策略（WebAPI 0.0.41 起默认策略不再收 API Key）；请求头是 `Authorization: Bearer sk-…`，`X-API-Key` 已停收（见 be-auth）",
@@ -762,7 +783,7 @@ test('过期说法：修后的真实技能文档行不误报（与技能正文�
     // 4.1.0：生产配置的注入方式（flow-backend「配置文件约定」、flow-plan 的 backend-spec-template）
     "- **CI/CD**：构建使用 `appsettings.json` 模板；生产配置以环境变量（服务器 `.env` 经 Docker Compose `env_file` 注入）覆盖为主，变量名把配置键的 `:` 换成 `__`，优先级 `appsettings.json` < `appsettings.{Environment}.json` < 环境变量。由 CI/CD 直接替换 JSON 属性值只作为兼容方式保留（改了文件要与镜像一起发布，容易把真实值带进构建产物），部署后检查启动日志确认配置已注入。清单与配置说明由 `tool-env-config-extract` 生成。",
     "- **生产注入**：以环境变量覆盖为主——服务器 `deploy/.env` 经 Docker Compose `env_file` 注入，变量名把配置键的 `:` 换成 `__`，优先级 `appsettings.json` < `appsettings.{Environment}.json` < 环境变量；直接替换 JSON 属性值只作兼容方式",
-    "分页（`ToPageListAsync`）、文件上传（`MultipartData`）、访问日志（`RequestLoggerMiddleware`）、分布式锁（`RedisLock`）等框架已内置，遇到对应需求直接用，不要自己实现；模板升级用 `thirdnet-migrate`（**非数据库迁移工具**，流程在 `tool-upgrade`）。限流（`RateLimiting:Enabled` 默认 `false`）要显式开启；IP 黑名单相反——WebAPI 0.0.41 起由 `UseThirdNetMvc` 自动注册（ForwardedHeaders 之后、RateLimiter 之前）、`IpBlackList:Enabled` 默认启用：来源 IP 命中未过期封禁记录（精确地址或 CIDR 网段）的请求直接 403、无响应体，`/health*` 不豁免，Admin 与微服务都生效，置 `false` 才只保留管理功能；项目里不要再手动 `UseMiddleware<BlackIpMiddleware>`（框架已挂，再挂是重复注册）；WebAPI 0.0.39 及更早黑名单只有管理功能、不拦截任何请求。**不要把限流当成默认已生效的防护**；从 Admin 模板 0.0.78 及更早升上来的项目，上线前核对黑名单表里有没有并不想拦的地址（库里已有的未过期封禁记录升级后立即被拦；管理端「IP 黑名单」，`api/manager/api-blacklist`）。各项的命名空间、签名与开关见 `framework-guide` 手册的 [backend-framework.md](../framework-guide/references/backend-framework.md)。",
+    "分页（`ToPageListAsync`）、文件上传（`MultipartData`）、访问日志（`RequestLoggerMiddleware`）、分布式锁（`RedisLock`）等框架已内置，遇到对应需求直接用，不要自己实现；模板升级用 `thirdnet-migrate`（**非数据库迁移工具**，流程在 `tool-upgrade`）。限流（`RateLimiting:Enabled` 默认 `false`）要显式开启；IP 黑名单相反——WebAPI 0.0.41 起由 `UseThirdNetMvc` 自动注册、`IpBlackList:Enabled` 默认启用：来源 IP 命中未过期封禁记录的请求直接 403、无响应体，`/health*` 不豁免，置 `false` 才只保留管理功能；项目里不要再手动 `UseMiddleware<BlackIpMiddleware>`（框架已挂，再挂是重复注册）；WebAPI 0.0.39 及更早黑名单只有管理功能、不拦截任何请求。**不要把限流当成默认已生效的防护**；从 Admin 模板 0.0.78 及更早升上来的项目，上线前核对黑名单表里有没有并不想拦的地址（管理端「IP 黑名单」，`api/manager/api-blacklist`）。各项的命名空间、签名与开关见 `framework-guide` 手册的 [backend-framework.md](../framework-guide/references/backend-framework.md)。",
     "**IP 黑名单（WebAPI 0.0.41 起真正拦截）**：名单来自 `IpBlackListCache`（框架注册的单例、兼作后台服务，从框架库加载），命中且未过期（`Time` 加 `Duration` 小时）时回 403、不写响应体；排在限流之前，被封禁的来源不占限流配额；**`/health*` 不豁免**——健康检查的豁免只在限流器里，封禁了探活来源时健康检查也会 403。管理接口在 Admin 模板：`api/manager/api-blacklist`（`list` / `create` / `update` / `delete/{ip}`，权限 `api:blacklist:list` / `add` / `edit` / `remove`）。项目里不要再手动 `UseMiddleware<BlackIpMiddleware>`。从 Admin 模板 0.0.78 及更早升级：库里有未过期封禁记录的来源升级后立即被拦，上线前核对黑名单表。",
     "| `ThirdNetApplicationBuilderExtensions` | `.../ThirdNetApplicationBuilderExtensions.cs` | `UseThirdNetMvc()` 管线顺序：ForwardedHeaders → IpBlackList（`UseThirdNetIpBlackList` / `BlackIpMiddleware`，WebAPI 0.0.41 起；`IpBlackList:Enabled` 为 `false` 时不注册）→ RateLimiter → ExceptionHandler → Routing → RequestLogger → Authentication → Authorization → AccountTokenCheck → MapControllers。 |",
     "`AccountTokenCheckMiddleware`（Token `nbf` 与缓存失效时间比对，过期抛 `WebApiException(Unauthorized,\"token_need_change\")`）、`BlackIpMiddleware`（IP 黑名单：来源 IP 命中未过期的精确地址或 CIDR 网段〔网段只认 IPv4 来源〕时回 403、不写响应体；**由 `UseThirdNetMvc` 自动注册**——WebAPI 0.0.41 起排在 `UseForwardedHeaders` 之后（看到的是代理还原后的客户端 IP）、RateLimiter 之前；开关 `IpBlackList:Enabled` 默认 `true`，设为 `false` 时不注册、黑名单只保留管理功能；`/health*` 不豁免，`IpWhiteListCache` 同）、`RequestLoggerMiddleware`（经 `IVisitLogger` 记访问日志）；配套 `IAccountTokenTimeCache`/`DefaultAccountTokenTimeCache`、`IGetAccountTokenKey`/`DefaultGetAccountTokenKey`。",
@@ -1478,6 +1499,17 @@ test('过期说法：往 be-api 写回「create-thirdnet-admin 0.0.50 起」这�
   assert.match(r.err, /FAIL 过期说法: plugins\/thirdnet-fullstack\/skills\/be-api\/SKILL\.md:\d+ 框架仓 2026-12-23 发版：WebAPI 0\.0\.41 \/ Admin 模板 0\.0\.81/)
   assert.equal(r.out.includes('OK   过期说法'), false)
   })
+
+test('过期说法：往 admin-template 与 review-rules 写回 4.8.0 收口的旧口径（帮助页 /swagger/{key}/swagger.json、TTL 会话 10min）→ FAIL、退出码 1 并报出两处；现行口径整份仓库不报', (t) => {
+  const dir = copyRepo(t)
+  fs.appendFileSync(path.join(dir, 'plugins/thirdnet-fullstack/skills/framework-guide/references/admin-template.md'), '\n| `HelpPage` | `Versions` | Swagger 帮助页，访问地址 `/swagger/{key}/swagger.json` |\n')
+  fs.appendFileSync(path.join(dir, 'plugins/thirdnet-fullstack/skills/flow-review/references/review-rules.md'), '\n| TTL 取值（用户/权限 8h、引用数据 24h、token 7d、会话 10min） | `be-cache` | 常量与表一致 |\n')
+  const r = run(dir)
+  assert.equal(r.status, 1, r.out + r.err)
+  assert.match(r.err, /FAIL 过期说法: plugins\/thirdnet-fullstack\/skills\/framework-guide\/references\/admin-template\.md:\d+ 帮助页在 \/help\//)
+  assert.match(r.err, /FAIL 过期说法: plugins\/thirdnet-fullstack\/skills\/flow-review\/references\/review-rules\.md:\d+ 缓存 TTL 档位里没有「会话 10 分钟」/)
+  assert.equal(r.out.includes('OK   过期说法'), false)
+})
 
 test('过期说法：往 flow-backend 写回「IP 黑名单要显式接入中间件管道」→ FAIL 且退出码 1；现行口径整份仓库不报', (t) => {
   const dir = copyRepo(t)

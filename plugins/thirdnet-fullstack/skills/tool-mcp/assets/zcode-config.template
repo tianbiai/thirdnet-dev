@@ -3,7 +3,7 @@
     "servers": {
       "postgres": {
         "type": "stdio",
-        "command": "npx",
+        "command": "<Windows 填 npx.cmd 的绝对路径（where npx 的输出，反斜杠写成 \\）；其它平台填 npx>",
         "args": [
           "-y",
           "@bytebase/dbhub",

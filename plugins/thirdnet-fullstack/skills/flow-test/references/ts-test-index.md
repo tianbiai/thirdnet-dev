@@ -55,3 +55,11 @@ ThirdNet Admin 模板生成的项目自带测试底座 `e2e/`（位于 Admin 解
 4. 跑：由 `thirdnet-fullstack:flow-test` 的编排器执行——先跑子集（`--grep <编号或关键字>`，并点名 `--project=admin` / `--project=minigram`），绿了再跑全量；后台执行、结束后出报告并清理，不在主上下文里手跑 `npm run test:isolated`。只有反复排查单条用例时才直接用 `npm run test:isolated -- <文件> -g <编号>`（见 `e2e/README.md`「跑测试与反复调试单个用例」）。
 
 > 非 ThirdNet 项目没有这套底座，同样走 `thirdnet-fullstack:flow-test`（Python 通道：纯 UI 驱动的 Python 套件）。两条通道由 `detect` 自动识别，不要混用，也不要拿 Python 通道的「测试不直连后端」铁律去评判 `e2e/`。
+
+## 操作日志的时序（快照，2026-12-30 对照 Admin 模板 0.0.86 随包下发的底座）
+
+- 落库：后台任务批量写，`DatabaseOperLogLogger.SleepTime = 30000`——30 秒一批。
+- 等待：`helpers/oper-log.ts` 的 `waitForOperLog` 默认上限 35 秒、间隔 2 秒。
+- 用例默认超时 30 秒（`playwright.config.ts` 没有顶层 `timeout`，取 Playwright 默认；微信运行时的项目是 120 秒）。
+
+三者叠在一起：等一条操作日志就可能吃掉大半个用例时限，一条用例连等两条以上必超时。这类用例开头 `test.setTimeout`，预算按「等待条数 × 批次周期」放大；写法约定见 [case-design](case-design.md) 第 6 节。数字随模板版本变，升级后以项目内源码为准。

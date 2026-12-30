@@ -7,7 +7,7 @@ description: >
   接口 / 实体 / 权限 / 缓存 / 任务 / 字典的写法规则在 be-* 模块技能里，建项在 flow-scaffold，类清单与启动管道在 framework-guide。
 license: MIT
 metadata:
-  version: "1.11.3"
+  version: "1.12.0"
   author: thirdnet
 ---
 
@@ -51,7 +51,8 @@ metadata:
    └── 创建 EntityConfiguration（如 NoticeConfiguration）
 
 2. 数据库迁移 — be-data
-   └── dotnet ef migrations add AddNotice --project Admin/{ProjectName}.Admin.Database --startup-project Admin/{ProjectName}.Admin.APIService
+   └── 在 Admin 解决方案根：dotnet ef migrations add AddNotice --project Admin/{ProjectName}.Admin.Database
+       --startup-project Admin/{ProjectName}.Admin.APIService --context AdminDbContext --output-dir Migrations/Admin
 
 3. 缓存层 — be-cache（是否新建缓存域按该技能「缓存决策」判定）
    ├── 引用数据 / 读多写少的热点实体 / 首页汇聚结果：创建 View 模型（如 NoticeView）+ Cache 域（如 NoticeCache : RedisCacheManager），注册 Singleton
@@ -81,7 +82,7 @@ metadata:
        （三条规则的全文见同节「权限标识的三条规则」）
 ```
 
-**10. 编译与 Swagger 自查**：`dotnet build` 零警告；启动后在 Swagger 帮助页逐个调用本次端点（列表 / 详情 / 新增 / 修改 / 删除），状态码与错误文案和可测清单一致，无权限的请求返回 403。
+**10. 编译与 Swagger 自查**：`dotnet build` 零警告；启动后**直连后端**的帮助页（`/help`，分组地址见 framework-guide 手册 admin-template.md 的 `HelpPage` 配置节）逐个调用本次端点（列表 / 详情 / 新增 / 修改 / 删除），状态码与错误文案和可测清单一致，无权限的请求返回 403。别经 Vite dev server 访问帮助页——它只代理 `/api/manager` 与 `/uploads`，其它路径回 SPA 页、200 看着像通了；`/swagger` 开头的旧地址 404 属正常。
 
 要点：
 
@@ -115,6 +116,7 @@ metadata:
 - [ ] 编码前已调用所有相关技能
 - [ ] 新模块的菜单（目录 / 页面 / 按钮）已在 `Data/MenuSync.cs` 的 `BuildDefinitions()` 里定义，未手工往 `t_sys_menu` 插数据（见 framework-guide 手册 admin-template.md「菜单对账（Data/）」）
 - [ ] 带回可测清单（端点 + 权限串 + 有校验的字段，标出与前端的差异）
+- [ ] 新建了缓存域的，TTL 对照 be-cache 的 admin-cache-domains.md 写明档位（引用数据是 24 小时档，别凭感觉写几分钟），并在 spec「性能优化 → 缓存决策」留一句
 
 **编译与运行**
 
@@ -172,7 +174,7 @@ metadata:
 
 > 命名校准：生成项目中类命名空间以 `{ProjectName}` 前缀（由模板 `sourceName` 替换而来）；描述文件位置时一律用生成路径 `Admin/{ProjectName}.Admin.APIService/...`、`Tools/{ProjectName}.Common/...`。
 
-分页（`ToPageListAsync`）、文件上传（`MultipartData`）、访问日志（`RequestLoggerMiddleware`）、分布式锁（`RedisLock`）等框架已内置，遇到对应需求直接用，不要自己实现；模板升级用 `thirdnet-migrate`（**非数据库迁移工具**，流程在 `tool-upgrade`）。限流（`RateLimiting:Enabled` 默认 `false`）要显式开启；IP 黑名单相反——WebAPI 0.0.41 起由 `UseThirdNetMvc` 自动注册（ForwardedHeaders 之后、RateLimiter 之前）、`IpBlackList:Enabled` 默认启用：来源 IP 命中未过期封禁记录（精确地址或 CIDR 网段）的请求直接 403、无响应体，`/health*` 不豁免，Admin 与微服务都生效，置 `false` 才只保留管理功能；项目里不要再手动 `UseMiddleware<BlackIpMiddleware>`（框架已挂，再挂是重复注册）；WebAPI 0.0.39 及更早黑名单只有管理功能、不拦截任何请求。**不要把限流当成默认已生效的防护**；从 Admin 模板 0.0.78 及更早升上来的项目，上线前核对黑名单表里有没有并不想拦的地址（库里已有的未过期封禁记录升级后立即被拦；管理端「IP 黑名单」，`api/manager/api-blacklist`）。各项的命名空间、签名与开关见 `framework-guide` 手册的 [backend-framework.md](../framework-guide/references/backend-framework.md)。
+分页（`ToPageListAsync`）、文件上传（`MultipartData`）、访问日志（`RequestLoggerMiddleware`）、分布式锁（`RedisLock`）等框架已内置，遇到对应需求直接用，不要自己实现；模板升级用 `thirdnet-migrate`（**非数据库迁移工具**，流程在 `tool-upgrade`）。限流（`RateLimiting:Enabled` 默认 `false`）要显式开启；IP 黑名单相反——WebAPI 0.0.41 起由 `UseThirdNetMvc` 自动注册、`IpBlackList:Enabled` 默认启用：来源 IP 命中未过期封禁记录的请求直接 403、无响应体，`/health*` 不豁免，置 `false` 才只保留管理功能；项目里不要再手动 `UseMiddleware<BlackIpMiddleware>`（框架已挂，再挂是重复注册）；WebAPI 0.0.39 及更早黑名单只有管理功能、不拦截任何请求。**不要把限流当成默认已生效的防护**；从 Admin 模板 0.0.78 及更早升上来的项目，上线前核对黑名单表里有没有并不想拦的地址（管理端「IP 黑名单」，`api/manager/api-blacklist`）。各项的命名空间、签名与开关见 `framework-guide` 手册的 [backend-framework.md](../framework-guide/references/backend-framework.md)。
 
 Admin 使用框架数据库（`ThirdNetDbContext`，public schema）+ 业务数据库（`AdminDbContext`，admin schema）双库；Service 用 `ServiceDbContext` 替代 `AdminDbContext` 并自定义 schema。完整对照见 be-data「双数据库上下文区别」。
 
@@ -183,9 +185,9 @@ Admin 与 Service 微服务通用。配置文件分三层：`appsettings.json`�
 - **模板值格式**：`appsettings.json` 的敏感值（密码、密钥、连接字符串）用说明性字符串（如 `"数据库连接字符串"`、`"Redis连接地址"`），不用占位符语法；非敏感默认值（如 `KeyPrefix`、`DefaultDatabase`）直接写入实际默认值。
 - **配置结构一致**：`appsettings.Development.json` 只写需要覆盖的属性，未覆盖的属性自动继承 `appsettings.json`；两边属性名与值类型必须一致。启动项目时确认所有配置节均能正确读取、无缺失字段警告。
 - **新增配置项**：必须严格按以下顺序操作——先在 `appsettings.json` 添加模板版本（说明性值或默认值），再在 `appsettings.Development.json` 添加对应的开发值，最后把新键登记进 `deploy/.env.example`（运维靠它知道生产要配什么；做法在 `tool-env-config-extract`，没有这个文件时顺便生成）。
-- **不入库与忽略规则**：Admin 模板 0.0.72 起解决方案根自带 `.gitignore`；更早模板（≤ 0.0.71）、独立创建的 Service 工程或目录里确实没有 `.gitignore` 时，把 `**/appsettings.Development.json` 与 `**/appsettings.Production.json` 加进版本库根的 `.gitignore`。创建后先看解决方案根有没有 `.gitignore` 再决定是否补；git 工程靠 `.gitignore` 自动忽略，SVN 工程不读 `.gitignore`，要在版本库根设 `svn:global-ignores`（旧版 SVN 用 `svn:ignore` 逐目录设）——两种版本库的具体做法见 [project-creation](../flow-scaffold/references/project-creation.md)「忽略规则」。没有忽略规则时该文件会被提交——新项目第一次提交前确认已盖住开发配置。
+- **不入库与忽略规则**：Admin 模板 0.0.72 起解决方案根自带 `.gitignore`；更早模板（≤ 0.0.71）、独立创建的 Service 工程或目录里确实没有 `.gitignore` 时，把 `**/appsettings.Development.json` 与 `**/appsettings.Production.json` 加进版本库根的 `.gitignore`。git 工程靠 `.gitignore` 自动忽略，SVN 工程不读 `.gitignore`，要在版本库根设 `svn:global-ignores`（旧版 SVN 用 `svn:ignore` 逐目录设）——两种版本库的具体做法见 [project-creation](../flow-scaffold/references/project-creation.md)「忽略规则」。没有忽略规则时该文件会被提交——新项目第一次提交前确认已盖住开发配置。
 - **安全**：禁止将包含真实密码、密钥的配置文件提交至版本库；如需共享开发环境配置，通过内部文档或安全渠道传递，不进入代码仓库。
-- **新成员入职**：克隆仓库后看 `appsettings.json` 了解各配置项用途，准备 `appsettings.Development.json`（新生成的项目自带；克隆已有项目时向团队要一份或按开发示例自建），在 Admin 解决方案根 `docker compose up -d` 起本地环境，启动确认配置读取无报错，并确认该文件不会被 `git add` / `svn add` 提交。
+- **新成员入职**：按开发示例自备 `appsettings.Development.json`（不入库），在 Admin 解决方案根 `docker compose up -d` 起本地环境后启动。
 - **CI/CD**：构建使用 `appsettings.json` 模板；生产配置以环境变量（服务器 `.env` 经 Docker Compose `env_file` 注入）覆盖为主，变量名把配置键的 `:` 换成 `__`，优先级 `appsettings.json` < `appsettings.{Environment}.json` < 环境变量。由 CI/CD 直接替换 JSON 属性值只作为兼容方式保留（改了文件要与镜像一起发布，容易把真实值带进构建产物），部署后检查启动日志确认配置已注入。清单与配置说明由 `tool-env-config-extract` 生成。
 
 ## 代码注释规范

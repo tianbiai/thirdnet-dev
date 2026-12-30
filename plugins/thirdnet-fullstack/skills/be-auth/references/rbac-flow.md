@@ -145,5 +145,14 @@ public class CachePermissionProvider(RoleCache roleCache) : IPermissionProvider
 1. **角色挂真实 `dept_id`**（如根部门，模板 `SeedData` 的 `admin` 角色即是）。`role/list` 只返回「自己拥有的角色 ∪ 可见部门下的角色」（`SysRoleService.GetList`），`dept_id = 0` 的角色谁也看不见。
 2. **写完角色-菜单 / 账号-角色关联后，收尾失效缓存**：角色菜单缓存、角色权限缓存、「角色下的用户」缓存，再是持角色用户的权限缓存——链路同 `SysRoleService.AssignMenus` / `SysUserService.AssignRoles`。关联落库前只要有过一次登录或授权解析，空权限列表就被缓存到 TTL，账号持续 403，而库里数据全是对的。令牌失效是可选项，启动期不要开（每次重启都会把持有该角色的用户全部踢下线）。
 3. **排障查 Redis 时按带前缀的键名找**：物理键带部署前缀 `RedisExtension:KeyPrefix`，只按业务键名去 `SCAN` 会找不到。
+4. **预置角色的 `role_key` 避开内置 `admin` 的子串**（`meeting_admin`、`admin_ops` 这类都不行）：`role/list` 按 `role_key` 做 `Contains` 模糊匹配，按 `admin` 检索时分不清内置角色与业务角色（底座用例 2026-12-30 起已按全等匹配，不再因此变红）。用业务名做键（`repair_worker`、`meeting_viewer`）。
 
-挂载点：业务种子在全部 `Initialize*Async` 之后、`RunAsync` 之前调用（此时菜单已对账入库，可按权限前缀取菜单）；种子自己保持幂等（存在即跳过），缓存失效每次启动都做一次（只删几个键，下次登录即重建）。
+**取菜单要两段查询取并集**。菜单行的数据形态：目录 / 页面行的 `permission` 是空串、键在 `permission_prefix`；按钮行的 `permission_prefix` 是空串、键在 `permission`。只按 `permission.StartsWith(...)` 过滤只取得到按钮——角色挂不上页面，登录后左侧栏看不到菜单；反过来只按 `permission_prefix` 过滤，一条按钮权限都挂不上。Admin 模板 ≥ 0.0.87 的 `BusinessSeedHelper.GetModuleMenuIdsAsync` 已按两列并查（前缀比对带 `:` 边界），直接用它：
+
+```csharp
+// 模块自带目录时写目录的 permission_prefix（如 "repair"）；页面挂在已有目录下时写页面的（如 "sys:notice"）
+var menuIds = await BusinessSeedHelper.GetModuleMenuIdsAsync(db, "repair");
+await BusinessSeedHelper.EnsureRoleMenusAsync(db, role.id, menuIds);
+```
+
+挂载点：业务种子在全部 `Initialize*Async` 之后、`RunAsync` 之前调用（此时菜单已对账入库，可按上面的查询取菜单）；种子自己保持幂等（存在即跳过），缓存失效每次启动都做一次（只删几个键，下次登录即重建）。

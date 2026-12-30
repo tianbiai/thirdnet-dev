@@ -6,7 +6,7 @@ description: >
   只管后端 C# 侧：按钮级权限与登录页按 fe-admin/fe-miniapp，类清单在 framework-guide。
 license: MIT
 metadata:
-  version: "1.6.1"
+  version: "1.7.0"
   author: thirdnet
 ---
 
@@ -73,30 +73,7 @@ Authorization: Bearer {api_key}
 - 请求头（WebAPI 0.0.41 起）：`Authorization: Bearer sk-…`，值为明文 API Key（如 `sk-a1b2c3d4...`）。JWT 的 `OnMessageReceived` 遇到 `sk-` 前缀就跳过，由 `ApiKeyAuthenticationHandler.TryExtractBearerApiKey` 从 Bearer 里取 Key；`X-API-Key` 请求头已停收，还发旧请求头的调用方按未带凭据处理（Key 不用重新生成）。令牌、Key、应用签名都走 `Authorization` 头，一个请求只能带一种凭据。
 - 验证器先把明文 Key 做 SHA256 哈希再查库（Admin 模板的 `CachedApiKeyValidator`，带 Redis 缓存）；认证不出结果时返回 `NoResult`，不阻断其他认证方式。
 
-验证流程：
-
-```
-请求 Authorization: Bearer sk-…
-  → ApiKeyAuthenticationHandler（Scheme: "ApiKey"）
-  → IApiKeyValidator.ValidateAsync(明文Key)
-  → CachedApiKeyValidator（Admin 层实现）
-      → SHA256 哈希明文 Key
-      → ApiKeyCache.GetByHash(哈希值)
-      → Redis 查找（未命中 → DB 回退 SQL 查 admin.t_sys_api_key）
-      → 检查 status（0=启用）+ expires_at（未过期）
-      → 解析 scopes（逗号分隔；按与保存时相同的口径归一化——去首尾空白、去空项、去重，
-        库里存量数据带的空格不影响 scope 匹配）
-  → 验证通过：创建 ClaimsIdentity（client_id + scope Claims）
-  → 验证失败：返回 null → 401
-```
-
-| 组件 | 命名空间 | 说明 |
-|------|---------|------|
-| `IApiKeyValidator` | `ThirdNet.Vibe.WebAPI` | 验证接口：`ValidateAsync(apiKeyPlain) -> ApiKeyValidationResult?` |
-| `DefaultApiKeyValidator` | `ThirdNet.Vibe.WebAPI` | 框架默认实现（no-op，始终返回 null） |
-| `CachedApiKeyValidator` | `{ProjectName}.Cache.Auth` | Admin 层实现：SHA256 哈希 → Redis 缓存 → DB 回退 |
-| `ApiKeyCache` | `{ProjectName}.Cache.Domain` | 缓存域：key `admin.apikey.hash.{hash[:16]}`，TTL 8h |
-| `ApiKeyAuthenticationHandler` | `ThirdNet.Vibe.WebAPI` | 认证处理器（Scheme "ApiKey"，从 `Authorization: Bearer sk-…` 取 Key） |
+验证流程（明文 Key → SHA256 → Redis → DB 回退）与验证器 / 缓存域 / 认证处理器的组件表见 [auth-endpoints](references/auth-endpoints.md)「API Key 认证」。
 
 **API Key 能调哪些接口**（WebAPI 0.0.41 起）：默认策略（不带参数的 `[Authorize]`）不再收 API Key，继承 `AdminControllerBase` 的管理端业务控制器对 API Key 一律拒绝。Key 只能到达两类接口——
 
@@ -111,15 +88,7 @@ Authorization: Bearer {api_key}
 
 老项目要让某个业务接口继续接受 API Key，把它放到不继承 `AdminControllerBase` 的控制器上、按上面的规则标注（0.0.39 及更早默认策略收 API Key，无需标注）。
 
-注册（`CachedApiKeyValidator` 在 Admin Startup.cs 第 6 步注册）：
-
-```csharp
-services.AddAdminCacheServices();  // 注册 ApiKeyCache（Singleton）
-services.AddSingleton<IApiKeyValidator>(sp =>
-    sp.GetRequiredService<CachedApiKeyValidator>());
-```
-
-Service 微服务的 Startup **没有**注册 `IApiKeyValidator`（只注册了 `IPermissionProvider`、`OperatorContext` 等），沿用框架默认的 `DefaultApiKeyValidator`（no-op），API Key 认证一律失败。因此接受 API Key 的微服务**必须像 Admin 一样自行注册** `IApiKeyValidator`（上式写法），并让目标端点按上面的规则标注；不开放 API Key 的微服务无需注册。
+Service 微服务的 Startup **没有**注册 `IApiKeyValidator`（只注册了 `IPermissionProvider`、`OperatorContext` 等），沿用框架默认的 `DefaultApiKeyValidator`（no-op），API Key 认证一律失败。因此接受 API Key 的微服务**必须像 Admin 一样自行注册** `IApiKeyValidator`（注册写法见 auth-endpoints「API Key 认证」），并让目标端点按上面的规则标注；不开放 API Key 的微服务无需注册。
 
 > 与 `IApiKeyValidator` 不同，全局守卫（`PasswordChangeRequiredAttribute`）由框架 `AddThirdNetDefaultMvc` 随 `AddMvc` **默认注册**，Service 宿主自动获得同一份守卫——无需、也不能在 Startup 重复添加。终端隔离不走守卫：微服务自己的管理端业务控制器继承自带 Common 副本里的 `AdminControllerBase`（`ManagerUser` 策略）即可。
 
@@ -131,34 +100,7 @@ Service 微服务的 Startup **没有**注册 `IApiKeyValidator`（只注册了 
 
 ### IAccountValidator 实现
 
-`IAccountValidator` 验证用户账号密码并返回自定义 Claims：
-
-```csharp
-namespace ThirdNet.Vibe.WebAPI
-{
-    public interface IAccountValidator
-    {
-        Task<List<Claim>> Validate(string account, string password);
-
-        /// <summary>
-        /// 按 userId 构建 JWT Claims（不校验密码），用于无密码重签 token（自改角色后刷新 claims）
-        /// </summary>
-        Task<List<Claim>> BuildClaimsAsync(long userId);
-    }
-}
-```
-
-Admin 项目中的 `AdminAccountValidator` 查询 `AdminDbContext`，用 PBKDF2 验证密码，含账户锁定和原子 SQL 操作：
-
-- 注入 `IDbContextFactory<AdminDbContext>`、`IPasswordHasher`、`ConfigCache`、`UserCache`、`RoleCache`、`ILogger`
-- 通过 `ConfigCache` 读取锁定策略配置（`MaxLoginAttempts` 默认 5、`LockoutDurationHours` 默认 12、`ShowLoginErrorDetail`）
-- 查 `SysUsers` → 校验 `status`（禁用抛错）→ 检查账户锁定状态
-- 用 `IPasswordHasher.Verify` 校验密码；失败时**原子递增**失败次数（防并发竞态），达上限抛锁定错误；成功时**原子重置**
-- 从 `UserCache`/`RoleCache` 查用户关联的启用角色 key 集合
-- 构造 Claims：`user_id`、`user_type=admin`（`UserClaimTypes.UserType`，与 miniapp 域隔离的关键声明）、`dept_id`、`admin_roles`（逗号分隔）、`name`
-- `BuildClaimsAsync(long userId)`：不校验密码，按 userId 重建同一套 Claims——供 `POST /api/manager/auth/reissue` 无密码重签自己的令牌（用户自改角色后令牌立即反映新角色）；Admin 的 `AdminAccountValidator` 已覆写，框架默认实现抛 `NotSupportedException`。需改密声明（`pwd_change_required`）**不在**其产物里——Admin 服务层的 `Login` 与 `ReissueSelfTokenAsync` 按 DB 现值（`SecurityHelper.MustChangePassword`）计算后追加（见下文「需改密令牌服务端强制」）
-
-> 完整源码（含 `AtomicIncrementFailedAttempts`/`AtomicResetFailedAttempts` 等原子 SQL）见生成项目 `Admin/{ProjectName}.Admin.APIService/Auth/AdminAccountValidator.cs`。上例用到的 `SystemConfigKeys`（`{ProjectName}.Common.Constants`）对应 `t_sys_config.config_key`，避免硬编码字符串；本处相关键：`MaxLoginAttempts`（默认 5）、`LockoutDurationHours`（默认 12）、`ShowLoginErrorDetail`，经 `ConfigCache.GetConfigInt/GetConfigBool` 读取，完整键清单见 framework-guide 手册的 [admin-template.md](../framework-guide/references/admin-template.md)「分页 / 常量」。
+接口定义、`AdminAccountValidator` 的实现细节（锁定策略配置、密码校验与原子计数、Claims 构造、`BuildClaimsAsync`）与完整源码位置见 [auth-endpoints](references/auth-endpoints.md)「IAccountValidator 与 ICheckClient」。`BuildClaimsAsync` 的产物**不含**需改密声明（`pwd_change_required`）——Admin 服务层的 `Login` 与 `ReissueSelfTokenAsync` 按 DB 现值计算后追加（见下文「需改密令牌服务端强制」）。
 
 注册：
 - **AdminService（Admin 主项目）**：必须注册 `services.AddScoped<IAccountValidator, AdminAccountValidator>();`
@@ -166,59 +108,23 @@ Admin 项目中的 `AdminAccountValidator` 查询 `AdminDbContext`，用 PBKDF2 
 
 ### ICheckClient 客户端验证
 
-`ICheckClient` 验证 Basic 认证中的客户端应用，框架提供 `DefaultCheckClient` 默认实现（从配置库验证应用信息，支持两种 Basic 认证方式）：
-
-```csharp
-public interface ICheckClient
-{
-    Task<bool> Check(string name, string password, HttpRequest request);
-}
-```
-
-自定义场景（特殊客户端验证逻辑）可实现此接口。
+`ICheckClient` 验证 Basic 认证中的客户端应用，框架提供 `DefaultCheckClient` 默认实现（从配置库验证应用信息，支持两种 Basic 认证方式）；自定义场景（特殊客户端验证逻辑）可实现此接口，接口定义见 auth-endpoints「IAccountValidator 与 ICheckClient」。
 
 ### Token 端点（管理端 `/api/manager/auth`）
 
-Web 前端**只走** `public-login` / `public-refresh`（浏览器无法保密应用密钥，不做 Basic 签名）；`login` / `refresh` 保留给能保密密钥的机对机客户端。两条路径共用同一认证服务，签发的令牌结构一致。完整登录→授权流程见 [rbac-flow.md](references/rbac-flow.md)。
+Web 前端**只走** `public-login` / `public-refresh`（浏览器无法保密应用密钥，不做 Basic 签名）；`login` / `refresh` 保留给能保密密钥的机对机客户端。两条路径共用同一认证服务，签发的令牌结构一致。端点全表（权限、是否在需改密白名单、`public-login` 的 `client_id` / `scope` 校验口径、`reissue` 无密码重签）与登录 / 刷新响应的结构见 [auth-endpoints](references/auth-endpoints.md)「Token 端点」；完整登录→授权流程见 [rbac-flow.md](references/rbac-flow.md)。
 
-| 端点 | 方法 | 权限 | 需改密令牌 | 说明 |
-|------|------|------|------|------|
-| `/api/manager/auth/captcha-status` | GET | AllowAnonymous | 匿名豁免 | 验证码启用状态 |
-| `/api/manager/auth/captcha` | GET | AllowAnonymous | 匿名豁免 | 验证码图片 |
-| `/api/manager/auth/public-login` | POST | AllowAnonymous | 匿名豁免 | **浏览器直登**（Web 前端唯一登录路径）：`client_id` 取请求体，缺省用 `PublicAuth:DefaultClientId`，须为框架已知应用，否则 400 `invalid_client`；可选 `scope`（逗号分隔）按该应用配置的 scope 白名单严格校验——为空授予默认 `offline_access`，任一项不在白名单 400 `invalid_scope`。校验顺序「验证码 → scope → 账号密码」（WebAPI 0.0.41 起），scope 不合法不进入密码校验、不计入登录失败次数 |
-| `/api/manager/auth/public-refresh` | POST | AllowAnonymous | 匿名豁免（声明随新令牌透传） | 公开刷新令牌（令牌安全由 refresh_token 自身保证：签名校验 + jti 一次性消费 + 用户状态 / 失效时间检查；新令牌保持原令牌的 scope，按当前白名单取交集） |
-| `/api/manager/auth/login` | POST | `ApplicationSignature`（只认 Basic 应用签名，HMAC-SM3） | 白名单 `[AllowDuringPasswordChange]` | 机对机登录：请求头带 Basic Auth + HMAC-SM3 签名。**登录令牌不是凭据**——带管理端令牌或小程序令牌调它是 401（WebAPI 0.0.41 起；0.0.39 及更早类上是不带参数的 `[Authorize]`，管理端令牌也能换到令牌） |
-| `/api/manager/auth/refresh` | POST | `ApplicationSignature`（只认 Basic 应用签名，HMAC-SM3） | 白名单（声明自旧令牌透传） | 机对机刷新，行为与 `public-refresh` 一致；同样只认应用签名，带令牌调是 401 |
-| `/api/manager/auth/info` | GET | `ManagerUser`（JWT） | 403 `password_change_required` | 当前用户 + 权限 + 菜单树 |
-| `/api/manager/auth/logout` | POST | `ManagerUser`（JWT） | 白名单 `[AllowDuringPasswordChange]` | 登出（写令牌失效时间） |
-| `/api/manager/auth/reissue` | POST | `ManagerUser`（JWT） | 403 `password_change_required` | 无密码重签自己的令牌（自改角色后立即生效，前端随即重建动态路由） |
+判断令牌是否受限不能只看登录响应的 `must_change_password`（刷新响应里它恒为 `false`），要按 403 错误码 `password_change_required` 分流（见下文「需改密令牌服务端强制」）。
 
-登录 / 刷新响应（`TokenMap`）：`{ "access_token": "...", "refresh_token": "...", "must_change_password": false }`——`password_changed_time` 为 null（首次登录 / 管理员重置后）或密码超过 `password_expiry_days` 天（0 = 不过期）时，登录响应的 `must_change_password` 为 `true`，此时 access + refresh 均携带 `pwd_change_required` 声明（常量 `UserClaimTypes.PasswordChangeRequired`），除白名单端点外一律 403 `password_change_required`（见下文「需改密令牌服务端强制」）；refresh 自旧令牌透传该声明，而刷新响应的 `must_change_password` 仍为 `false`——判断令牌是否受限不能只看这个字段，要按 403 错误码分流；仅改密成功后重新登录才解除。没有 `expires_in` 字段；refresh_token 一次性，使用后失效。登录后端点里另有白名单 `POST /api/manager/user/password`（自助改密）。
-
-> 操作日志口径：登录端点标 `[OperLog(RecordResponse = false, RecordFailure = true)]`——令牌不落日志载荷（持日志查看权限的账号不得取到他人有效令牌），登录失败也落审计（`status=Fail` + 失败原因）。签发令牌、密钥或返回敏感信息的端点一律 `RecordResponse = false`（详见 be-api「权限 + 操作日志组合」）。
+> 操作日志口径：登录端点标 `[OperLog(RecordResponse = false, RecordFailure = true)]`——令牌不落日志载荷（持日志查看权限的账号不得取到他人有效令牌），登录失败也落审计；签发令牌、密钥或返回敏感信息的端点一律 `RecordResponse = false`（组合规则见 be-api「权限 + 操作日志组合」）。
 
 ### HttpContext 用户信息
 
-| 方法 | 说明 |
-|-----|------|
-| `User.FindFirst("user_id")?.Value` | 用户 ID（long） |
-| `User.FindFirst("user_type")?.Value` | 用户域（管理员固定 `admin`，小程序为 `miniapp`） |
-| `User.FindFirst("dept_id")?.Value` | 用户部门 ID |
-| `User.FindFirst("admin_roles")?.Value` | 角色标识（逗号分隔） |
-| `User.FindFirst("name")?.Value` | 用户名 |
-| `User.FindFirst("pwd_change_required")` | 需改密声明（`UserClaimTypes.PasswordChangeRequired`）：存在即表示令牌受限，取值不参与判定；拦截由框架守卫全局完成，业务代码一般无需读它 |
-| `HttpContext.GetCurrentClientId()` | 客户端应用 ID |
-| `HttpContext.User.Identity?.IsAuthenticated` | 是否已认证 |
+可读的 Claims（`user_id` / `user_type` / `dept_id` / `admin_roles` / `name` / `pwd_change_required`）与取客户端 ID 的扩展方法见 auth-endpoints「HttpContext 用户信息」。
 
 ### Token 过期检查（失效链路）
 
-用户信息（密码、权限、角色）变更后需要让旧 Token 失效，框架提供完整链路（命名空间均在 `ThirdNet.Vibe.WebAPI`）：
-
-| 组件 | 角色 |
-|------|------|
-| `AccountTokenCheckMiddleware` | 每次请求比对 Token 的 `nbf`（签发时间）与缓存中的失效时间；若失效时间更新则抛 `WebApiException(Unauthorized, "token_need_change")`。 |
-| `IGetAccountTokenKey` / `AccountTokenKeyProvider` | 从 `HttpContext` 生成失效缓存的 key 段 `{userType}.{userId}`。框架默认的 `DefaultGetAccountTokenKey` 按用户名取键；Admin 与 Service 都注册模板生成层的 `AccountTokenKeyProvider`（`{ProjectName}.Common.Auth`）。 |
-| `IAccountTokenTimeCache` | 存取失效时间戳。框架默认的 `DefaultAccountTokenTimeCache` 恒返回未命中（失效检查永不生效）；Admin 与 Service 都经 `AddAdminCacheServices()` 换成模板生成层的 `TokenCache`（见 framework-guide 手册 [backend-framework.md](../framework-guide/references/backend-framework.md)「可复用扩展点」）。 |
+用户信息（密码、权限、角色）变更后需要让旧 Token 失效，框架提供完整链路：中间件 `AccountTokenCheckMiddleware` 每次请求比对令牌签发时间与缓存中的失效时间，Admin 与 Service 都注册模板生成层的 `AccountTokenKeyProvider`（取键）与 `TokenCache`（存失效时间，经 `AddAdminCacheServices()` 换掉框架默认的空实现）——各组件的角色与命名空间见 auth-endpoints「Token 过期检查（失效链路）的组件」。
 
 **触发失效**：业务侧**不要直接调用** `_tokenCache.SetTokenInvalidationTime(userId)`，改用统一助手 `UserCacheInvalidation.InvalidateUserAuthAsync(_userCache, _tokenCache, userId)`（`{ProjectName}.Admin.APIService.Services`）——一次清掉权限缓存 + 角色缓存并写 Token 失效时间，用户下次请求即被中间件拦截重签；用法以 be-cache 为权威定义。
 
@@ -241,34 +147,7 @@ Web 前端**只走** `public-login` / `public-refresh`（浏览器无法保密�
 - **登录方法扩展点**：`IAppAuthMethodHandler` 按 `method` 字典分发（`password` / `wechat_openid`，`sms` 预留；渠道未配置报 `channel_not_configured`）；处理器只负责「验证凭据、产出渠道用户标识」，匹配级联与令牌签发由 `AppAuthService` 统一处理。
 - **微信服务端统一出口**：App 侧所有微信服务端调用只经 `IWeChatClient`（`Services/AppAuth/WeChatClient.cs`）——不新建 `HttpClient` 直连微信，不另写 access_token 缓存；方法与约定见下「微信服务端统一出口」。
 
-**微信服务端统一出口**（`Services/AppAuth/IWeChatClient.cs` / `WeChatClient.cs`；调用方是 `WeChatOpenidHandler` 与 `AppPhoneService`）
-
-| 方法 | 微信接口 | 用途 |
-|------|---------|------|
-| `Code2SessionAsync(appid, secret, jsCode)` | `GET sns/jscode2session` | `js_code` 换 openid / unionid（unionid 仅在满足开放平台绑定条件时返回）——微信静默登录 |
-| `GetStableAccessTokenAsync(appid, secret)` | `POST cgi-bin/stable_token` | 稳定 access_token，按 appid 走 Redis 缓存（规则见下表） |
-| `GetPhoneNumberAsync(appid, secret, phoneCode)` | `POST wxa/business/getuserphonenumber` | `phone_code` 换手机号明文；内部自动取 access_token，带 40001 / 42001 强刷重试——绑定手机号（`auth/bind_phone`） |
-
-| 约定 | 内容 |
-|------|------|
-| appid / secret 来源 | 由调用方从 `t_app.channel_config` 解密后传入（`WeChatMpCredential.Resolve(app)`，SM4 密文的 `{appid, secret}`），`IWeChatClient` 不持有渠道配置；缺失 / 解密失败 / 字段不全 → 500 `channel_not_configured` |
-| access_token 缓存 | key `app:wechat_token:{appid}`（`AdminCacheKeys.WechatTokenPrefix`，按 appid），TTL = `expires_in` − 300 秒（提前 5 分钟失效，防边缘过期），`expires_in` ≤ 300 秒不缓存；缓存的读 / 写 / 删遇到 Redis 异常只记 Warning 并降级直取微信，不阻断业务 |
-| 失效重试 | `GetPhoneNumberAsync` 遇 errcode 40001 / 42001（access_token 无效 / 已过期）：清缓存 → `force_refresh=true` 强刷 → 回写 → 重试一次；仍失败落 500 `wechat_token_error` |
-| 错误映射（`WeChatErrors`） | 40029 / 40163（code 无效 / 已使用）→ 400 `invalid_code`（换新 code 可重试）；40013（appid 无效）→ 500 `invalid_appid`；40001 / 42001 → 500 `wechat_token_error`；其余 errcode → 502 `wechat_error`；网络异常 / 超时 → 502 `wechat_unreachable`，非 2xx → 502 `wechat_http_error` |
-| HttpClient 与日志 | 命名客户端 `wechat`（`WeChatClient.HttpClientName`，Startup 注册 10 秒超时），DI 为 `AddScoped<IWeChatClient, WeChatClient>()`；挂 `WeChatHttpClientLogger` 替换 `IHttpClientFactory` 的默认日志——只记请求方法与去掉查询串的 URL，不记查询串 / 请求头 / 请求体，secret / access_token / js_code / phone_code 不落日志。新增微信调用沿用该客户端，不要另建 `HttpClient` |
-
-App 端认证与用户端点（`/api/app/auth`、`/api/app/user`）：
-
-| 端点 | 方法 | 凭证 | 需改密令牌 | 说明 |
-|------|------|------|------|------|
-| `/api/app/auth/methods` | GET | AppBasic + AppAuthGate | 不涉及（无 Bearer 用户身份） | 当前应用启用的登录方式（登录前渲染入口形态用） |
-| `/api/app/auth/captcha` | GET | 匿名 + AppAuthGate | 匿名豁免 | 防暴破验证码（4 位、一次性 id，5 分钟 TTL） |
-| `/api/app/auth/login` | POST | AppBasic + AppAuthGate | 签发点 | 通用登录（`method` + `credential` 按处理器分发，可选 `scope` 与 `method` 并列；返回令牌对 + `login_methods` + `phone_bound`；password 方式连续失败 ≥3 次后须带 `captcha_id` / `captcha_code`；password 方式且 `password_changed_time` 为 null **或超过 `app_password_expiry_days` 天** → `must_change_password=true` 且令牌带 `pwd_change_required`，微信静默登录不签入）。scope 口径（WebAPI 0.0.41 起）：校验先于凭据校验，不合法 400 `invalid_scope`、不消耗微信一次性 code、不进入密码比对与失败计数；白名单取当前应用关联的框架应用的 `scopes`；不带 scope 得默认 `offline_access`。新签发的令牌带 `client_id` 声明（值是 appkey；升级前签发的老令牌没有它，属正常现象） |
-| `/api/app/auth/refresh` | POST | AppBasic + AppAuthGate | 不涉及（无 Bearer 用户身份） | 刷新令牌（一次性轮换，响应与登录同构；需改密声明自旧令牌透传，scope 保持原令牌的、按当前白名单取交集） |
-| `/api/app/auth/bind_phone` | POST | AppUserPolicy + AppAuthGate | 403 `password_change_required` | 绑定手机号（`source=wechat_phone_code` + `credential=phone_code`；查重合并，统一重签，scope 保持原令牌的） |
-| `/api/app/user/profile` | POST | AppUserPolicy + AppAuthGate | 白名单 `[AllowDuringPasswordChange]` | 用户信息（手机号密文 / 哈希 / unionid 不下发） |
-| `/api/app/user/password` | POST | AppUserPolicy + AppAuthGate | 白名单 `[AllowDuringPasswordChange]` | 自助改密（`old_password` / `new_password`（≥ 8 位）/ 可选 `captcha_id` / `captcha_code`）：旧密码错误与登录共用 `AppPasswordThrottle` 计数（≥3 次须带验证码）；成功先作废该用户其他会话，再直接返回重签的、不含需改密声明的令牌对（与登录同构，`must_change_password=false`，scope 保持原令牌的），客户端覆盖本地令牌后继续使用；错误码 `password_not_set`（渠道静默注册、未设过密码的账号）/ `captcha_required` / `captcha_invalid` / `invalid_old_password` / `password_reused`（`app_password_allow_reuse=false` 时新密码与旧密码相同） |
-| `/api/app/user/logout` | POST | AppUserPolicy + AppAuthGate | 白名单 `[AllowDuringPasswordChange]` | 登出（写 miniapp 维度会话级失效时间戳，作废当前会话 `sid` 的 access + refresh；多端并存只登出当前设备；存量无 `sid` 令牌退回用户级作废全部会话） |
+**微信服务端统一出口**（`Services/AppAuth/IWeChatClient.cs` / `WeChatClient.cs`；调用方是 `WeChatOpenidHandler` 与 `AppPhoneService`）的三个方法、access_token 缓存与错误映射，以及 App 端认证 / 用户端点全表（凭证、需改密白名单、`login` 的 scope 口径、改密的错误码）见 [auth-endpoints](references/auth-endpoints.md)「App 端」。
 
 App 端控制器的完整写法（直接继承 `ControllerBase`、业务端点仅 POST、类级 `[AppAuthGate]` + `[AppUserActive]`）见 **be-api** 的「App 端（用户端）端点模板」。
 
@@ -536,7 +415,7 @@ var visibleDeptIds = await _operatorContext.GetVisibleDeptIds();
    >
    > 权限标识另有三条规则（Admin 模板 0.0.81 起）：**内置按钮的标识不允许修改**——改了返回 400「内置按钮的权限标识与接口授权绑定，不允许修改」（接口授权与前端按钮显隐都绑在标识上，改掉后启动对账还会补插一条原标识的孤儿按钮），客户自建按钮不受影响；**目录 / 页面的标识归管理员**——在菜单管理里改过就保留，启动同步不再改回代码里的值；**改自建菜单的标识时，角色里的权限码快照跟着改**（角色菜单表的 `permission_string` 在同一次保存里改成新码，已分配该菜单的角色重新登录后权限里是新码、不再有旧码）。所以新增模块的按钮标识要一次定好，不要上线后再改。
 
-   > **预置角色走种子时**（种子里建角色、绑账号）：用模板的 `BusinessSeedHelper`（Admin 模板 ≥ 0.0.86 的 `Data/BusinessSeedHelper.cs`：取根部门、建角色挂真实 `dept_id`、挂菜单、失效权限缓存）；手写时角色挂 `dept_id = 0` 的 `role/list` 看不见，不失效缓存则账号持续 403。缘由与失效链路见 [rbac-flow](references/rbac-flow.md)「预置角色走种子」。
+   > **预置角色走种子时**（种子里建角色、绑账号）：用模板的 `BusinessSeedHelper`（Admin 模板 ≥ 0.0.86 的 `Data/BusinessSeedHelper.cs`：取根部门、建角色挂真实 `dept_id`、挂菜单、失效权限缓存；0.0.87 起 `GetModuleMenuIdsAsync(db, 模块)` 按目录 / 页面与按钮两列取菜单）；手写时角色挂 `dept_id = 0` 的 `role/list` 看不见，不失效缓存则账号持续 403。`role_key` 避开内置 `admin` 的子串；缘由与失效链路见 [rbac-flow](references/rbac-flow.md)「预置角色走种子」。
 
 5. **Service 层使用 OperatorContext**（需要范围校验时）：
 

@@ -8,7 +8,7 @@ description: >
   只编排不改产品代码（修复回 flow-backend / flow-frontend），不做代码审查与交付用测试文档（flow-review / flow-deliver）。
 license: MIT
 metadata:
-  version: "1.9.0"
+  version: "1.10.0"
   author: thirdnet
 ---
 
@@ -78,7 +78,7 @@ metadata:
    文本；TS 底座的接口与界面混合口径不受此约束，也不要拿它去评判那个底座。
 9. **先确认执行模式，再执行**（两通道）。进入执行前用 AskUserQuestion 问一次：**自动修复（默认）**——没全绿时
    走完整修复闭环；**只测不修**——只补用例、执行、报告与只读归因，不改产品代码、不改已有用例、不写
-   `test.fixme` 隔离、不重跑修复轮次。用户已明说模式就不问；只咨询 / 只探测 / `deploy` 不进执行时不问。
+   `test.fixme` 隔离、不重跑修复轮次。用户已明说或已书面授权模式就不问（沿用并写进报告第 1 节）；只咨询 / 只探测 / `deploy` 不进执行时不问。
    见「执行模式确认门」。
 10. **每轮都出覆盖对账，未覆盖项逐条有原因与手工测试建议**（两通道）。`report` 之后跑 `coverage`：分母是可枚举的测点
     （Controller 端点、界面入口、业务流程 / `TEST_PLAN.md` 功能点），分子是本轮**通过**的用例；数字只从 `coverage.md` 取，
@@ -86,8 +86,8 @@ metadata:
     功能覆盖、不是代码行覆盖，不设硬阈值、不用它定风险级别——它回答的是「哪些还没测到、为什么、怎么手工补」。细则见
     `references/coverage.md`。
 11. **自己起的后台进程自己收**（两通道；`cleanup` 只管底座登记在 `processes.json` 的进程，管不到这里说的临时负载与探针）。
-    临时负载、探针这类后台脚本，由启动它的同一个脚本在退出时按进程树结束干净（Windows `taskkill /PID <pid> /T /F`，
-    其它平台结束它所在的进程组）。PID 记在每次调用唯一的文件里（文件名带时间戳或随机后缀），不要每次清空同一个文件再写：
+    临时负载、探针这类后台脚本，由启动它的同一个脚本在退出时按进程树结束干净（Windows `taskkill /PID <pid> /T /F`——在 Git Bash 里
+    前面要加 `MSYS_NO_PATHCONV=1`，否则 `/PID` 被当成路径转换；其它平台结束它所在的进程组）。PID 记在每次调用唯一的文件里（文件名带时间戳或随机后缀），不要每次清空同一个文件再写：
     两次调用相撞时，后一次的清空会让前一次的 PID 无人认领。给进程本身设自毁时限兜底，启动它的会话被中断、收尾没跑到时也活不过时限。
     中止过后台任务，先列一遍进程确认没有残留：按 PID 文件逐个查，再按脚本名过滤命令行列一遍（Windows 用
     `Get-CimInstance Win32_Process`，其它平台用 `ps`）；`detect` 的 `machineHygiene` 可作旁证，但它只在机器负载高时才列进程。
@@ -167,7 +167,7 @@ metadata:
 node <技能目录>/scripts/e2e-orchestrator.mjs detect <项目根>    # <技能目录>：本技能 SKILL.md 所在目录，下同
 ```
 
-退出码 2 表示有阻断项。按输出逐项判断，不猜：
+退出码 2 表示有阻断项。按输出逐项判断，不猜。高频的几项：
 
 | 看到什么 | 怎么做 |
 |---|---|
@@ -175,30 +175,13 @@ node <技能目录>/scripts/e2e-orchestrator.mjs detect <项目根>    # <技能
 | `channel` = `python` | Python 通道；`pythonSuite` 节看解释器 / playwright / 退出码行契约 |
 | `channel` = `none` 且 `template.found` | ThirdNet 项目没有底座：升级模板（`tool-upgrade`），不手工拷入 |
 | `channel` = `none` 且 `notes` 提示可生成 | 没有现成套件：走 Python 通道首次生成（`references/python-bootstrap.md`） |
-| `blocking`：`e2e/` 有 spec 但不是完整底座 | 升级前的旧测试代码，本技能不迁移——请用户确认后人工删除或迁移 |
 | `blocking`：Node / .NET（TS 通道） | 照提示升级 / 安装 |
 | `blocking`：Docker（`prerequisites.docker.state`） | `not-installed` → 问用户：装 Docker（Windows: Docker Desktop + WSL2）还是 `env external` 给外部组件；`daemon-down` → 先启动 Docker Desktop / 服务再重跑；`timeout` → 确认 Docker 正常后重跑 |
-| `blocking`：外部模式配置不完整 | 两组 HOST 必须都给（缺的会落回本机默认地址）；库名 / 库号 / 端口范围照提示改 |
-| `blocking`：Python 解释器 / playwright / 退出码行 | 照提示装解释器或补依赖；`run_all.py` 缺退出码行按提示补骨架收尾 |
-| `blocking`：没找到管理后台前端目录（TS） | 先核对前端已建、且在底座的识别范围内（识别范围随模板版本不同，见 `flow-scaffold`「步骤 → 测试底座接线」）；位置特殊才在 `e2e/target.json` 写 `webDir`（小程序同 `minigramDir`）后重跑 `detect`。旧底座没有这条回退——`detect` 过了、起环境时仍会报，同样写键后重新 `start` |
-| 起环境报 `E2E_WEB_DIR` / `E2E_MINIGRAM_DIR 指向的目录不存在` | `target.json` 目录写错或小程序没建就写了：核对路径（相对 Admin 解决方案根），不存在的项删掉——`minigramDir` 这项 `detect` 不拦、起环境才报 |
-| `warnings`：有上一轮的残留，或管理后台工程有另一个 Vite dev | 先 `cleanup`（先结束在跑的轮次，再关环境、按启动签名清残留）；清不掉的按输出确认与本项目无关，再考虑 `start --force`；自己开的 dev 服务器自己停 |
-| `machineHygiene.skipped` = `true` | 底座没带机器卫生预检（`env/lib/machine-hygiene.mjs` 不存在，老底座常见）或读不到进程清单：这项检查跳过，不挡开跑；要这套检查用 `tool-upgrade` 升级模板 |
-| `machineHygiene.loadHigh` = `true` | 机器 CPU 基线过高（`warnings` 里有「[预检] 机器卫生」的行，列出最吃 CPU 的进程）：先结束不该在跑的进程再开一轮，否则界面用例容易假失败；确实要带着负载跑，归因失败时把这一条记下来 |
-| 阻断项：「本套件上一轮的 Playwright 还在跑」 | 底座机器卫生预检发现没登记的 Playwright（`machineHygiene.stray`，`start` 同样会被拦）：先 `cleanup`（按签名结束本套件没登记的 Playwright），还在的按 PID 结束（Windows `taskkill /PID <PID> /T /F`）后重跑 `detect`，不要用 `--force` 硬闯——它不和新一轮抢同一个测试库的前提是它已经不在。本项目自己的编排轮次在跑时编排器不会误报 |
-| `features.mpRuntime` = `false` 且 `layout.minigram` 非空 | 底座版本不含微信小程序运行时：提示用 `tool-upgrade` 升级模板获得，不手工拷入；没有小程序前端的项目不用管 |
+| `warnings`：有上一轮的残留，或管理后台工程有另一个 Vite dev | 先 `cleanup`（先结束在跑的轮次，再关环境、按启动签名清残留）；清不掉的按输出确认与本项目无关，再考虑 `start --force`；自己开的 dev 服务器自己停（dev server 的锁见 fix-loop「dev server 的锁」） |
 | `prerequisites.wechatDevtools.state` = `not-installed` | 真未安装。小程序工程默认跑微信运行时，不会悄悄退到 H5：`start` 会以退出码 2 拒绝（除非显式 `--mp-runtime h5`，或本地配置指定了 `h5`）。用 AskUserQuestion 先问用户：① 按 `references/wechat-devtools.md` 引导安装（下载页、扫码登录、开服务端口），装好重新 `detect` 再跑；② 这一轮改用 `--mp-runtime h5`（用户主动提出或确认后）。**只有这个状态给下载页/安装选项**，`notes` 里已有同样的一条 |
-| `prerequisites.wechatDevtools.state` = `installed-cli-missing` / `port-closed` | **不是未安装，不要按未安装处理或建议重装**（无下载链接、不用 AskUserQuestion 问装不装）。按 `references/wechat-devtools.md` 分步引导：打开工具完成初始化/扫码登录 → 设置 → 安全设置 → 开启服务端口 → 重跑 `detect`；`installed-cli-missing` 还可在非默认路径时配 `E2E_MP_CLI_PATH`。`start` 不在编排器层拦，交给底座完整预检按状态提示；用户选「等初始化」时同下一行 |
-| `prerequisites.wechatDevtools.state` = `custom` / `error` | `custom`：正在用 `E2E_MP_CLI_PATH` 指定 CLI，按 `notes` 说明；启动失败再查工具/服务端口。`error`：**error ≠ 未安装**，多数是首次未启动初始化或自定义路径有误——先打开工具完成初始化、核对 `E2E_MP_CLI_PATH` 后重跑 `detect`，不要转述成未安装或建议重装。用户选「等初始化后跑微信」：小程序部分挂起，其间 admin 全量照跑——`--project=admin --mp-runtime h5`（H5 只用来起环境、不跑小程序用例，说清并取得同意），回到执行前再 `detect` 一次 |
-| 用户点名要在微信开发者工具里测 / 要一键部署小程序测试环境 | 走 `references/wechat-devtools.md` 的引导流程（重新探测 → 问「自动跑还是一键部署」→ 执行 → 回报）。`mpRuntime.requested` = `wechat`（本地配置指定了微信）不用走这条：默认一轮已经跑微信，没装按上一行问用户；`layout.minigram` 为空时没有小程序可跑，说明一句即可 |
-| `layout.minigram` 为 `null`（TS） | 没有小程序前端，只跑 `admin` 与 `admin-config`——如实写进报告，不算缺口 |
-| `isolation.supported` = `false`（TS 底座完整） | 老底座（没有 `env/base-capabilities.json`）不支持多项目并行：仍是默认端口 + `thirdnet_e2e`，同一台机器上一次只能跑它这一轮。要用并行能力，用 `tool-upgrade` 升级模板；`notes` 里有同一条 |
-| `isolation.enabled` = `true` | 多项目并行已启用。`isolation.slot` 是本项目的槽位（还没 `start` / `deploy` 过时为 `null`，届时自动分配），`isolation.dbName` / `isolation.redisPrefix` 是它每次起环境**清空的范围**，`env.ports` 是槽位端口（后端 = 5100 + 槽位 × 10）。不用手工分配，也不用记——`start` 的 `hints` 与 `run.json` 的 `isolation` 里有本轮身份 |
-| `isolation.manualExternal` = `true` | 手工外部模式：`e2e.local.env` / 进程环境里自己给了数据层地址，优先于编排器的共享实例。编排器只给本项目分配应用端口；与其他项目并行时要自己保证库名（`thirdnet_e2e_<后缀>`）与 `E2E_REDIS_KEY_PREFIX` 互不相同 |
-| `sharedInfra.state` = `running` 且 `ready` = `true` | 共享的 PostgreSQL / Redis（`thirdnet-e2e-shared`，`127.0.0.1:55450` / `56395`）在运行：`start` 直接复用 |
-| `sharedInfra.state` = `running` 未就绪 / `stopped` / `absent` | 共享实例还在启动、已停止或还没创建：`start` / `deploy` 时自动等就绪或拉起（首次要拉镜像，稍慢），不用手工处理；想先看一眼用 `infra status` |
-| `sharedInfra.state` = `unknown` | Docker 或 Docker Compose 不可用：按上面 Docker 那一行排障后重跑 `detect`（`detail` 里有原因） |
-| `env.mode` = `external` | 数据层不在本机起容器。`env.sharedInfra` = `true` 时是编排器管理的共享实例，清空的只是本项目槽位自己的测试库与键前缀范围（`isolation.dbName` / `isolation.redisPrefix`），不碰别的项目；否则是手工外部模式（`e2e/.e2e-runtime/e2e.local.env`），提醒用户：每次起环境都会清空那里配置的测试库（缺省 `thirdnet_e2e`）与键前缀范围内的 Redis 数据 |
+| `prerequisites.wechatDevtools.state` = `installed-cli-missing` / `port-closed` | **不是未安装，不要按未安装处理或建议重装**（无下载链接、不用 AskUserQuestion 问装不装）。按 `references/wechat-devtools.md` 分步引导：打开工具完成初始化/扫码登录 → 设置 → 安全设置 → 开启服务端口 → 重跑 `detect`；`installed-cli-missing` 还可在非默认路径时配 `E2E_MP_CLI_PATH`。`start` 不在编排器层拦，交给底座完整预检按状态提示 |
+
+其余项（外部模式配置、机器卫生、隔离与共享实例、微信运行时的其余状态、Python 解释器）逐项的处置见 [detect-output](references/detect-output.md)。
 
 ### 阶段 1——环境（Docker 优先）
 
@@ -326,23 +309,17 @@ TS 通道另带 `projects`：各项目的用例耗时合计与占比、起止—
 
 ### 编排器速查
 
-| 子命令 | 作用 | 退出码 |
-|---|---|---|
-| `detect <项目根>` | 只读探测：通道、套件完整性、依赖、Docker 三态、外部模式配置、残留、管理后台工程的另一个 Vite dev（`viteDevLocks`）、多项目并行的隔离身份（`isolation`）、共享基础设施状态（`sharedInfra`）与机器卫生（`machineHygiene`：底座「机器卫生」预检的行、CPU 基线、本套件没登记的 Playwright） | 0 正常；2 有阻断项 |
-| `start <项目根> [选项]` | 预检后后台起一轮，立即返回 `runId`；TS 子集 `--grep/--project`，连 Service 微服务 `--with-service`（默认不连，微服务用例带原因跳过）；全量时现算规模提示（`--list` 条数 + 上一轮全量的耗时与运行时，取不到就不写数字）；默认 4 个 worker，其他项目有 E2E 在跑时自动下调（`--workers` 覆盖）；支持隔离的底座先定槽位、写 `e2e.isolated.env`、拉起 / 复用共享的 PostgreSQL / Redis；底座带机器卫生预检且有没登记的 Playwright 时派生前拦下；小程序工程默认跑微信运行时，用户主动提出或确认用 H5 时加 `--mp-runtime h5`；Python `--stage/--only/--compose/--env` | 0；2 不具备条件（阻断项、残留、机器卫生拦下、选项与通道不匹配，没装微信开发者工具且没显式选 h5，或共享基础设施拉不起来；本项目上一轮还在跑、管理后台工程有另一个 Vite dev 时 `--force` 也越不过） |
-| `deploy <项目根> [--mp-runtime]` | 一键部署：同步转调底座（起环境 + 测试数据 + 在开发者工具打开小程序），不跑用例，环境保持运行，卡片原样转出；支持隔离的底座同样先定槽位、备好共享实例 | 0 成功；2 用法或前置不满足（老底座、未安装）；其余为底座退出码 |
-| `status / wait` | 查一轮状态 / 阻塞到结束 | 3 在跑；0 / 1 已结束；2 出错 |
-| `report <项目根> [--run-id]` | 由结果生成结果附录 `results.md`，输出带耗时构成 `timings`（TS 通道含按项目的耗时合计 / 占比 / 起止）与预检的机器卫生行 | 0 全绿；1 非绿 |
-| `coverage <项目根> [--run-id] [--notes 文件]` | 覆盖对账：测点清单（Controller 端点 / 界面入口 / notes 补的流程）× 本轮全量用例台账，写 `coverage.md` / `coverage.json`；输出里的 `reportBlock` 是给正式报告第 3 节的现成一段 | 0 对账完成；1 还有没交代的项（`todo`）或 notes 写错了（`problems`） |
-| `cleanup <项目根>` | TS 先结束本项目还在跑的轮次，再关环境、按底座的启动签名清登记之外的残留并确认（不停共享的 PostgreSQL / Redis；自己 `npm run dev` 的不在签名内）；Python 停本轮接管的 compose 服务（在跑的轮次只报告） | 0 干净；1 仍有残留（含本轮起的 compose 服务没停成，notes 说明原因） |
-| `env external <项目根> …` | 写入外部模式凭据（密码打码、`--force` 备份合并）；项目已被编排器隔离过时一并移走 `e2e.isolated.env` 的数据层配置 | 0；2 校验或前置不满足 |
-| `infra [status\|up\|down] [--purge]` | 多项目并行的共享测试基础设施（`thirdnet-e2e-shared`，`127.0.0.1:55450` / `56395`）：`status` 只读查看（缺省）；`up` 拉起并等就绪；`down` 停掉（保留数据卷），`down --purge` 连数据卷一起删（不可恢复，先向用户确认）。日常不用碰——`start` / `deploy` 自动拉起，`cleanup` 从不停它 | 0 成功；2 状态未知 / 停止失败 / 用法错误 |
+| 子命令 | 作用 |
+|---|---|
+| `detect <项目根>` | 只读探测：通道、依赖、Docker、残留、隔离与共享实例状态 |
+| `start <项目根> [选项]` | 预检后后台起一轮，立即返回 `runId`；子集 `--grep/--project`，连微服务 `--with-service`，`--mp-runtime h5` |
+| `deploy <项目根>` | 一键部署小程序测试环境（起环境 + 测试数据 + 在开发者工具打开），不跑用例 |
+| `status / wait` | 查一轮状态 / 阻塞到结束 |
+| `report` / `coverage` | 结果附录 `results.md`（带耗时构成）/ 覆盖对账 `coverage.md` |
+| `cleanup <项目根>` | 结束本轮、关环境、按启动签名清残留（不停共享实例） |
+| `env external` / `infra` | 写外部模式凭据 / 管理多项目共享的 PostgreSQL 与 Redis |
 
-产物都在 `<套件目录>/.e2e-runtime/orchestrator/<runId>/` 下（已被忽略）：`run.json`（多项目并行的一轮带 `isolation`：
-槽位、端口、测试库、Redis 前缀）、`output.log`、
-`results.md`、`coverage.md` / `coverage.json` 与你写的 `coverage-notes.json`，以及你写的 `report.md`。TS 的 HTML 报告在
-`e2e/playwright-report/index.html`，失败现场在 `e2e/test-results/<用例>/`；Python 的失败截图在
-`testing/artifacts/screenshots/`。
+各子命令的选项、退出码与产物位置（`<套件目录>/.e2e-runtime/orchestrator/<runId>/`）见 [orchestrator-commands](references/orchestrator-commands.md)。
 
 ## 产出文档
 
@@ -396,13 +373,15 @@ TS 通道另带 `projects`：各项目的用例耗时合计与占比、起止—
 - `references/report-format.md`——阶段 4：正式报告七节结构、四级风险判定、阻断结论怎么下（含只测不修模式的写法）。
 - `references/coverage.md`——阶段 4：覆盖对账的口径（功能覆盖，不是代码行覆盖）、证据级别、`coverage-notes.json` 的格式、
   原因编码表、两条通道各补什么、未覆盖清单怎么交给用户手工测。
-- `references/fix-loop.md`——阶段 5：两类执行模式的边界、三类归因判据、确认门、重跑顺序、何时停下回报。
+- `references/fix-loop.md`——阶段 5：两类执行模式的边界、三类归因判据、确认门、重跑顺序、何时停下回报；另有「dev server 的锁」（Vite 8 同一工程只能开一个 dev server、孤儿进程与锁文件残留、Git Bash 里 taskkill 的写法）。
+- `references/orchestrator-commands.md`——编排器全表：各子命令的选项、退出码与产物位置。
 - `scripts/e2e-orchestrator.mjs`——编排器；`e2e-isolation.mjs`（槽位 / 端口 / 库名 / 键前缀的派生与机器级状态）与
   `e2e-shared-infra.mjs`（共享 PostgreSQL / Redis 的起停）是多项目并行的实现，`e2e-coverage.mjs` 是覆盖对账的实现；
   同目录的 `*.test.mjs` 是它们的单测（`node --test`）。
 
 **ThirdNet 通道**：
 - `references/wechat-devtools.md`——微信运行时：开发者工具的安装三步、各状态引导、运行时选择与一键部署。
+- `references/detect-output.md`——阶段 0：`detect` 输出逐项处置的全量表（正文只留通道、阻断项、Docker、残留与微信工具未安装这几行）。
 - `references/case-design.md`——阶段 2：从端点 / 权限标注 / 校验规则推导用例，编号规则、骨架、写法约定。
 - `references/ts-test-index.md`——底座的目录索引：框架用例按目录的分布（spec / 用例数 / 覆盖的范围）、项目自维护的部分、给新模块补用例落在哪。
 - `scripts/skeleton-typecheck.mjs`——维护用：底座夹具 / 辅助 API 变了之后，拿一份真实 `e2e/` 给 case-design

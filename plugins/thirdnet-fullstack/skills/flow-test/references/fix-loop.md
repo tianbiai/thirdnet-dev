@@ -63,6 +63,14 @@
 - **只有 `e2e/business/` 里的用例可以改**。归因落到框架用例（时序、选择器）时不停下来改它——记进报告的「被动发现」回报用户，
   由模板仓处理；本项目的框架用例只能通过 `e2e/target.json` 的 `exclude` 退出（且要有充分理由）。
 
+### dev server 的锁（Vite 8）
+
+管理后台工程用 Vite 8：同一工程**同时只能有一个 dev server**（Vite 的 `command-lock`）。三种情形都会让 `start` 或你自己起的 dev server 被拒：
+
+1. **Real 实例在跑时 Mock 实例起不来**（报 `vite:command-lock`）：先停掉在跑的那个；确要并存加 `--bypass-lock`。`flow-frontend` 的 Mock 下验证、`flow-deliver` 的截图都会起 dev server——用完必须停，否则底座 `start` 报「管理后台工程有另一个 Vite dev」。
+2. **dev server 被外层结束**（关窗口、停后台任务、`taskkill /F` 不带 `/T`）：vite 子进程成孤儿、`node_modules/.vite/lock/*.json` 残留，下一个实例被拒绝启动。处置：按 PID 结束残留的 node 进程 → `cleanup`（编排器按启动签名清残留，`detect` 的 `viteDevLocks` 会点名）→ `start`。
+3. **Git Bash 里按 PID 结束进程树**：`/PID` 会被 MSYS 做路径转换，命令直接失败——写成 `MSYS_NO_PATHCONV=1 taskkill /PID <pid> /T /F`。
+
 ## 2. 确认门：什么时候必须先问用户（仅自动修复模式）
 
 只测不修模式没有修复动作：不进入本节，直接把归因与建议交给用户。以下均为自动修复模式的确认门。

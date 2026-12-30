@@ -43,7 +43,7 @@
 | 唯一性约束 | 一条重复提交 | 第二次被拒（409 / 400），数据不重复 |
 | 被引用的记录 | 一条删除保护 | 被引用时删除被拒（若后端有此守卫） |
 | 状态流转 | 每个分支一条 | Service 里每个 `if` / `switch` 分支至少一条：允许的流转成功，不允许的被拒 |
-| `[OperLog]` | 一条日志核对 | 操作日志里出现对应记录（后台批量落库，用 `helpers/oper-log.ts` 的 `waitForOperLog`，超时已放宽）。挑记录的谓词用 ASCII 标识——`request_url` 里的路径 + 新建记录的 id；别用中文去匹配 `request_param`（后端序列化时中文不保真，实测按中文名匹配永远不命中） |
+| `[OperLog]` | 一条日志核对 | 操作日志里出现对应记录（后台按批次周期落库，用 `helpers/oper-log.ts` 的 `waitForOperLog`；一条用例连等两条以上必超时，见第 6 节「操作日志」）。挑记录的谓词用 ASCII 标识——`request_url` 里的路径 + 新建记录的 id；别用中文去匹配 `request_param`（后端序列化时中文不保真，实测按中文名匹配永远不命中） |
 | 微服务端点 | 同上 | 起环境时加 `--with-service`；用例体第一行 `const service = requireService()`（从 `../helpers/service` 导入——没连微服务时带原因跳过，不静默通过），基地址用 `service.baseUrl`；登记行写 `domain: 'service'` 并加 `onlyWithService: true` |
 
 **断言的是行为，不是实现**：断言「提交后列表里出现这一条」，不断言「调用了哪个 Service 方法」。
@@ -106,7 +106,10 @@ export function orderApi(adminApi: ApiClient) {
   return {
     create: (payload: object) => adminApi.postRaw('/api/manager/order/create', payload),
     detail: (id: number) => adminApi.getRaw(`/api/manager/order/${id}`),
-    remove: (id: number) => adminApi.postRaw(`/api/manager/order/delete/${id}`, {}),
+    // 清理钩子的类型是 () => Promise<void>：这里把响应丢掉，别把 APIResponse 塞进 cleanups
+    remove: async (id: number): Promise<void> => {
+      await adminApi.postRaw(`/api/manager/order/delete/${id}`, {})
+    },
   }
 }
 ```
@@ -197,6 +200,7 @@ test.describe('BIZ-ORDER — 订单管理', () => {
 ```ts
 // e2e/business/pages/OrderPage.ts
 import type { Locator, Page } from '@playwright/test'
+import { confirmMessageBox } from '../../helpers/wait'
 
 export class OrderPage {
   readonly container: Locator
@@ -217,6 +221,13 @@ export class OrderPage {
 
   async search(_keyword: string): Promise<void> {
     /* 填关键字 → 点搜索；先等这次查询的列表请求返回，再等加载遮罩消失 */
+  }
+
+  /** 带二次确认的启停：点行内按钮 → 确认框里点确定 → 请求才发出（点完直接等接口会等到超时） */
+  async toggleActive(rowId: number, enable: boolean): Promise<void> {
+    const row = this.page.locator('.el-table__row').filter({ hasText: String(rowId) })
+    await row.getByRole('button', { name: enable ? '启用' : '停用' }).click()
+    await confirmMessageBox(this.page)
   }
 }
 ```
@@ -286,6 +297,13 @@ export class OrderPage {
 - **不出现开发端口字面量**（`localhost:5000` 等）：`global-setup` 的静态守卫会拒绝运行。地址一律取 `buildConfig()`。
 - **树形表格**折叠的子行在 DOM 里只是不可见（断言 `toBeHidden()`）；`el-tree` 折叠的子节点不在 DOM 里（取全量要先展开）；
   树形下拉用 `waitForTreeSelectPanel(select)`。
+- **`el-select` 连选**：点候选前等可见下拉只剩 1 个（`await expect(page.locator('.el-select-dropdown:visible')).toHaveCount(1)`），选后等它归 0
+  再碰下一个下拉。上一个下拉的离场过渡期里它仍是 `:visible`，「可见下拉里的候选」取 `.first()` 会解析到旧下拉里的同名候选
+  （两个下拉都有 `10:00` 时必现），而且之后不会重新解析。
+- **带二次确认的按钮**（启停、删除、批量操作）：点完先 `confirmMessageBox(page)`（`helpers/wait.ts`）再等接口——
+  照抄「点行内按钮 → 等接口」会一直等到超时。页面对象里的启停写法见第 5 节骨架。
+- **操作日志**：后台任务按批次周期落库，`waitForOperLog` 的等待上限比用例默认超时宽，所以一条用例连等两条以上必超时。
+  这类用例在开头 `test.setTimeout(<毫秒>)`，预算按「等待条数 × 批次周期」放大（现行数字见 [ts-test-index](ts-test-index.md) 的时序快照）。
 - 产品缺陷按惯例隔离：用例体第一行 `test.fixme(true, '<原因，日期，缺陷编号>')`；禁止 `test.skip()`，禁止放宽断言。
 
 **小程序侧**（`business/minigram/` 与 `business/pages/minigram/`）：

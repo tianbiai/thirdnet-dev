@@ -26,7 +26,7 @@
 |----|---------|------|
 | `PageQueryDto` | `{ProjectName}.Common.DTOs` | 基础分页入参：`page_index`(默认1)/`page_size`(默认20，上限1000)。 |
 | `IdResult` | `{ProjectName}.Common.DTOs` | 新增/更新操作的返回类型，含 `id`。 |
-| `UploadResult` | `{ProjectName}.Common.DTOs` | 文件上传响应，含 `file_name`（GUID 文件名 + 扩展名）、`storage_path`（相对存储路径如 `2026/06/xxx.jpg`，与存储引擎/域名解耦——**业务字段应持久化此值**，写入前经 `IFileUrlResolver.Normalize` 归一化）和 `url`（后端按当前存储配置拼接的**完整绝对地址**：Local 存储补请求 origin，FTP/CDN 用 BaseUrl——仅供即时展示，不要持久化，读时由 `IFileUrlResolver.Resolve` 从 `storage_path` 还原）。 |
+| `UploadResult` | `{ProjectName}.Common.DTOs` | 文件上传响应，含 `file_name`（GUID 文件名 + 扩展名）、`storage_path`（相对存储路径如 `2026/06/xxx.jpg`，与存储引擎/域名解耦——**业务字段应持久化此值**，写入前经 `IFileUrlResolver.NormalizeStoragePathOrThrow` 归一化并校验归属）和 `url`（后端按当前存储配置拼接的**完整绝对地址**：Local 存储补请求 origin，FTP/CDN 用 BaseUrl——仅供即时展示，不要持久化，读时由 `IFileUrlResolver.Resolve` 从 `storage_path` 还原）。 |
 | `SystemConfigKeys` | `{ProjectName}.Common.Constants` | 系统配置键常量（对应 `t_sys_config.config_key`，见下表）。 |
 
 **`SystemConfigKeys` 全部键**：
@@ -180,7 +180,7 @@
 | `KnownProxies` / `KnownIPNetworks` | — | 反向代理 / 网关 / 网闸的可信代理 IP 与网段（`AddThirdNetForwardedHeaders` 读取）；两个列表都为空时框架只信任本机回环地址，网关与应用不同机就拿不到真实客户端 IP |
 | `RedisExtension` | `Connection` / `KeyPrefix` / `DefaultDatabase` | Redis 连接、缓存键前缀（模板值 `admin.api`）、库编号 |
 | `JwtOptions` | `public_key` / `private_key` / `type` | JWT 国密 SM2 密钥对；模板固定按国密注册签名器（`AddThirdNetJwt(config, CryptoStandard.NationalStandard)`，`JwtHelper.cs` 按传入标准选 `SM2Signer` / `RSASigner`），`type` 配置没有读取点、不参与算法选择 |
-| `HelpPage` | `CompanyName` / `ConfigFiles` / `Description` / `Title` / `Url` / `Versions` | Swagger 帮助页；`Versions` 是「路由前缀 → 版本标识」分组（模板值 `admin`），访问地址 `/swagger/{key}/swagger.json` |
+| `HelpPage` | `CompanyName` / `ConfigFiles` / `Description` / `Title` / `Url` / `Versions` | Swagger 帮助页：UI 在 `/help/index.html`，分组文档在 `/help/{分组名}/swagger.json`。分组名有两个来源——API 版本组（业务 Controller 不标 `[ApiVersion]`，落在默认版本组，如 `1.0`；这是业务接口文档）与 `Versions` 配的键（「分组名 → 显示名」，模板值 `admin`，指向框架自己的运维接口 `HelpController`，不是业务文档）；`/swagger/*` 全部 404。访问要直连后端（见 `flow-backend`「Swagger 自查」） |
 | `RateLimiting` | `Enabled` / `Times` | 全局限流开关与每个客户端每分钟的请求上限（模板值 `false` / 5000）；`/health*` 探活路径豁免 |
 | `DisplayTimeZone` / `DisplayTimeZoneStrict` | — | 页面时间口径的时区（模板值 `Asia/Shanghai`）。进程时区与它不一致时默认拒绝启动（`Program.cs` 的 `DisplayTimeZoneValidator`），`DisplayTimeZoneStrict=false` 降级为告警 |
 | `Cors` | `AllowedOrigins` | 允许跨域的前端来源数组，支持 `*` 通配符（`*.example.com`）。**空数组不放行任何来源**；没有 `Cors` 节时 `AddThirdNetCors` 不注册任何策略——模板文件里「为空则允许所有来源」的注释与代码相反，以代码为准 |

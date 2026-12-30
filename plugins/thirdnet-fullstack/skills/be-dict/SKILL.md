@@ -7,7 +7,7 @@ description: >
   只管后端 C#：前端 TS enum 与下拉 / 提交 / 表格取 *_label 归 fe-dict，类清单在 framework-guide。
 license: MIT
 metadata:
-  version: "1.3.1"
+  version: "1.4.0"
   author: thirdnet
 ---
 
@@ -31,9 +31,9 @@ metadata:
 | **来源** | C# 枚举反射（`[SystemDict]`） | 运营在「字典管理」页手建 |
 | **value 类型** | `int`（枚举数值） | `string`（任意业务编码） |
 | **取选项接口** | `GET /api/manager/dict/options/{dict_type}` | `GET /api/manager/dict/data/type/{dict_type}` |
-| **后端是否写代码** | 写 C# 枚举（唯一文件） | **全程不写 C#**，只配置存储 + 缓存 |
+| **后端是否写代码** | 写 C# 枚举（唯一文件） | 不写 C#；项目要预置时写一段幂等种子 |
 | **CRUD** | 只读——增删改全部被 `SysDictService` 拒绝（抛异常） | 完整 CRUD |
-| **同步方式** | 启动时 `SystemEnumDictSync` 单向覆盖 | 不参与代码同步，纯人工维护 |
+| **同步方式** | 启动时 `SystemEnumDictSync` 单向覆盖 | 不参与代码同步，人工维护；预置用种子（缺则补、不覆盖） |
 
 **核心原则**：前后端传递的是**数值/编码**，显示文字由后端在响应里以 `*_label` 附带返回。新增/修改枚举值**只改后端枚举定义**，注册、字典表同步、前端下拉全部自动生效。不要试图把两类字典"统一类型"——枚举字典改 string 会破坏后端 `int` DTO 反序列化；自定义字典改 int 会丢失非数字编码。
 
@@ -214,7 +214,7 @@ GET /api/manager/dict/options/{dict_type}
 
 ## §6 自定义字典后端（`dict_source=1`，string）
 
-自定义字典与枚举字典最大的区别：**全程不写 C# 代码**——后端不定义枚举/特性，全部由运营在「字典管理」页维护；后端只提供存储 + 缓存取值接口，业务字段用普通 `string` 列。
+自定义字典与枚举字典最大的区别：**后端不定义枚举/特性，由运营在「字典管理」页维护**；后端只提供存储 + 缓存取值接口，业务字段用普通 `string` 列。项目要预置一个自定义字典时（新环境一启动下拉就得有值）才写代码——用幂等种子（类型行与数据行缺则补、不覆盖，写后失效 `DictCache`），写法与边界见 [custom-dict-seed](references/custom-dict-seed.md)。
 
 ### 6.1 配置步骤（只做一次）
 

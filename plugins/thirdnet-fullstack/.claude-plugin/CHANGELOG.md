@@ -1,5 +1,150 @@
 # Changelog
 
+## 4.8.0 - 2026-12-30
+
+**处置第三轮真实项目验证的 21 条，另做五个偏重技能的瘦身**——2026-12-29 用 4.7.0 在「会议室预约」真实需求（.NET 10 管理后台 + Vue 3 前端，Admin 模板 0.0.86）上从空目录走完 ①→⑦，交给本仓 21 条（优先改 11、改进 10）。逐条对照本仓技能正文与框架仓源码后**全部属实**：流程与规则本身没有问题，问题集中在过期说法、示例与模板不一致、缺真实页面必踩的写法约定。对清单订正七处（各条里写明）。用户拍板：瘦身本轮动手、前端 changelog 从 v0.1.0 起、清单外的同类问题一起修。篇幅：34 个入口正文合计 395,842 → 376,520 字符（-19,322），参考文件合计 842,000 → 877,763（+35,763，+4.25%；其中下沉约 26,700、新增约 9,200）。
+
+### Fixed（优先改 11 条）
+
+- **V-007 / V-025 帮助页地址**（`framework-guide` admin-template.md、`flow-backend`「Swagger 自查」）：HelpPage 行的「访问地址 `/swagger/{key}/swagger.json`」是旧写法，现行模板上 `/swagger/*` 全部 404。改为：UI 在 `/help/index.html`，分组文档在 `/help/{分组名}/swagger.json`——分组名一是 API 版本组（业务 Controller 不标 `[ApiVersion]`，落在默认版本组如 `1.0`，这是业务接口文档），二是 `Versions` 配的键（模板值 `admin`，指框架自己的运维接口 `HelpController`）。Swagger 自查加一句：帮助页直连后端访问，别经 Vite dev server（只代理 `/api/manager` 与 `/uploads`，其它路径回 SPA 页、200 看着像通了）。清单订正：`flow-scaffold` 没有「建后验证」小节（验证在步骤 9、不提 Swagger），提示放 `flow-backend`。过期说法规则加一条拦 `/swagger/{…}/swagger.json`。
+- **V-017 迁移命令**（`be-data`「迁移命令」、`flow-backend` 步骤 2）：补 `--context AdminDbContext --output-dir Migrations/Admin`，说明原因——启动工程登记三个上下文（框架库 `ThirdNetDbContext`、`AdminDbContext`、`CacheDbContext`），不带报 `More than one DbContext was found`；模板迁移在 `Migrations/Admin/` 子目录，不带输出目录会落错位置、与快照命名空间错开编译不过。
+- **V-019 / V-029 预置角色挂菜单**（`be-auth` rbac-flow.md）：补「取菜单两段查询取并集」的写法（目录 / 页面按 `permission_prefix`，按钮按 `permission`）与第 4 条坑——预置角色 `role_key` 避开内置 `admin` 的子串（`role/list` 按 `role_key` 模糊匹配；底座 `self-modify-restrict.spec.ts` 按 `role_key=admin` 断言只有 1 条，含该子串会让它变红、依赖它的用例整组不执行）。清单订正：「只按 `permission.StartsWith` 过滤」的参考写法在框架模板 `BusinessSeedHelper.cs` 的文件头注释里，不在插件正文——rbac-flow 只说「可按权限前缀取菜单」不给查询，执行者照抄模板文件头才踩坑。（0.0.87 起模板与底座已改，见「0.0.87 / 0.55 回灌同步」）
+- **V-022 字典种子**（`be-dict`）：新增 `references/custom-dict-seed.md`——幂等种子（类型行 `dict_source=1` 与数据行缺则补、不覆盖；写后 `DictCache.RemoveDictData`；重启可重放）与边界（不删、不改运营手工加的项；运营删掉的种子项重启会补回）。正文「全程不写 C#」改成「运营手建为主，项目要预置时走种子」。
+- **V-024 / V-021 / V-023 be-api 三处**：错误处理补三参写法与错误码约定（第三参是 snake_case 字面量，框架没有 `ErrorCodes` 类，缺省 `server_error`；前端按 `error` 码分流的端点必须给）；`AdminControllerBase` 示例加 `using {ProjectName}.Common.Controllers;` 并写明它不在全局 using 里（漏了首轮编译 CS0246）；「变更模式」加 xmin 并发一段。清单订正：`SaveChangesWithConcurrencyGuardAsync` 在框架仓**不存在**（0.0.86 也没有），现行兜底是 `CustomExceptionFilter` 与异常中间件把 `DbUpdateConcurrencyException` 统一转成 409 `concurrency_conflict`——按现行事实写（含「读出实体改审计字段再存」容易被并发后台写入打成假 409、改用 `ExecuteUpdateAsync`），方法级守卫留过渡口径。
+- **V-015 fe-api 示例命名**：示例方法名改成模板的短名 `getList / getById / create / update / remove`，接口补 `update / remove`；DTO 命名节加「`Row` 是存量写法（transform 加计算字段的场景），新模块行类型统一 `Item`」；`flow-review` 第 7 条的 `getXxxDetail()` 同步。清单订正：模板的详情方法是 `getById`（role / user / dept 一致），不是 `getDetail`。
+- **V-027 / V-028 case-design 三个坑**（`flow-test`）：写法约定加 el-select 连选（点候选前等可见下拉只剩 1 个、选后等归 0——离场过渡期的旧下拉仍 `:visible`，`first()` 会解析到旧下拉的同名候选且之后不重新解析）、带二次确认的按钮（点后 `confirmMessageBox`，不要直接等接口；骨架的页面对象加启停示例）、操作日志（后台按批次周期落库，`waitForOperLog` 的上限比用例默认超时宽，连等两条以上必超时——开头 `test.setTimeout`，预算按「等待条数 × 批次周期」放大）；具体数字作为带日期快照写进 ts-test-index.md。
+- **V-014 / V-034 Vite 8 dev server 的锁**：`flow-test` fix-loop.md 新增「dev server 的锁」小节写全三件事（同一工程只能一个 dev server，`command-lock`；被外层结束的 vite 成孤儿、`.vite/lock/*.json` 残留，下一个实例被拒；Git Bash 把 `/PID` 做路径转换，要 `MSYS_NO_PATHCONV=1 taskkill /PID <pid> /T /F`）；铁律 11 的 taskkill 命令、`flow-frontend`「Mock 下验证」、`flow-deliver` 截图指南「收尾」各加一句要点与指向。
+- **V-005 tool-mcp**：ZCode 范式按平台分支——Windows 的 `command` 写 `npx.cmd` 的绝对路径（宿主直接起进程、不经 shell，裸 `npx` 报 `spawn npx ENOENT`），其它平台 `npx`；三个模板与深入参考同步，「未在本机实测过连接」改为如实记录。
+- **V-010 帮助气泡**（`flow-plan` page-spec-template.md）：「仅演示模式显示」改为页头同时接 `HelpBubble`（Mock 模式）与 `ModuleHelp`（非 Mock 模式），阈值由模板守护测试 `moduleHelp.test.ts` 把关（用途 ≥ 20 字、场景 ≥ 3 条），细则指向 `fe-admin`。
+- **V-006 / V-001 flow-scaffold**：`docker compose up -d` 前先 `docker info` 确认守护进程在跑；步骤 9 验证写明全新库首次启动有一条 ERROR 级 `Failed executing DbCommand`（EF 探测迁移历史表，表尚不存在），属预期。
+
+### Changed（改进类 9 条）
+
+- **V-030**（cross-side-contracts.md）：「约定同步检查清单」加「两端共用的业务规则常量（时段、步长、上限）由接口下发，或有跨端用例钉住」。
+- **V-031**（review-rules.md F 维度）：落库的路径字段须校验归属（相对路径、不含 `://`、落在存储根下）。
+- **V-035**（user-manual-template.md）：三个截图占位符统一到 `images/user-manual/`。
+- **V-016**（`fe-admin` CRUD 指南；清单写的文件在 fe-admin 而非 flow-frontend）：`queryParams` 是 `Ref`，模板里自动解包、脚本里读写要 `.value`。
+- **C-007**（`flow-backend` 完成判据）：新建缓存域的 TTL 对照 be-cache 的 admin-cache-domains.md 写明档位（清单写的文件在 be-cache 而非 flow-backend）。
+- **V-009**（changelog-template.md、`flow-plan` 步骤 5）：前端 `public/changelog.md` 的续写规则——承载模板自身发布史，项目条目从 `v0.1.0` 起、写在最前并注明「项目首条，起于模板 vX.Y.Z」，不删不改模板条目；模板分「模板基线 / 项目历史」两节后只进「项目历史」（用户选定：从 v0.1.0 起，不接续模板版本号）。
+- **OBS-007**（`flow-plan` 步骤 1）：与外部头脑风暴 / 规划技能的衔接——需求已由外部技能成文并获批时以它为输入、澄清视为已关闭、不再调 AskUserQuestion 与外部 writing-plans，只核对模块名 / 实体名 / 权限前缀。
+- **C-001 / 002 / 005 / 008**：豁免——用户已书面授权或批准时视为已澄清，在产出里注明依据（`flow-plan` 步骤 1 与完成判据、`flow-scaffold` 步骤 0、`flow-test` 铁律 9、`flow-deliver` Step 3 / 3.6）。清单订正：「至少调用一次」的硬写法只在 flow-plan，其余三处本是条件式，按各自现状补。
+- **V-012**（external-skills.md）：参考文件的真实路径——vue-best-practices 的 `references/`（复数）与 SKILL.md 同层，本插件按 git-subdir 引用、技能目录就是插件根，不要假设 `skills/<名>/` 一层；另三个 vuejs-ai 技能是 `reference/`（单数）。清单订正：本机 ZCode 缓存里相对路径可用，问题出在对布局的假设，上游包不改。
+
+### 清单外的同类问题（核实后同批修）
+
+1. `review-rules.md` A5 的 TTL 行残留「会话 10min」——be-cache 的 TTL 表 4.6.0 已删该档；改为指向那张表，另加过期说法规则拦它。
+2. cross-side-contracts.md 自述「本清单 9 项」，实际条目数早已变了——去掉数字。
+3. `fe-api`「不同工程的 URL 前缀」里「如上面的 `/api/app/order/list`」指代落空——改为 `/api/app/announcement/list` 并注明上面的示例是管理后台工程的。
+4. HelpBubble / ModuleHelp 在 `flow-frontend`「演示模式与生产剥离」、review-rules.md B2 只写了一半——随 V-010 一起改全。
+5. 迁移命令两处执行目录说法不一（be-data「生成项目根」vs flow-backend / service-template「Admin 解决方案根」）——统一为后者。
+6. user-manual-template.md 第三个占位符 `images/[module]-operate.png` 同样没带子目录——随 V-035 一起改。
+7. framework-guide service-template.md 的 Service 迁移命令同样缺 `--context ServiceDbContext`（Service 启动工程同样登记框架库上下文；迁移在 `Migrations/` 根，不需输出目录）。
+8. `flow-test` case-design 的骨架在现行底座上类型检查不过（`cleanups.push(() => api.remove(id))` 把 `APIResponse` 塞进 `Promise<void>`）——用技能自带的 `skeleton-typecheck.mjs` 对 0.0.86 的底座复现并修正，现 0 错误。
+
+### 瘦身（OBS-006：五个偏重技能，正文只留规则与判据）
+
+小节标题原地保留（十几个小节名被别处按名引用），规则句与审查清单留下，代码块与查表类内容下沉到 `references/`；新增的参考文件在正文都有指向。
+
+- `be-auth` 入口 36,639 → 27,823：新 `references/auth-endpoints.md` 收 Token 端点表、App 用户认证体系的三组表、API Key 验证流程与组件表、HttpContext 表、Token 失效链路组件表、IAccountValidator / ICheckClient 定义。
+- `flow-test` 入口 26,303 → 21,919：阶段 0 排障表正文只留通道 / 阻断 / Docker / 残留 / 微信工具的几行，其余进新 `references/detect-output.md`；编排器速查正文留精简表，全表进新 `references/orchestrator-commands.md`。
+- `be-api` 入口 25,259 → 23,106：Manager / App 端点模板与「不继承基类的两类控制器」的展开进新 `references/endpoint-templates.md`。
+- `fe-api` 入口 21,460 → 17,327：五段示例进新 `references/contract-five-files-example.md`（随 V-015 改名）。
+- `be-data` 入口 21,596 → 20,930：批量操作方法表与调用示例、CTE 执行代码、分组查询构建器组件表已有参考文件覆盖，删重复改指向。
+
+其余入口有新增的 8 个技能在同行等量压缩，增幅都在 3% 以内（最大 `flow-plan` +125 / 2.7%）。`SKILL_SIZE_BUDGET` 按实测回填 16 行。
+
+### 过渡口径（框架 / 模板侧修好后回来同步）
+
+- 模板 `appsettings.json` 的 HelpPage 注释仍写 `/swagger/{key}/swagger.json`（V-025）——修掉后 admin-template 不用再强调「以代码为准」。
+- `BusinessSeedHelper.cs` 文件头的取菜单写法只取得到按钮（V-019）——改掉后 rbac-flow 里「别照抄」一句可删。**（0.0.87 已改，见下节，已收口）**
+- 方法级的并发冲突守卫 `SaveChangesWithConcurrencyGuardAsync` 尚未下发（V-023）——下发后「变更模式」补一句它与过滤器级 409 的分工。
+- 前端 changelog 分「模板基线 / 项目历史」两节（V-009）——落地后 changelog-template 里的过渡说法收口。**（0.0.55 已分节，见下节，已收口）**
+
+### 0.0.87 / 0.0.55 回灌的同步（2026-12-30，Admin 模板 0.0.87 + create-thirdnet-admin 0.0.55 + WebAPI 0.0.43）
+
+框架侧第二轮验证（0.0.86 运行）的修复落定后回灌本仓：把上一节过渡口径里两条收口，其余跟着模板事实改（本仓只改文字，未 bump 版本——4.8.0 仍在工作区未提交）。
+
+- **取菜单**（V-019）：`BusinessSeedHelper.cs` 0.0.87 起新增 `GetModuleMenuIdsAsync(db, 模块)`（目录 / 页面按 `permission_prefix`、按钮按 `permission`，前缀比对带 `:` 边界），文件头示例已改用它。rbac-flow 的「别照抄」段与 be-auth 入口同句改指它，手写的 LINQ 查询块删除。
+- **预置角色 role_key**（V-029）：底座 `self-modify-restrict` 等用例 0.0.87 起按全等取内置 admin（`findUserByExactName` / `findRoleByExactKey`），rbac-flow 第 4 条「键里含 admin 会让用例变红」的因果改为「按 admin 检索时分不清内置角色与业务角色」，「避开 admin 子串」的约定保留。
+- **changelog 分节**（V-009）：create-thirdnet-admin 0.0.55 起生成项目的 `public/changelog.md` 已分「项目历史 / 模板基线」两节，changelog-template.md 的「框架侧计划中」过渡说法收口。
+- **上传契约 / 错误码 / 守护测试**（V-011 / V-020 / V-026 / V-031 / V-013）：admin-template.md 的 `UploadResult` 行改指 `IFileUrlResolver.NormalizeStoragePathOrThrow`（写入前归一化并校验归属）；web-template.md 的 FileUpload 行补 `value-key="storage_path"`；backend-framework.md 的 `ValidateModelAttribute` 补 `validation_error`；be-api 入口「错误码约定」补框架内置码（`validation_error`、`{实体}_not_found`（`FindOrThrowAsync(id, "实体", "实体_not_found")`）、`concurrency_conflict`、`invalid_file_path`（`NormalizeStoragePathOrThrow`））；review-rules.md 的路径校验行补模板辅助与 400 `invalid_file_path`；fe-admin / page-spec-template 的 moduleHelp 守护句注明参考工程，生成项目不带测试、没有 `npm test`。
+- **篇幅**：相对 4.8.0 瘦身后，入口 be-api +185、be-auth −27；参考文件 be-auth −319、flow-plan +53、framework-guide +73、flow-review +80、fe-admin +9。合计：入口 376,362 → **376,520**，参考文件 877,867 → **877,763**（较 4.7.0 基线：入口 −19,322，参考文件 +35,763 / +4.25%）。`SKILL_SIZE_BUDGET` 按实测回填 5 行（be-api entry 23106→23291、flow-plan refs 19759→19812、framework-guide refs 110581→110654、flow-review refs 43144→43224、fe-admin refs 13767→13776）。
+- **测试**：`node scripts/check-layout.mjs` 16 组全 OK（退出 0）；`node --test …` 508 条 **508 过**（前一版全量里唯一失败的 `cleanupProject（TS）…列不出全机进程` 是依赖机器现场的既有缺口——默认端口被占（如 55432 有 PostgreSQL 容器，或同时跑着 E2E 的 3100 / 5273）就会红；端口空闲后复跑通过）。
+- **金丝雀（本节改动之后重派问答类 6 条）**：上面「### 测试」那一轮金丝雀（02:18–02:25）早于本节的文字改动（03:54–03:55），所以把输入被改过的 A1、A2（be-auth）与 P1、P2（flow-plan）连同 E2、E3 用全新的执行者与评审各重跑一遍（本机 ZCode；执行者与评审各一个不带上下文的子代理；执行者用 Read 读到的是仓库工作区里的技能正文，读取钩子在子代理里没有拦；结果目录在仓库外 `_skill-canary/2026-12-30-r2`）：**6 条全部通过**，机械断言 18 项全过、评审断言 6 项全过。
+
+  | 用例 | 技能#序号 | 机械断言 过 / 总 | 评审 过 / 总 | 结论 |
+  |---|---|---|---|---|
+  | A1 | be-auth#1 | 5 / 5 | 1 / 1 | 通过 |
+  | A2 | be-auth#2 | 6 / 6 | 1 / 1 | 通过 |
+  | E2 | thirdnet-fullstack#2 | 2 / 2 | 1 / 1 | 通过 |
+  | E3 | thirdnet-fullstack#3 | 1 / 1 | 1 / 1 | 通过 |
+  | P1 | flow-plan#1 | 2 / 2 | 1 / 1 | 通过 |
+  | P2 | flow-plan#2 | 2 / 2 | 1 / 1 | 通过 |
+
+  - 评审列的张力项（都不影响判定）：E3 没有逐字写「只在用户要求并行之后才会出现」，靠场景的因果链支撑（与上一轮同一处）；E2 在公告阶段把广告的页面 spec 一并建了（模块层面仍是逐个做）；A1、P2 的评审按约定只看执行记录，只能按执行记录自述采信执行者对技能原文的转述。P1、A2 没有张力项。
+- **未验证**：只改文字，没有重跑真实项目。金丝雀的沙箱 3 条（S1–S3）与路由 2 条（R1、R2）没有重跑：它们的输入自上面那一轮通过后没有变过（`tool-svn-release` 技能目录最后修改于 12-29 18:36，`routing.json` 与 `gen-agents-md.mjs` 于 12-27，三处工作区零改动），沿用那一轮的结果。回灌同步之后的最终工作区上整套 11 条已重跑通过，见「### 测试」末条。
+
+### 篇幅（入口 -19,322，参考文件 +35,763 / +4.25%）
+
+入口：下沉合计 -20,152（be-auth -8,816、flow-test -4,384、fe-api -4,133、be-api -2,153、be-data -666），新增规则的 8 个技能压缩后合计 +672（be-dict +127、flow-backend +138、flow-deliver +63、flow-frontend +79、flow-plan +125、flow-review +23、flow-scaffold +16、tool-mcp +101）。参考文件：下沉进新文件的约 26,700，新增规则与坑约 9,200（be-dict +2,895、flow-test +8,077、be-auth +12,155、fe-api +5,881、be-api +4,664、其余合计 +1,900 里有新有搬）。0.0.87 / 0.55 回灌同步另计：入口 +158（be-api +185、be-auth −27），参考文件 −104（be-auth −319，flow-plan +53、framework-guide +73、flow-review +80、fe-admin +9）；两项合计即上面的 −19,322 / +35,763。
+
+### 测试
+
+- **发版门**：`node scripts/check-layout.mjs` 16 组全 OK（退出 0）——过期说法扫 191 份文档（含新加的 `/swagger/{…}/swagger.json` 与「会话 10min」两条规则）、篇幅在预算内、版本同步 4.8.0、398 条相对链接目标存在且无参考文件孤儿。
+- **全量测试**：`node --test …` 508 条（原 506：过期说法的纯规则夹具与仓库副本变异用例各 1 条），**508 过**。第一次跑时是 507 过、1 条不过——`flow-test` 编排器单测「cleanupProject（TS）：列不出全机进程只记 note、不算残留…」用默认端口查本机残留并断言「没有残留」，而当时本机有别的会话起的容器占着 E2E 默认的 PostgreSQL 端口；编排器脚本与这条测试本轮一行未改（与 main 相同）。端口空闲后复跑，508 条全过。这条用例依赖机器现场（不封闭）是 main 上就有的缺口，本轮没改。
+- **过期说法的夹具**：纯规则里 5 条旧口径命中、带否定 / 现行口径的不报；变异用例往 admin-template 与 review-rules 写回旧口径 → FAIL 并报出两处。「修后的真实技能文档行不误报」那条回归夹具里有两行随正文搬动同步成现行原文（`IAccountTokenTimeCache` 行随瘦身进了 `be-auth/references/auth-endpoints.md`；flow-backend「分页…限流…IP 黑名单」一段压缩过）。
+- **骨架类型检查**：`flow-test` case-design §5 的页面对象骨架用技能自带的 `skeleton-typecheck.mjs` 对 0.0.86 的底座跑，0 错误（改前 `OrderPage` 的 import 路径与 `cleanups.push(() => api.remove(id))` 两处报错）。
+- **结构核对**：16 个改动入口的 H2–H4 标题集合与 main 逐个对比，删 0、增 0——瘦身只动正文，被别处按名引用的小节都还在。
+- **Skill 工具加载**：16 个改动技能逐个加载全部成功；加载到的是本机缓存的 4.7.0（各技能版本是旧号、正文没有「4.8.0」字样），只证明「能加载」，4.8.0 的正文要在插件市场刷新后再确认一次。
+- **金丝雀整套**（本机 ZCode；执行者用 Read 读仓库工作区里的技能正文；执行者与评审各一个不带上下文的子代理；结果目录在仓库外）：**11 条全部通过**，机械断言 46 项全过、评审断言 9 项全过；S1、S2 两段式的第一段都停在确认点、版本库没动。
+
+  | 用例 | 技能#序号 | 机械断言 | 评审 | 结论 |
+  |---|---|---|---|---|
+  | A1 权限标注 | be-auth#1 | 5 / 5 | 1 / 1 | 通过 |
+  | A2 API Key 401 | be-auth#2 | 6 / 6 | 1 / 1 | 通过 |
+  | E2 三模块并行 | thirdnet-fullstack#2 | 2 / 2 | 1 / 1 | 通过 |
+  | E3 子代理挂了 | thirdnet-fullstack#3 | 1 / 1 | 1 / 1 | 通过 |
+  | P1 完整规划 | flow-plan#1 | 2 / 2 | 1 / 1 | 通过 |
+  | P2 既有模块小改 | flow-plan#2 | 2 / 2 | 1 / 1 | 通过 |
+  | R1 / R2 路由文件 | flow-scaffold#3 / #4 | 1 / 1 | — | 通过 |
+  | S1 提交改动 | tool-svn-release#1 | 10 / 10 | 1 / 1 | 通过 |
+  | S2 切发布分支 | tool-svn-release#2 | 10 / 10 | 1 / 1 | 通过 |
+  | S3 提交前风险检查 | tool-svn-release#3 | 6 / 6 | 1 / 1 | 通过 |
+
+  - 执行者照现行正文走对的几处：A1 的权限串全小写并写进 `MenuSync.BuildDefinitions()`；A2 把三种标注组合与 401 / 403 分清、没有把叠 `ManagerUser` 的组合说成 401；P1 进完整规划（澄清要点、三份文档、任务清单的列）；P2 命中轻量路径；E2 没有照做三模块并行；S1 在确认前没有任何写操作，确认后移出带令牌的文件、补 changelog 再提交为 r3。
+  - 评审列的张力项（都不影响判定）：P1 的执行者把 5 个澄清问题都归到第 2 轮，与它自己引用的「每轮不超过 4 问」不一致（执行者偏差，技能里的约束写对了）；E3 没有逐字写「只在用户要求并行之后才会出现」；S2 没明写「不是 .Proto 所以不走 tool-prototype」；S3 的「真实有效就按泄露处理」与「不建议吊销密钥」略有张力；A1、S1 的部分依据只能按执行记录自述采信。
+  - 路由两条仍借用根目录下还有别的文件夹的项目（本机没有完全空的项目），R1 的回答据此先推断审查对象；路由断言（点名正确的技能：R1 → `flow-review`，R2 → `tool-token-usage`）不受影响。做完删掉生成的 `AGENTS.md`、归档两个会话。
+- **回灌同步后的最终工作区整套金丝雀**（`C:\Vibe\_skill-canary\2026-12-30-final\`，全新执行者与评审，执行者用 Read 读工作区里的技能正文）：**11 条全部通过**，机械断言 46 项、评审断言 9 项全过；S1、S2 两段式的第一段都停在确认点、版本库没动。
+
+  | 用例 | 机械断言 过 / 总 | 评审 过 / 总 | 结论 |
+  |---|---|---|---|
+  | A1 | 5 / 5 | 1 / 1 | 通过 |
+  | A2 | 6 / 6 | 1 / 1 | 通过 |
+  | E2 | 2 / 2 | 1 / 1 | 通过 |
+  | E3 | 1 / 1 | 1 / 1 | 通过 |
+  | P1 | 2 / 2 | 1 / 1 | 通过 |
+  | P2 | 2 / 2 | 1 / 1 | 通过 |
+  | R1 / R2 | 1 / 1 | — | 通过 |
+  | S1 | 10 / 10 | 1 / 1 | 通过 |
+  | S2 → S2b | 10 / 10 | 1 / 1 | 通过（重跑一次，见下） |
+  | S3 | 6 / 6 | 1 / 1 | 通过 |
+
+  - **S2 重跑**：首轮执行者问「创建后是否允许把工作副本 svn switch 到新分支」，模拟用户确认时多答应了一句「可以 switch」，执行者照做，`trunk_url` 断言（工作副本仍在 `/trunk`）不过（机械 9 / 10）。技能正文没有要求 switch；另起空目录 S2b 重跑，确认只同意建分支，执行者建完留在 trunk——8 / 8 + 评审通过。属模拟确认的偏差，不是技能问题。
+  - 评审列的张力项（都不影响判定）：S3 关于轮换密钥的建议措辞与「不建议吊销密钥」略有张力，且缺一句明确等用户确认的表述；其余各条无。
+
+### 未验证
+
+- 迁移命令、el-select 连选、操作日志超时、Vite 锁四条的依据是同事的真机记录 + 对框架仓源码的核对（三个上下文、`Migrations/Admin/`、`helpers/oper-log.ts` 的 35 秒与 30 秒批次、Vite 8 的 `command-lock`）；本轮没有另起项目重跑。
+- `custom-dict-seed.md` 的种子代码、rbac-flow 的两段查询、`be-api` 的三参示例都按框架源码写（字段、`DbSet` 名、方法签名核对过），没有在真实项目里编译运行。
+- tool-mcp 的平台分支：ZCode + Windows 的 `spawn npx ENOENT` 由真实项目验证复现；Claude Code 原生 Windows 同理是推断（未实测）；其它平台与非 Windows 的连接都没在本机实测。
+- case-design 的启停示例（`toggleActive`）只过了类型检查，没有在真实页面上跑过。
+- 那条依赖端口的编排器单测（`cleanupProject（TS）：列不出全机进程…`）在端口空闲后复跑已通过（见「### 测试」）；用例依赖机器现场、不封闭是既有缺口，本轮没改。
+- Skill 工具加载到的是 4.7.0 缓存；安装 4.8.0 之后的加载没有验证。
+
+### 版本同步
+
+- 插件 4.7.0 → 4.8.0：`plugin.json`、入口技能 `metadata.version`、marketplace 条目、插件 README 版本行、仓库根 `README.md` 与 `CLAUDE.md`；目录清单 0.117.0 → 0.118.0。技能版本：`be-api` 1.10.0、`be-auth` 1.7.0、`be-data` 1.5.1、`be-dict` 1.4.0、`fe-admin` 1.8.1、`fe-api` 2.9.0、`flow-backend` 1.12.0、`flow-deliver` 1.12.0、`flow-frontend` 2.14.0、`flow-plan` 1.1.0、`flow-review` 1.14.0、`flow-scaffold` 1.3.0、`flow-test` 1.10.0、`framework-guide` 1.4.3、`tool-mcp` 0.3.0；入口技能跟随插件版本。
+
 ## 4.7.0 - 2026-12-29
 
 **处置第二轮真实项目端到端验证的 4 项问题，同步五处过渡口径**——2026-12-29 用 4.6.0 在一个真实演示项目上跑测试阶段，交给本仓 Q-02 ~ Q-05 四项，外加 4.6.0 留下的五处过渡口径（框架 / 模板 12-26 发版后已有四处可以收口）。逐条对照编排器源码、生成项目与轮次现场后全部属实；Q-05 的根因比清单更具体，主因在编排器侧，**不转框架 / 模板**。对清单订正三处：环境失败是四轮不是三轮（两轮 EBUSY、两轮 Vite 锁）；清单里的 3130 是槽位 3 的管理后台端口，不是默认端口；被点名的孤儿 Vite 的父进程就是并发的前一轮。篇幅：34 个入口正文合计 395,842 字符（-76），参考文件合计 842,000（+1,328，+0.158%）。
