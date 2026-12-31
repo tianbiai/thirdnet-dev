@@ -45,6 +45,13 @@ test('deleteRequestFor：字符串 ID 同样代入、查询串与尾斜杠不碍
   assert.equal(deleteRequestFor({ method: 'POST', path: '/api/manager/order/create', at: 't', id: 1 }, '不是数组'), null)
 })
 
+test('deleteRequestFor：id 代入经 encodeURIComponent——../、?、#、空白不改变删除路径的结构（同 origin 内不漂移）', () => {
+  const rows = [{ method: 'POST', path: '/api/manager/order/delete/{id}', kind: 'permission' }]
+  assert.deepEqual(deleteRequestFor({ method: 'POST', path: '/api/manager/order/create', at: 't', id: '../x' }, rows), { method: 'POST', path: '/api/manager/order/delete/..%2Fx' })
+  assert.deepEqual(deleteRequestFor({ method: 'POST', path: '/api/manager/order/create', at: 't', id: 'a?b' }, rows), { method: 'POST', path: '/api/manager/order/delete/a%3Fb' })
+  assert.deepEqual(deleteRequestFor({ method: 'POST', path: '/api/manager/order/create', at: 't', id: 'a#b c' }, rows), { method: 'POST', path: '/api/manager/order/delete/a%23b%20c' })
+})
+
 // ---- planCleanup：容器、进程、数据、产物四类计划与对应残留 ----
 
 test('planCleanup：容器、存活进程、created.json、原始产物与令牌载体各一类；只读模式数据项进残留', () => {
@@ -92,6 +99,37 @@ test('planCleanup：write 模式下推不出删除请求的条目进残留「无
     fs.writeFileSync(path.join(dir, 'created.json'), 'created 内容如下：{broken')
     const broken = planCleanup({ runDir: dir, scope: { runId: 'r7', mode: 'write' }, endpointRows: rows, listPidFilesImpl: () => [] })
     assert.ok(broken.residue.some(r => r.kind === 'data' && /created\.json/.test(r.note)), '损坏的 created.json 进残留、不悄悄当空')
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('planCleanup：created.json 里形状不对的条目记残留、不静默跳过；其余条目照常计划', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-clean-mixed-'))
+  try {
+    const rows = [{ method: 'POST', path: '/api/manager/order/delete/{id}', kind: 'permission' }]
+    fs.writeFileSync(path.join(dir, 'created.json'), JSON.stringify([null, 'x', { method: 'POST', path: '/api/manager/order/create', at: 't', id: 3 }]))
+    const { plan, residue } = planCleanup({ runDir: dir, scope: { runId: 'r12', mode: 'write' }, endpointRows: rows, listPidFilesImpl: () => [] })
+    assert.equal(plan.filter(p => p.kind === 'data').length, 1, '形状好的条目照常计划')
+    const note = residue.find(r => r.kind === 'data' && r.note.includes('形状不对'))
+    assert.ok(note !== undefined && note.note.includes('2') && note.note.includes('未处理'), JSON.stringify(residue))
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('planCleanup：符号链接形态的产物不进删除计划、记残留「请手工核对指向」（readdir 注入假目录项，不依赖建链接的权限）', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-clean-link-'))
+  try {
+    const dirent = name => ({ name, isFile: () => false, isDirectory: () => false, isSymbolicLink: () => true })
+    const { plan, residue } = planCleanup({
+      runDir: dir,
+      scope: { runId: 'r11', mode: 'write' },
+      listPidFilesImpl: () => [],
+      readdirSyncImpl: () => [dirent('token.txt'), dirent('context.xml'), dirent('keep.txt')],
+    })
+    assert.equal(plan.filter(p => p.kind === 'artifact').length, 0, '符号链接不进删除计划')
+    const notes = residue.filter(r => r.kind === 'artifact').map(r => r.note)
+    assert.equal(notes.length, 2, JSON.stringify(notes))
+    assert.ok(notes.every(note => note.includes('符号链接，未删（请手工核对指向）')))
+    assert.ok(notes.some(note => note.includes('token.txt')) && notes.some(note => note.includes('context.xml')))
+    assert.ok(!residue.some(r => r.note.includes('keep.txt')), '不命中通配的名字不管')
   } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 })
 
@@ -197,9 +235,10 @@ test('executeCleanup：容器——形状不对的 ID 不发命令；rm 失败�
   assert.deepEqual(ok.done, [{ kind: 'container', action: 'rm', target: 'abc123def456' }])
 })
 
-test('executeCleanup：产物只在运行目录内删——外面的目标不碰、进残留；目录内的删掉；已不在算删成', async () => {
+test('executeCleanup：产物只在运行目录内删——外面的目标不碰、进残留；目录内的删掉；已不在算删成；兄弟前缀目录不误判；runDir 缺省一律不删', async () => {
   const outer = makeDir('sec-clean-out-')
   const inner = makeDir('sec-clean-in-')
+  const sibling = makeDir(`${path.basename(inner.dir)}10-`)
   try {
     const outside = path.join(outer.dir, 'token.txt')
     fs.writeFileSync(outside, 'SECRET')
@@ -212,7 +251,35 @@ test('executeCleanup：产物只在运行目录内删——外面的目标不碰
     assert.equal(fs.existsSync(inside), false)
     assert.equal(r2.done.length, 2, '已不在（ENOENT）也算删成')
     assert.equal(r2.failed.length, 0)
-  } finally { outer.cleanup(); inner.cleanup() }
+    // 兄弟前缀：目录名互为前缀（sec-clean-in-XXX 与 sec-clean-in-XXX10-YYY）——朴素的 startsWith 前缀比较会把
+    // 兄弟目录当成运行目录之内，这一组夹具在实现被改坏时会红
+    const inSibling = path.join(sibling.dir, 'token.txt')
+    fs.writeFileSync(inSibling, 'SECRET')
+    const r4 = await executeCleanup([{ kind: 'artifact', action: 'delete', target: inSibling }], { runDir: inner.dir })
+    assert.equal(fs.existsSync(inSibling), true, '兄弟目录（目录名前缀相同的 sibling）不删')
+    assert.ok(r4.residue.some(x => x.kind === 'artifact' && x.note.includes('token.txt') && x.note.includes('不在运行目录内')))
+    // runDir 缺省：无法核对目录归属 → 一律不删、记残留（这道硬闸不做「调用方大概传了」的假设）
+    const ungated = path.join(inner.dir, 'token2.txt')
+    fs.writeFileSync(ungated, 'SECRET')
+    const r3 = await executeCleanup([{ kind: 'artifact', action: 'delete', target: ungated }], {})
+    assert.equal(fs.existsSync(ungated), true, 'runDir 缺省时不删任何产物')
+    assert.ok(r3.residue.some(x => x.kind === 'artifact' && x.note.includes('无法核对目录归属') && x.note.includes('token2.txt')))
+    assert.equal(r3.done.length, 0)
+  } finally { outer.cleanup(); inner.cleanup(); sibling.cleanup() }
+})
+
+test('executeCleanup：数据项删除回 404 / 410 记「已不存在」进 done（不计 failed）；其它非 2xx 仍 failed', async () => {
+  const item = { kind: 'data', action: 'delete', method: 'POST', target: '/api/manager/order/delete/1', alias: 'A' }
+  const gone404 = await executeCleanup([item], { session: { request: async () => ({ status: 404 }) } })
+  assert.deepEqual(gone404.done, [{ kind: 'data', action: 'delete', target: '/api/manager/order/delete/1', note: '已不存在（HTTP 404）' }])
+  assert.equal(gone404.failed.length, 0)
+  const gone410 = await executeCleanup([item], { session: { request: async () => ({ status: 410 }) } })
+  assert.match(gone410.done[0].note, /已不存在/)
+  assert.equal(gone410.done[0].note, '已不存在（HTTP 410）')
+  assert.equal(gone410.failed.length, 0)
+  const serverError = await executeCleanup([item], { session: { request: async () => ({ status: 500 }) } })
+  assert.equal(serverError.done.length, 0, '其它非 2xx 仍进 failed')
+  assert.equal(serverError.failed[0].error, 'HTTP 500')
 })
 
 test('executeCleanup：数据项经 session.request 发——2xx 进 done、500 带 HTTP 500 进 failed、session 缺失进残留「无法登录，未删」', async () => {
@@ -261,6 +328,7 @@ test('renderCleanupMarkdown：固定种类逐类写「无」或说明、isTestDa
     isTestDatabase: true,
     done: [
       { kind: 'data', action: 'delete', method: 'POST', target: '/api/manager/order/delete/7', alias: 'A' },
+      { kind: 'data', action: 'delete', method: 'POST', target: '/api/manager/order/delete/9', note: '已不存在（HTTP 404）' },
       { kind: 'artifact', action: 'delete', target: 'C:\\临时\\run\\token.txt' },
     ],
     failed: [{ kind: 'container', action: 'rm', target: 'abc123def456', error: 'no such container' }],
@@ -268,9 +336,10 @@ test('renderCleanupMarkdown：固定种类逐类写「无」或说明、isTestDa
   })
   assert.ok(!result.includes('非隔离测试库'), '隔离测试库不写提示')
   for (const kind of RESIDUE_KINDS) assert.ok(result.includes(`${kind}：`), `固定种类：${kind}`)
-  assert.match(result, /软删除行：已删 1 项/, '删过数据 → 软删除行写说明')
+  assert.match(result, /软删除行：已删 1 项/, '删过数据 → 软删除行写说明；「已不存在」的条目没真删过、不计入')
   assert.match(result, /操作日志（OperLog）：本轮调用删除接口 1 次/, '删过数据 → OperLog 写说明')
   assert.match(result, /- \[数据\] POST \/api\/manager\/order\/delete\/7（以 A 身份）/)
+  assert.match(result, /- \[数据\] POST \/api\/manager\/order\/delete\/9：已不存在（HTTP 404）/, '「已不存在」随条目写明')
   assert.match(result, /- \[产物\] 删除 token\.txt/, '产物只写文件名')
   assert.match(result, /## 失败（1 项）/)
   assert.match(result, /- \[容器\] docker rm -f abc123def456：no such container/)

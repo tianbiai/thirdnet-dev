@@ -1786,8 +1786,8 @@ async function prepareCleanupRun(homeDir, runId) {
   return { project, runDir }
 }
 
-/** cleanup 的假 capture：docker ps 回一个形状合法的容器 ID、rm 记录被删的 ID；其余命令失败 */
-function cleanupCapture({ psStdout = 'abc123def456\n' } = {}) {
+/** cleanup 的假 capture：docker ps 按 --format 回「ID 名字」行、rm 记录被删的 ID；其余命令失败 */
+function cleanupCapture({ psStdout = 'aaa111222333b sec-cl1\n' } = {}) {
   const dockerCalls = []
   const dockerRm = []
   const capture = async (command, args) => {
@@ -1823,7 +1823,8 @@ test('cleanup：write + 隔离测试库——杀对上 bornAt 的进程并删 .p
     const bornOkAt = new Date('2027-01-01T00:00:00.000Z')
     fs.writeFileSync(path.join(runDir, 'pids', 'zap-ok-20270101-000000-0000.pid'), `${JSON.stringify({ pid: 424242, label: 'zap-ok', bornAt: bornOkAt.toISOString() })}\n`)
     fs.writeFileSync(path.join(runDir, 'pids', 'zap-bad-20270101-120000-0000.pid'), `${JSON.stringify({ pid: 424243, label: 'zap-bad', bornAt: '2027-01-01T12:00:00.000Z' })}\n`)
-    const { capture, dockerCalls, dockerRm } = cleanupCapture()
+    // name 过滤是子串匹配：sec-cl1 也能命中 sec-cl10——ps 按 --format 回「ID 名字」，实现必须按名字全等核对
+    const { capture, dockerCalls, dockerRm } = cleanupCapture({ psStdout: 'aaa111222333b sec-cl1\nbbb222333444a sec-cl10\n' })
     const calls = []
     const killed = []
     const r = await main(['cleanup', project.dir, '--run-id', 'cl1'], {
@@ -1841,9 +1842,12 @@ test('cleanup：write + 隔离测试库——杀对上 bornAt 的进程并删 .p
     assert.equal(out.done, 10, '7 产物 + 容器 + 数据 + 进程'); assert.equal(out.failed, 0); assert.equal(out.residue, 1)
     assert.equal(fs.existsSync(out.reportPath), true)
     assert.ok(fs.existsSync(path.join(runDir, 'cleanup.md')) && fs.existsSync(path.join(runDir, 'cleanup.json')))
-    // 容器：按 runId 过滤名字；ps 返回的 ID 校验形状后才 rm——名字不匹配的容器绝不碰
-    assert.ok(dockerCalls.some(([command, args]) => command === 'docker' && args[0] === 'ps' && args[3] === 'name=sec-cl1'))
-    assert.deepEqual(dockerRm, ['abc123def456'])
+    // 容器：ps 带 --format 回「ID 名字」逐行核对，名字与本轮 sec-cl1 全等的才 rm——
+    // 子串命中（name=sec-cl1 也匹配 sec-cl10）的 sec-cl10 的 ID 一次都不许出现
+    assert.ok(dockerCalls.some(([command, args]) => command === 'docker' && args[0] === 'ps'
+      && args[2] === 'name=sec-cl1' && args[3] === '--format' && args[4] === '{{.ID}} {{.Names}}'))
+    assert.deepEqual(dockerRm, ['aaa111222333b'])
+    assert.ok(dockerCalls.every(([, args]) => !args.includes('bbb222333444a')), 'sec-cl10 的容器 ID 一次都没出现')
     // 令牌载体（三类通配）与原始产物删净
     for (const name of ['context.xml', 'zap-alerts.json', 'zap-history.txt', 'nuclei.jsonl', 'token.txt', 'hdr-auth.txt', 'repl.txt']) {
       assert.equal(fs.existsSync(path.join(runDir, name)), false, `${name} 已删`)
@@ -1928,16 +1932,32 @@ test('cleanup：docker 不可用——不碰任何容器、残留「容器无法
   } finally { project.cleanup(); home.cleanup() }
 })
 
-test('cleanup：docker ps 返回形状不对的 ID——只把形状合法的交给 rm，形状不对的进残留', async () => {
+test('cleanup：docker ps 名字全等核对——子串命中的别的轮次容器（xsec-cl6y）不碰、也不算本轮残留', async () => {
   const home = makeDir('sec-orch-home-')
-  const { project, runDir } = await prepareProbeRun(home.dir, { runId: 'cl4b' })
+  const { project, runDir } = await prepareProbeRun(home.dir, { runId: 'cl6' })
   try {
-    const { capture, dockerRm } = cleanupCapture({ psStdout: 'zzz abc123def4567890\n' })
-    const r = await main(['cleanup', project.dir, '--run-id', 'cl4b'], { home: home.dir, capture })
+    // name 过滤是子串匹配：xsec-cl6y 也会被 ps 回来——名字不全等 sec-cl6y 的绝不碰，且不是本轮的残留
+    const { capture, dockerRm } = cleanupCapture({ psStdout: 'cccc111222333a xsec-cl6y\n' })
+    const r = await main(['cleanup', project.dir, '--run-id', 'cl6'], { home: home.dir, capture })
     assert.equal(r.code, 0, r.stdout)
-    assert.deepEqual(dockerRm, ['abc123def4567890'], '只有形状合法的 ID 交给 rm')
+    assert.deepEqual(dockerRm, [], '名字不全等的容器一个都不碰')
     const json = JSON.parse(fs.readFileSync(path.join(runDir, 'cleanup.json'), 'utf8'))
-    assert.ok(json.residue.some(entry => entry.kind === 'container' && /形状不对/.test(entry.note)))
+    assert.equal(json.residue.filter(entry => entry.kind === 'container' && entry.note !== '无').length, 0, '别人的容器不算本轮残留')
+  } finally { project.cleanup(); home.cleanup() }
+})
+
+test('cleanup：docker ps 输出行不是「ID 名字」形状（混入警告 / 本轮名字但 ID 形状不对）——不碰、计残留', async () => {
+  const home = makeDir('sec-orch-home-')
+  const { project, runDir } = await prepareProbeRun(home.dir, { runId: 'cl7' })
+  try {
+    const { capture, dockerRm } = cleanupCapture({ psStdout: 'warning: something odd\nzz-not-hex sec-cl7\nddd111222333a sec-cl7\n' })
+    const r = await main(['cleanup', project.dir, '--run-id', 'cl7'], { home: home.dir, capture })
+    assert.equal(r.code, 0, r.stdout)
+    assert.deepEqual(dockerRm, ['ddd111222333a'], '只有「ID 名字」形状且名字全等、ID 形状合法的行交给 rm')
+    const json = JSON.parse(fs.readFileSync(path.join(runDir, 'cleanup.json'), 'utf8'))
+    const note = json.residue.find(entry => entry.kind === 'container' && entry.note !== '无')
+    assert.ok(note !== undefined && note.note.includes('『ID 名字』形状（可能混入警告）'), JSON.stringify(json.residue))
+    assert.ok(note.note.includes('2'), '两行无法识别的都计入')
   } finally { project.cleanup(); home.cleanup() }
 })
 
@@ -1974,6 +1994,35 @@ test('cleanup：删除接口回 500 → failed 带状态码、退 1；随后 rep
       const rep2 = await main(['report', p2.dir, '--run-id', 'cl5b'], { home: home.dir, now: REPORT_NOW })
       assert.match(fs.readFileSync(path.join(runDir2, 'security-report.md'), 'utf8'), /（cleanup 执行后摘 cleanup\.md 的残留清单）/, '没有 cleanup.json 保持占位')
     } finally { p2.cleanup() }
+  } finally { project.cleanup(); home.cleanup() }
+})
+
+test('cleanup：重跑幂等——第一次删除 200、第二次对已删对象回 404 记「已不存在」进 done、两次都退 0，created.json 不被改动', async () => {
+  const home = makeDir('sec-orch-home-')
+  const { project, runDir } = await prepareCleanupRun(home.dir, 'cl8')
+  try {
+    fs.writeFileSync(path.join(runDir, 'created.json'), JSON.stringify([{ method: 'POST', path: '/api/manager/order/create', at: 't', id: 7 }], null, 2))
+    const { capture } = cleanupCapture({ psStdout: '' })
+    const fetchOf = status => async (url, init) => {
+      if (String(url).includes('/public-login')) return new Response(JSON.stringify({ access_token: PROBE_TOKEN }), { status: 200, headers: { 'content-type': 'application/json' } })
+      return new Response(status === 200 ? 'ok' : 'not found', { status })
+    }
+    const first = await main(['cleanup', project.dir, '--run-id', 'cl8'], { home: home.dir, capture, fetch: fetchOf(200), perSecond: 1000 })
+    assert.equal(first.code, 0, first.stdout)
+    assert.equal(JSON.parse(first.stdout).done, 1, '第一次真删成')
+    const createdBefore = fs.readFileSync(path.join(runDir, 'created.json'), 'utf8')
+    const second = await main(['cleanup', project.dir, '--run-id', 'cl8'], { home: home.dir, capture, fetch: fetchOf(404), perSecond: 1000 })
+    assert.equal(second.code, 0, second.stdout)
+    const out = JSON.parse(second.stdout)
+    assert.equal(out.failed, 0, '已不在不算 failed')
+    assert.equal(out.done, 1); assert.equal(out.residue, 0)
+    const json = JSON.parse(fs.readFileSync(path.join(runDir, 'cleanup.json'), 'utf8'))
+    assert.deepEqual(json.done, [{ kind: 'data', action: 'delete', target: '/api/manager/order/delete/7', note: '已不存在（HTTP 404）' }])
+    assert.deepEqual(json.failed, [])
+    assert.equal(fs.readFileSync(path.join(runDir, 'created.json'), 'utf8'), createdBefore, 'created.json 是本轮证据，cleanup 不清不改')
+    const md = fs.readFileSync(path.join(runDir, 'cleanup.md'), 'utf8')
+    assert.match(md, /已不存在（HTTP 404）/)
+    assert.match(md, /软删除行：无/, '「已不存在」的条目没真删过，不推定软删除残留')
   } finally { project.cleanup(); home.cleanup() }
 })
 

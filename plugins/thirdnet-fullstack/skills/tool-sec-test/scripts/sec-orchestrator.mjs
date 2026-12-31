@@ -28,7 +28,7 @@
 //            摘进 meta.cleanupLeftovers（第 7 节末尾），不在保持占位文案
 //   清理     cleanupCommand——scope.json 在就 requireScope（need read），不在记 null（进程 / 容器 / 产物
 //            照清、数据项进残留）→ planCleanup 出四类计划（容器 / 进程 / 数据 / 产物，判定在 sec-cleanup）→
-//            docker ps 只核对本轮名字的容器、返回的 ID 校验形状才交给 rm → 数据项要以 A（没有就第一个可用
+//            docker ps 按「ID 名字」逐行核对、名字与本轮 sec-<runId> 全等的才 rm → 数据项要以 A（没有就第一个可用
 //            别名）登录一次、经 Session 发删除（令牌只进内存、审计脱敏追加）→ executeCleanup → 写
 //            cleanup.md / cleanup.json；有 failed 退 1，门拦 / 用法错退 2
 //   提醒     ignoreWarning——运行根落在仓库里而 .gitignore 没盖住时提醒一句（不替用户改忽略规则）
@@ -1481,10 +1481,11 @@ export async function reportCommand({ projectRoot, options, deps = {} } = {}) {
  * cleanup 子命令：停容器、收进程、删本轮新建的数据、删原始扫描产物与含令牌的文件、列残留（判定在 sec-cleanup）——
  * scope.json 在就先过门（requireScope need read；门拦 / 被手改退 2、什么都不清），不在记 null：进程 / 容器 /
  * 产物照清，数据项全部进残留「没有 scope，未删」。
- * 容器先核对再删：docker ps -q --filter name=sec-<runId> 只列本轮名字的容器，返回的 ID 校验形状
- * （CONTAINER_ID_PATTERN）才交给 docker rm -f——绝不碰名字不匹配的容器；docker 不可用 / ps 失败 →
- * 不碰任何容器、记残留「容器无法核对（docker 不可用）」；ps 回了形状不对的 ID → 丢弃并记残留；
- * rm 失败的容器也进残留「容器删除失败」。
+ * 容器先核对再删：docker 的 name 过滤是子串匹配（name=sec-cl1 也命中 sec-cl10），所以 ps 带
+ * --format '{{.ID}} {{.Names}}' 逐行核对——名字必须与本轮 sec-<runId> 全等、ID 过 CONTAINER_ID_PATTERN
+ * 才交给 docker rm -f；名字不全等的是别的轮次的容器，不碰、也不算残留；「ID 名字」形状解不出的行
+ * （可能混入警告）计残留但不碰；docker 不可用 / ps 失败 → 不碰任何容器、记残留「容器无法核对
+ * （docker 不可用）」；rm 失败的容器也进残留「容器删除失败」。
  * 数据项要删就以 A（没有就第一个可用别名）登录一次（scope.credentialsFile → loadCredentials →
  * Session.login，令牌只进内存、审计脱敏追加 audit.jsonl），经 session.request 发删除；没凭据 / 登录失败 →
  * 数据项全部进残留「无法登录，未删」（原因只写状态码 / 错误类别，不带凭据与文件内容）。
@@ -1519,16 +1520,28 @@ export async function cleanupCommand({ projectRoot, options, deps = {} } = {}) {
     let plan = planned.plan
     const planResidue = planned.residue
 
-    // 容器先核对再删：ps 只问本轮名字的容器；ID 校验形状才传给 rm
+    // 容器先核对再删：docker 的 name 过滤是子串匹配（name=sec-cl1 也命中 sec-cl10），所以 ps 带 --format
+    // 回「ID 名字」逐行核对——名字必须与本轮的 sec-<runId> 全等才交给 rm -f；名字不全等的是别的轮次的
+    // 容器，不碰、也不算本轮残留；「ID 名字」形状解不出的行（可能混入警告）与形状不对的 ID 同样不碰、计残留
     if (plan.some(item => item.kind === 'container')) {
-      const ps = await captureImpl('docker', ['ps', '-q', '--filter', `name=sec-${options.runId}`])
+      const ps = await captureImpl('docker', ['ps', '--filter', `name=sec-${options.runId}`, '--format', '{{.ID}} {{.Names}}'])
       plan = plan.filter(item => item.kind !== 'container')
       if (!ps?.ok) {
         planResidue.push({ kind: 'container', note: '容器无法核对（docker 不可用）' })
       } else {
-        const tokens = String(ps.stdout ?? '').split(/\s+/).filter(token => token !== '')
-        const ids = tokens.filter(token => CONTAINER_ID_PATTERN.test(token))
-        if (tokens.length > ids.length) planResidue.push({ kind: 'container', note: `docker ps 返回了 ${tokens.length - ids.length} 个形状不对的 ID，未删` })
+        const containerTarget = `sec-${options.runId}`
+        const lines = String(ps.stdout ?? '').split(/\r?\n/).map(line => line.trim()).filter(line => line !== '')
+        const ids = []
+        let unrecognized = 0
+        for (const line of lines) {
+          const parts = line.split(/\s+/)
+          if (parts.length !== 2) { unrecognized++; continue }
+          const [id, name] = parts
+          if (name !== containerTarget) continue
+          if (!CONTAINER_ID_PATTERN.test(id)) { unrecognized++; continue }
+          ids.push(id)
+        }
+        if (unrecognized > 0) planResidue.push({ kind: 'container', note: `docker ps 返回了 ${unrecognized} 行输出不是『ID 名字』形状（可能混入警告），未核对` })
         plan = [...plan, ...ids.map(id => ({ kind: 'container', action: 'rm', target: id }))]
       }
     }

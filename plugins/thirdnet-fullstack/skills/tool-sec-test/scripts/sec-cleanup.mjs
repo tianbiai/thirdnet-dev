@@ -48,8 +48,10 @@ const ARTIFACT_PATTERNS = [
  * created.json 条目（{ method, path, at, id }）→ 删除请求 { method, path }，推不出返回 null。
  * 规则（参考文件第 7 节「按 created.json 记录的对象 ID 调删除接口」）：从创建路径取模块前缀
  * （/api/manager/<模块>/create → /api/manager/<模块>），在端点表里找路径以该前缀 + /delete/ 开头、含 {id}
- * 占位的行，把条目的 id 代进占位。条目没有 id（probe 没从创建响应取到）、创建路径不是 /create 结尾、
- * 端点表里没有对应的删除行，都推不出 → null，调用方记残留「无法确定删除接口 / 对象 ID」。
+ * 占位的行，把条目的 id 代进占位——代入经 encodeURIComponent：id 来自被测服务端的创建响应，含 ../ 、
+ * ?、#、空白等字符时会在同 origin 内改写删除路径或拼坏 URL（assertTargetAllowed 只校验 origin）。
+ * 条目没有 id（probe 没从创建响应取到）、创建路径不是 /create 结尾、端点表里没有对应的删除行，都推不出
+ * → null，调用方记残留「无法确定删除接口 / 对象 ID」。
  * **不重放创建请求**——那是再建一个对象，不是清理。
  */
 export function deleteRequestFor(entry, endpointRows) {
@@ -68,31 +70,37 @@ export function deleteRequestFor(entry, endpointRows) {
     && candidate.path.includes('{id}'))
   if (row === undefined) return null
   const method = typeof row.method === 'string' && row.method !== '' ? row.method : 'DELETE'
-  return { method, path: String(row.path).replace(/\{id\}/g, String(id)) }
+  return { method, path: String(row.path).replace(/\{id\}/g, encodeURIComponent(String(id))) }
 }
 
 // ----------------------------------------------------------------------------
 // 计划：四类动作与计划期的残留
 // ----------------------------------------------------------------------------
 
-/** 目标路径是否在运行目录之内（resolve 后比较相对路径）：产物只删运行目录内的，外面的不碰、记残留 */
+/** 目标路径是否在运行目录之内（resolve 后比较相对路径，兄弟目录的前缀名不会误判）：产物只删运行目录内的 */
 function insideRunDir(target, runDir) {
   const rel = path.relative(path.resolve(String(runDir)), path.resolve(String(target)))
   return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel)
 }
 
-/** 运行目录顶层的产物文件（原始扫描产物 + 三类令牌载体）：只列文件，顺序稳定 */
-function listArtifactFiles(runDir) {
+/** created.json 的一个条目是不是可核对的普通对象 */
+const isCreatedEntry = entry => entry !== null && typeof entry === 'object' && !Array.isArray(entry)
+
+/**
+ * 运行目录顶层命中产物通配的目录项（原始扫描产物 + 三类令牌载体），按名字排序。
+ * 不筛文件类型——符号链接也带回来，由 planCleanup 区分：文件进删除计划，符号链接不跟（不知道指向哪）。
+ * readdirSyncImpl 可注入（测试用它给假目录项——建符号链接要特权，不是每台机器都行得通）。
+ */
+function listArtifactEntries(runDir, readdirSyncImpl) {
   let entries
   try {
-    entries = fs.readdirSync(runDir, { withFileTypes: true })
+    entries = readdirSyncImpl(runDir, { withFileTypes: true })
   } catch {
     return []
   }
-  return entries
-    .filter(entry => entry.isFile() && ARTIFACT_PATTERNS.some(pattern => pattern.test(entry.name)))
-    .map(entry => path.join(runDir, entry.name))
-    .sort()
+  return (Array.isArray(entries) ? entries : [])
+    .filter(entry => entry !== null && typeof entry === 'object' && ARTIFACT_PATTERNS.some(pattern => pattern.test(String(entry.name))))
+    .sort((a, b) => String(a.name).localeCompare(String(b.name)))
 }
 
 /**
@@ -102,13 +110,15 @@ function listArtifactFiles(runDir) {
  *   scope.mode !== 'write'   数据项全部进残留「只读模式不删」（参考文件第 7 节）
  *   推不出删除请求           逐条进残留「无法确定删除接口 / 对象 ID」
  *   created.json 损坏        进残留「created.json 读不了或不是 JSON 数组」（不悄悄当空——那是删除依据）
+ *   created.json 有非对象    差多少条进残留「形状不对的条目，未处理」（对删除依据要如实）
  *   PID 文件读不了           进残留（只点文件名，不写绝对路径——残留说明会摘进报告）
+ *   产物是符号链接           不跟链接（不知道指向哪），进残留「符号链接，未删（请手工核对指向）」
  * 同步函数（不发请求、不起进程）；存活性用注入的 isAliveImpl 探（signal 0，不碰进程本身）。
  * 返回 { plan, residue, pidFiles }：pidFiles 是读出的 PID 文件记录（{ pid, label, bornAt, file }），
  * executeCleanup 按 pid 取 bornAt 核对、杀掉后按 file 删文件。
  * @returns {{ plan: Array<{ kind: 'container'|'process'|'data'|'artifact', action: string, target: string|number, method?: string, alias?: string|null, pidFile?: string }>, residue: Array<{ kind: string, note: string }>, pidFiles: Array<{ pid: number, label: string, bornAt: string|null, file: string }> }}
  */
-export function planCleanup({ runDir, scope = null, endpointRows = [], runId = null, listPidFilesImpl = listPidFiles, isAliveImpl = isAlive } = {}) {
+export function planCleanup({ runDir, scope = null, endpointRows = [], runId = null, listPidFilesImpl = listPidFiles, isAliveImpl = isAlive, readdirSyncImpl = fs.readdirSync } = {}) {
   const dir = path.resolve(String(runDir ?? ''))
   const plan = []
   const residue = []
@@ -157,7 +167,9 @@ export function planCleanup({ runDir, scope = null, endpointRows = [], runId = n
     if (entries === null) {
       residue.push({ kind: 'data', note: 'created.json 读不了或不是 JSON 数组，数据项未核对' })
     } else {
-      const objects = entries.filter(entry => entry !== null && typeof entry === 'object' && !Array.isArray(entry))
+      const objects = entries.filter(isCreatedEntry)
+      const malformed = entries.length - objects.length
+      if (malformed > 0) residue.push({ kind: 'data', note: `created.json 有 ${malformed} 条形状不对的条目，未处理` })
       if (scope === null) {
         if (objects.length > 0) residue.push({ kind: 'data', note: `没有 scope，未删（${objects.length} 项）` })
       } else if (scope.mode !== 'write') {
@@ -176,9 +188,12 @@ export function planCleanup({ runDir, scope = null, endpointRows = [], runId = n
     }
   }
 
-  // 产物：原始扫描产物与令牌载体（运行目录顶层、通配匹配；executeCleanup 再按运行目录核对一遍）
-  for (const file of listArtifactFiles(dir)) {
-    plan.push({ kind: 'artifact', action: 'delete', target: file })
+  // 产物：原始扫描产物与令牌载体（运行目录顶层、通配匹配；executeCleanup 再按运行目录核对一遍）。
+  // 符号链接不跟——链接指向哪里核对不了，留下并记残留让用户手工核对
+  for (const entry of listArtifactEntries(dir, readdirSyncImpl)) {
+    const name = String(entry.name)
+    if (typeof entry.isFile === 'function' && entry.isFile()) plan.push({ kind: 'artifact', action: 'delete', target: path.join(dir, name) })
+    else if (typeof entry.isSymbolicLink === 'function' && entry.isSymbolicLink()) residue.push({ kind: 'artifact', note: `符号链接，未删（请手工核对指向）：${name}` })
   }
 
   return { plan, residue, pidFiles }
@@ -196,9 +211,13 @@ export function planCleanup({ runDir, scope = null, endpointRows = [], runId = n
  *           PID 可能被复用，类 Unix 上按进程组发信号会波及一整组，对不上或核对不了都不杀、记残留；
  *           杀掉的删对应 .pid 文件（路径在运行目录内才删），没杀的不删；killImpl 明确报失败才进 failed
  *           （返回值不带 ok 字段时按成功算——杀没杀成调用方可用 isAlive 复核）
- *   数据    经注入的 session.request 发删除请求（as 用计划里的别名）：2xx 进 done、非 2xx 进 failed
- *           （带状态码）、发包失败按错误类别进 failed；session 为 null 全部进残留「无法登录，未删」
- *   产物    只删运行目录内的（runDir 给了就核对，外面的是别处的文件，不碰、记残留）；文件已不在算删成
+ *   数据    经注入的 session.request 发删除请求（as 用计划里的别名）：2xx 进 done；404 / 410 说明对象
+ *           已经不在了（上轮删过或服务端自己清了）——进 done 带 note「已不存在（HTTP 4xx）」，不算 failed
+ *           （重跑 cleanup 对已删对象重发删除是常态，不是出错）；其它非 2xx 进 failed（带状态码）；发包
+ *           失败按错误类别进 failed；session 为 null 全部进残留「无法登录，未删」
+ *   产物    只删运行目录内的：runDir 是这道闸的必需输入——缺了就无法核对目录归属，一律不删、记残留
+ *           （不做「调用方大概传了」的假设；编排器路径恒传）；运行目录外的目标是别处的文件，不碰、记残留；
+ *           文件已不在算删成
  * 返回 { done, failed, residue }：residue 以固定种类（RESIDUE_KINDS，每类 note「无」）开头，动态条目按
  * 发现顺序追加——cleanup.md / cleanup.json 按固定种类逐类渲染，动态条目列在残留清单里。
  * @returns {Promise<{ done: Array<{ kind: string, action: string, target: string|number }>, failed: Array<{ kind: string, action: string, target: string|number, error: string }>, residue: Array<{ kind: string, note: string }> }>}
@@ -299,14 +318,18 @@ export async function executeCleanup(plan, { captureImpl = capture, session = nu
         continue
       }
       if (status !== null && status >= 200 && status < 300) done.push({ kind: 'data', action: 'delete', target })
+      else if (status === 404 || status === 410) done.push({ kind: 'data', action: 'delete', target, note: `已不存在（HTTP ${status}）` })
       else failed.push({ kind: 'data', action: 'delete', target, error: `HTTP ${status ?? '无状态'}` })
       continue
     }
 
     if (item.kind === 'artifact') {
       const target = String(item.target ?? '')
-      if (runDir !== null && !insideRunDir(target, runDir)) {
-        residue.push({ kind: 'artifact', note: `产物不在运行目录内，未删（${path.basename(target)}）` })
+      // 产物删除的安全闸：runDir 是必需输入——缺了就无法核对目录归属，一律不删（宁可残留，不靠调用纪律）
+      if (runDir === null || !insideRunDir(target, runDir)) {
+        residue.push({ kind: 'artifact', note: runDir === null
+          ? `无法核对目录归属，未删（${path.basename(target)}）`
+          : `产物不在运行目录内，未删（${path.basename(target)}）` })
         continue
       }
       try {
@@ -334,7 +357,7 @@ function describeItem(item) {
   switch (item?.kind) {
     case 'container': return `[容器] docker rm -f ${target}`
     case 'process': return `[进程] 结束 PID ${target}`
-    case 'data': return `[数据] ${String(item?.method ?? 'DELETE')} ${target}${item?.alias ? `（以 ${item.alias} 身份）` : ''}`
+    case 'data': return `[数据] ${String(item?.method ?? 'DELETE')} ${target}${item?.alias ? `（以 ${item.alias} 身份）` : ''}${typeof item?.note === 'string' && item.note !== '' ? `：${item.note}` : ''}`
     case 'artifact': return `[产物] 删除 ${path.basename(target)}`
     default: return `[${String(item?.kind ?? '?')}] ${target}`
   }
@@ -356,8 +379,9 @@ export function renderCleanupMarkdown({ runId = '-', isTestDatabase = null, done
   lines.push(`# cleanup 清理记录（runId ${String(runId ?? '-')}）`, '')
   if (isTestDatabase !== true) lines.push('非隔离测试库，残留如实列出，由用户决定是否手工清。', '')
 
-  // 固定种类：residue 里的同种类条目（说明性的）优先；否则按本轮动作推；都没有写「无」
-  const dataDone = doneItems.filter(item => item.kind === 'data').length
+  // 固定种类：residue 里的同种类条目（说明性的）优先；否则按本轮动作推；都没有写「无」。
+  // 「已不存在」的条目（note）没真正删过东西，不计入软删除 / 操作日志的推定
+  const dataDone = doneItems.filter(item => item.kind === 'data' && typeof item.note !== 'string').length
   const derived = dataDone > 0
     ? {
       '操作日志（OperLog）': `本轮调用删除接口 ${dataDone} 次，服务端操作日志未清（无对应清理接口）`,
