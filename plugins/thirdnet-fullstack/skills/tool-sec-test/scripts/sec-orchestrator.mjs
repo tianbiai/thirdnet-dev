@@ -1057,9 +1057,9 @@ function baselineCoverageRow({ id, plan, result, runId }) {
  * 项目两份权限矩阵 ∪ --endpoints-file）→ planBaselineProbes → 有凭据文件且有 A 就用 Session 登录一次
  * （登录请求本身记一条审计；登录响应的正文只在进程内交给 B07 的登录条目）→ executeBaseline（send 用
  * makeSender）→ baseline.json / baseline.md；按裁定 R3 把发现整组并入 findings.json（其它来源原样保留）、
- * coverage.json 每条探针一行按 by 幂等替换（不写 A06——那是 deps 的 D01 行）。退出码：无命中 0；有命中
- * （含未确认线索）1；门拦 / 用法错 2。没有凭据文件 / 没有 A / 登录失败都不抛错——tokenOf 回 null，带 auth
- * 的请求由发送方抛 SEC_NO_TOKEN，executeBaseline 把子项记未执行。
+ * coverage.json 每条探针一行按 by 幂等替换（B 探针的行整组换掉、放过 deps 的 D01 行；不写 A06——那是
+ * deps 的 D01 行）。退出码：无命中 0；有命中（含未确认线索）1；门拦 / 用法错 2。没有凭据文件 / 没有 A /
+ * 登录失败都不抛错——tokenOf 回 null，带 auth 的请求由发送方抛 SEC_NO_TOKEN，executeBaseline 把子项记未执行。
  * deps 可注入：home、fetch、readFile / writeFile / appendFile、perSecond / timeoutMs。
  */
 export async function baselineCommand({ projectRoot, options, deps = {} } = {}) {
@@ -1131,10 +1131,13 @@ export async function baselineCommand({ projectRoot, options, deps = {} } = {}) 
     const mergedFindings = [...existingFindings.filter(entry => entry?.source !== 'baseline'), ...result.findings]
     writeFile(findingsFile, `${JSON.stringify(mergedFindings, null, 2)}\n`, 'utf8')
 
+    // coverage.json：基线探针的行整组替换（防陈旧行——B 探针集合变化时旧的 B 行仍被替换掉，不是逐 id 替换），
+    // 但放过 deps 的 D01 行：它同是 by: 'baseline'（area A06、id 'D01'），整组替换会把它冲掉，report 会把
+    // A06 补成 n/a，依赖漏洞「没测」被记成「不适用」；其它手段（scanner / ai）的行原样保留
     const coverageFile = path.join(dir, 'coverage.json')
     const existingCoverage = readRunArrayFile(coverageFile, readFile, 'coverage.json') ?? []
     const coverageRows = PROBE_IDS.map(id => baselineCoverageRow({ id, plan, result, runId: scope.runId }))
-    const mergedCoverage = [...existingCoverage.filter(entry => entry?.by !== 'baseline'), ...coverageRows]
+    const mergedCoverage = [...existingCoverage.filter(entry => entry?.by !== 'baseline' || entry?.id === 'D01'), ...coverageRows]
     writeFile(coverageFile, `${JSON.stringify(mergedCoverage, null, 2)}\n`, 'utf8')
 
     return {

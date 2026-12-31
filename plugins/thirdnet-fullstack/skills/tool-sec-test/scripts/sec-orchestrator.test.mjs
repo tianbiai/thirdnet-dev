@@ -1147,3 +1147,42 @@ test('baseline：生产只读下 B05 的畸形 JSON 照发（发送方不经写�
     project.cleanup(); home.cleanup()
   }
 })
+
+test('baseline：coverage 里 deps 的 D01 行（by baseline、area A06）不被冲掉——B01–B08 照常写入', async () => {
+  const home = makeDir('sec-orch-home-')
+  const { project, runDir, endpointsFile } = await prepareBaselineRun(home.dir, { runId: 'bn6' })
+  try {
+    // D01 是 deps 写的基线行（同 by: 'baseline'）——先跑 deps 再跑 baseline，它必须原样保留
+    const d01 = { area: 'A06', by: 'baseline', status: 'done', note: 'D01：依赖漏洞', id: 'D01' }
+    fs.writeFileSync(path.join(runDir, 'coverage.json'), JSON.stringify([d01], null, 2))
+    const calls = []
+    const r = await main(['baseline', project.dir, '--run-id', 'bn6', '--endpoints-file', endpointsFile], { ...depsFor(home.dir), fetch: baselineFetch(calls), perSecond: 1000 })
+    assert.equal(r.code, 0, r.stdout)
+    const coverage = JSON.parse(fs.readFileSync(path.join(runDir, 'coverage.json'), 'utf8'))
+    assert.deepEqual(coverage.find(row => row.id === 'D01'), d01, 'D01 行原样保留（整组替换不能冲掉 deps 的行）')
+    assert.equal(coverage.filter(row => /^B\d\d$/.test(row.id)).length, 8, 'B01–B08 照常写入')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+test('baseline：coverage 重跑幂等——行数不变、按 id 排序后逐行一致；scanner / ai 的预置行两次都不动', async () => {
+  const home = makeDir('sec-orch-home-')
+  const { project, runDir, endpointsFile } = await prepareBaselineRun(home.dir, { runId: 'bn7' })
+  try {
+    const foreign = [{ area: 'A03', by: 'scanner', status: 'not_done', note: '扫描器不可用' }, { area: 'A01', by: 'ai', status: 'done', note: '越权已做' }]
+    fs.writeFileSync(path.join(runDir, 'coverage.json'), JSON.stringify(foreign, null, 2))
+    const args = ['baseline', project.dir, '--run-id', 'bn7', '--endpoints-file', endpointsFile]
+    await main(args, { ...depsFor(home.dir), fetch: baselineFetch([]), perSecond: 1000 })
+    const after1 = JSON.parse(fs.readFileSync(path.join(runDir, 'coverage.json'), 'utf8'))
+    await main(args, { ...depsFor(home.dir), fetch: baselineFetch([]), perSecond: 1000 })
+    const after2 = JSON.parse(fs.readFileSync(path.join(runDir, 'coverage.json'), 'utf8'))
+    assert.equal(after2.length, after1.length, '重跑行数不变')
+    const sorted = rows => [...rows].sort((a, b) => String(a.id ?? a.area).localeCompare(String(b.id ?? b.area)))
+    assert.deepEqual(sorted(after2), sorted(after1), '按 id 排序后逐行一致')
+    assert.deepEqual(after2.filter(row => row.by === 'scanner'), foreign.filter(row => row.by === 'scanner'), 'scanner 行两次都不动')
+    assert.deepEqual(after2.filter(row => row.by === 'ai'), foreign.filter(row => row.by === 'ai'), 'ai 行两次都不动')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
