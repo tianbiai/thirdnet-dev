@@ -24,7 +24,13 @@
 //            --conclusion-file（可选）覆盖 status 与 note（内存）→ validateFindings 过了才写回（幂等）→
 //            coverage 的
 //            not_done 换算成未执行 → conclude（sec-report）→ writeReport 出 security-report.md / .json；
-//            P3 退 0、非 P3 退 1，报告不写本机绝对路径（目标 URL 例外）
+//            P3 退 0、非 P3 退 1，报告不写本机绝对路径（目标 URL 例外）；cleanup.json 在就把残留摘要
+//            摘进 meta.cleanupLeftovers（第 7 节末尾），不在保持占位文案
+//   清理     cleanupCommand——scope.json 在就 requireScope（need read），不在记 null（进程 / 容器 / 产物
+//            照清、数据项进残留）→ planCleanup 出四类计划（容器 / 进程 / 数据 / 产物，判定在 sec-cleanup）→
+//            docker ps 只核对本轮名字的容器、返回的 ID 校验形状才交给 rm → 数据项要以 A（没有就第一个可用
+//            别名）登录一次、经 Session 发删除（令牌只进内存、审计脱敏追加）→ executeCleanup → 写
+//            cleanup.md / cleanup.json；有 failed 退 1，门拦 / 用法错退 2
 //   提醒     ignoreWarning——运行根落在仓库里而 .gitignore 没盖住时提醒一句（不替用户改忽略规则）
 // 子命令按计划分阶段实现（IMPLEMENTED_COMMANDS）；未实现的解析照常、执行时退 2 提示尚未实现。
 // 退出码：0 完成；1 完成但有发现或未执行；2 用法错误或被门拦（stdout 一行 JSON { code, message, … }）。
@@ -36,11 +42,12 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { SecError, buildScope, defaultAuthorization, readScope, requireScope, runDir, runRoot, writeScope } from './sec-scope.mjs'
 import { candidateTargets, classifyTarget, detectProject, detectTools, isTestDatabaseName, probeHttp, readDatabaseNamesFromSettings } from './sec-target.mjs'
-import { capture, listListeningPorts, newRunId } from './sec-process.mjs'
+import { capture, isAlive, killProcessTree, listListeningPorts, newRunId } from './sec-process.mjs'
 import { DEFAULT_LOGIN_PATH, RateLimiter, Session, assertTargetAllowed, isLoginPath, loadCredentials, sanitizeEntry } from './sec-probe.mjs'
 import { CATEGORY_OF, PROBE_IDS, executeBaseline, loadEndpointRows, mergeEndpointRows, planBaselineProbes, renderBaselineMarkdown } from './sec-baseline-probes.mjs'
 import { DEPS_CATEGORY, classifyDependencyFindings, renderDepsMarkdown, runDependencyScans } from './sec-deps.mjs'
 import { CONCLUSION_NOTE_FIELD, conclude, countFindings, notDoneFromCoverage, validateFindings, writeReport } from './sec-report.mjs'
+import { CONTAINER_ID_PATTERN, RESIDUE_KINDS, executeCleanup, planCleanup, processStartedAt, renderCleanupMarkdown } from './sec-cleanup.mjs'
 
 // ----------------------------------------------------------------------------
 // 参数解析
@@ -1317,6 +1324,43 @@ function readRunObjectFile(file, readFile) {
 }
 
 /**
+ * cleanup.json → 第 7 节「残留清单」的摘要（一行小结 + 残留逐条；没有残留就写「无残留」）。
+ * cleanup.json 不在 → null（调用方保持原占位文案）；删不成的（failed）也是残留，一并逐条列出。
+ * 产物只写文件名、其余目标都是请求路径 / 容器 ID / 进程号——摘要会进安全报告，报告不写本机绝对路径。
+ * 读不了或不是合法 JSON 不让摘要悄悄消失，写一句说明让读者去看运行目录的 cleanup.md。
+ */
+function cleanupLeftoversSummary(file, readFile) {
+  let text = null
+  try {
+    text = readFile(file, 'utf8')
+  } catch (error) {
+    if (error?.code === 'ENOENT') return null
+    return 'cleanup.json 读不了，残留摘要取不了（详见运行目录的 cleanup.md）'
+  }
+  let data = null
+  try {
+    data = JSON.parse(text)
+  } catch {
+    data = null
+  }
+  if (data === null || typeof data !== 'object' || Array.isArray(data)) {
+    return 'cleanup.json 不是合法 JSON，残留摘要取不了（详见运行目录的 cleanup.md）'
+  }
+  const residue = Array.isArray(data.residue) ? data.residue.filter(entry => entry !== null && typeof entry === 'object' && entry.note !== '无') : []
+  const failed = Array.isArray(data.failed) ? data.failed.filter(entry => entry !== null && typeof entry === 'object') : []
+  const done = Array.isArray(data.done) ? data.done.length : 0
+  if (residue.length + failed.length === 0) return '无残留'
+  const lines = [`清理：完成 ${done} 项、失败 ${failed.length} 项、残留 ${residue.length + failed.length} 条（详见 cleanup.md）`]
+  for (const entry of residue) lines.push(`- [${String(entry.kind ?? '?')}] ${String(entry.note ?? '')}`)
+  for (const entry of failed) {
+    const target = String(entry.target ?? '')
+    const shown = entry.kind === 'artifact' ? path.basename(target) : target
+    lines.push(`- [${String(entry.kind ?? '?')}] ${String(entry.action ?? '?')} ${shown} 失败：${String(entry.error ?? '未知原因')}`)
+  }
+  return lines.join('\n')
+}
+
+/**
  * report 子命令：读运行目录的产物渲染七节安全报告与交付摘要（判定 / 渲染在 sec-report）——
  * requireScope（need read）→ findings.json（缺视为空；不是合法数组退 2）→ --conclusion-file（可选：
  * { statuses: { <findingId>: 'fixed'|'deferred'|'excluded' }, notes: { <findingId>: string } }，按它覆盖
@@ -1404,6 +1448,9 @@ export async function reportCommand({ projectRoot, options, deps = {} } = {}) {
       skillVersion: readSkillVersion(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')),
       scanners: [],
     }
+    // cleanup.json 在 → 第 7 节「残留清单」换成 cleanup 的摘要；不在保持占位文案（渲染端的兜底）
+    const cleanupLeftovers = cleanupLeftoversSummary(path.join(dir, 'cleanup.json'), readFile)
+    if (cleanupLeftovers !== null) meta.cleanupLeftovers = cleanupLeftovers
     const report = {
       scope,
       conclusion,
@@ -1427,11 +1474,140 @@ export async function reportCommand({ projectRoot, options, deps = {} } = {}) {
 }
 
 // ----------------------------------------------------------------------------
+// cleanup 子命令
+// ----------------------------------------------------------------------------
+
+/**
+ * cleanup 子命令：停容器、收进程、删本轮新建的数据、删原始扫描产物与含令牌的文件、列残留（判定在 sec-cleanup）——
+ * scope.json 在就先过门（requireScope need read；门拦 / 被手改退 2、什么都不清），不在记 null：进程 / 容器 /
+ * 产物照清，数据项全部进残留「没有 scope，未删」。
+ * 容器先核对再删：docker ps -q --filter name=sec-<runId> 只列本轮名字的容器，返回的 ID 校验形状
+ * （CONTAINER_ID_PATTERN）才交给 docker rm -f——绝不碰名字不匹配的容器；docker 不可用 / ps 失败 →
+ * 不碰任何容器、记残留「容器无法核对（docker 不可用）」；ps 回了形状不对的 ID → 丢弃并记残留；
+ * rm 失败的容器也进残留「容器删除失败」。
+ * 数据项要删就以 A（没有就第一个可用别名）登录一次（scope.credentialsFile → loadCredentials →
+ * Session.login，令牌只进内存、审计脱敏追加 audit.jsonl），经 session.request 发删除；没凭据 / 登录失败 →
+ * 数据项全部进残留「无法登录，未删」（原因只写状态码 / 错误类别，不带凭据与文件内容）。
+ * 端点表用 loadEndpointRows（框架 + 项目两份权限矩阵）；cleanup 不接受 --endpoints-file（CLI 契约不变）。
+ * 产物：cleanup.md（renderCleanupMarkdown，非隔离测试库顶部注明「残留如实列出」）与 cleanup.json
+ * （{ runId, isTestDatabase, done, failed, residue }，LF、两格缩进、尾换行）。report 的第 7 节在
+ * cleanup.json 存在时把残留摘进 meta.cleanupLeftovers。
+ * 退出码：有 failed 退 1，否则 0；门拦 / 用法错退 2。stdout：
+ * { command: 'cleanup', runId, done, failed, residue, reportPath }——residue 只数有内容的条目
+ * （固定种类的「无」不算）。全程任何输出与落盘文件不含令牌、口令、令牌文件内容。
+ * 运行目录不在 → USAGE（本轮没跑过任何子命令的 runId 没什么可清，也不留一个空目录）。
+ * deps 可注入：home、capture（docker / 进程启动时刻）、fetch（登录与删除请求）、writeFile / appendFile、
+ * perSecond / timeoutMs（Session）、isAlive / startedAt / kill（进程核对与结束——测试注入假实现，
+ * 不杀真实进程）。
+ */
+export async function cleanupCommand({ projectRoot, options, deps = {} } = {}) {
+  try {
+    const writeFile = deps.writeFile ?? fs.writeFileSync
+    const appendFile = deps.appendFile ?? fs.appendFileSync
+    const home = deps.home ?? os.homedir()
+    const captureImpl = deps.capture ?? capture
+    const isAliveImpl = deps.isAlive ?? isAlive
+    const startedAtImpl = deps.startedAt ?? (pid => processStartedAt(pid, { captureImpl }))
+    const killImpl = deps.kill ?? killProcessTree
+    const root = path.resolve(String(projectRoot ?? ''))
+    const dir = runDir(runRoot(root, { home }).root, options.runId)
+    if (!fs.existsSync(dir)) throw new SecError('USAGE', `运行目录不存在（${dir}）：本轮还没跑过任何子命令，没有可清的`)
+    // scope.json 在就过门；不在 / 损坏按没有处理（与 requireScope 的 SCOPE_MISSING 同一口径）
+    const scope = readScope(dir) !== null ? requireScope(dir, { need: 'read' }) : null
+    const endpointRows = loadEndpointRows({ adminSolutionRoot: detectProject(root).adminSolutionRoot })
+    const planned = planCleanup({ runDir: dir, scope, endpointRows, runId: options.runId, isAliveImpl })
+    let plan = planned.plan
+    const planResidue = planned.residue
+
+    // 容器先核对再删：ps 只问本轮名字的容器；ID 校验形状才传给 rm
+    if (plan.some(item => item.kind === 'container')) {
+      const ps = await captureImpl('docker', ['ps', '-q', '--filter', `name=sec-${options.runId}`])
+      plan = plan.filter(item => item.kind !== 'container')
+      if (!ps?.ok) {
+        planResidue.push({ kind: 'container', note: '容器无法核对（docker 不可用）' })
+      } else {
+        const tokens = String(ps.stdout ?? '').split(/\s+/).filter(token => token !== '')
+        const ids = tokens.filter(token => CONTAINER_ID_PATTERN.test(token))
+        if (tokens.length > ids.length) planResidue.push({ kind: 'container', note: `docker ps 返回了 ${tokens.length - ids.length} 个形状不对的 ID，未删` })
+        plan = [...plan, ...ids.map(id => ({ kind: 'container', action: 'rm', target: id }))]
+      }
+    }
+
+    // 数据项要删就登录一次：A（没有就第一个可用别名）；没凭据 / 登录失败 → 数据项全部进残留、不发包
+    const dataItems = plan.filter(item => item.kind === 'data')
+    let session = null
+    if (dataItems.length > 0 && scope !== null) {
+      let reason = null
+      let credentials = null
+      const credentialsFile = typeof scope.credentialsFile === 'string' && scope.credentialsFile !== '' ? scope.credentialsFile : null
+      if (credentialsFile === null) reason = '没有凭据文件'
+      if (reason === null) {
+        try {
+          credentials = loadCredentials(credentialsFile)
+        } catch {
+          reason = '凭据文件读不了或形状不对'
+        }
+      }
+      const alias = credentials === null ? null : ACCOUNT_ALIASES.find(name => credentials.accounts[name] !== undefined) ?? null
+      if (reason === null && alias === null) reason = '凭据文件里没有可用账号'
+      if (reason === null) {
+        try {
+          const auditFile = path.join(dir, 'audit.jsonl')
+          const audit = { push: entry => appendFile(auditFile, `${JSON.stringify(entry)}\n`, 'utf8') }
+          session = new Session({ baseUrl: scope.target.url, scope, fetchImpl: deps.fetch, perSecond: deps.perSecond, timeoutMs: deps.timeoutMs, audit })
+          await session.login(alias, credentials.accounts[alias])
+          // 计划项里的别名是按 scope.accounts 推的，登录以凭据文件现读的为准——统一改成实际登录的别名
+          plan = plan.map(item => item.kind === 'data' ? { ...item, alias } : item)
+        } catch (error) {
+          session = null
+          reason = loginFailureReason(error)
+        }
+      }
+      if (reason !== null) {
+        session = null
+        plan = plan.filter(item => item.kind !== 'data')
+        planResidue.push({ kind: 'data', note: `无法登录，未删（${reason}；${dataItems.length} 项）` })
+      }
+    }
+
+    const result = await executeCleanup(plan, { captureImpl, session, isAliveImpl, startedAtImpl, killImpl, pidFiles: planned.pidFiles, runDir: dir })
+
+    // 汇总：固定种类在前，其次计划期残留，最后执行期动态条目
+    const residue = [
+      ...result.residue.filter(entry => RESIDUE_KINDS.includes(entry.kind)),
+      ...planResidue,
+      ...result.residue.filter(entry => !RESIDUE_KINDS.includes(entry.kind)),
+    ]
+    for (const item of result.failed.filter(entry => entry?.kind === 'container')) {
+      residue.push({ kind: 'container', note: `容器删除失败（${item.target}）` })
+    }
+    const isTestDatabase = scope === null ? null : scope?.database?.isTest === true
+    const data = { runId: options.runId, isTestDatabase, done: result.done, failed: result.failed, residue }
+    writeFile(path.join(dir, 'cleanup.json'), `${JSON.stringify(data, null, 2)}\n`, 'utf8')
+    writeFile(path.join(dir, 'cleanup.md'), renderCleanupMarkdown({ runId: options.runId, isTestDatabase, done: result.done, failed: result.failed, residue }), 'utf8')
+    return {
+      code: result.failed.length > 0 ? 1 : 0,
+      output: {
+        command: 'cleanup',
+        runId: options.runId,
+        done: result.done.length,
+        failed: result.failed.length,
+        residue: residue.filter(entry => entry?.note !== '无').length,
+        reportPath: path.join(dir, 'cleanup.md'),
+      },
+    }
+  } catch (error) {
+    if (error instanceof SecError) return { code: 2, output: { code: error.code, message: error.message } }
+    throw error
+  }
+}
+
+// ----------------------------------------------------------------------------
 // main 与命令行入口
 // ----------------------------------------------------------------------------
 
 /** 子命令 → 它的实现（都接 { projectRoot, options, deps }，返回 { code, output }）；加子命令只记这一处 */
-const COMMAND_IMPLEMENTATIONS = { target: targetCommand, detect: detectCommand, probe: probeCommand, baseline: baselineCommand, deps: depsCommand, report: reportCommand }
+const COMMAND_IMPLEMENTATIONS = { target: targetCommand, detect: detectCommand, probe: probeCommand, baseline: baselineCommand, deps: depsCommand, report: reportCommand, cleanup: cleanupCommand }
 
 /** 已实现的子命令名单由上一行派生；其余命令解析照常、执行时退 2（速查里的命令是否都实现，收尾任务反向核对） */
 export const IMPLEMENTED_COMMANDS = Object.keys(COMMAND_IMPLEMENTATIONS)
