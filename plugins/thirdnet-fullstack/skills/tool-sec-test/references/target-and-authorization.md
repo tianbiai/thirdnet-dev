@@ -4,15 +4,14 @@
 
 ## 1. 目标发现顺序
 
-`--url` 给了就只用它（来源记 `user`）；没给时按下表从上到下找候选，逐个探活，**取第一个活的**。候选里有后端地址就优先选后端；只有前端 dev server 活着时才以它为目标——此时 `/api/**` 实际打到代理目标，回环与否按代理目标判（第 2 节）。
+`--url` 给了就只用它（来源记 `user`）；没给时按下表找候选，**后端候选在前、前端 dev server 的最后**，逐个探活，**取第一个活的**。只有前端 dev server 活着时才以它为目标——此时 `/api/**` 实际打到代理目标，回环与否按代理目标判（第 2 节）；端口与 Vite dev server 相同的候选（含 `--url`）就是那台 dev server。
 
-| 顺序 | 来源（`scope.target.source`） | 读什么 |
+| 优先级 | 来源（`scope.target.source`） | 读什么 |
 |---|---|---|
-| 1 | 底座编排器（`orchestrator`） | `flow-test` 的 `e2e-orchestrator.mjs detect` 输出的 `env.ports`——底座已起的环境登记在这里，最准 |
+| 1 | 底座编排器（`orchestrator`） | `flow-test` 的 `e2e-orchestrator.mjs detect` 输出的 `env.ports`，**只取「后端」条目**（其余条目不当候选） |
 | 2 | `launchSettings.json`（`launchSettings`） | 各 profile 的 `applicationUrl`（可含多个，分号分隔） |
 | 3 | Vite 配置与 `.env*`（`vite`） | dev server 端口；代理规则里 `/api/**` 的 `target`（`env.VITE_API_TARGET || <字面默认值>`），再读 `.env`、`.env.local`、`.env.development` 等文件里的 `VITE_API_TARGET` |
 | 4 | `e2e/target.json`（`targetJson`） | Admin 解决方案根带 `e2e/` 时底座登记的目标 |
-| 5 | `--url <地址>`（`user`） | 用户直接给的地址 |
 
 - 探活只发一个 GET、几秒超时，不带任何载荷。全部探不到 → `detect` 的 `blocking` 写「先把项目跑起来」并列出从配置探到的端口；**本技能不代起**（第 7 节）。
 - 环境模式（Development / Production / 未知）由 `detect` 从目标配置与探活响应判断，取不到记「未知」。它只决定结论里的环境标注（铁律 10），不决定授权——授权只看第 2–4 节。
