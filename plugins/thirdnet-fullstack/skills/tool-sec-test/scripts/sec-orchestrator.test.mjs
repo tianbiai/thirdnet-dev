@@ -1520,3 +1520,51 @@ test('deps：npm 回合法 JSON 但缺 vulnerabilities（{"foo":1}）→ 退 1�
     project.cleanup(); home.cleanup()
   }
 })
+
+test('deps：全量那条没跑成、prod 跑成 → 退 1、D01 行 not_done', async () => {
+  const project = makeDepsProject()
+  const home = makeDir('sec-orch-deps-home-')
+  try {
+    let allCalls = 0
+    const capture = async (command, args) => {
+      if (command === 'dotnet') return capturedOk(fixtureOf('dotnet-package-list.json'))
+      if (args.join(' ').includes('--omit=dev')) return capturedOk(NPM_AUDIT_CLEAN)
+      allCalls++
+      return { ok: false, code: null, stdout: '', stderr: '', timedOut: false }
+    }
+    const r = await main(['deps', project.dir, '--run-id', 'dp9'], { home: home.dir, capture })
+    assert.equal(r.code, 1, r.stdout)
+    const out = JSON.parse(r.stdout)
+    assert.equal(out.counts.notRun, 1, '只有全量那条记未执行（prod 跑成的不记）')
+    const runDir = path.join(runDirOf(home.dir, project.dir), 'dp9')
+    const data = JSON.parse(fs.readFileSync(path.join(runDir, 'deps.json'), 'utf8'))
+    assert.match(data.notRun[0].reason, /命令不可用/)
+    assert.equal(allCalls, 1, '全量命令只发一次')
+    const coverage = JSON.parse(fs.readFileSync(path.join(runDir, 'coverage.json'), 'utf8'))
+    assert.equal(coverage.find(row => row.id === 'D01').status, 'not_done')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+test('deps：npm 回 {"vulnerabilities":{"a":"text"}}（条目形状坏）→ 退 1、D01 行 not_done，不落成干净', async () => {
+  const project = makeDepsProject()
+  const home = makeDir('sec-orch-deps-home-')
+  try {
+    const entryBad = '{"vulnerabilities":{"a":"text"}}'
+    const capture = depsCapture({ npmAll: entryBad, npmProd: entryBad, dotnetText: fixtureOf('dotnet-package-list.json') })
+    const r = await main(['deps', project.dir, '--run-id', 'dp10'], { home: home.dir, capture })
+    assert.equal(r.code, 1, r.stdout)
+    const out = JSON.parse(r.stdout)
+    assert.equal(out.counts.finding, 0)
+    assert.equal(out.counts.notRun, 2, '全量与 prod 各记一条未执行')
+    const runDir = path.join(runDirOf(home.dir, project.dir), 'dp10')
+    const data = JSON.parse(fs.readFileSync(path.join(runDir, 'deps.json'), 'utf8'))
+    assert.ok(data.notRun.every(entry => entry.reason.includes('输出不是预期的 JSON 形状')), '条目「在但形状不对」走同一条形状口径')
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(runDir, 'findings.json'), 'utf8')), [])
+    const coverage = JSON.parse(fs.readFileSync(path.join(runDir, 'coverage.json'), 'utf8'))
+    assert.equal(coverage.find(row => row.id === 'D01').status, 'not_done')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})

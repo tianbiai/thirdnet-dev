@@ -4,10 +4,12 @@
 // 判定口径的单一出处是 references/baseline.md 的 D01 一节，本文件只是执行它；级别一律查 sec-severity 的映射
 // 表（dep-critical / dep-high → Major），解析与分类里不写级别字面量：
 //   解析     parseNpmAudit——npm audit --json 的 v2 输出（退出码 1 是「有发现」，由调用方当成功解析）；
-//            形状门槛：vulnerabilities 不是普通对象（缺键、v1 老输出、{"error": …}）→ ok false；
+//            形状门槛（顶层与条目级同理）：vulnerabilities 不是普通对象（缺键、v1 老输出、{"error": …}）、
+//            任一条目不是普通对象 → ok false；
 //            parseDotnetVulnerable——dotnet package list --format json --vulnerable --include-transitive 的输出
 //            （字段名按 .NET 10 的真实输出核对：topLevelPackages / transitivePackages / advisoryurl 全小写键），
-//            projects 不是数组 → ok false——「合法 JSON 缺预期键」绝不落成「干净、0 发现」
+//            projects 不是数组、条目「在但形状不对」（frameworks / 包 / 漏洞条目非对象、列表非数组）→ ok false；
+//            唯 frameworks 缺键不算（那是真实无漏洞形状）——「合法 JSON 没读懂」绝不落成「干净、0 发现」
 //   分类     classifyDependencyFindings——prod（--omit=dev）的 high / critical 与 dotnet 的 High / Critical →
 //            Finding（source 'deps'、status 'unconfirmed'、verified false——分诊前的候选）；dev-only、
 //            moderate / low → 线索（不进 findings.json，明细在 deps.md）；prod 侧没跑成 → 线索不冒充
@@ -70,7 +72,9 @@ export function parseNpmAudit(text) {
   const vulnerabilities = data.vulnerabilities
   const items = []
   for (const [key, entry] of Object.entries(vulnerabilities)) {
-    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue
+    // 条目级形状门槛：键在但条目不是普通对象 = 报告的这一部分没读懂（比如 `{"a":"text"}`）——静默丢掉会少报
+    // 发现，与顶层缺键同口径，整体不算干净
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) return npmBadResult()
     const viaList = Array.isArray(entry.via) ? entry.via : []
     const via = viaList.map(via => {
       if (typeof via === 'string') return via
@@ -118,22 +122,28 @@ export function parseDotnetVulnerable(text) {
   // 让调用方记 notRun「输出不是预期的 JSON 形状」
   if (!Array.isArray(data.projects)) return { ok: false, items: [] }
   const items = []
+  /** 条目级形状门槛（「在但不是预期形状」整体不算干净；返回值形状与顶层失败一致） */
+  const badShape = () => ({ ok: false, items: [] })
   for (const project of data.projects) {
-    if (project === null || typeof project !== 'object' || Array.isArray(project)) continue
+    if (project === null || typeof project !== 'object' || Array.isArray(project)) return badShape()
     const projectPath = typeof project.path === 'string' ? project.path : ''
-    for (const framework of Array.isArray(project.frameworks) ? project.frameworks : []) {
-      if (framework === null || typeof framework !== 'object' || Array.isArray(framework)) continue
+    // frameworks 缺键是真实无漏洞形状（ok、0 条）；在但不是数组是形状漂移 → 整体不算干净
+    if (project.frameworks !== undefined && !Array.isArray(project.frameworks)) return badShape()
+    for (const framework of project.frameworks ?? []) {
+      if (framework === null || typeof framework !== 'object' || Array.isArray(framework)) return badShape()
       const frameworkName = typeof framework.framework === 'string' ? framework.framework : ''
       const groups = [[framework.topLevelPackages, false], [framework.transitivePackages, true]]
       for (const [packages, transitive] of groups) {
-        for (const pkg of Array.isArray(packages) ? packages : []) {
-          if (pkg === null || typeof pkg !== 'object' || Array.isArray(pkg)) continue
+        if (packages !== undefined && !Array.isArray(packages)) return badShape()
+        for (const pkg of packages ?? []) {
+          if (pkg === null || typeof pkg !== 'object' || Array.isArray(pkg)) return badShape()
           const name = typeof pkg.id === 'string' ? pkg.id : ''
           const version = typeof pkg.resolvedVersion === 'string' && pkg.resolvedVersion !== ''
             ? pkg.resolvedVersion
             : (typeof pkg.requestedVersion === 'string' ? pkg.requestedVersion : '')
-          for (const vuln of Array.isArray(pkg.vulnerabilities) ? pkg.vulnerabilities : []) {
-            if (vuln === null || typeof vuln !== 'object' || Array.isArray(vuln)) continue
+          if (pkg.vulnerabilities !== undefined && !Array.isArray(pkg.vulnerabilities)) return badShape()
+          for (const vuln of pkg.vulnerabilities ?? []) {
+            if (vuln === null || typeof vuln !== 'object' || Array.isArray(vuln)) return badShape()
             const advisoryUrl = [vuln.advisoryurl, vuln.advisoryUrl, vuln.url].find(value => typeof value === 'string' && value !== '') ?? null
             items.push({
               project: projectPath,
@@ -398,9 +408,10 @@ function parsesToJsonObject(text) {
 
 /**
  * 跑全部依赖扫描：找依赖文件 → 逐条计划经注入的 capture 跑（env 整体传入 { ...process.env }，超时分钟级）→
- * 解析归并。不抛错、命令缺什么记什么：没锁文件 / 没工程文件、命令不可用、超时、输出不是预期的 JSON、工程
- * 没有还原产物（不代跑 dotnet restore）都进 notRun。npm 条目标注 project（锁文件相对项目根的目录）；dotnet
- * 条目的工程路径改写成相对项目根（根下之外的路径原样保留）。原始 stdout / stderr 不进返回值。
+ * 解析归并。不抛错、命令缺什么记什么：没锁文件 / 没工程文件、命令不可用、超时、输出不是预期的 JSON（含
+ * 「JSON 合法但缺预期键 / 条目形状不对」的形状档）、工程没有还原产物（不代跑 dotnet restore）都进 notRun。
+ * npm 条目标注 project（锁文件相对项目根的目录）与 prodRan（该锁 prod 侧跑成没有）；dotnet 条目的工程路径
+ * 改写成相对项目根，项目根之外只留工程文件名——任何情况下不写绝对路径。原始 stdout / stderr 不进返回值。
  * @returns {Promise<{ npmAll: object, npmProd: object, dotnet: object, notRun: Array<{ tool: string, reason: string }>, scanned: { npmLocks: number, dotnetProjects: number } }>}
  */
 export async function runDependencyScans({
@@ -450,8 +461,8 @@ export async function runDependencyScans({
     const parsed = tool === 'npm' ? parseNpmAudit(result.stdout) : parseDotnetVulnerable(result.stdout)
     if (!parsed.ok) {
       // 三种失败分开写，读者才知道往哪边查：{"error": …} 是公告库（审计端点）取不到；JSON 合法但缺预期键
-      // 是形状不对（v1 老输出、漂移）；其余（含非 JSON 文本）是输出不是预期的 JSON
-      if (tool === 'npm' && isAuditErrorOutput(result.stdout)) return { reason: '公告库取不到（离线或审计端点不可用）' }
+      // （含条目「在但形状不对」）是形状不对（v1 老输出、漂移）；其余（含非 JSON 文本）是输出不是预期的 JSON
+      if (tool === 'npm' && isAuditErrorOutput(result.stdout)) return { reason: '公告库取不到：离线或审计端点不可用' }
       return { reason: parsesToJsonObject(result.stdout) ? '输出不是预期的 JSON 形状' : '输出不是预期的 JSON' }
     }
     return { parsed }
@@ -468,7 +479,8 @@ export async function runDependencyScans({
       const prodPlan = npmPlans[i + 1] ?? null
       const project = relPosix(allPlan.cwd)
       const allOutcome = await runAndParse(allPlan, 'npm')
-      const prodOutcome = prodPlan !== null ? await runAndParse(prodPlan, 'npm') : { reason: '输出不是预期的 JSON 形状' }
+      // 计划器恒成对生成（全量、prod），这个兜底不该触发；真触发说明是内部错误，原因照实说
+      const prodOutcome = prodPlan !== null ? await runAndParse(prodPlan, 'npm') : { reason: 'prod 侧计划缺失：内部错误' }
       if (allOutcome.reason !== undefined) notRun.push({ tool: 'npm', reason: `${allOutcome.reason}（${project}）` })
       if (prodOutcome.reason !== undefined) notRun.push({ tool: 'npm', reason: `${prodOutcome.reason}（${project}）` })
       if (allOutcome.parsed !== undefined) mergeNpm(npmAll, allOutcome.parsed, project, prodOutcome.parsed !== undefined)

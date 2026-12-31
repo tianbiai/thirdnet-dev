@@ -63,6 +63,12 @@ test('parseNpmAudit：缺 vulnerabilities 键的合法 JSON 不是干净结果 �
   assert.deepEqual(clean, { ok: true, total: 0, bySeverity: { critical: 0, high: 0, moderate: 0, low: 0 }, items: [] }, 'vulnerabilities 在（哪怕是空对象）才是干净形状——npm audit v2 的 0 告警输出带这个键')
 })
 
+test('parseNpmAudit：vulnerabilities 的条目不是普通对象 → 整体 ok false（条目结构坏 = 没读懂这一部分，不静默丢条目）', () => {
+  for (const bad of ['{"vulnerabilities":{"a":"text"}}', '{"vulnerabilities":{"a":null}}', '{"vulnerabilities":{"a":1}}', '{"vulnerabilities":{"a":[]}}']) {
+    assert.equal(parseNpmAudit(bad).ok, false, bad)
+  }
+})
+
 test('parseNpmAudit：{"error": …} 的错误对象（audit 端点取不到时 npm 的输出）不是干净结果 → ok false', () => {
   const errorJson = JSON.stringify({ error: { summary: 'audit endpoint returned an error', detail: '404' } })
   const r = parseNpmAudit(errorJson)
@@ -111,6 +117,22 @@ test('parseDotnetVulnerable：直接依赖条目 transitive false；不是 JSON 
   assert.equal(twoAdvisories.items.length, 2, '一条包两条公告 → 两条（级别各自带走）')
   assert.equal(twoAdvisories.items[1].advisoryUrl, null, '没有公告地址记 null')
   for (const bad of ['不是 JSON', '[]', '{}', '{"version":1,"problems":["示例问题"]}', '{"projects":{}}']) assert.equal(parseDotnetVulnerable(bad).ok, false, bad)
+})
+
+test('parseDotnetVulnerable：条目级「在但形状不对」→ 整体 ok false（不静默丢条目）；frameworks 缺键维持干净', () => {
+  const badCases = [
+    '{"projects":["text"]}',
+    '{"projects":[{"path":"p.csproj","frameworks":"text"}]}',
+    '{"projects":[{"frameworks":["text"]}]}',
+    '{"projects":[{"frameworks":[{"framework":"net10.0","topLevelPackages":"text"}]}]}',
+    '{"projects":[{"frameworks":[{"transitivePackages":{}}]}]}',
+    '{"projects":[{"frameworks":[{"topLevelPackages":["text"]}]}]}',
+    '{"projects":[{"frameworks":[{"topLevelPackages":[{"id":"A","vulnerabilities":"text"}]}]}]}',
+    '{"projects":[{"frameworks":[{"topLevelPackages":[{"id":"A","vulnerabilities":["text"]}]}]}]}',
+  ]
+  for (const bad of badCases) assert.equal(parseDotnetVulnerable(bad).ok, false, bad)
+  const noFrameworks = parseDotnetVulnerable('{"projects":[{"path":"p.csproj"}]}')
+  assert.deepEqual(noFrameworks, { ok: true, items: [] }, 'frameworks 缺键 = 真实无漏洞形状，维持干净')
 })
 
 // ---- classifyDependencyFindings：prod 的 high 计候选 Major，dev-only 与 low 记线索（简报用例逐字保留）----
@@ -425,7 +447,10 @@ test('runDependencyScans：npm 回 {"error": …}（公告库取不到）→ not
     })
     const npmNotRun = r.notRun.filter(entry => entry.tool === 'npm')
     assert.equal(npmNotRun.length, 2, '全量与 prod 两次各记一条')
-    for (const entry of npmNotRun) assert.match(entry.reason, /公告库取不到/)
+    for (const entry of npmNotRun) {
+      assert.match(entry.reason, /公告库取不到/)
+      assert.ok(!entry.reason.includes('）（'), '括号不叠层：工程名单独一层，不出现「）（」相连')
+    }
     assert.equal(r.npmAll.ok, false)
   } finally {
     project.cleanup()
@@ -480,6 +505,34 @@ test('runDependencyScans：全量跑成、该锁 prod 没跑成 → notRun 非�
     assert.equal(r.npmProd.ok, false)
     assert.ok(r.notRun.length >= 1, 'prod 没跑成进 notRun')
     assert.equal(r.npmAll.items[0].prodRan, false, '该锁的 prod 侧没跑成——条目带标注')
+  } finally {
+    project.cleanup()
+  }
+})
+
+test('runDependencyScans：全量没跑成、该锁 prod 跑成 → notRun 非空、npmProd 照常并入（npmAll 不含该锁）', async () => {
+  const project = makeDir('sec-deps-allfail-')
+  try {
+    const root = project.dir
+    const lock = path.join(root, 'package-lock.json')
+    fs.writeFileSync(lock, '{}')
+    const auditClean = '{"vulnerabilities":{},"metadata":{"vulnerabilities":{"total":0,"critical":0,"high":0,"moderate":0,"low":0}}}'
+    let calls = 0
+    const r = await runDependencyScans({
+      projectRoot: root,
+      captureImpl: async () => {
+        calls++
+        return calls === 1
+          ? { ok: false, code: null, stdout: '', stderr: '', timedOut: false }
+          : { ok: true, code: 0, stdout: auditClean, stderr: '', timedOut: false }
+      },
+      files: { npmLocks: [lock], dotnetProjects: [] },
+    })
+    assert.equal(r.npmAll.ok, false, '全量那条没跑成')
+    assert.equal(r.npmProd.ok, true, 'prod 侧照常解析并入')
+    const npmNotRun = r.notRun.filter(entry => entry.tool === 'npm')
+    assert.equal(npmNotRun.length, 1, '只有全量那条记未执行（dotnet 没工程文件的另一条不算）')
+    assert.match(npmNotRun[0].reason, /命令不可用/)
   } finally {
     project.cleanup()
   }
