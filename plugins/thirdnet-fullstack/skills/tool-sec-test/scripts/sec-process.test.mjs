@@ -299,8 +299,10 @@ test('isForwarderProcess：转发器算、普通进程不算', () => {
   assert.equal(isForwarderProcess('node.exe'), false); assert.equal(isForwarderProcess('Demo.ApiService.exe'), false)
 })
 
-test('isForwarderProcess：不分大小写；清单与 target-and-authorization.md 点名的四个一致；非字符串给 false', () => {
-  assert.deepEqual([...FORWARDER_PROCESSES], ['ssh', 'docker-proxy', 'cloudflared', 'ngrok'])
+test('isForwarderProcess：不分大小写；清单与 target-and-authorization.md 点名的五个一致；非字符串给 false', () => {
+  assert.deepEqual([...FORWARDER_PROCESSES], ['ssh', 'docker-proxy', 'com.docker.backend', 'cloudflared', 'ngrok'])
+  // Docker Desktop 发布的端口：监听进程是 com.docker.backend.exe 而不是 docker-proxy（本机实测）
+  assert.equal(isForwarderProcess('com.docker.backend.exe'), true)
   for (const name of FORWARDER_PROCESSES) assert.equal(isForwarderProcess(`${name}.EXE`), true, name)
   assert.equal(isForwarderProcess('Ngrok'), true)
   assert.equal(isForwarderProcess('vite.exe'), false)

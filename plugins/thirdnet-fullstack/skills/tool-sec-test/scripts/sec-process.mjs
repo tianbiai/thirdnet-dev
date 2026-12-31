@@ -16,7 +16,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 /** 端口转发 / 隧道工具的进程名（去扩展名、小写）。名单与 target-and-authorization.md 点名的一致，改一处改两处 */
-export const FORWARDER_PROCESSES = new Set(['ssh', 'docker-proxy', 'cloudflared', 'ngrok'])
+export const FORWARDER_PROCESSES = new Set(['ssh', 'docker-proxy', 'com.docker.backend', 'cloudflared', 'ngrok'])
 
 /** PID 文件所在的子目录 */
 const PID_DIR = 'pids'
