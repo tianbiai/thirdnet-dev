@@ -18,7 +18,7 @@ import { isForwarderProcess } from './sec-process.mjs'
 
 /** URL 规范化之后的 127. 段地址：一定是四段十进制（WHATWG 把 127.1 这类缩写都展开成 a.b.c.d） */
 const LOOPBACK_IPV4 = /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/
-/** 候选的 proxyTarget 用它表示「有代理规则、目标解不出」：不是 null（classifyTarget 才会去看它），又不是回环地址 */
+/** 候选的 proxyTarget 用它表示「有代理规则（或写了 proxy）而目标解不出」：不是 null（classifyTarget 才会去看它），又不是回环地址 */
 const UNKNOWN_PROXY_TARGET = 'unknown'
 /** 算测试库的库名：thirdnet_e2e 或 thirdnet_e2e_ 开头；或 test / tests / e2e 是独立一段（前后是下划线、连字符、数字或串的首尾） */
 const TEST_DATABASE_NAME = [/^thirdnet_e2e(_|$)/i, /(^|[_-])(e2e|tests?)([_-]|\d|$)/i]
@@ -185,26 +185,34 @@ function objectBlock(text, key, operators = ':') {
   return [start, matchBrace(text, start)]
 }
 
-/** 一条代理规则：context 是键；target 是 target: 后面的字面默认值（只认 http(s) 地址——http-proxy 的 target 只能是它），targetFromEnv 是环境变量名（env.X、process.env.X、import.meta.env.X 都取最后一段） */
+/** 一条代理规则：context 是键；target 是 target: 后面的字面默认值（只认 http(s) 地址——http-proxy 的 target 只能是它），targetFromEnv 是环境变量名（['X'] 括号写的取括号里的；env.X、process.env.X、import.meta.env.X 点号链取最后一段） */
 function parseProxyEntry(context, body) {
   const hit = /\btarget\s*:\s*([^\n,}]*)/.exec(body)
   if (!hit) return { context, target: null, targetFromEnv: null }
   const literal = /(['"])(https?:\/\/[^'"]+)\1/i.exec(hit[1])
-  // 去掉字符串字面量再找点号路径，免得把 'http://api.example.com' 里的域名当成变量名
-  const envName = /(?:[\w$]+\.)+([A-Za-z_][\w$]*)/.exec(hit[1].replace(/(['"]).*?\1/g, ''))
-  return { context, target: literal ? literal[2] : null, targetFromEnv: envName ? envName[1] : null }
+  // 环境变量名：先认 ['X'] / ["X"] 括号成员访问，没有再去掉字符串字面量后取点号路径的最后一段——
+  // 去掉字面量，免得把 'http://api.example.com' 里的域名当成变量名
+  const bracket = /\[\s*(['"])([A-Za-z_][\w$]*)\1\s*\]/.exec(hit[1])
+  const dotted = bracket ? null : /(?:[\w$]+\.)+([A-Za-z_][\w$]*)/.exec(hit[1].replace(/(['"]).*?\1/g, ''))
+  return { context, target: literal ? literal[2] : null, targetFromEnv: bracket ? bracket[2] : dotted ? dotted[1] : null }
 }
 
 /**
  * Vite 配置的文本 → server.port 与代理规则。按文本读（配置是 TS，没法当 JSON 解析）：
  *   port    只认 server: { … } 块里字面量的数字；端口不是字面量、超出 1–65535、没有 server 块都是 null
  *   proxies proxy: { … } 块里每条「'键': { … }」一条；target 读不出（不是字面量也不是 env.X 这类写法）时
- *           target 与 targetFromEnv 都是 null，但条目照列——有规则而目标解不出，候选要按「未知」处理
+ *           target 与 targetFromEnv 都是 null，但条目照列——有规则而目标解不出，候选要按「未知」处理。
+ *           proxy 键写了却一条规则都解不出（proxy 是函数、{ ...展开 }）时 proxies 为空数组，
+ *           candidateTargets 把它也当「未知」的代理目标
  * 注释先去掉再读；条目体里有函数、嵌套对象都不影响。读不出就是 { port: null, proxies: [] }，不抛错。
  * @returns {{ port: number|null, proxies: Array<{ context: string, target: string|null, targetFromEnv: string|null }> }}
  */
 export function parseViteConfig(text) {
-  const source = stripComments(String(text ?? ''))
+  return parseViteSource(stripComments(String(text ?? '')))
+}
+
+/** parseViteConfig 的主体（入参是已去注释的源码）；candidateTargets 也要在去注释的文本上找 proxy 键，拆开免得去两次注释 */
+function parseViteSource(source) {
   const server = objectBlock(source, 'server')
   if (!server) return { port: null, proxies: [] }
   const block = source.slice(server[0], server[1])
@@ -277,11 +285,17 @@ function mergeEnv(dotenvs) {
   return env
 }
 
-/** Vite 候选的 proxyTarget：没有规则是 null；解出的目标里有一条非回环就取它，全是回环取第一条；有规则但都解不出是 UNKNOWN_PROXY_TARGET */
+/**
+ * Vite 候选的 proxyTarget（proxies 非空）：解出的目标里有一条非回环就取它；解出的全是回环、且每条规则都解出来了，
+ * 才取第一条（确认回环）。只要有一条规则解不出（全部或部分），解不出的那些就可能打到远端——与监听进程取不到名
+ * 同一原则：确认不了就按非回环，返回 UNKNOWN_PROXY_TARGET。
+ */
 function viteProxyTarget(proxies, env) {
   if (proxies.length === 0) return null
   const resolved = proxies.map(proxy => resolveViteProxyTarget(proxy, env)).filter(target => target !== null)
-  return resolved.find(target => !isLoopbackUrl(target)) ?? resolved[0] ?? UNKNOWN_PROXY_TARGET
+  const remote = resolved.find(target => !isLoopbackUrl(target))
+  if (remote !== undefined) return remote
+  return resolved.length === proxies.length ? resolved[0] : UNKNOWN_PROXY_TARGET
 }
 
 /** e2e/target.json（文本或已解析的对象）里所有 http(s) 地址，深度优先、按键的顺序 */
@@ -325,9 +339,14 @@ export function candidateTargets({ launchSettings = null, vite = null, dotenvs =
     if (url) candidates.push({ url, source: 'orchestrator', frontend: entry.frontend === true, proxyTarget: null })
   }
   for (const url of parseLaunchSettingsUrls(launchSettings)) candidates.push({ url, source: 'launchSettings', frontend: false, proxyTarget: null })
-  const config = parseViteConfig(vite)
+  const viteSource = stripComments(String(vite ?? ''))
+  const config = parseViteSource(viteSource)
   if (config.port !== null) {
-    candidates.push({ url: portUrl(config.port), source: 'vite', frontend: true, proxyTarget: viteProxyTarget(config.proxies, mergeEnv(dotenvs)) })
+    // 有规则按规则解（有一条解不出就按未知）；没解出规则但写了 proxy（函数、展开）同样是未知；没有 proxy 键才当没有代理
+    const proxyTarget = config.proxies.length > 0
+      ? viteProxyTarget(config.proxies, mergeEnv(dotenvs))
+      : /\bproxy\s*[:=]/.test(viteSource) ? UNKNOWN_PROXY_TARGET : null
+    candidates.push({ url: portUrl(config.port), source: 'vite', frontend: true, proxyTarget })
   }
   for (const url of targetJsonUrls(targetJson)) candidates.push({ url, source: 'targetJson', frontend: false, proxyTarget: null })
   return candidates

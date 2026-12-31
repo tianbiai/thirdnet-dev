@@ -174,6 +174,8 @@ test('parseViteConfig：模板形态——正则键、注释里有引号和花�
 test('parseViteConfig：target 的字面值只认 http(s) 地址——别的字符串不当目标', () => {
   const r = parseViteConfig("server: { port: 3009, proxy: { '/a': { target: process.env['VITE_API_TARGET'] || 'http://localhost:5000' }, '/b': { target: label } } }")
   assert.equal(r.proxies[0].target, 'http://localhost:5000')
+  // 括号成员访问里的环境变量名要取到：取错了运行时会查空、永远落回字面默认值，静态分析就把远端报成回环
+  assert.equal(r.proxies[0].targetFromEnv, 'VITE_API_TARGET')
   assert.deepEqual(r.proxies[1], { context: '/b', target: null, targetFromEnv: null })
 })
 
@@ -241,6 +243,22 @@ test('candidateTargets：Vite 没有代理规则 → proxyTarget 为 null；有�
     [{ url: 'http://localhost:3009', source: 'vite', frontend: true, proxyTarget: 'http://10.0.0.8:5000' }])
   // 端口读不出就不出 Vite 条目（没有地址可探）
   assert.deepEqual(candidateTargets({ vite: "server: { proxy: { '/api': { target: 'http://localhost:5000' } } }" }), [])
+})
+
+test('candidateTargets：部分规则解不出、解出的全是回环 → unknown（解不出的可能打到远端，不当成已确认回环）', () => {
+  // 真实模板的形态：/api/manager 有字面默认值（回环），/ws 的 target 是裸变量、运行时可能指到远端
+  assert.deepEqual(candidateTargets({ vite: "server: { port: 3009, proxy: { '/api/manager': { target: env.VITE_API_TARGET || 'http://localhost:5000' }, '/ws': { target: backendUrl } } }" }),
+    [{ url: 'http://localhost:3009', source: 'vite', frontend: true, proxyTarget: 'unknown' }])
+  // 字面默认值被 .env 覆盖成回环、另一条解不出 → 仍是 unknown
+  assert.deepEqual(candidateTargets({ vite: "server: { port: 3009, proxy: { '/api/manager': { target: env.VITE_API_TARGET || 'http://localhost:5000' }, '/uploads': { target: import.meta.env.API_TARGET } } }", dotenvs: ['VITE_API_TARGET=http://localhost:5000'] }),
+    [{ url: 'http://localhost:3009', source: 'vite', frontend: true, proxyTarget: 'unknown' }])
+})
+
+test('candidateTargets：写了 proxy 却一条规则都解不出（函数、展开）→ unknown，不当成没有代理', () => {
+  assert.deepEqual(candidateTargets({ vite: 'server: { port: 3009, proxy: proxyTable(env) }' }),
+    [{ url: 'http://localhost:3009', source: 'vite', frontend: true, proxyTarget: 'unknown' }])
+  assert.deepEqual(candidateTargets({ vite: 'server: { port: 3009, proxy: { ...baseProxy } }' }),
+    [{ url: 'http://localhost:3009', source: 'vite', frontend: true, proxyTarget: 'unknown' }])
 })
 
 test('candidateTargets：没有可用输入 → 空数组；端口不合法的条目跳过；targetJson 给对象或文本都行，只取 http(s) 地址', () => {
