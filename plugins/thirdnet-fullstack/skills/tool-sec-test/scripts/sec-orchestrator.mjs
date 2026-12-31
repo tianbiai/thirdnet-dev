@@ -10,8 +10,9 @@
 //   门       targetCommand——探活选目标 → classifyTarget → 测试库（every）→ 授权 → buildScope → 过门才写 scope.json
 //   预检     detectCommand——候选发现（与 target 共用 discoverTargets）+ sec-target 的 detectTools 工具探测；
 //            只读：不写 scope、不建运行目录，blocking 只有「没有可达目标」一项
-//   探测     probeCommand——AI 清单探测的发包口：requireScope（need 按请求性质）→ Session 登录与请求
-//            （令牌只进脚本内存）→ 审计脱敏追加 audit.jsonl、写类带 --created 记 created.json
+//   探测     probeCommand——AI 清单探测的发包口：requireScope（need 按请求性质与凭据文件的 loginPath 算）
+//            → Session 登录与请求（令牌只进脚本内存）→ 审计脱敏追加 audit.jsonl、写类带 --created 记
+//            created.json（条目带从创建响应取的对象 ID）
 //   提醒     ignoreWarning——运行根落在仓库里而 .gitignore 没盖住时提醒一句（不替用户改忽略规则）
 // 子命令按计划分阶段实现（IMPLEMENTED_COMMANDS）；未实现的解析照常、执行时退 2 提示尚未实现。
 // 退出码：0 完成；2 用法错误或被门拦（stdout 一行 JSON { code, message, … }）。
@@ -21,10 +22,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { SecError, buildScope, defaultAuthorization, requireScope, runDir, runRoot, writeScope } from './sec-scope.mjs'
+import { SecError, buildScope, defaultAuthorization, readScope, requireScope, runDir, runRoot, writeScope } from './sec-scope.mjs'
 import { candidateTargets, classifyTarget, detectProject, detectTools, isTestDatabaseName, probeHttp, readDatabaseNamesFromSettings } from './sec-target.mjs'
 import { capture, listListeningPorts, newRunId } from './sec-process.mjs'
-import { Session, isLoginPath, loadCredentials } from './sec-probe.mjs'
+import { DEFAULT_LOGIN_PATH, Session, isLoginPath, loadCredentials } from './sec-probe.mjs'
 
 // ----------------------------------------------------------------------------
 // 参数解析
@@ -677,9 +678,46 @@ export async function detectCommand({ projectRoot, deps = {} } = {}) {
 /** probe 输出里保留的响应头（白名单之外的不进输出——响应交给模型前只留判定用得上的几项） */
 const PROBE_OUTPUT_HEADERS = ['content-type', 'content-length', 'server', 'location']
 
+/** 字符串或数字才算对象 ID（布尔 / null / 数组 / 对象都不算） */
+const usableId = value => typeof value === 'string' || typeof value === 'number'
+
+/** 对象里取键名不分大小写的某个键 */
+function findKeyIgnoreCase(object, name) {
+  return Object.keys(object).find(key => String(key).toLowerCase() === name)
+}
+
 /**
- * created.json 追加一条 { method, path, at }（JSON 数组、两格缩进——cleanup 以它为删除依据）。文件不存在就新建；
- * 存在但不是 JSON 数组时拒绝覆盖（悄悄冲掉旧记录会让残留清不掉），抛 USAGE 让调用方手工处理。
+ * 从创建响应的 JSON 里取对象 ID（created.json 用，cleanup 按它推删除接口）：按顺序试顶层 id、data.id、
+ * data（data 不是对象时原样作为候选），键名不分大小写；值是字符串或数字就记（保留原类型），取不到
+ * （缺键、值类型不符、顶层不是对象、正文解析不了）记 null。响应正文本身不落盘，只取这一个值。
+ */
+export function extractCreatedId(text) {
+  let data
+  try {
+    data = JSON.parse(String(text ?? ''))
+  } catch {
+    return null
+  }
+  if (data === null || typeof data !== 'object' || Array.isArray(data)) return null
+  const candidates = []
+  const idKey = findKeyIgnoreCase(data, 'id')
+  if (idKey !== undefined) candidates.push(data[idKey])
+  const dataKey = findKeyIgnoreCase(data, 'data')
+  if (dataKey !== undefined) {
+    const inner = data[dataKey]
+    if (inner !== null && typeof inner === 'object' && !Array.isArray(inner)) {
+      const innerIdKey = findKeyIgnoreCase(inner, 'id')
+      if (innerIdKey !== undefined) candidates.push(inner[innerIdKey])
+    } else {
+      candidates.push(inner)
+    }
+  }
+  return candidates.find(usableId) ?? null
+}
+
+/**
+ * created.json 追加一条 { method, path, at, id }（JSON 数组、两格缩进——cleanup 按对象 id 推删除接口）。
+ * 文件不存在就新建；存在但不是 JSON 数组时拒绝覆盖（悄悄冲掉旧记录会让残留清不掉），抛 USAGE 让调用方手工处理。
  */
 function appendCreated(dirPath, entry, readFile = fs.readFileSync, writeFile = fs.writeFileSync) {
   const file = path.join(dirPath, 'created.json')
@@ -706,10 +744,13 @@ function appendCreated(dirPath, entry, readFile = fs.readFileSync, writeFile = f
 
 /**
  * probe 子命令：AI 清单探测的唯一发包口——先过授权门（requireScope），再由 Session 登录（令牌只进脚本内存）
- * 并发一条请求；审计逐条脱敏追加进 audit.jsonl，写类请求带 --created 记 created.json。
+ * 并发一条请求；审计逐条脱敏追加进 audit.jsonl，写类请求带 --created 记 created.json（条目带从创建响应取的
+ * 对象 ID）。
  * 模式闸分两层：need 按请求性质算——非 GET 且非登录且没声明 --read-only 的请求要 write 模式，其余 read；
- * requireScope 过了之后，Session 的 guardWrite 再拦一道（production-readonly 下 --read-only 不生效、
- * 登录 POST 也拦）。拿到了响应就退 0（不管状态码）；门拦 / 用法错退 2（stdout 是 { code, message, … }）。
+ * isLogin 按凭据文件的 loginPath 算（--as 给了才读凭据；没给或没有凭据文件用默认登录路径），与 Session 的
+ * 登录路径一个口径。requireScope 过了之后，Session 的 guardWrite 再拦一道（production-readonly 下
+ * --read-only 不生效、登录 POST 也拦）。拿到了响应就退 0（不管状态码）；门拦 / 用法错退 2（stdout 是
+ * { code, message, … }）。
  * deps 可注入：home（运行根落点）、fetch（外发请求）、now（created.json 的时间）、readFile / writeFile /
  * appendFile（文件系统）、perSecond / timeoutMs（Session 的限速与超时）。
  */
@@ -728,9 +769,17 @@ export async function probeCommand({ projectRoot, options, deps = {} } = {}) {
     const maxBodyChars = options.maxBodyChars === undefined ? 4000 : Number(options.maxBodyChars)
     if (!Number.isInteger(maxBodyChars) || maxBodyChars < 0) throw new SecError('USAGE', `--max-body-chars 必须是非负整数：${String(options.maxBodyChars)}`)
 
-    const need = method !== 'GET' && !isLoginPath(requestPath) && options.readOnly !== true ? 'write' : 'read'
     const root = path.resolve(String(projectRoot ?? ''))
     const dir = runDir(runRoot(root, { home }).root, options.runId)
+    // need 里的 isLogin 要按凭据文件的 loginPath 算（与 Session 的登录路径一个口径），而 credentialsFile 在
+    // scope.json 里——先用 readScope 看一眼（不做门的校验：文件缺失 / 损坏当没有，SCOPE_MISSING 等门错误
+    // 仍由 requireScope 报），据此读凭据、算 need，再按顺序过门。loadCredentials 只碰本地文件、不发任何包，
+    // 不削弱门；读凭据失败照常 USAGE 退 2。
+    const peeked = readScope(dir)
+    const peekedCredentialsFile = typeof peeked?.credentialsFile === 'string' && peeked.credentialsFile !== '' ? peeked.credentialsFile : null
+    const aliasOk = options.as !== undefined && ACCOUNT_ALIASES.includes(options.as)
+    const credentials = aliasOk && peekedCredentialsFile !== null ? loadCredentials(peekedCredentialsFile) : null
+    const need = method !== 'GET' && !isLoginPath(requestPath, credentials?.loginPath ?? DEFAULT_LOGIN_PATH) && options.readOnly !== true ? 'write' : 'read'
     const scope = requireScope(dir, { need })
     if (options.created === true && need !== 'write') {
       throw new SecError('USAGE', '--created 只配合写类请求（非 GET 且未声明只读语义）：去掉 --created 重发')
@@ -749,11 +798,10 @@ export async function probeCommand({ projectRoot, options, deps = {} } = {}) {
     let account = null
     let loginPath = null
     if (options.as !== undefined) {
-      if (!ACCOUNT_ALIASES.includes(options.as)) throw new SecError('USAGE', `--as 只能是 A、B 或 low：${String(options.as)}`)
-      if (!scope.credentialsFile) throw new SecError('USAGE', '没有凭据文件：跑 target 时带 --credentials-file，或去掉 --as 匿名探测')
-      const credentials = loadCredentials(scope.credentialsFile)
+      if (!aliasOk) throw new SecError('USAGE', `--as 只能是 A、B 或 low：${String(options.as)}`)
+      if (peekedCredentialsFile === null) throw new SecError('USAGE', '没有凭据文件：跑 target 时带 --credentials-file，或去掉 --as 匿名探测')
       account = credentials.accounts[options.as] ?? null
-      if (account === null) throw new SecError('USAGE', `凭据文件里没有账号 ${options.as}（${scope.credentialsFile}）`)
+      if (account === null) throw new SecError('USAGE', `凭据文件里没有账号 ${options.as}（${peekedCredentialsFile}）`)
       loginPath = credentials.loginPath
     }
 
@@ -781,7 +829,9 @@ export async function probeCommand({ projectRoot, options, deps = {} } = {}) {
     })
 
     if (options.created === true) {
-      appendCreated(dir, { method, path: requestPath, at: now().toISOString() }, readFile, writeFile)
+      // 响应正文不落盘，只从中取一个对象 ID（cleanup 按它推删除接口）；取不到记 null
+      const id = extractCreatedId(response.fullBody)
+      appendCreated(dir, { method, path: requestPath, at: now().toISOString(), id }, readFile, writeFile)
     }
     const headers = {}
     for (const key of PROBE_OUTPUT_HEADERS) {

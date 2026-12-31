@@ -10,6 +10,7 @@ import test from 'node:test'
 import {
   IMPLEMENTED_COMMANDS,
   e2eOrchestratorPath,
+  extractCreatedId,
   ignoreWarning,
   main,
   orderCandidates,
@@ -597,11 +598,12 @@ function probeFetch(calls, { loginStatus = 200, loginBody = null, status = 200, 
   }
 }
 
-/** probe 用例的公共准备：建项目、写凭据文件、跑 target 写 scope.json（授权文件可选） */
-async function prepareProbeRun(homeDir, { runId, appsettings = {}, credentials = true, url = 'http://127.0.0.1:5000', authorizationFile = null } = {}) {
+/** probe 用例的公共准备：建项目、写凭据文件（可带自定义 loginPath）、跑 target 写 scope.json（授权文件可选） */
+async function prepareProbeRun(homeDir, { runId, appsettings = {}, credentials = true, url = 'http://127.0.0.1:5000', authorizationFile = null, loginPath = null } = {}) {
   const project = makeProject({ appsettings })
   const credsFile = path.join(project.dir, 'creds.json')
-  fs.writeFileSync(credsFile, JSON.stringify({ accounts: { A: { userName: 'user-a-probe', password: PROBE_PW }, B: { userName: 'user-b-probe', password: 'pw-b-probe' } } }))
+  const accounts = { A: { userName: 'user-a-probe', password: PROBE_PW }, B: { userName: 'user-b-probe', password: 'pw-b-probe' } }
+  fs.writeFileSync(credsFile, JSON.stringify(loginPath === null ? { accounts } : { loginPath, accounts }))
   const args = ['target', project.dir, '--url', url, '--run-id', runId]
   if (credentials) args.push('--credentials-file', credsFile)
   if (authorizationFile !== null) args.push('--authorization-file', authorizationFile)
@@ -852,6 +854,67 @@ test('probe：--max-body-chars 截断大响应；非法值退 2 USAGE；--path �
     const r3 = await main(['probe', project.dir, '--run-id', 'pf1', '--as', 'A', '--method', 'GET', '--path', 'http://10.0.0.9/x'],
       { ...depsFor(home.dir), fetch: probeFetch(calls), perSecond: 1000 })
     assert.equal(r3.code, 2, '路径必须以 / 开头——origin 由本轮 scope 决定')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+// ---- 修正轮 1：--created 记录对象 ID、need 按凭据文件的 loginPath 算 ----
+
+test('probe：--created 从创建响应取对象 ID——{"data":{"id":42}} → 42；{"ok":true} → null；不是 JSON → null', () => {
+  // 单元级：候选顺序（id → data.id → 标量 data）、键名不分大小写、类型过滤（字符串与数字才记）
+  assert.equal(extractCreatedId('{"data":{"id":42}}'), 42)
+  assert.equal(extractCreatedId('{"id":"SEC_1"}'), 'SEC_1')
+  assert.equal(extractCreatedId('{"Data":{"ID":"SEC_2"}}'), 'SEC_2', '键名不分大小写')
+  assert.equal(extractCreatedId('{"data":"SEC_3"}'), 'SEC_3', 'data 是标量时取 data')
+  assert.equal(extractCreatedId('{"id":true,"data":7}'), 7, '布尔不算 ID，跳到下一个候选')
+  assert.equal(extractCreatedId('{"ok":true}'), null)
+  assert.equal(extractCreatedId('{"id":true}'), null, '布尔不算 ID')
+  assert.equal(extractCreatedId('[1,2]'), null, '顶层不是对象')
+  assert.equal(extractCreatedId('不是 JSON'), null)
+})
+
+test('probe：--created 落盘的条目带 id（响应 {"data":{"id":42}} → 42；{"ok":true} 与非 JSON → null）', async () => {
+  const home = makeDir('sec-orch-home-')
+  const projects = []
+  try {
+    const testDb = { appsettings: { 'appsettings.json': JSON.stringify({ ConnectionString: 'Server=127.0.0.1;Database=thirdnet_e2e;User Id=<占位符>;Password=<占位符>;' }) } }
+    for (const [runId, body, expected] of [['pi1', '{"data":{"id":42}}', 42], ['pi2', '{"ok":true}', null], ['pi3', '不是 JSON', null]]) {
+      const { project, runDir } = await prepareProbeRun(home.dir, { runId, appsettings: testDb.appsettings })
+      projects.push(project)
+      const calls = []
+      const r = await main(['probe', project.dir, '--run-id', runId, '--as', 'A', '--method', 'POST', '--path', '/api/manager/secobj/create', '--created'],
+        { ...depsFor(home.dir), fetch: probeFetch(calls, { body }), perSecond: 1000 })
+      assert.equal(r.code, 0, r.stdout)
+      const created = JSON.parse(fs.readFileSync(path.join(runDir, 'created.json'), 'utf8'))
+      assert.equal(created[0].id, expected, `响应 ${body} → id ${expected}`)
+      assert.equal(created[0].method, 'POST')
+      assert.ok(!JSON.stringify(created).includes(body), '响应正文本身不落盘，只留对象 ID')
+    }
+  } finally {
+    for (const project of projects) project.cleanup()
+    home.cleanup()
+  }
+})
+
+test('probe：凭据文件的自定义 loginPath 参与 need 计算——只读模式 POST 登录路径不用 --read-only 就放行', async () => {
+  const home = makeDir('sec-orch-home-')
+  const { project, runDir } = await prepareProbeRun(home.dir, { runId: 'pg1', loginPath: '/api/auth/login' })
+  try {
+    const calls = []
+    const fetch = async (url, init) => {
+      calls.push({ url: String(url), init })
+      if (String(url).includes('/api/auth/login')) return new Response(JSON.stringify({ access_token: 'tok-custom' }), { status: 200 })
+      return new Response('ok', { status: 200, headers: { 'content-type': 'application/json' } })
+    }
+    const r = await main(['probe', project.dir, '--run-id', 'pg1', '--as', 'A', '--method', 'POST', '--path', '/api/auth/login'],
+      { ...depsFor(home.dir), fetch, perSecond: 1000 })
+    assert.equal(r.code, 0, r.stdout)
+    assert.equal(calls.length, 2, '登录一次 + 请求一次')
+    const lines = fs.readFileSync(path.join(runDir, 'audit.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line))
+    assert.equal(lines[0].path, '/api/auth/login', '登录走凭据文件的 loginPath')
+    assert.equal(lines[1].path, '/api/auth/login')
+    assert.equal(lines[1].readOnly, false, '登录路径不需要 --read-only 声明')
   } finally {
     project.cleanup(); home.cleanup()
   }

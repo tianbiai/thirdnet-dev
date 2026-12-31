@@ -244,7 +244,8 @@ function collectResponseHeaders(headers) {
 /**
  * 探测会话：令牌只存实例内存字段（#tokens），AI 经 --as 指定身份、永远摸不到令牌本身。
  * 每条外发请求的顺序是 assertTargetAllowed → guardWrite → limiter.wait → fetch；审计经 #record 走
- * sanitizeEntry（login 与 request 共用，外发失败的请求也留一条 status=null 的记录）。
+ * sanitizeEntry（login 与 request 共用，外发失败的请求也留一条 status=null 的记录）——audit 只收数组或带
+ * push 的落盘对象，形状不对在构造期就 TypeError（审计是硬要求，不许静默跳过）。
  * fetchImpl 可注入（测试与编排器都注入，不发真实请求）；redirect 缺省 'manual'——不跟随重定向
  * （可能带去远端），3xx 原样返回状态、location 头留给调用方。
  */
@@ -269,7 +270,10 @@ export class Session {
     if (!Number.isFinite(ms) || ms <= 0) throw new TypeError(`timeoutMs 必须是正数：${String(timeoutMs)}`)
     this.#timeoutMs = ms
     this.#limiter = new RateLimiter({ perSecond })
-    this.#audit = audit
+    if (audit !== null && audit !== undefined && (typeof audit !== 'object' || typeof audit.push !== 'function')) {
+      throw new TypeError('audit 必须是数组或带 push 方法的对象（审计条目经它落盘）')
+    }
+    this.#audit = audit ?? null
     this.#loginPath = typeof loginPath === 'string' && loginPath !== '' ? loginPath : DEFAULT_LOGIN_PATH
   }
 
@@ -282,6 +286,8 @@ export class Session {
    * 登录一个身份：POST 登录路径 + JSON { user_name, password }，令牌取自 access_token。
    * 只发一次（连续失败会锁号）：非 2xx 或没有 access_token 就抛 SecError('USAGE')，message 只带状态码、
    * 不带响应正文。成功把令牌记进内存，返回 { mustChangePassword }——令牌本身不出去。
+   * per-call 的 loginPath 只在与会话 loginPath 一致时按登录放行；不一致（标了别的路径）按普通请求处理——
+   * readonly 下照常要只读语义声明，别让任意 loginPath 变成免声明 POST 的口子。
    */
   async login(alias, { userName, password, loginPath } = {}) {
     const sent = await this.#send({
@@ -290,7 +296,6 @@ export class Session {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ user_name: userName, password }),
       as: String(alias),
-      isLogin: true,
     })
     const parsed = parseLoginResponse(sent.text)
     if (!(sent.status >= 200 && sent.status < 300) || parsed.accessToken === null) {
@@ -301,9 +306,10 @@ export class Session {
   }
 
   /**
-   * 发一条探测请求，返回 { status, headers, body, truncated, durationMs }：headers 是小写键的对象
-   * （set-cookie 不带），body 按 maxBodyChars 截断并标 truncated。as 给了而该身份没登录先抛 USAGE
-   * （编排器在 --as 时会先 login）；readOnly 原样透传给 guardWrite（只读语义的声明）。
+   * 发一条探测请求，返回 { status, headers, body, truncated, durationMs, fullBody }：headers 是小写键的对象
+   * （set-cookie 不带），body 按 maxBodyChars 截断并标 truncated；fullBody 是截断前的完整正文，供编排器取
+   * created.json 的对象 ID 用——调用方不得把它带进输出。as 给了而该身份没登录先抛 USAGE（编排器在 --as 时
+   * 会先 login）；readOnly 原样透传给 guardWrite（只读语义的声明）。
    */
   async request({ method, path, headers = {}, body, as = null, maxBodyChars = 4000, readOnly = false, redirect = 'manual' } = {}) {
     const chars = Number(maxBodyChars)
@@ -316,7 +322,6 @@ export class Session {
       as: as === null || as === undefined ? null : String(as),
       readOnly: readOnly === true,
       redirect,
-      maxBodyChars: chars,
     })
     return {
       status: sent.status,
@@ -324,14 +329,21 @@ export class Session {
       body: sent.text.slice(0, chars),
       truncated: sent.text.length > chars,
       durationMs: sent.durationMs,
+      fullBody: sent.text,
     }
   }
 
-  /** login 与 request 共用的发送管线；isLogin 为真时跳过「已登录」检查（登录本身就是去拿令牌的） */
-  async #send({ method, path, headers = {}, body, as = null, isLogin = false, readOnly = false, redirect = 'manual' }) {
+  /**
+   * login 与 request 共用的发送管线。登录豁免（readonly 下 POST 拿令牌）只认本会话的登录路径——按路径算，
+   * 不按调用方的声明算：per-call loginPath 覆盖或把非登录路径标成登录，都按普通请求处理（readonly 照常要
+   * 声明、未登录检查照常过），「函数层传任意 loginPath = readonly 下免声明 POST 任意路径」的面彻底关掉；
+   * production-readonly 的分支顺序本就拦住非 GET。
+   */
+  async #send({ method, path, headers = {}, body, as = null, readOnly = false, redirect = 'manual' }) {
     const url = `${this.#baseUrl}${path}`
     assertTargetAllowed(url, this.#scope)
-    guardWrite(this.#scope, method, path, { isLogin: isLogin === true || isLoginPath(path, this.#loginPath), readOnly })
+    const isLogin = isLoginPath(path, this.#loginPath)
+    guardWrite(this.#scope, method, path, { isLogin, readOnly })
     if (as !== null && !isLogin && !this.has(as)) {
       throw new SecError('USAGE', `身份 ${as} 还没有登录：先 login（编排器在 --as 时会先登录再发请求）`)
     }
@@ -360,9 +372,9 @@ export class Session {
     return { status, responseHeaders, text, durationMs }
   }
 
-  /** 审计经 sanitizeEntry 交给 audit（数组或带 push 的落盘对象——编排器传的是逐行追加 audit.jsonl 的那个） */
+  /** 审计经 sanitizeEntry 交给 audit（构造期已校验形状；外发失败的请求也在这里留痕） */
   #record(entry) {
-    if (this.#audit === null || this.#audit === undefined || typeof this.#audit.push !== 'function') return
+    if (this.#audit === null) return
     this.#audit.push(sanitizeEntry({ at: new Date().toISOString(), ...entry }))
   }
 }

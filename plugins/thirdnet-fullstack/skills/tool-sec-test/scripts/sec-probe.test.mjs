@@ -314,3 +314,34 @@ test('RateLimiter：首个放行不等间隔，后续按固定间隔排队；per
   assert.ok(total >= 38, `两次后续放行应各等一个间隔（20ms，实际总 ${total}ms）`)
   assert.ok(total < 2000, '间隔不该放大到秒级')
 })
+
+// ---- 修正轮 1：登录路径校验、audit 形状校验、fullBody ----
+
+test('Session：login 的 per-call loginPath 不是本会话的登录路径 → 按普通请求处理（只读拦 MODE_INSUFFICIENT、写模式拦未登录），都不发包', async () => {
+  const calls = []
+  const readonly = new Session({ baseUrl: 'http://127.0.0.1:5000', scope: { target: { url: 'http://127.0.0.1:5000' }, mode: 'readonly' }, fetchImpl: recordingFetch(calls), perSecond: 1000 })
+  await assert.rejects(() => readonly.login('A', { userName: 'a', password: 'p', loginPath: '/api/manager/order/create' }), /MODE_INSUFFICIENT/)
+  assert.equal(calls.length, 0, '任意 loginPath 不再是 readonly 下免声明 POST 的口子')
+  const callsWrite = []
+  const write = new Session({ baseUrl: 'http://127.0.0.1:5000', scope: { target: { url: 'http://127.0.0.1:5000' }, mode: 'write' }, fetchImpl: recordingFetch(callsWrite), perSecond: 1000 })
+  await assert.rejects(() => write.login('A', { userName: 'a', password: 'p', loginPath: '/api/manager/order/create' }), /还没有登录/)
+  assert.equal(callsWrite.length, 0, '写模式下也按普通请求先过未登录检查')
+})
+
+test('Session：audit 传了但没有 push 方法 → 构造期 TypeError（不静默跳过审计）', () => {
+  const mk = audit => () => new Session({ baseUrl: 'http://127.0.0.1:5000', scope: { target: { url: 'http://127.0.0.1:5000' }, mode: 'write' }, fetchImpl: async () => new Response('{}'), audit })
+  assert.throws(mk({}), TypeError)
+  assert.throws(mk('audit'), TypeError)
+  assert.throws(mk(123), TypeError)
+  assert.doesNotThrow(mk(undefined), '不传 audit 合法')
+  assert.doesNotThrow(mk([]), '数组合法')
+  assert.doesNotThrow(mk({ push: () => {} }), '带 push 的落盘对象合法')
+})
+
+test('Session.request：fullBody 给完整响应体（--created 从中取对象 ID 用；body 仍按 maxBodyChars 截断）', async () => {
+  const fetchImpl = async () => new Response('x'.repeat(100), { status: 200, headers: { 'content-type': 'application/json' } })
+  const s = new Session({ baseUrl: 'http://127.0.0.1:5000', scope: { target: { url: 'http://127.0.0.1:5000' }, mode: 'write' }, fetchImpl, perSecond: 1000 })
+  const r = await s.request({ method: 'GET', path: '/x', maxBodyChars: 10 })
+  assert.equal(r.fullBody.length, 100, 'fullBody 是截断前的完整正文')
+  assert.equal(r.body.length, 10)
+})
