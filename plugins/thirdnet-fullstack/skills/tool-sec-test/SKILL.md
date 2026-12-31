@@ -80,7 +80,7 @@ metadata:
 
 ## AI 清单探测与适用范围
 
-按 OWASP Top 10（2021）每类一节：测什么 / 怎么测（针对本框架的端点形态：GET 查询串、POST JSON 体、Bearer 头）/ 什么算证据 / 常见误报 / 不适用条件。CSRF：框架走 Bearer 头不走 Cookie → 默认标「不适用，依据 `be-auth`」，发现 Cookie 认证端点才测；SSRF 只在端点接受 URL 时测。**覆盖矩阵如实标每类的结果（做了 / 没做 + 原因）**——已知的弱覆盖：A02 加密失败只查 HTTP→HTTPS 与静态核对（`flow-review`）；A03 不做命令注入 / SSTI / XXE 专门探测；A08 软件与数据完整性未覆盖（标「未做」）；A09 日志只查 B05 与静态 `[OperLog]`；A10 SSRF 只对接受 URL 的端点。
+按 OWASP Top 10（2021）每类一节：测什么 / 怎么测（针对本框架的端点形态：GET 查询串、POST JSON 体、Bearer 头）/ 什么算证据 / 常见误报 / 不适用条件。CSRF：框架走 Bearer 头不走 Cookie → 默认标「不适用，依据 `be-auth`」，发现 Cookie 认证端点才测；SSRF 只在端点接受 URL 时测。**覆盖矩阵如实标每类的结果（做了 / 没做 + 原因）**——已知的弱覆盖：A02 加密失败只查 HTTP→HTTPS 与静态核对（`flow-review`）；A03 不做命令注入 / SSTI / XXE 专门探测；A08 软件与数据完整性未覆盖（非目标——覆盖矩阵 AI 行记 `n/a`、进报告「未纳入项」）；A09 日志只查 B05 与静态 `[OperLog]`；A10 SSRF 只对接受 URL 的端点。
 
 **重点在业务逻辑**（扫描器找不到的那部分）：
 
@@ -95,7 +95,7 @@ metadata:
 - **开放重定向**：`redirect` / `returnUrl` 类参数。
 - **SSRF**：接受 URL 的端点是否拒绝回环 / 内网地址；不用 OOB 外联。
 
-每个候选记 `{ id, category, title, endpoint, evidence（请求 / 响应摘要，脱敏）, proposed_severity, steps }`。
+每个候选记 `{ id, category, title, endpoint, evidence（请求 / 响应摘要，脱敏）, proposedSeverity, steps }`。
 
 **适用范围**：基线探针与扫描器对任意可达的 HTTP 目标可用；AI 清单以 ThirdNet 形态为主路径（端点从 `PROJECT_MATRIX_ROWS` / Controller / 前端 `src/api/**` 推导，认证按 `be-auth` 口径）。非 ThirdNet 目标只跑栈无关的通用类别（越权、参数篡改、边界、注入、**认证 / 安全头 / SSRF / 开放重定向**、暴露面），端点与认证方案从前端接口层 / OpenAPI / 登录流程探测得到（端口来源不在 ThirdNet 文件里时由用户 `--url` 给），清单里按框架口径写的条目标「不适用」；第一版不做其它技术栈的专门支持。
 
@@ -109,9 +109,9 @@ metadata:
 
 - **Critical**：匿名或低权限即可利用、取得数据或提权（未鉴权的写接口、可拖库的 SQL 注入）；**存储型 XSS 在本框架可读走 sessionStorage 里的令牌 → 按 Critical**。
 - **Major**：需已登录普通用户、但能影响他人数据 / 功能（水平越权改他人数据等）。
-- **Minor**：信息泄露类与加固建议（缺安全头、版本泄露、依赖的低危）。
+- **Minor**：信息泄露类（加固建议不进发现清单）。
 - **Info**：优点 / 更优做法。
-- 扫描器风险级别、依赖漏洞（high / critical 经可达性分诊后才定 Major；dev-only 记线索）、基线探针的默认级别——都先当「候选级别」，复现验证后定性；与 `flow-review` 的级别定义对照一次，避免同一问题两边不同级。
+- 类型 → 级别的映射表在 [report-format](references/report-format.md)，是唯一出处：扫描器风险级别、依赖漏洞（high / critical 经可达性分诊后才定 Major；dev-only 记线索）、基线探针的默认级别都查它——先当「候选级别」，复现验证后定性；与 `flow-review` 的级别定义对照一次，避免同一问题两边不同级。
 
 **报告结论沿用 E2E 的四级 P0–P3**：
 
@@ -134,7 +134,7 @@ node <技能目录>/scripts/sec-orchestrator.mjs detect   <项目根>
 node <技能目录>/scripts/sec-orchestrator.mjs target   <项目根> [--url <地址>] [--authorization-file <文件>] [--credentials-file <文件>] [--run-id <id>]
 node <技能目录>/scripts/sec-orchestrator.mjs baseline <项目根> --run-id <id> [--endpoints-file <文件>]
 node <技能目录>/scripts/sec-orchestrator.mjs deps     <项目根> --run-id <id>
-node <技能目录>/scripts/sec-orchestrator.mjs probe    <项目根> --run-id <id> --as <A|B|low> --method <GET|POST> --path <路径> [--body-file <文件>] [--created] [--max-body-chars <n>]
+node <技能目录>/scripts/sec-orchestrator.mjs probe    <项目根> --run-id <id> --as <A|B|low> --method <GET|POST> --path <路径> [--body-file <文件>] [--created] [--read-only] [--max-body-chars <n>]
 node <技能目录>/scripts/sec-orchestrator.mjs report   <项目根> --run-id <id> [--conclusion-file <文件>]
 node <技能目录>/scripts/sec-orchestrator.mjs cleanup  <项目根> --run-id <id>
 ```
