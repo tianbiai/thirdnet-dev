@@ -84,7 +84,8 @@ function cleanDirName(name) {
  *   e2e     Admin 解决方案根带 e2e/（底座）→ <解决方案根>/e2e/.e2e-runtime
  *   testing <项目根>/testing/ 存在 → <项目根>/testing/.e2e-runtime
  *   home    都没有 → <home>/<stateDir ?? SEC_ORCHESTRATOR_STATE_DIR ?? '.thirdnet-sec'>/<清洗后的目录名>_<路径 sha1 前 6 位>
- * home 段里的目录名带路径哈希：不同项目的同名目录不互相踩。项目形态经 detectProject 只读地看一眼文件系统（不发请求、不起进程）。
+ * home 段里的目录名带路径哈希：不同项目的同名目录不互相踩。哈希只取 6 位十六进制，两个同名项目撞上哈希时运行目录会合并、
+ * scope.json 与审计互相覆盖——现状可接受。项目形态经 detectProject 只读地看一眼文件系统（不发请求、不起进程）。
  * @returns {{ root: string, kind: 'e2e'|'testing'|'home' }}
  */
 export function runRoot(projectRoot, { home = os.homedir(), stateDir = process.env.SEC_ORCHESTRATOR_STATE_DIR } = {}) {
@@ -144,6 +145,16 @@ function normalizeEnvironmentType(value) {
 }
 
 /**
+ * accounts 只投影别名与来源：scope.json 无任何凭据，userName / password 之类就算被传进来也不落盘；
+ * alias 不是非空字符串的条目（没别名、空别名、不是对象）整个丢掉。
+ */
+function projectAccounts(accounts) {
+  return (Array.isArray(accounts) ? accounts : [])
+    .filter(entry => isPlainObject(entry) && isStr(entry.alias) && entry.alias !== '')
+    .map(entry => ({ alias: entry.alias, source: entry.source }))
+}
+
+/**
  * 两问的回答（--authorization-file 的 Decision）+ 目标与库的判定 → 本轮 scope（scope.json 的全部内容，无凭据）。
  * 规则（target-and-authorization.md 第 4–5 节）：
  *   tier 'local'（回环直连）  不问授权：required=false、granted=true、environmentType 记 'local'
@@ -153,7 +164,7 @@ function normalizeEnvironmentType(value) {
  *   mode 按 modeOf            ——对所有 tier 一个口径（与参考文件第 5 节的模式矩阵一致）
  * target / database 原样入 scope（浅拷贝）；decision 的回答逐字回显进 authorization：authorized 是第一问的原话回答，
  * granted 是脚本由此算出的「本轮已授权」——requireScope 重算时靠回显的 authorized 对出 granted 有没有被手改。
- * accounts 只记别名与来源（凭据在 credentialsFile 指的文件里，只有路径进 scope）。
+ * accounts 只投影别名与来源（凭据在 credentialsFile 指的文件里，只有路径进 scope；userName / password 之类带进来也落不进 scope.json）。
  * @returns {{ version: number, runId: string, projectRoot: string, createdAt: string, target: object, database: object, authorization: object, accounts: Array, credentialsFile: string|null, mode: string }}
  */
 export function buildScope({ runId, projectRoot, target, database, decision = {}, accounts = [], credentialsFile = null } = {}) {
@@ -181,7 +192,7 @@ export function buildScope({ runId, projectRoot, target, database, decision = {}
     target: { ...target },
     database: { ...database },
     authorization,
-    accounts: Array.isArray(accounts) ? [...accounts] : [],
+    accounts: projectAccounts(accounts),
     credentialsFile: credentialsFile ?? null,
     mode: modeOf({ target, database, authorization }),
   }
@@ -276,8 +287,10 @@ function sameAuthorization(a, b) {
  * 'read'（默认）只要 scope 在、形状对、重算对得上、授权齐；'write'（写类探测）还要 mode 是 'write'。
  * 顺序是先文件、再重算、再授权、最后模式，各步的码见 target-and-authorization.md 第 4 节的表：
  *   SCOPE_MISSING      读不到 scope.json（本轮没跑过 target；损坏的文件一样算没有——重跑 target 就好）
- *   SCOPE_INVALID      形状不对，或用同样的输入重算 authorization 与 mode 和文件对不上——被手改过
- *                      （granted 改真、mode 改 write、isTest 改真、tier 改回环都改不出一致的文件）；重跑 target 重新生成
+ *   SCOPE_INVALID      形状不对，或用同样的输入重算 authorization 与 mode 和文件对不上——被手改过。单字段改动
+ *                      （granted 改真、mode 改 write、isTest 改真、tier 改回环）都拦得住；多项联动改写能拼出一致的文件
+ *                      （isTest+mode 只读升写、authorized+granted 未授权升授权、environmentType+mode 必要时带 isTest——
+ *                      生产只读降成 test 写类），重算的输入全部来自文件本身，防它要签名，v1 有意不做；重跑 target 重新生成
  *   PRODUCTION_REFUSED 重算撞上「生产而没声明」也照抛——文件里出现这种组合只可能是伪造的，门照样关死
  *   NOT_AUTHORIZED     非回环目标但 granted 不真——回两问、写授权文件、重跑 target
  *   MODE_INSUFFICIENT  need='write' 而 mode 不是 'write'——只读模式做不了写类，生产只读无解

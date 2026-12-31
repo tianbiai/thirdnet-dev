@@ -222,6 +222,35 @@ test('buildScope：authorization 记第一问的原话回答（authorized）与�
   assert.equal(s.mode, 'write')
 })
 
+test('buildScope：accounts 只投影别名与来源——userName / password 之类的凭据字段落不进 scope，alias 不是非空字符串的条目丢掉', () => {
+  const s = buildScope({
+    runId: 'r',
+    projectRoot: '/p',
+    target: T(),
+    database: DB(true),
+    accounts: [
+      { alias: 'A', source: 'credentialsFile', userName: 'u-xyz', password: 'pw-DO-NOT-LEAK-7f3a' },
+      { userName: 'u-no-alias', password: 'pw-also-dropped' },
+      { alias: '', source: 'user' },
+      { alias: 42, source: 'user' },
+      null,
+      'junk',
+    ],
+    credentialsFile: '/credentials/sec-accounts.json',
+  })
+  assert.deepEqual(s.accounts, [{ alias: 'A', source: 'credentialsFile' }])
+  // 落盘之后的文件文本里同样没有凭据
+  const dir = makeDir('sec-scope-cred-')
+  try {
+    const text = fs.readFileSync(writeScope(dir.dir, s), 'utf8')
+    for (const leaked of ['pw-DO-NOT-LEAK-7f3a', 'u-xyz', 'pw-also-dropped', 'u-no-alias']) {
+      assert.ok(!text.includes(leaked), `scope.json 不应含 ${leaked}`)
+    }
+  } finally {
+    dir.cleanup()
+  }
+})
+
 test('buildScope：没答的按默认记——authorized 假、environmentType 记 test、statement 空；environmentType 不是三值之一也当没答', () => {
   const s = buildScope({ runId: 'r', projectRoot: '/p', target: T('remote'), database: DB(true), decision: {} })
   assert.deepEqual(s.authorization, { required: true, granted: false, authorized: false, environmentType: 'test', allowDevDbWrite: false, statement: null, productionAcknowledged: false })
