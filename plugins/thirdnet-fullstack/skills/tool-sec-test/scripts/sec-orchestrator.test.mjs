@@ -34,25 +34,18 @@ function makeDir(prefix) {
 }
 
 /**
- * 最小项目：backend/Demo.Admin/Properties/launchSettings.json（applicationUrl http://localhost:5000）
- * 与 backend/Demo.Admin/Demo.APIService/appsettings.json（占位连接串）。appsettings 里可补 / 覆盖
- * （键即文件名）别的 appsettings*.json；serviceLaunchSettings 给工程层的 Properties/launchSettings.json
- * （targetSources 认的位置）。
+ * 最小项目：backend/Demo.Admin/Demo.APIService/{Properties/launchSettings.json, appsettings.json}——
+ * launchSettings 在后端工程目录的 Properties/ 下（targetSources 认的位置），applicationUrl http://localhost:5000，
+ * serviceLaunchSettings 可整体替换它；appsettings 里可补 / 覆盖（键即文件名）别的 appsettings*.json。
  */
 function makeProject({ appsettings = {}, serviceLaunchSettings = null } = {}) {
   const project = makeDir('sec-orch-')
-  const solution = path.join(project.dir, 'backend', 'Demo.Admin')
-  fs.mkdirSync(path.join(solution, 'Properties'), { recursive: true })
-  fs.writeFileSync(path.join(solution, 'Properties', 'launchSettings.json'),
-    JSON.stringify({ profiles: { http: { applicationUrl: 'http://localhost:5000' } } }))
-  const service = path.join(solution, 'Demo.APIService')
-  fs.mkdirSync(service, { recursive: true })
+  const service = path.join(project.dir, 'backend', 'Demo.Admin', 'Demo.APIService')
+  fs.mkdirSync(path.join(service, 'Properties'), { recursive: true })
+  fs.writeFileSync(path.join(service, 'Properties', 'launchSettings.json'),
+    JSON.stringify(serviceLaunchSettings ?? { profiles: { http: { applicationUrl: 'http://localhost:5000' } } }))
   fs.writeFileSync(path.join(service, 'appsettings.json'), JSON.stringify({ ConnectionString: PLACEHOLDER_CONN }))
   for (const [name, text] of Object.entries(appsettings)) fs.writeFileSync(path.join(service, name), text)
-  if (serviceLaunchSettings !== null) {
-    fs.mkdirSync(path.join(service, 'Properties'), { recursive: true })
-    fs.writeFileSync(path.join(service, 'Properties', 'launchSettings.json'), JSON.stringify(serviceLaunchSettings))
-  }
   return project
 }
 
@@ -165,6 +158,59 @@ test('target：不给 --url——底座的「后端」条目最先探活并被�
   }
 })
 
+// ---- 监听进程是 node：按前端 dev server 看待（参考文件第 2 节第 3 条）----
+
+test('target：监听进程是 node 的端口按前端 dev server 看待——Vite 端口读不出就按非回环', async () => {
+  const project = makeProject()
+  const home = makeDir('sec-orch-home-')
+  try {
+    const projectDir = project.dir
+    const deps = depsFor(home.dir)
+    writeVite(projectDir, null, 'http://10.0.0.9:5004')   // 配置在、没写 server.port
+    const r = await main(['target', projectDir, '--url', 'http://localhost:5002', '--run-id', 'r6'], { ...deps, listPorts: () => [{ port: 5002, process: 'node.exe' }] })
+    assert.equal(r.code, 2); assert.equal(JSON.parse(r.stdout).code, 'NOT_AUTHORIZED')
+    assert.ok(JSON.parse(r.stdout).notes.some(note => note.includes('按前端 dev server 看待')), 'notes 说明 node 规则')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+test('target：node 监听但端口与 Vite 配置对得上、代理目标是回环 → 照常 local（不被 node 规则误伤）', async () => {
+  const project = makeProject()
+  const home = makeDir('sec-orch-home-')
+  try {
+    const projectDir = project.dir
+    const deps = depsFor(home.dir)
+    writeVite(projectDir, 5002, 'http://127.0.0.1:5000')
+    const r = await main(['target', projectDir, '--url', 'http://localhost:5002', '--run-id', 'r7'], { ...deps, listPorts: () => [{ port: 5002, process: 'node.exe' }] })
+    assert.equal(r.code, 0)
+    const scope = readScope(path.join(runDirOf(home.dir, projectDir), 'r7'))
+    assert.equal(scope.target.tier, 'local')
+    assert.equal(scope.target.viaRemoteProxy, false)
+    assert.equal(JSON.parse(r.stdout).chosen.proxyTarget, 'http://127.0.0.1:5000')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+// ---- launchSettings 候选：底座不可用时也能选中 ----
+
+test('target：底座不可用、不给 --url——launchSettings 候选被探活选中，监听进程非 node → local 退 0', async () => {
+  const project = makeProject()
+  const home = makeDir('sec-orch-home-')
+  try {
+    const projectDir = project.dir
+    // depsFor 的默认：capture 回非 0（底座不可用）、fetch 探活全活、listPorts 是非 node 的进程名
+    const r = await main(['target', projectDir, '--run-id', 'ls1'], depsFor(home.dir))
+    assert.equal(r.code, 0)
+    const out = JSON.parse(r.stdout)
+    assert.equal(out.chosen.source, 'launchSettings')
+    assert.equal(out.chosen.tier, 'local')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
 // ---- 参数解析与忽略规则提醒 ----
 
 test('parseArgs：未知命令与未知选项都报 USAGE；--run-id 不许路径字符', () => {
@@ -180,6 +226,21 @@ test('ignoreWarning：运行根在仓库里又没被忽略 → 提醒；在仓�
     fs.writeFileSync(path.join(p, '.gitignore'), 'testing/.e2e-runtime/\n')
     assert.equal(ignoreWarning({ kind: 'testing', root: path.join(p, 'testing', '.e2e-runtime'), projectRoot: p }), null)
     assert.equal(ignoreWarning({ kind: 'home', root: path.join(p, 'x'), projectRoot: p }), null)
+  } finally {
+    fs.rmSync(p, { recursive: true, force: true })
+  }
+})
+
+test('ignoreWarning：gitignore 通配——单星不跨目录分隔符、双星才跨', () => {
+  const p = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-ign-star-'))
+  try {
+    fs.mkdirSync(path.join(p, 'sec', 'e2e-runtime'), { recursive: true })
+    const call = root => ignoreWarning({ kind: 'e2e', root, projectRoot: p })
+    fs.writeFileSync(path.join(p, '.gitignore'), 'sec*runtime\n')
+    assert.notEqual(call(path.join(p, 'sec', 'e2e-runtime')), null, '单星不该盖住跨了目录分隔符的相对路径（要提醒）')
+    assert.equal(call(path.join(p, 'secXruntime')), null, '单星在同一段内通配照常')
+    fs.writeFileSync(path.join(p, '.gitignore'), 'sec**runtime\n')
+    assert.equal(call(path.join(p, 'sec', 'e2e-runtime')), null, '双星才跨目录分隔符')
   } finally {
     fs.rmSync(p, { recursive: true, force: true })
   }
@@ -210,6 +271,37 @@ test('target：凭据文件只投影别名——口令与用户名不进 scope.j
     assert.equal(scope.credentialsFile, creds)
     const text = fs.readFileSync(path.join(dir, 'scope.json'), 'utf8')
     assert.ok(!text.includes('pw-secret-') && !text.includes('user-a-alice') && !text.includes('user-b-bob'), 'scope.json 里不得出现凭据')
+    const out = JSON.parse(r.stdout)
+    assert.ok(out.notes.some(note => note.includes('C')), 'notes 提到被丢弃的别名（只列键名）')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+// ---- 报错不回显文件内容（解析器的报错会带输入开头一段字符，凭据文件开头是口令就泄漏了）----
+
+test('target：文件解析失败的 USAGE 报错不回显文件内容——凭据文件与授权文件开头非法也不泄漏', async () => {
+  const project = makeProject()
+  const home = makeDir('sec-orch-home-')
+  try {
+    const projectDir = project.dir
+    const deps = depsFor(home.dir)
+    const credsMarker = '凭据文件内容如下：'
+    const secret = 'pw-leak-canary-1'
+    const creds = path.join(projectDir, 'creds.json')
+    fs.writeFileSync(creds, `${credsMarker}{"A": {"userName": "u", "password": "${secret}"}}`)
+    const r1 = await main(['target', projectDir, '--url', 'http://127.0.0.1:5000', '--credentials-file', creds, '--run-id', 'leak1'], deps)
+    assert.equal(r1.code, 2)
+    assert.equal(JSON.parse(r1.stdout).code, 'USAGE')
+    assert.ok(!r1.stdout.includes(credsMarker), '输出不得回显文件内容')
+    assert.ok(!r1.stdout.includes(secret), '输出不得出现口令字串')
+    const authMarker = '授权文件内容如下：'
+    const auth = path.join(projectDir, 'auth-bad.json')
+    fs.writeFileSync(auth, `${authMarker}{"authorized": true}`)
+    const r2 = await main(['target', projectDir, '--url', 'http://127.0.0.1:5000', '--authorization-file', auth, '--run-id', 'leak2'], deps)
+    assert.equal(r2.code, 2)
+    assert.equal(JSON.parse(r2.stdout).code, 'USAGE')
+    assert.ok(!r2.stdout.includes(authMarker), '输出不得回显文件内容')
   } finally {
     project.cleanup(); home.cleanup()
   }
@@ -311,19 +403,23 @@ test('target：候选全都不活 → 退 2 USAGE，message 点名先把项目�
 // ---- targetSources ----
 
 test('targetSources：launchSettings / targetJson 的位置；webDir——底座 layout.web 优先、自己找走惯例位置，.env* 一并给出', () => {
+  const bare = makeDir('sec-orch-src-')
   const project = makeProject()
   try {
-    const projectDir = project.dir
+    const projectDir = bare.dir
     const web = path.join(projectDir, 'frontend', 'web')
     fs.mkdirSync(web, { recursive: true })
     fs.writeFileSync(path.join(web, 'vite.config.ts'), "export default { server: { port: 5002, proxy: { '/api': { target: 'http://127.0.0.1:5000' } } } }")
     fs.writeFileSync(path.join(web, '.env.local'), 'VITE_API_TARGET=http://127.0.0.1:5000\n')
     const found = targetSources(projectDir, { detectOutput: null })
-    assert.equal(found.launchSettings, null, 'launchSettings 在后端工程目录的 Properties/ 下，解决方案根层的不算')
+    assert.equal(found.launchSettings, null, '没有后端工程就没有 launchSettings')
     assert.equal(found.targetJson, null)
     assert.equal(found.webDir, path.resolve(web))
     assert.match(found.vite, /port: 5002/)
     assert.deepEqual(found.dotenvs, ['VITE_API_TARGET=http://127.0.0.1:5000\n'])
+    const withProject = targetSources(project.dir, { detectOutput: null })
+    assert.match(withProject.launchSettings, /localhost:5000/, 'launchSettings 在后端工程目录的 Properties/ 下')
+    assert.equal(withProject.targetJson, null)
     const other = path.join(projectDir, 'web-admin')
     fs.mkdirSync(other, { recursive: true })
     fs.writeFileSync(path.join(other, 'vite.config.mjs'), 'export default { server: { port: 5003 } }')
@@ -332,7 +428,7 @@ test('targetSources：launchSettings / targetJson 的位置；webDir——底座
     assert.match(fromDetect.vite, /5003/)
     assert.deepEqual(fromDetect.dotenvs, [])
   } finally {
-    project.cleanup()
+    bare.cleanup(); project.cleanup()
   }
 })
 

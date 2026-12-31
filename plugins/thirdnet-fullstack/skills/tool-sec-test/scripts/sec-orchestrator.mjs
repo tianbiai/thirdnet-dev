@@ -299,19 +299,21 @@ export function orderCandidates({ url = null, orchestratorPorts = [], launchSett
 /** scope.json 的 accounts 只认这三个别名（共享类型的规定）；凭据文件里别的键不进 scope */
 const ACCOUNT_ALIASES = ['A', 'B', 'low']
 
-/** 读一个必须是 JSON 对象的文件；读不了 / 不是合法 JSON / 不是对象都抛 SecError('USAGE') 并点名文件 */
+/** 读一个必须是 JSON 对象的文件；读不了 / 不是合法 JSON / 不是对象都抛 SecError('USAGE') 并点名文件。
+ *  报错只点名文件、不带原始错误文本：解析器的报错会回显输入开头的一段字符（凭据文件开头是口令就泄漏了），
+ *  fs 的报错里也有路径细节——message 里的文件路径已经是用户自己给的，够定位了。 */
 function readJsonObjectFile(file, label) {
   let text
   try {
     text = fs.readFileSync(file, 'utf8')
-  } catch (error) {
-    throw new SecError('USAGE', `${label}读不了（${file}）：${String(error?.message ?? error)}`)
+  } catch {
+    throw new SecError('USAGE', `${label}读不了（${file}）`)
   }
   let data
   try {
     data = JSON.parse(text)
-  } catch (error) {
-    throw new SecError('USAGE', `${label}不是合法 JSON（${file}）：${String(error?.message ?? error)}`)
+  } catch {
+    throw new SecError('USAGE', `${label}不是合法 JSON（${file}）`)
   }
   if (data === null || typeof data !== 'object' || Array.isArray(data)) {
     throw new SecError('USAGE', `${label}不是 JSON 对象（${file}）`)
@@ -326,24 +328,32 @@ function readDecision(file) {
 }
 
 /**
- * --credentials-file → { accounts, credentialsFile }：文件里的 userName / password 一概不读出，
- * 只把别名（A / B / low）投影成 [{ alias, source: 'user' }]，路径记进 credentialsFile；
- * 没给是 { accounts: [], credentialsFile: null }。文件格式支持 { accounts: { A: {…}, … } } 与
- * { accounts: [{ alias: 'A' }, …] } 两种。
+ * --credentials-file → { accounts, credentialsFile, droppedAliases }：文件里的 userName / password 一概不读出，
+ * 只把别名（A / B / low）投影成 [{ alias, source: 'user' }]，路径记进 credentialsFile；名单外的别名不进 scope，
+ * 键名（不带值）记进 droppedAliases 供 notes 提醒；没给是 { accounts: [], credentialsFile: null, droppedAliases: [] }。
+ * 文件格式支持 { accounts: { A: {…}, … } } 与 { accounts: [{ alias: 'A' }, …] } 两种。
  */
 function readAccounts(file) {
-  if (file === undefined || file === null || file === '') return { accounts: [], credentialsFile: null }
+  if (file === undefined || file === null || file === '') return { accounts: [], credentialsFile: null, droppedAliases: [] }
   const data = readJsonObjectFile(file, '凭据文件')
   const entries = data.accounts
-  const accounts = Array.isArray(entries)
-    ? entries
-      .filter(entry => entry !== null && typeof entry === 'object' && !Array.isArray(entry) && ACCOUNT_ALIASES.includes(entry?.alias))
+  let accounts = []
+  let droppedAliases = []
+  if (Array.isArray(entries)) {
+    const objects = entries.filter(entry => entry !== null && typeof entry === 'object' && !Array.isArray(entry))
+    accounts = objects
+      .filter(entry => ACCOUNT_ALIASES.includes(entry?.alias))
       .map(entry => ({ alias: entry.alias, source: 'user' }))
-    : ACCOUNT_ALIASES
-      .filter(alias => entries !== null && typeof entries === 'object' && !Array.isArray(entries)
-        && entries[alias] !== null && typeof entries[alias] === 'object')
+    droppedAliases = objects
+      .filter(entry => !ACCOUNT_ALIASES.includes(entry?.alias) && typeof entry?.alias === 'string' && entry.alias !== '')
+      .map(entry => entry.alias)
+  } else if (entries !== null && typeof entries === 'object') {
+    accounts = ACCOUNT_ALIASES
+      .filter(alias => entries[alias] !== null && typeof entries[alias] === 'object')
       .map(alias => ({ alias, source: 'user' }))
-  return { accounts, credentialsFile: String(file) }
+    droppedAliases = Object.keys(entries).filter(key => !ACCOUNT_ALIASES.includes(key))
+  }
+  return { accounts, credentialsFile: String(file), droppedAliases }
 }
 
 // ----------------------------------------------------------------------------
@@ -355,7 +365,8 @@ function gitignoreText(dir, existsSync, readFileSync) {
   return readTextOrNull(path.join(String(dir), '.gitignore'), existsSync, readFileSync) ?? ''
 }
 
-/** 一条 .gitignore 规则盖不盖得住相对路径（posix 分隔）：目录规则带尾斜杠也认；星号当通配；取反规则不认（保守方向：宁可多提醒） */
+/** 一条 .gitignore 规则盖不盖得住相对路径（posix 分隔）：目录规则带尾斜杠也认；单星不跨目录分隔符、双星才跨
+ *  （git 的通配语义——单星跨了会把嵌套路径错判成已盖住、漏提醒）；取反规则不认（保守方向：宁可多提醒） */
 function coversPath(relPosix, text) {
   for (const rawLine of String(text ?? '').split(/\r?\n/)) {
     const line = rawLine.trim()
@@ -363,7 +374,7 @@ function coversPath(relPosix, text) {
     const pattern = line.replace(/^\/+/, '').replace(/\/+$/, '')
     if (!pattern) continue
     if (pattern.includes('*')) {
-      const source = pattern.split('*').map(part => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')
+      const source = pattern.split('**').map(part => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*')).join('.*')
       if (new RegExp(`^${source}(/|$)`).test(relPosix)) return true
     } else if (relPosix === pattern || relPosix.startsWith(`${pattern}/`)) {
       return true
@@ -391,11 +402,22 @@ export function ignoreWarning({ kind, root, projectRoot, existsSync = fs.existsS
 // target 子命令
 // ----------------------------------------------------------------------------
 
+/** 与 sec-target 候选的哨兵同值：有代理这回事而目标解不出——classifyTarget 据此按 viaRemoteProxy（非回环）处理 */
+const UNRESOLVED_PROXY_TARGET = 'unknown'
+
 /** 监听清单里目标端口的进程名；端口不在清单里或取不到名字都返回 null（classifyTarget 会按非回环处理——取不到就是要问） */
 function listenerProcessOf(rows, port) {
   if (port === null) return null
   const hit = (Array.isArray(rows) ? rows : []).find(row => Number(row?.port) === port)
   return typeof hit?.process === 'string' && hit.process.trim() !== '' ? hit.process : null
+}
+
+/** 监听进程名（去扩展名、小写）是不是以 node 开头——Vite / uni-app 的 dev server 都是 node 在听 */
+function isNodeProcess(name) {
+  if (typeof name !== 'string' || name.trim() === '') return false
+  const base = name.trim().toLowerCase()
+  const dot = base.lastIndexOf('.')
+  return (dot > 0 ? base.slice(0, dot) : base).startsWith('node')
 }
 
 /**
@@ -425,8 +447,8 @@ function launchSettingsEnvironment(launchSettingsText, chosen) {
 /**
  * target 子命令：找候选目标、逐个探活取第一个活的、判回环直连、过授权门、写 scope.json。
  * deps 可注入 capture（起底座 detect）、fetch（探活）、listPorts（监听端口清单）、home（运行根的 home 落点）。
- * 被门拦 / 用法不对返回 { code: 2, output: { code, message } }（不写 scope.json）；成功返回 { code: 0, output }，
- * output 是 { runId, candidates, chosen, database, authorization, mode, scopePath, notes }。
+ * 被门拦 / 用法不对返回 { code: 2, output: { code, message } }（不写 scope.json；NOT_AUTHORIZED 另带 notes）；
+ * 成功返回 { code: 0, output }，output 是 { runId, candidates, chosen, database, authorization, mode, scopePath, notes }。
  * 非 SecError 的意外错误原样抛出（main 兜底）。
  */
 export async function targetCommand({ projectRoot, options, deps = {} } = {}) {
@@ -465,7 +487,14 @@ export async function targetCommand({ projectRoot, options, deps = {} } = {}) {
 
     const port = urlPort(chosenEntry.url)
     const listenerProcess = listenerProcessOf(await listPorts(), port)
-    const classification = classifyTarget({ url: chosenEntry.url, proxyTarget: chosenEntry.proxyTarget, listenerProcess })
+    // 监听进程是 node 的端口按前端 dev server 看待（参考文件第 2 节第 3 条）：Vite / uni-app 的 dev server 都是
+    // node 在听。orderCandidates 已按端口认领了 Vite 目标的（proxyTarget 非 null）保持原样；没认领到（proxyTarget
+    // 为 null）而端口又是 node 在听——配置在但 server.port 读不出、或 --url 指向的 dev server 找不到配置——
+    // 代理目标解不出，传哨兵让 classifyTarget 按 viaRemoteProxy（非回环）处理。
+    let proxyTarget = chosenEntry.proxyTarget
+    const nodeDevServer = isNodeProcess(listenerProcess) && proxyTarget === null
+    if (nodeDevServer) proxyTarget = UNRESOLVED_PROXY_TARGET
+    const classification = classifyTarget({ url: chosenEntry.url, proxyTarget, listenerProcess })
     const names = readDatabaseNamesFromSettings(project.settingsTexts)
     // 任一库名不是测试库就不算测试库（保守方向：只读）
     const database = {
@@ -485,18 +514,27 @@ export async function targetCommand({ projectRoot, options, deps = {} } = {}) {
       tier: classification.tier,
     }
     const decision = readDecision(options.authorizationFile)
-    const { accounts, credentialsFile } = readAccounts(options.credentialsFile)
+    const { accounts, credentialsFile, droppedAliases } = readAccounts(options.credentialsFile)
     const runId = options.runId ?? newRunId()
-    const scope = buildScope({ runId, projectRoot: root, target, database, decision, accounts, credentialsFile })
-    if (scope.authorization.required && !scope.authorization.granted) {
-      throw new SecError('NOT_AUTHORIZED', `非回环目标没有本轮授权（${chosenEntry.url}）：问两问、把回答写成授权文件，重跑 target`)
-    }
 
+    // notes 在门之前备好：过门随 scope 一起输出，被门拦也随 { code, message } 一起输出
     const runRootInfo = runRoot(root, { home })
     const notes = []
     const warning = ignoreWarning({ kind: runRootInfo.kind, root: runRootInfo.root, projectRoot: root })
     if (warning !== null) notes.push(`${warning}；不替用户改忽略规则`)
-    if (sources.vite === null) notes.push('未找到管理后台前端的 Vite 配置，Vite dev server 不在候选里')
+    if (droppedAliases.length > 0) notes.push(`凭据文件里这些别名不在 A / B / low 之内，没有收进本轮：${droppedAliases.join('、')}`)
+    if (sources.vite === null || !candidates.some(entry => entry.source === 'vite')) {
+      notes.push('未找到管理后台前端的 Vite 配置或读不出 dev server 端口，Vite 不在候选里')
+    }
+    if (nodeDevServer) notes.push('监听进程是 node，按前端 dev server 看待；代理目标解不出，按非回环')
+
+    const scope = buildScope({ runId, projectRoot: root, target, database, decision, accounts, credentialsFile })
+    if (scope.authorization.required && !scope.authorization.granted) {
+      return {
+        code: 2,
+        output: { code: 'NOT_AUTHORIZED', message: `非回环目标没有本轮授权（${chosenEntry.url}）：问两问、把回答写成授权文件，重跑 target`, notes },
+      }
+    }
     const file = writeScope(runDir(runRootInfo.root, runId), scope)
     return {
       code: 0,
@@ -507,7 +545,7 @@ export async function targetCommand({ projectRoot, options, deps = {} } = {}) {
           url: chosenEntry.url,
           source: chosenEntry.source,
           frontend: chosenEntry.frontend,
-          proxyTarget: chosenEntry.proxyTarget,
+          proxyTarget,
           listenerProcess,
           ...classification,
         },
