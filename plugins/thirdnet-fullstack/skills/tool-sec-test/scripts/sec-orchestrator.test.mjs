@@ -562,3 +562,20 @@ test('target：PRODUCTION_REFUSED 的输出也带 notes（与 NOT_AUTHORIZED 对
     project.cleanup(); home.cleanup()
   }
 })
+
+test('target：死候选的端口被 node 占着——选中的是活的后端时，node 提醒不发', async () => {
+  const project = makeProject({ serviceLaunchSettings: { profiles: { http: { applicationUrl: 'http://localhost:5000;http://localhost:5002' } } } })
+  const home = makeDir('sec-orch-home-')
+  try {
+    const projectDir = project.dir
+    const deps = depsFor(home.dir)
+    const fetch = async (url) => String(url).endsWith(':5000') ? alive(200) : dead()
+    const r = await main(['target', projectDir, '--run-id', 'node2'], { ...deps, fetch, listPorts: async () => [{ port: 5000, process: 'Demo.APIService.exe' }, { port: 5002, process: 'node.exe' }] })
+    assert.equal(r.code, 0)
+    const out = JSON.parse(r.stdout)
+    assert.equal(out.chosen.url, 'http://localhost:5000')
+    assert.ok(!out.notes.some(note => note.includes('按前端 dev server 看待')), '死候选（:5002）的 node 端口不该触发提醒')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})

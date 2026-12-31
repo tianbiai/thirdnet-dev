@@ -548,6 +548,11 @@ const PROBE_TIMEOUT_MS = 10000
 /** PATH 上找 ZAP 本地命令时认的文件名（只查文件在不在，不执行它） */
 const ZAP_PATH_NAMES = ['zap', 'zap.bat', 'zap.cmd', 'zap.sh', 'zap.exe']
 
+/** PATH 的一项去掉首尾成对的双引号（Windows 的 PATH 合法含 "C:\Program Files\…"），其余原样 */
+function unquotePathEntry(entry) {
+  return entry.startsWith('"') && entry.endsWith('"') && entry.length >= 2 ? entry.slice(1, -1) : entry
+}
+
 /** 模板目录里数 yaml 的递归层数上限（nuclei 模板树到不了这么深；防的是拿别的大目录当模板目录） */
 const TEMPLATE_SCAN_DEPTH = 5
 
@@ -615,10 +620,11 @@ export function nucleiTemplatesInfo({ home = os.homedir(), platform = process.pl
   return { dir, source, exists: true, templateCount }
 }
 
-/** PATH 上有没有 ZAP 的本地命令：逐目录看文件在不在（不执行它）；分隔符按平台取 */
+/** PATH 上有没有 ZAP 的本地命令：逐目录看文件在不在（不执行它）；项先去成对引号，分隔符按平台取 */
 function zapCommandOnPath({ pathEnv, existsSync, platform }) {
   const delimiter = platform === 'win32' ? ';' : ':'
-  for (const dir of String(pathEnv ?? '').split(delimiter)) {
+  for (const entry of String(pathEnv ?? '').split(delimiter)) {
+    const dir = unquotePathEntry(entry)
     for (const name of ZAP_PATH_NAMES) {
       try {
         if (existsSync(path.join(dir, name))) return true
@@ -628,14 +634,14 @@ function zapCommandOnPath({ pathEnv, existsSync, platform }) {
   return false
 }
 
-/** Playwright 探测的工作目录：Admin 解决方案根的 e2e/（底座的 package.json 在那里，node_modules/.bin 才找得到）优先，没有就在项目根；没有项目根就继承当前目录 */
+/** Playwright 探测的工作目录：Admin 解决方案根的 e2e/（底座的 package.json 在那里，node_modules/.bin 才找得到）优先——
+ *  有 e2e/ 且里面带 package.json 才用；没有就退回项目根。没有项目根就继承当前目录 */
 function playwrightWorkingDir(projectRoot, { existsSync, readdirSync }) {
   if (typeof projectRoot !== 'string' || !projectRoot.trim()) return undefined
   const root = path.resolve(projectRoot)
   const project = detectProject(root, { existsSync, readdirSync, readFileSync: () => { throw new Error('定位工作目录不需要读 appsettings') } })
-  return project.adminSolutionRoot !== null && existsSync(path.join(project.adminSolutionRoot, 'e2e'))
-    ? path.join(project.adminSolutionRoot, 'e2e')
-    : root
+  const e2eDir = project.adminSolutionRoot !== null ? path.join(project.adminSolutionRoot, 'e2e') : null
+  return e2eDir !== null && existsSync(e2eDir) && existsSync(path.join(e2eDir, 'package.json')) ? e2eDir : root
 }
 
 /**

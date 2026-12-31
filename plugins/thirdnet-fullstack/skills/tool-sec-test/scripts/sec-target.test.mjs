@@ -443,21 +443,31 @@ function fakeCapture(registrations) {
 }
 
 test('detectTools：按各命令的退出码与模板目录判状态', async () => {
-  const t = await detectTools({ captureImpl: fakeCapture({ 'docker version': { code: 1 }, 'docker image inspect': { code: 0 }, 'nuclei -version': { code: 0 }, 'npm --version': { code: 0 }, 'dotnet --version': { code: 0 }, 'npx playwright --version': { code: 1 } }), home: fs.mkdtempSync(path.join(os.tmpdir(), 'home-')) })
-  assert.deepEqual(t, { docker: 'daemon-down', zap: 'image', nuclei: 'no-templates', npm: 'ok', dotnet: 'ok', playwright: 'missing' })
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'home-'))
+  try {
+    const t = await detectTools({ captureImpl: fakeCapture({ 'docker version': { code: 1 }, 'docker image inspect': { code: 0 }, 'nuclei -version': { code: 0 }, 'npm --version': { code: 0 }, 'dotnet --version': { code: 0 }, 'npx playwright --version': { code: 1 } }), home })
+    assert.deepEqual(t, { docker: 'daemon-down', zap: 'image', nuclei: 'no-templates', npm: 'ok', dotnet: 'ok', playwright: 'missing' })
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
 })
 
 test('detectTools：找不到命令（code null）→ missing；Docker 不可用但 PATH 上有 zap → local', async () => {
-  const t = await detectTools({
-    captureImpl: fakeCapture({ 'docker version': { code: 1 }, 'npx playwright --version': { code: 1 } }),
-    home: fs.mkdtempSync(path.join(os.tmpdir(), 'home-')),
-    platform: 'win32',
-    appData: path.join('A:', 'appdata'),
-    pathEnv: 'C:\\tools;C:\\Windows',
-    existsSync: target => target === path.join('C:\\tools', 'zap.cmd'),
-    projectRoot: null,
-  })
-  assert.deepEqual(t, { docker: 'daemon-down', zap: 'local', nuclei: 'missing', npm: 'missing', dotnet: 'missing', playwright: 'missing' })
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'home-'))
+  try {
+    const t = await detectTools({
+      captureImpl: fakeCapture({ 'docker version': { code: 1 }, 'npx playwright --version': { code: 1 } }),
+      home,
+      platform: 'win32',
+      appData: path.join('A:', 'appdata'),
+      pathEnv: 'C:\\tools;C:\\Windows',
+      existsSync: target => target === path.join('C:\\tools', 'zap.cmd'),
+      projectRoot: null,
+    })
+    assert.deepEqual(t, { docker: 'daemon-down', zap: 'local', nuclei: 'missing', npm: 'missing', dotnet: 'missing', playwright: 'missing' })
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
 })
 
 test('detectTools：nuclei 在且模板目录里有 yaml → ok；工具齐全 → 全 ok（zap 走镜像）', async () => {
@@ -531,4 +541,38 @@ test('nucleiTemplatesInfo：数 yaml / yml（递归）；目录不存在 templat
   assert.deepEqual(info, { dir, source: 'default', exists: true, templateCount: 3 })
   const gone = nucleiTemplatesInfo({ home, platform: 'linux', readFileSync: fake.readFileSync, existsSync: () => false, readdirSync: fake.readdirSync })
   assert.deepEqual(gone, { dir, source: 'default', exists: false, templateCount: 0 })
+})
+
+test('detectTools：Playwright 工作目录——底座 e2e/ 带 package.json 才用，没有就退回项目根', async () => {
+  const root = path.resolve('sec-target-pw-cwd')
+  const solution = path.join(root, 'backend', 'Demo.Admin')
+  const probe = files => {
+    const fake = fakeFs(files)
+    const seen = []
+    const captureImpl = async (command, args, options) => {
+      if (args.includes('playwright')) seen.push(options?.cwd)
+      return { ok: false, code: null, stdout: '', stderr: '', timedOut: false }
+    }
+    return { fake, seen, captureImpl }
+  }
+  const withPkg = probe({ [path.join(solution, 'Demo.slnx')]: '', [path.join(solution, 'e2e', 'package.json')]: '{}' })
+  const withoutPkg = probe({ [path.join(solution, 'Demo.slnx')]: '', [path.join(solution, 'e2e', 'target.json')]: '{}' })
+  await detectTools({ captureImpl: withPkg.captureImpl, home: path.join('H:', 'h'), platform: 'win32', projectRoot: root, pathEnv: '', ...withPkg.fake })
+  await detectTools({ captureImpl: withoutPkg.captureImpl, home: path.join('H:', 'h'), platform: 'win32', projectRoot: root, pathEnv: '', ...withoutPkg.fake })
+  assert.deepEqual(withPkg.seen, [path.join(solution, 'e2e')], 'e2e/ 带 package.json → 用它当工作目录')
+  assert.deepEqual(withoutPkg.seen, [root], 'e2e/ 没有 package.json → 退回项目根')
+})
+
+test('detectTools：PATH 项带成对双引号也认（Windows 合法写法）', async () => {
+  const t = await detectTools({
+    captureImpl: fakeCapture({ 'docker version': { code: 1 } }),
+    home: path.join('H:', 'h'),
+    platform: 'win32',
+    appData: path.join('A:', 'appdata'),
+    pathEnv: '"C:\\tools with space";C:\\other',
+    existsSync: target => target === path.join('C:\\tools with space', 'zap.exe'),
+    projectRoot: null,
+  })
+  assert.equal(t.docker, 'daemon-down')
+  assert.equal(t.zap, 'local', '带引号的 PATH 项去掉引号后再查 zap')
 })

@@ -73,9 +73,6 @@ const OPTION_FLAG_OF = { runId: '--run-id', as: '--as', method: '--method', path
 /** --run-id 的白名单：不拦会把 scope.json 经 runDir 拼到运行根之外 */
 const RUN_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
 
-/** 已实现的子命令；其余命令解析照常、执行时退 2（速查里的命令是否都实现，收尾任务反向核对） */
-export const IMPLEMENTED_COMMANDS = ['target', 'detect']
-
 /**
  * 命令行参数 → { command, projectRoot, options }。未知命令 / 未知选项 / 缺值 / 缺项目根 / 缺必需选项 /
  * --run-id 越界都抛 SecError('USAGE')。布尔开关记 true；同一选项给了多次以后面的为准。
@@ -505,7 +502,8 @@ async function discoverTargets({ projectRoot, url = null, deps = {} } = {}) {
       ? '未找到管理后台前端的 Vite 配置或读不出 dev server 端口，Vite 不在候选里'
       : '指定了 --url，候选只用它——配置里找到的 Vite dev server 不在候选里')
   }
-  if (probedWithTier.some(entry => entry.nodeDevServer)) {
+  // 提醒只看活候选：死候选的端口恰好被 node 占着，与会被选中的目标无关
+  if (probedWithTier.some(entry => entry.alive && entry.nodeDevServer)) {
     notes.push('监听进程是 node，按前端 dev server 看待；代理目标解不出，按非回环')
   }
 
@@ -673,8 +671,11 @@ export async function detectCommand({ projectRoot, deps = {} } = {}) {
 // main 与命令行入口
 // ----------------------------------------------------------------------------
 
-/** 子命令 → 它的实现（都接 { projectRoot, options, deps }，返回 { code, output }） */
+/** 子命令 → 它的实现（都接 { projectRoot, options, deps }，返回 { code, output }）；加子命令只记这一处 */
 const COMMAND_IMPLEMENTATIONS = { target: targetCommand, detect: detectCommand }
+
+/** 已实现的子命令名单由上一行派生；其余命令解析照常、执行时退 2（速查里的命令是否都实现，收尾任务反向核对） */
+export const IMPLEMENTED_COMMANDS = Object.keys(COMMAND_IMPLEMENTATIONS)
 
 /**
  * CLI 的返回约定：{ code, stdout }——stdout 是它要打印的那一行 JSON。SecError（门拦 / 用法）退 2；
