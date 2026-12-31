@@ -50,7 +50,7 @@ metadata:
 | 2 攻击面清单 | 只读：端点清单（`PROJECT_MATRIX_ROWS` / Controller 路由与权限标注 / 前端 `src/api/**`）、认证方案（`be-auth` 口径）、配置事实（帮助页 / Swagger 开关、CORS 允许源、限流、上传策略、调试开关）、依赖清单 | AI | `attack-surface.md` |
 | 3 自动基线与依赖 | `baseline <项目根> --run-id <id>`：「自动基线探针」的探针；`deps <项目根> --run-id <id>`：依赖漏洞（D01，不碰实例、不需要 scope） | 脚本 | `baseline.json` / `baseline.md`、`deps.json` / `deps.md` |
 | 5 AI 清单探测 | 按「AI 清单探测与适用范围」逐类、按其中的业务逻辑一节挑业务流程；请求经 `probe` 子命令 | AI + 脚本 | 候选追加进 `findings.json` |
-| 6 验证与定级 | 每个候选复现一次；对照 spec 排除「设计如此」；按「级别与结论」的映射定级 | AI | `findings.json`（发现 / 已排除 / 未确认线索三组） |
+| 6 验证与定级 | 每个候选复现一次；对照 spec 排除「设计如此」；按「级别与结论」的映射定级 | AI | `findings.json`（发现 / 已排除 / 未确认线索 / 已修 / 延后） |
 | 7 报告 | `report` 渲染 + AI 写结论与建议；`.json` 供 `flow-review` 并入 Critical / Major | 脚本 + AI | `security-report.md` / `.json` |
 | 8 修复闭环 | 自动修复 → 回开发环节 → 重验受影响的发现 → 更新报告；只测不修 → 报告即止 | AI | 报告第 7 节 |
 | 9 清理 | `cleanup`：停容器、收进程、删 `SEC_` 数据、删 context 与原始扫描产物、列残留 | 脚本 | `cleanup.md` |
@@ -139,7 +139,7 @@ node <技能目录>/scripts/sec-orchestrator.mjs report   <项目根> --run-id <
 node <技能目录>/scripts/sec-orchestrator.mjs cleanup  <项目根> --run-id <id>
 ```
 
-退出码：0 完成；1 完成但有发现或结论非 P3；2 用法错误或被门拦（stdout 输出 `{ code, message, … }`）。账号别名：`A` = 甲、`B` = 乙、`low` = 低权限；令牌经 `--credentials-file` 传入、只存脚本内存，不进命令行参数与任何输出。
+退出码：0 完成；1 完成但有发现或结论非 P3；2 用法错误或被门拦（stdout 输出 `{ code, message, … }`）。`意外失败：` 开头的是内部错误——报 bug，不要改命令重试。账号别名：`A` = 甲、`B` = 乙、`low` = 低权限；令牌经 `--credentials-file` 传入、只存脚本内存，不进命令行参数与任何输出。
 
 ## 产出文档
 
@@ -153,7 +153,7 @@ node <技能目录>/scripts/sec-orchestrator.mjs cleanup  <项目根> --run-id <
 | `created.json` | 本轮新建的一次性对象（`SEC_` 前缀），`cleanup` 的删除依据 |
 | `baseline.json` / `baseline.md` | 自动基线探针结果 |
 | `deps.json` / `deps.md` | 依赖漏洞扫描结果 |
-| `findings.json` | 发现 / 已排除 / 未确认线索三组 |
+| `findings.json` | 发现 / 已排除 / 未确认线索 / 已修 / 延后 |
 | `coverage.json` | 覆盖矩阵 |
 | `security-report.md` / `.json` | 安全报告；`.json` 供 `flow-review` 并入 Critical / Major |
 | `cleanup.md` | 清理记录与残留清单 |

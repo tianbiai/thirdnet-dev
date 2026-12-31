@@ -20,6 +20,10 @@
 //   依赖     depsCommand——不碰实例、不调 requireScope，运行目录自建；npm audit（全量 + --omit=dev）与
 //            dotnet package list 的解析 / 分类在 sec-deps，发现与覆盖的 D01 行按裁定 R3 幂等并入
 //            findings.json / coverage.json（只替换 id 'D01' 的行，B 探针与其它手段的行不动）
+//   报告     reportCommand——requireScope（need read）→ findings.json / coverage.json（缺视为空）→
+//            --conclusion-file（可选）覆盖 status 与 note 并写回（幂等）→ validateFindings → coverage 的
+//            not_done 换算成未执行 → conclude（sec-report）→ writeReport 出 security-report.md / .json；
+//            P3 退 0、非 P3 退 1，报告不写本机绝对路径（目标 URL 例外）
 //   提醒     ignoreWarning——运行根落在仓库里而 .gitignore 没盖住时提醒一句（不替用户改忽略规则）
 // 子命令按计划分阶段实现（IMPLEMENTED_COMMANDS）；未实现的解析照常、执行时退 2 提示尚未实现。
 // 退出码：0 完成；1 完成但有发现或未执行；2 用法错误或被门拦（stdout 一行 JSON { code, message, … }）。
@@ -35,6 +39,7 @@ import { capture, listListeningPorts, newRunId } from './sec-process.mjs'
 import { DEFAULT_LOGIN_PATH, RateLimiter, Session, assertTargetAllowed, isLoginPath, loadCredentials, sanitizeEntry } from './sec-probe.mjs'
 import { CATEGORY_OF, PROBE_IDS, executeBaseline, loadEndpointRows, mergeEndpointRows, planBaselineProbes, renderBaselineMarkdown } from './sec-baseline-probes.mjs'
 import { DEPS_CATEGORY, classifyDependencyFindings, renderDepsMarkdown, runDependencyScans } from './sec-deps.mjs'
+import { CONCLUSION_NOTE_FIELD, conclude, countFindings, notDoneFromCoverage, validateFindings, writeReport } from './sec-report.mjs'
 
 // ----------------------------------------------------------------------------
 // 参数解析
@@ -1271,11 +1276,149 @@ export async function depsCommand({ projectRoot, options, deps = {} } = {}) {
 }
 
 // ----------------------------------------------------------------------------
+// report 子命令
+// ----------------------------------------------------------------------------
+
+/** 结论文件 statuses 允许的状态值（note 落进哪个字段由 sec-report 的 CONCLUSION_NOTE_FIELD 定） */
+const CONCLUSION_STATUSES = new Set(Object.keys(CONCLUSION_NOTE_FIELD))
+
+/**
+ * SKILL.md 的版本号（security-report.json 的 meta.skillVersion 用）：从技能入口的 frontmatter 读，
+ * 版本只有一个出处；读不了（直接单测等）记 null，渲染成 '-'。
+ */
+function readSkillVersion(skillsDir) {
+  try {
+    const text = fs.readFileSync(path.join(String(skillsDir), 'tool-sec-test', 'SKILL.md'), 'utf8')
+    const match = /^\s*version:\s*"([^"]+)"/m.exec(text)
+    return match !== null ? match[1] : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 读运行目录里的 JSON 对象文件（baseline.json / deps.json）：不存在或损坏都当空对象——报告缺哪个输入
+ * 就按空处理、不报错（只跑了 target 的轮次也要能出报告）。它本身是脚本写的产物，损坏时不回写、不覆盖。
+ */
+function readRunObjectFile(file, readFile) {
+  let text = null
+  try {
+    text = readFile(file, 'utf8')
+  } catch {
+    return {}
+  }
+  try {
+    const parsed = JSON.parse(text)
+    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+/**
+ * report 子命令：读运行目录的产物渲染七节安全报告与交付摘要（判定 / 渲染在 sec-report）——
+ * requireScope（need read）→ findings.json（缺视为空；不是合法数组退 2）→ --conclusion-file（可选：
+ * { statuses: { <findingId>: 'fixed'|'deferred'|'excluded' }, notes: { <findingId>: string } }，按它覆盖
+ * 对应条目的 status 与 fixedNote / deferredNote / exclusionReason 并写回 findings.json——幂等，下次不带
+ * 这个参数重跑也沿用；文件不是合法 JSON / 形状不对 / 有 findings.json 没有的 id 都退 2、报错不回显文件
+ * 内容）→ validateFindings 不过退 2 并列出错误 → coverage.json 的 not_done 换算成结论的未执行 →
+ * conclude → writeReport（security-report.md / .json）。deps.json 的 leads 单列「依赖线索」（分诊前、
+ * 不计入结论）；baseline.json 的 advice / notes 分别进第 7 节与第 6 节；meta.scanners 为空（计划 03 之前）
+ * → 「无（AI 探测与基线照跑）」。退出码：P3 退 0、非 P3 退 1；门拦 / 用法错 / 校验不过退 2。
+ * stdout：{ command: 'report', level, verdict, counts, reportPath }。同输入两次渲染结果一致（幂等）——
+ * 生成时间经 deps.now 注入，报告与交接产物不写本机绝对路径（scope.projectRoot / credentialsFile 不进）。
+ * deps 可注入：home、readFile / writeFile、now。
+ */
+export async function reportCommand({ projectRoot, options, deps = {} } = {}) {
+  try {
+    const readFile = deps.readFile ?? fs.readFileSync
+    const writeFile = deps.writeFile ?? fs.writeFileSync
+    const now = deps.now ?? (() => new Date())
+    const home = deps.home ?? os.homedir()
+    const root = path.resolve(String(projectRoot ?? ''))
+    const dir = runDir(runRoot(root, { home }).root, options.runId)
+    const scope = requireScope(dir, { need: 'read' })
+
+    const findingsFile = path.join(dir, 'findings.json')
+    const findings = readRunArrayFile(findingsFile, readFile, 'findings.json') ?? []
+
+    // --conclusion-file：AI 在修复闭环重验后 / 用户同意延后后 / 排除候选后写；覆盖结果写回 findings.json
+    if (options.conclusionFile !== undefined) {
+      const data = readJsonObjectFile(options.conclusionFile, '结论文件')
+      const statuses = data.statuses ?? {}
+      const conclusionNotes = data.notes ?? {}
+      const isPlainObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
+      if (!isPlainObject(statuses) || !isPlainObject(conclusionNotes)) {
+        throw new SecError('USAGE', `结论文件的形状不对（${options.conclusionFile}）：应为 { statuses: { <findingId>: 'fixed'|'deferred'|'excluded' }, notes: { <findingId>: string } }`)
+      }
+      for (const [id, status] of Object.entries(statuses)) {
+        if (!CONCLUSION_STATUSES.has(status)) {
+          throw new SecError('USAGE', `结论文件 statuses.${id} 的值只能是 fixed / deferred / excluded：${String(status)}`)
+        }
+      }
+      for (const [id, note] of Object.entries(conclusionNotes)) {
+        if (typeof note !== 'string') throw new SecError('USAGE', `结论文件 notes.${id} 的值必须是字符串`)
+      }
+      const knownIds = new Set(findings.filter(entry => entry !== null && typeof entry === 'object' && !Array.isArray(entry)).map(entry => String(entry.id ?? '')))
+      const unknown = [...new Set([...Object.keys(statuses), ...Object.keys(conclusionNotes)])].filter(id => !knownIds.has(id))
+      if (unknown.length > 0) {
+        throw new SecError('USAGE', `结论文件里的 id 在 findings.json 里找不到：${unknown.join('、')}`)
+      }
+      for (const [id, status] of Object.entries(statuses)) {
+        const finding = findings.find(entry => entry !== null && typeof entry === 'object' && String(entry.id ?? '') === id)
+        finding.status = status
+        delete finding.exclusionReason
+        delete finding.fixedNote
+        delete finding.deferredNote
+        if (conclusionNotes[id] !== undefined) finding[CONCLUSION_NOTE_FIELD[status]] = conclusionNotes[id]
+      }
+      writeFile(findingsFile, `${JSON.stringify(findings, null, 2)}\n`, 'utf8')
+    }
+
+    const validation = validateFindings(findings)
+    if (!validation.ok) {
+      throw new SecError('USAGE', `findings.json 没过校验（${validation.errors.length} 处）：${validation.errors.join('；')}`)
+    }
+
+    const coverageRows = readRunArrayFile(path.join(dir, 'coverage.json'), readFile, 'coverage.json') ?? []
+    const notDone = notDoneFromCoverage({ checks: coverageRows })
+    const baselineData = readRunObjectFile(path.join(dir, 'baseline.json'), readFile)
+    const depsData = readRunObjectFile(path.join(dir, 'deps.json'), readFile)
+    const conclusion = conclude({ findings, notDone })
+    const meta = {
+      runId: scope.runId,
+      generatedAt: now().toISOString(),
+      skillVersion: readSkillVersion(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')),
+      scanners: [],
+    }
+    const report = {
+      scope,
+      conclusion,
+      findings,
+      coverage: coverageRows,
+      notDone,
+      advice: Array.isArray(baselineData.advice) ? baselineData.advice : [],
+      notes: Array.isArray(baselineData.notes) ? baselineData.notes : [],
+      depsLeads: Array.isArray(depsData.leads) ? depsData.leads : [],
+      meta,
+    }
+    const written = writeReport(dir, report, { writeFile })
+    return {
+      code: conclusion.level === 'P3' ? 0 : 1,
+      output: { command: 'report', level: conclusion.level, verdict: conclusion.verdict, counts: countFindings(findings), reportPath: written.md },
+    }
+  } catch (error) {
+    if (error instanceof SecError) return { code: 2, output: { code: error.code, message: error.message } }
+    throw error
+  }
+}
+
+// ----------------------------------------------------------------------------
 // main 与命令行入口
 // ----------------------------------------------------------------------------
 
 /** 子命令 → 它的实现（都接 { projectRoot, options, deps }，返回 { code, output }）；加子命令只记这一处 */
-const COMMAND_IMPLEMENTATIONS = { target: targetCommand, detect: detectCommand, probe: probeCommand, baseline: baselineCommand, deps: depsCommand }
+const COMMAND_IMPLEMENTATIONS = { target: targetCommand, detect: detectCommand, probe: probeCommand, baseline: baselineCommand, deps: depsCommand, report: reportCommand }
 
 /** 已实现的子命令名单由上一行派生；其余命令解析照常、执行时退 2（速查里的命令是否都实现，收尾任务反向核对） */
 export const IMPLEMENTED_COMMANDS = Object.keys(COMMAND_IMPLEMENTATIONS)

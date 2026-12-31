@@ -1568,3 +1568,155 @@ test('deps：npm 回 {"vulnerabilities":{"a":"text"}}（条目形状坏）→ �
     project.cleanup(); home.cleanup()
   }
 })
+
+// ---- report 子命令（Task 12）：渲染七节、P0–P3 结论、conclusion-file 覆盖写回、幂等 ----
+
+/** report 集成用例的项目补依赖文件（deps 的 findDependencyFiles 要找得到锁文件与已还原的工程） */
+function addDependencyFiles(projectDir) {
+  const lockFile = path.join(projectDir, 'frontend', 'web', 'package-lock.json')
+  fs.mkdirSync(path.dirname(lockFile), { recursive: true })
+  fs.writeFileSync(lockFile, '{}')
+  const csprojFile = path.join(projectDir, 'backend', 'Demo.Admin', 'Demo.APIService', 'Demo.APIService.csproj')
+  fs.mkdirSync(path.join(path.dirname(csprojFile), 'obj'), { recursive: true })
+  fs.writeFileSync(csprojFile, '<Project />')
+  fs.writeFileSync(path.join(path.dirname(csprojFile), 'obj', 'project.assets.json'), '{}')
+}
+
+/** report 集成用例的公共准备：target + baseline（403 → B06 未确认候选）+ deps（夹具 → 2 条依赖候选） */
+async function prepareReportRun(homeDir, runId) {
+  const { project, runDir, endpointsFile } = await prepareBaselineRun(homeDir, { runId })
+  addDependencyFiles(project.dir)
+  const deps = depsFor(homeDir)
+  const fetch = baselineFetch([], { status: 403, body: 'forbidden' })
+  const b = await main(['baseline', project.dir, '--run-id', runId, '--endpoints-file', endpointsFile], { ...deps, fetch, perSecond: 1000 })
+  assert.equal(b.code, 1, `baseline 准备应出未确认候选：${b.stdout}`)
+  const d = await main(['deps', project.dir, '--run-id', runId],
+    { home: homeDir, capture: depsCapture({ npmAll: fixtureOf('npm-audit.json'), npmProd: NPM_AUDIT_PROD_HIT, dotnetText: fixtureOf('dotnet-package-list-vuln.json') }) })
+  assert.equal(d.code, 1, `deps 准备应出候选：${d.stdout}`)
+  return { project, runDir }
+}
+
+/** 固定的生成时间：同输入两次渲染一致靠它 */
+const REPORT_NOW = () => new Date('2026-12-31T08:00:00.000Z')
+
+test('report：target + baseline + deps 后退 1（未确认线索）——七节齐、矩阵 30 格、交付摘要七行、json 可解析且不带绝对路径', async () => {
+  const home = makeDir('sec-orch-home-')
+  const { project, runDir } = await prepareReportRun(home.dir, 'rp1')
+  try {
+    const r = await main(['report', project.dir, '--run-id', 'rp1'], { home: home.dir, now: REPORT_NOW })
+    assert.equal(r.code, 1, r.stdout)
+    const out = JSON.parse(r.stdout)
+    assert.equal(out.command, 'report')
+    assert.equal(out.level, 'P1'); assert.equal(out.verdict, '未完成')
+    assert.deepEqual(out.counts, { Critical: 0, Major: 0, Minor: 0, Info: 0, unconfirmed: 3, excluded: 0, fixed: 0, deferred: 0 }, 'B06 的 1 条候选 + deps 的 2 条')
+    assert.equal(fs.existsSync(out.reportPath), true)
+    const md = fs.readFileSync(path.join(runDir, 'security-report.md'), 'utf8')
+    for (const heading of ['## 1. 结论', '## 2. 范围与环境', '## 3. 攻击面摘要', '## 4. 发现清单', '## 5. 已排除的告警', '## 6. 覆盖矩阵', '## 7. 修复建议']) {
+      assert.ok(md.includes(heading), `缺节：${heading}`)
+    }
+    assert.equal(md.split('\n').filter(line => /^\| A\d\d /.test(line)).length, 10, '矩阵表十行（30 格）')
+    assert.match(md, /未确认线索（3 条）/)
+    assert.match(md, /依赖线索（分诊前、不计入结论）/)
+    assert.match(md, /\[npm\] eslint-plugin-x（high）：dev-only/, 'deps.json 的 leads 单列、不计入结论')
+    assert.match(md, /没做：未登记/, 'AI 行没登记的格补 not_done')
+    assert.match(md, /初始账号未自动探测/, '未纳入项固定带初始账号')
+    assert.match(md, /目标地址只留在本机报告里/, '目标 URL 留在本机报告')
+    const json = JSON.parse(fs.readFileSync(path.join(runDir, 'security-report.json'), 'utf8'))
+    assert.equal(json.conclusion.level, 'P1')
+    assert.equal(json.coverage.length, 30, 'json 的 coverage 是补齐的 30 格')
+    assert.equal(json.deliverySummary.split('\n').length, 7, '交付摘要七行')
+    assert.match(json.deliverySummary.split('\n')[0], /安全结论：未完成（P1：未执行 0 项、未确认线索 3 条）/)
+    assert.ok(!('projectRoot' in json.scope) && !('credentialsFile' in json.scope), 'scope 的本机路径字段不进交接产物')
+    assert.ok(!md.includes(home.dir) && !md.includes(project.dir), '报告不写本机绝对路径')
+    assert.ok(!JSON.stringify(json).includes(home.dir) && !JSON.stringify(json).includes(project.dir), 'security-report.json 不写本机绝对路径')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+test('report：--conclusion-file 把 unconfirmed 改成 excluded 并写回 findings.json；重跑沿用、渲染幂等', async () => {
+  const home = makeDir('sec-orch-home-')
+  const { project, runDir } = await prepareReportRun(home.dir, 'rp2')
+  try {
+    const conclusionFile = path.join(project.dir, 'conclusion.json')
+    fs.writeFileSync(conclusionFile, JSON.stringify({ statuses: { 'SEC-rp2-B06': 'excluded' }, notes: { 'SEC-rp2-B06': '复现不成立：响应体没有数据、写操作未生效' } }))
+    const r1 = await main(['report', project.dir, '--run-id', 'rp2', '--conclusion-file', conclusionFile], { home: home.dir, now: REPORT_NOW })
+    assert.equal(r1.code, 1, r1.stdout)
+    assert.equal(JSON.parse(r1.stdout).counts.excluded, 1, '覆盖后的条目按已排除计数')
+    const after = JSON.parse(fs.readFileSync(path.join(runDir, 'findings.json'), 'utf8'))
+    const excludedFinding = after.find(entry => entry.id === 'SEC-rp2-B06')
+    assert.equal(excludedFinding.status, 'excluded', '覆盖结果写回 findings.json')
+    assert.equal(excludedFinding.exclusionReason, '复现不成立：响应体没有数据、写操作未生效', 'note 落进 exclusionReason')
+    // 不带参数重跑仍为 excluded；再跑一次 md 逐字一致（同输入幂等）
+    const r2 = await main(['report', project.dir, '--run-id', 'rp2'], { home: home.dir, now: REPORT_NOW })
+    assert.equal(r2.code, 1)
+    assert.equal(JSON.parse(r2.stdout).counts.excluded, 1, '重跑沿用写回的状态（幂等）')
+    assert.equal(JSON.parse(r2.stdout).counts.unconfirmed, 2, '只剩 deps 的 2 条候选')
+    const mdAfterR2 = fs.readFileSync(path.join(runDir, 'security-report.md'), 'utf8')
+    assert.match(mdAfterR2, /复现不成立：响应体没有数据、写操作未生效/, '已排除的进第 5 节带原因')
+    await main(['report', project.dir, '--run-id', 'rp2'], { home: home.dir, now: REPORT_NOW })
+    const mdAfterR3 = fs.readFileSync(path.join(runDir, 'security-report.md'), 'utf8')
+    assert.equal(mdAfterR3, mdAfterR2, '同输入两次渲染结果一致')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+test('report：conclusion-file 含 findings.json 没有的 id → 退 2 并列出；不是合法 JSON → 退 2 且不回显文件内容', async () => {
+  const home = makeDir('sec-orch-home-')
+  const { project } = await prepareReportRun(home.dir, 'rp3')
+  try {
+    const conclusionFile = path.join(project.dir, 'conclusion.json')
+    fs.writeFileSync(conclusionFile, JSON.stringify({ statuses: { 'SEC-rp3-B06': 'fixed', 'SEC-nope-1': 'deferred' }, notes: { 'SEC-rp3-B06': '重验 403', 'SEC-nope-1': '延后' } }))
+    const r1 = await main(['report', project.dir, '--run-id', 'rp3', '--conclusion-file', conclusionFile], { home: home.dir })
+    assert.equal(r1.code, 2)
+    const out1 = JSON.parse(r1.stdout)
+    assert.equal(out1.code, 'USAGE'); assert.match(out1.message, /SEC-nope-1/, '列出找不到的 id')
+    const badFile = path.join(project.dir, 'conclusion-bad.json')
+    const marker = '结论文件内容如下：'
+    fs.writeFileSync(badFile, `${marker}{"statuses": {`)
+    const r2 = await main(['report', project.dir, '--run-id', 'rp3', '--conclusion-file', badFile], { home: home.dir })
+    assert.equal(r2.code, 2)
+    const out2 = JSON.parse(r2.stdout)
+    assert.equal(out2.code, 'USAGE'); assert.match(out2.message, /结论文件/)
+    assert.ok(!out2.message.includes(marker), '报错不回显文件内容')
+    const wrongStatus = path.join(project.dir, 'conclusion-wrong.json')
+    fs.writeFileSync(wrongStatus, JSON.stringify({ statuses: { 'SEC-rp3-B06': 'approved' }, notes: {} }))
+    const r3 = await main(['report', project.dir, '--run-id', 'rp3', '--conclusion-file', wrongStatus], { home: home.dir })
+    assert.equal(r3.code, 2)
+    assert.match(JSON.parse(r3.stdout).message, /fixed \/ deferred \/ excluded/, 'statuses 的值出了名单 → 形状不对')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+test('report：门与校验——没有 scope.json 退 2；findings.json 不是合法数组退 2；条目没过校验退 2 并列出错误', async () => {
+  const project = makeProject()
+  const home = makeDir('sec-orch-home-')
+  try {
+    const projectDir = project.dir
+    const r1 = await main(['report', projectDir, '--run-id', 'nope'], depsFor(home.dir))
+    assert.equal(r1.code, 2); assert.equal(JSON.parse(r1.stdout).code, 'SCOPE_MISSING')
+    const { project: withScope, runDir } = await prepareProbeRun(home.dir, { runId: 'rv1' })
+    const r2 = await main(['report', withScope.dir, '--run-id', 'rv1'], { home: home.dir })
+    assert.equal(r2.code, 0, '缺 findings / coverage / baseline / deps 视为空 → P3 退 0')
+    const out2 = JSON.parse(r2.stdout)
+    assert.deepEqual(out2.counts, { Critical: 0, Major: 0, Minor: 0, Info: 0, unconfirmed: 0, excluded: 0, fixed: 0, deferred: 0 })
+    assert.equal(out2.level, 'P3')
+    fs.writeFileSync(path.join(runDir, 'findings.json'), 'findings 内容如下：{"broken": true}')
+    const r3 = await main(['report', withScope.dir, '--run-id', 'rv1'], { home: home.dir })
+    assert.equal(r3.code, 2)
+    const out3 = JSON.parse(r3.stdout)
+    assert.equal(out3.code, 'USAGE'); assert.match(out3.message, /findings\.json/)
+    assert.ok(!out3.message.includes('findings 内容如下'), '报错不回显文件内容')
+    fs.writeFileSync(path.join(runDir, 'findings.json'), JSON.stringify([
+      { id: 'SEC-rv1-001', source: 'ai', type: 'idor-write', category: 'A01', title: 't', endpoint: 'POST /x', evidence: { request: 'r', response: 's' }, proposedSeverity: 'Major', verified: false, status: 'finding' },
+    ]))
+    const r4 = await main(['report', withScope.dir, '--run-id', 'rv1'], { home: home.dir })
+    assert.equal(r4.code, 2)
+    assert.match(JSON.parse(r4.stdout).message, /verified: true/, '校验错误逐条列出')
+    withScope.cleanup()
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})

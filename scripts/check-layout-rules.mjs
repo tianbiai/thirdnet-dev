@@ -746,7 +746,7 @@ const SKILL_SIZE_BUDGET = {
   'tool-md-to-word': { entry: 2627, refs: 0 },
   'tool-prototype': { entry: 12079, refs: 8100 },
   'tool-release-maintain': { entry: 3327, refs: 12020 },
-  'tool-sec-test': { entry: 13356, refs: 30029 },
+  'tool-sec-test': { entry: 13404, refs: 30029 },
   'tool-svn-release': { entry: 4376, refs: 6426 },
   'tool-token-usage': { entry: 7470, refs: 7058 },
   'tool-upgrade': { entry: 16687, refs: 19152 },
