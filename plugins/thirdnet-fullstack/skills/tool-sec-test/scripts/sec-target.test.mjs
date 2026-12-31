@@ -1,16 +1,23 @@
 // sec-target.mjs 的单测：node --test plugins/thirdnet-fullstack/skills/tool-sec-test/scripts/sec-target.test.mjs
 // 全是纯函数：探活用注入的假 fetch（不发网络请求），项目探测用内存里的假文件系统（不碰磁盘）。
+// 工具探测：capture 注入假的不起真子进程，文件系统注入假的不碰磁盘。
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import {
+  ZAP_IMAGE,
   candidateTargets,
   classifyTarget,
   detectProject,
+  detectTools,
   extractDatabaseNames,
   isLoopbackHost,
   isLoopbackUrl,
   isTestDatabaseName,
+  nucleiTemplatesDir,
+  nucleiTemplatesInfo,
   parseDotEnv,
   parseLaunchSettingsUrls,
   parseViteConfig,
@@ -412,4 +419,116 @@ test('detectProject：项目根不存在 → 全空；读不了的配置文件�
   assert.deepEqual(detectProject(null, fakeFs({})), missing)
   assert.deepEqual(detectProject('', fakeFs({})), missing)
   assert.deepEqual(detectProject(undefined), missing)
+})
+
+// ---- 工具探测（detect 子命令用；capture 注入假的不起真子进程，文件系统注入假的或空目录）----
+
+/**
+ * 假 capture：键是「命令 参数」用空格隔开的字符串，按令牌在实参里的连续子序列匹配（--no-install 这种
+ * 探测开关不参与匹配，Windows 上经 cmd.exe 转一手也能认出）；登记值是 { code, stdout?, stderr?, timedOut? }，
+ * 补全成 capture 的返回形状。没登记到的命令按「找不到命令」处理（code null）。
+ */
+function fakeCapture(registrations) {
+  return async (command, args) => {
+    const tokens = [command, ...args].filter(token => token !== '--no-install')
+    for (const [key, given] of Object.entries(registrations)) {
+      const wanted = key.split(' ')
+      const at = tokens.indexOf(wanted[0])
+      if (at < 0 || !wanted.every((token, offset) => tokens[at + offset] === token)) continue
+      const code = given.code ?? 0
+      return { ok: code === 0, code, stdout: given.stdout ?? '', stderr: given.stderr ?? '', timedOut: given.timedOut ?? false }
+    }
+    return { ok: false, code: null, stdout: '', stderr: '', timedOut: false }
+  }
+}
+
+test('detectTools：按各命令的退出码与模板目录判状态', async () => {
+  const t = await detectTools({ captureImpl: fakeCapture({ 'docker version': { code: 1 }, 'docker image inspect': { code: 0 }, 'nuclei -version': { code: 0 }, 'npm --version': { code: 0 }, 'dotnet --version': { code: 0 }, 'npx playwright --version': { code: 1 } }), home: fs.mkdtempSync(path.join(os.tmpdir(), 'home-')) })
+  assert.deepEqual(t, { docker: 'daemon-down', zap: 'image', nuclei: 'no-templates', npm: 'ok', dotnet: 'ok', playwright: 'missing' })
+})
+
+test('detectTools：找不到命令（code null）→ missing；Docker 不可用但 PATH 上有 zap → local', async () => {
+  const t = await detectTools({
+    captureImpl: fakeCapture({ 'docker version': { code: 1 }, 'npx playwright --version': { code: 1 } }),
+    home: fs.mkdtempSync(path.join(os.tmpdir(), 'home-')),
+    platform: 'win32',
+    appData: path.join('A:', 'appdata'),
+    pathEnv: 'C:\\tools;C:\\Windows',
+    existsSync: target => target === path.join('C:\\tools', 'zap.cmd'),
+    projectRoot: null,
+  })
+  assert.deepEqual(t, { docker: 'daemon-down', zap: 'local', nuclei: 'missing', npm: 'missing', dotnet: 'missing', playwright: 'missing' })
+})
+
+test('detectTools：nuclei 在且模板目录里有 yaml → ok；工具齐全 → 全 ok（zap 走镜像）', async () => {
+  const home = path.resolve('sec-target-tools-home')
+  const t = await detectTools({
+    captureImpl: fakeCapture({ 'docker version': { code: 0 }, 'docker image inspect': { code: 0 }, 'nuclei -version': { code: 0 }, 'npm --version': { code: 0 }, 'dotnet --version': { code: 0 }, 'npx playwright --version': { code: 0 } }),
+    home,
+    platform: 'linux',
+    pathEnv: '',
+    existsSync: target => target === path.join(home, 'nuclei-templates'),
+    readdirSync: dir => dir === path.join(home, 'nuclei-templates') ? ['http'] : ['cve-2024-1.yaml', 'info.yaml'],
+    readFileSync: () => { throw new Error('没有配置文件') },
+  })
+  assert.deepEqual(t, { docker: 'ok', zap: 'image', nuclei: 'ok', npm: 'ok', dotnet: 'ok', playwright: 'ok' })
+})
+
+test('detectTools：探测命令的原样——npx 带 --no-install、六条并发各带超时、不传 env、Windows 上 npm / npx 经 cmd.exe', async () => {
+  const calls = []
+  const captureImpl = async (command, args, options) => {
+    calls.push({ argv: [command, ...args], env: options?.env, timeoutMs: options?.timeoutMs })
+    return { ok: false, code: null, stdout: '', stderr: '', timedOut: false }
+  }
+  await detectTools({ captureImpl, home: path.join('H:', 'h'), platform: 'win32', projectRoot: null, pathEnv: '', appData: '' })
+  const commandLines = calls.map(call => call.argv.join(' '))
+  assert.ok(commandLines.includes('docker version'))
+  assert.ok(commandLines.includes(`docker image inspect ${ZAP_IMAGE}`))
+  assert.ok(commandLines.includes('nuclei -version'))
+  assert.ok(commandLines.includes('cmd.exe /d /s /c npm --version'))
+  assert.ok(commandLines.includes('dotnet --version'))
+  assert.ok(commandLines.includes('cmd.exe /d /s /c npx --no-install playwright --version'))
+  assert.equal(calls.length, 6, '六条探测')
+  assert.ok(calls.every(call => call.env === undefined), 'capture 的 env 是整个替换、不继承——探测一律不传')
+  assert.ok(calls.every(call => Number.isInteger(call.timeoutMs) && call.timeoutMs > 0), '每条探测都给超时')
+})
+
+test('nucleiTemplatesDir：配置里的 nuclei-templates-directory 优先；没配 / 解析不了 / 键无效回退 <home>/nuclei-templates；home 不可用 → null', () => {
+  const home = path.resolve('sec-target-nuclei-cfg')
+  const configText = JSON.stringify({ 'nuclei-templates-directory': 'D:\\nuclei-templates-custom' })
+  const readFileSync = file => {
+    if (file === path.join('A:\\appdata', 'nuclei', '.templates-config.json')) return configText
+    throw new Error('ENOENT')
+  }
+  assert.equal(nucleiTemplatesDir({ home, platform: 'win32', appData: 'A:\\appdata', readFileSync }), 'D:\\nuclei-templates-custom')
+  const info = nucleiTemplatesInfo({ home, platform: 'win32', appData: 'A:\\appdata', readFileSync, existsSync: () => false, readdirSync: () => [] })
+  assert.equal(info.source, 'config'); assert.equal(info.exists, false); assert.equal(info.templateCount, 0)
+  const broken = nucleiTemplatesDir({ home, platform: 'win32', appData: 'A:\\appdata', readFileSync: () => '{{{' })
+  assert.equal(broken, path.join(home, 'nuclei-templates'), '解析不了回退默认目录')
+  const missingConfig = nucleiTemplatesDir({ home, platform: 'linux', readFileSync: () => { throw new Error('ENOENT') } })
+  assert.equal(missingConfig, path.join(home, 'nuclei-templates'), '没配回退默认目录')
+  const posixConfig = nucleiTemplatesDir({
+    home,
+    platform: 'linux',
+    readFileSync: file => file === path.join(home, '.config', 'nuclei', '.templates-config.json')
+      ? '{"nuclei-templates-directory":"/opt/templates"}'
+      : (() => { throw new Error('ENOENT') })(),
+  })
+  assert.equal(posixConfig, '/opt/templates', '非 Windows 的配置在 <home>/.config/nuclei/')
+  assert.equal(nucleiTemplatesDir({ home: '  ', platform: 'linux' }), null, 'home 不可用 → null')
+})
+
+test('nucleiTemplatesInfo：数 yaml / yml（递归）；目录不存在 templateCount 0', () => {
+  const home = path.resolve('sec-target-nuclei-count')
+  const dir = path.join(home, 'nuclei-templates')
+  const fake = fakeFs({
+    [path.join(dir, 'README.md')]: '',
+    [path.join(dir, 'top.yaml')]: '',
+    [path.join(dir, 'http', 'a.yml')]: '',
+    [path.join(dir, 'http', 'cves', '2024', 'deep.yaml')]: '',
+  })
+  const info = nucleiTemplatesInfo({ home, platform: 'linux', readFileSync: fake.readFileSync, existsSync: fake.existsSync, readdirSync: fake.readdirSync })
+  assert.deepEqual(info, { dir, source: 'default', exists: true, templateCount: 3 })
+  const gone = nucleiTemplatesInfo({ home, platform: 'linux', readFileSync: fake.readFileSync, existsSync: () => false, readdirSync: fake.readdirSync })
+  assert.deepEqual(gone, { dir, source: 'default', exists: false, templateCount: 0 })
 })

@@ -458,3 +458,107 @@ test('已实现的命令都出现在 SKILL.md 的编排器速查里', () => {
   const skill = fs.readFileSync(new URL('../SKILL.md', import.meta.url), 'utf8')
   for (const command of IMPLEMENTED_COMMANDS) assert.match(skill, new RegExp(`sec-orchestrator\\.mjs\\s+${command}\\s`))
 })
+
+// ---- detect：候选发现（与 target 共用）+ 工具探测，产出「能不能开始、缺什么」----
+
+test('detect：没有可达的候选目标 → blocking 带原因，退出 2', async () => {
+  const project = makeProject()
+  const home = makeDir('sec-orch-home-')
+  try {
+    const projectDir = project.dir
+    const deps = depsFor(home.dir)
+    const r = await main(['detect', projectDir], { ...deps, fetch: async () => { throw new Error('ECONNREFUSED') } })
+    assert.equal(r.code, 2); assert.match(JSON.parse(r.stdout).blocking.join(), /先把项目跑起来/)
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+test('detect：目标可达 → 退 0，候选带 tier，notes 提示会问什么与缺什么工具；不写 scope、不建运行目录', async () => {
+  const project = makeProject()
+  const home = makeDir('sec-orch-home-')
+  try {
+    const projectDir = project.dir
+    const deps = depsFor(home.dir)
+    const r = await main(['detect', projectDir], deps)
+    assert.equal(r.code, 0)
+    const out = JSON.parse(r.stdout)
+    assert.equal(out.shape, 'none')
+    assert.equal(path.resolve(out.projectRoot), path.resolve(projectDir))
+    assert.deepEqual(out.candidates, [
+      { url: 'http://localhost:5000', source: 'launchSettings', frontend: false, alive: true, status: 200, tier: 'local' },
+    ])
+    assert.deepEqual(out.blocking, [])
+    assert.equal(out.database.known, false, '占位连接串 → 库名读不到')
+    assert.equal(out.tools.docker, 'daemon-down', 'depsFor 的假 capture 对 docker version 回非 0')
+    assert.equal(out.tools.npm, 'missing')
+    assert.ok(out.notes.some(note => note.includes('默认只读')), '库名读不到 → 默认只读的提醒')
+    assert.ok(out.notes.some(note => note.includes('未安装')), '不可用的工具各一句')
+    assert.ok(!out.notes.some(note => note.includes('两问')), '回环直连不用问授权两问')
+    const runtimeRoot = runRoot(projectDir, { home: home.dir }).root
+    assert.equal(fs.existsSync(runtimeRoot), false, 'detect 不建运行目录')
+    assert.equal(fs.existsSync(path.join(runtimeRoot, 'sec', 'x', 'scope.json')), false, '不写 scope.json')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+test('detect：候选非回环 → tier remote、notes 提两问；blocking 列出探过的地址与来源', async () => {
+  const project = makeProject({ serviceLaunchSettings: { profiles: { http: { applicationUrl: 'http://10.0.0.8:5000' } } } })
+  const home = makeDir('sec-orch-home-')
+  try {
+    const projectDir = project.dir
+    const deps = depsFor(home.dir)
+    const r = await main(['detect', projectDir], deps)
+    assert.equal(r.code, 0)
+    const out = JSON.parse(r.stdout)
+    assert.equal(out.candidates[0].tier, 'remote')
+    assert.ok(out.notes.some(note => note.includes('两问')), '非回环 → 提醒跑 target 前要问两问')
+    const dead = await main(['detect', projectDir], { ...deps, fetch: async () => ({ status: null }) })
+    assert.equal(dead.code, 2)
+    assert.match(JSON.parse(dead.stdout).blocking.join(''), /http:\/\/10\.0\.0\.8:5000（launchSettings）/)
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+// ---- 顺手修（Task 6 复审留下的小项）----
+
+test('target：给了 --url，Vite 提醒不再误报「未找到配置」；没有 Vite 配置时干脆不提', async () => {
+  const withVite = makeProject()
+  const bare = makeProject()
+  const home = makeDir('sec-orch-home-')
+  try {
+    const deps = depsFor(home.dir)
+    writeVite(withVite.dir, 5002, 'http://127.0.0.1:5000')
+    const r1 = await main(['target', withVite.dir, '--url', 'http://127.0.0.1:5000', '--run-id', 'u1'], deps)
+    assert.equal(r1.code, 0)
+    const notes1 = JSON.parse(r1.stdout).notes
+    assert.ok(!notes1.some(note => note.includes('未找到管理后台前端的 Vite 配置')), '配置明明在，不该说未找到')
+    assert.ok(notes1.some(note => note.includes('--url')), '换一种措辞说明 Vite 不在候选')
+    const r2 = await main(['target', bare.dir, '--url', 'http://127.0.0.1:5000', '--run-id', 'u2'], deps)
+    assert.equal(r2.code, 0)
+    assert.ok(!JSON.parse(r2.stdout).notes.some(note => note.includes('Vite')), '没有 Vite 配置且给了 --url 就不提 Vite')
+  } finally {
+    withVite.cleanup(); bare.cleanup(); home.cleanup()
+  }
+})
+
+test('target：PRODUCTION_REFUSED 的输出也带 notes（与 NOT_AUTHORIZED 对称）', async () => {
+  const project = makeProject()
+  const home = makeDir('sec-orch-home-')
+  try {
+    const projectDir = project.dir
+    const deps = depsFor(home.dir)
+    writeVite(projectDir, 5002, 'http://127.0.0.1:5000')
+    const auth = path.join(projectDir, 'auth-prod.json')
+    fs.writeFileSync(auth, JSON.stringify({ authorized: true, environmentType: 'production' }))
+    const r = await main(['target', projectDir, '--url', 'http://10.0.0.8:5000', '--authorization-file', auth, '--run-id', 'prod1'], deps)
+    assert.equal(r.code, 2)
+    const out = JSON.parse(r.stdout)
+    assert.equal(out.code, 'PRODUCTION_REFUSED')
+    assert.ok(Array.isArray(out.notes) && out.notes.length > 0, '被门拦也带 notes')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})

@@ -1,5 +1,5 @@
 // ============================================================================
-// sec-target.mjs — tool-sec-test 的目标发现与回环判定（纯函数：不读文件、不发网络、不起子进程，副作用一律注入）
+// sec-target.mjs — tool-sec-test 的目标发现与回环判定、工具探测（判定是纯函数：副作用一律注入）
 // ============================================================================
 // 编排器的 detect / target 从项目配置里推候选地址、判目标是回环直连还是经转发器 / 代理 / 远端、读库名判是不是测试库，
 // 判定都在这里；规则见 references/target-and-authorization.md，本文件只是执行：
@@ -9,12 +9,15 @@
 //   探活       probeHttp——只发一个 GET、到时放弃、不跟随重定向
 //   测试库     isTestDatabaseName / extractDatabaseNames / readDatabaseNamesFromSettings——只取 Database= 后面的库名
 //   项目形态   detectProject——Admin 解决方案根、后端工程目录、appsettings*.json 的文本
-// 监听进程名由调用方用 sec-process 的 listListeningPorts 查好经 listenerProcess 传进来；本模块不碰文件、网络、子进程。
+//   工具探测   detectTools / nucleiTemplatesDir / ZAP_IMAGE——扫描器要用的工具装没装（capture 与 fs 都可注入）
+// 监听进程名由调用方用 sec-process 的 listListeningPorts 查好经 listenerProcess 传进来；除工具探测（经注入的
+// capture 起版本命令、经注入的 fs 读 nuclei 配置）外，本模块不碰文件、网络、子进程。
 // ============================================================================
 
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
-import { isForwarderProcess } from './sec-process.mjs'
+import { capture, isForwarderProcess } from './sec-process.mjs'
 
 /** URL 规范化之后的 127. 段地址：一定是四段十进制（WHATWG 把 127.1 这类缩写都展开成 a.b.c.d） */
 const LOOPBACK_IPV4 = /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/
@@ -530,4 +533,155 @@ export function detectProject(projectRoot, { existsSync = fs.existsSync, readdir
     : existsSync(path.join(root, 'testing')) ? 'testing' : 'none'
   const backendDir = adminSolutionRoot === null ? null : findBackendDir(adminSolutionRoot, readdirSync)
   return { backendDir, adminSolutionRoot, shape, settingsTexts: backendDir === null ? [] : readSettings(backendDir, readdirSync, readFileSync) }
+}
+
+// ----------------------------------------------------------------------------
+// 工具探测（detect 子命令用）
+// ----------------------------------------------------------------------------
+
+/** ZAP 的容器镜像，唯一出处（计划 03 的 sec-zap.mjs 从这里 import） */
+export const ZAP_IMAGE = 'ghcr.io/zaproxy/zaproxy:stable'
+
+/** 每条探测命令的超时：docker version 在 Docker Desktop 关着时会挂住，到时按「装了但守护进程没起来」判 */
+const PROBE_TIMEOUT_MS = 10000
+
+/** PATH 上找 ZAP 本地命令时认的文件名（只查文件在不在，不执行它） */
+const ZAP_PATH_NAMES = ['zap', 'zap.bat', 'zap.cmd', 'zap.sh', 'zap.exe']
+
+/** 模板目录里数 yaml 的递归层数上限（nuclei 模板树到不了这么深；防的是拿别的大目录当模板目录） */
+const TEMPLATE_SCAN_DEPTH = 5
+
+/** nuclei 配置文件的位置：Windows 在 %APPDATA%\nuclei\、其它平台在 <home>/.config/nuclei/ */
+function nucleiConfigFile({ home, platform, appData }) {
+  return platform === 'win32'
+    ? path.join(String(appData ?? ''), 'nuclei', '.templates-config.json')
+    : path.join(home, '.config', 'nuclei', '.templates-config.json')
+}
+
+/**
+ * nucleiTemplatesDir 的本体，多带回退原因（source）：配置文件 nuclei/.templates-config.json 里
+ * nuclei-templates-directory 的值算 'config'；读不到 / 解析不了 / 没配 / 值不是非空字符串，一律回退默认目录
+ * <home>/nuclei-templates，算 'default'。home 不是可用的字符串时 dir 为 null。
+ * @returns {{ dir: string|null, source: 'config'|'default' }}
+ */
+function nucleiTemplatesDirWithSource({ home = os.homedir(), platform = process.platform, readFileSync = fs.readFileSync, appData = process.env.APPDATA ?? '' } = {}) {
+  const homeDir = typeof home === 'string' && home.trim() ? home : null
+  if (homeDir === null) return { dir: null, source: 'default' }
+  let fromConfig = null
+  try {
+    const data = JSON.parse(String(readFileSync(nucleiConfigFile({ home: homeDir, platform, appData }), 'utf8')))
+    const value = data?.['nuclei-templates-directory']
+    if (typeof value === 'string' && value.trim()) fromConfig = value
+  } catch {}
+  return fromConfig !== null
+    ? { dir: fromConfig, source: 'config' }
+    : { dir: path.join(homeDir, 'nuclei-templates'), source: 'default' }
+}
+
+/**
+ * nuclei 实际加载模板的目录：配置文件 nuclei/.templates-config.json 里 nuclei-templates-directory 的值
+ * （Windows 在 %APPDATA%\nuclei\、其它平台在 <home>/.config/nuclei/）；没配 / 读不了 / 解析不了，一律回退
+ * 默认目录 <home>/nuclei-templates；home 不是可用的字符串返回 null。判模板目录都用它——目录判错了，
+ * 「模板为空时 nuclei 会自己联网装模板」的门就形同虚设。
+ * @returns {string|null}
+ */
+export function nucleiTemplatesDir(options = {}) {
+  return nucleiTemplatesDirWithSource(options).dir
+}
+
+/**
+ * 模板目录的现状：{ dir, source: 'config'|'default', exists, templateCount }——templateCount 是目录里
+ * *.yaml / *.yml 的个数（递归、最多 TEMPLATE_SCAN_DEPTH 层）；目录不存在为 0。
+ * @returns {{ dir: string|null, source: 'config'|'default', exists: boolean, templateCount: number }}
+ */
+export function nucleiTemplatesInfo({ home = os.homedir(), platform = process.platform, readFileSync = fs.readFileSync, existsSync = fs.existsSync, readdirSync = fs.readdirSync, appData = process.env.APPDATA ?? '' } = {}) {
+  const { dir, source } = nucleiTemplatesDirWithSource({ home, platform, readFileSync, appData })
+  if (dir === null || !existsSync(dir)) return { dir, source, exists: false, templateCount: 0 }
+  let templateCount = 0
+  const walk = (current, depth) => {
+    if (depth > TEMPLATE_SCAN_DEPTH) return
+    let names
+    try {
+      names = readdirSync(current).map(String)
+    } catch {
+      return // readdir 失败的不是目录，到头了
+    }
+    for (const name of names) {
+      if (/\.ya?ml$/i.test(name)) templateCount += 1
+      else walk(path.join(current, name), depth + 1)
+    }
+  }
+  walk(dir, 1)
+  return { dir, source, exists: true, templateCount }
+}
+
+/** PATH 上有没有 ZAP 的本地命令：逐目录看文件在不在（不执行它）；分隔符按平台取 */
+function zapCommandOnPath({ pathEnv, existsSync, platform }) {
+  const delimiter = platform === 'win32' ? ';' : ':'
+  for (const dir of String(pathEnv ?? '').split(delimiter)) {
+    for (const name of ZAP_PATH_NAMES) {
+      try {
+        if (existsSync(path.join(dir, name))) return true
+      } catch {}
+    }
+  }
+  return false
+}
+
+/** Playwright 探测的工作目录：Admin 解决方案根的 e2e/（底座的 package.json 在那里，node_modules/.bin 才找得到）优先，没有就在项目根；没有项目根就继承当前目录 */
+function playwrightWorkingDir(projectRoot, { existsSync, readdirSync }) {
+  if (typeof projectRoot !== 'string' || !projectRoot.trim()) return undefined
+  const root = path.resolve(projectRoot)
+  const project = detectProject(root, { existsSync, readdirSync, readFileSync: () => { throw new Error('定位工作目录不需要读 appsettings') } })
+  return project.adminSolutionRoot !== null && existsSync(path.join(project.adminSolutionRoot, 'e2e'))
+    ? path.join(project.adminSolutionRoot, 'e2e')
+    : root
+}
+
+/**
+ * 探测扫描器要用的工具装没装（detect 子命令用；结果只决定扫描器跑不跑，缺了不阻断，AI 探测与基线照跑）。
+ * 六条探测经 Promise.all 并发、每条都给超时；capture 的 env 参数是整个替换、不继承，一律不传。Windows 上
+ * npm / npx 是 .cmd，spawn 不带 shell 起不了，经 cmd.exe 转一手。判定：
+ *   docker    docker version 退出 0 → 'ok'；找不到命令（code null 且没超时）→ 'missing'；其余（非 0 / 超时）→ 'daemon-down'
+ *   zap       docker image inspect <ZAP_IMAGE> 退出 0 → 'image'（inspect 能退 0 就说明镜像在、docker 也能用）；
+ *             否则 PATH 上有 ZAP_PATH_NAMES 里的文件 → 'local'（Docker 不可用但本机装了也判它）；都没有 → 'missing'
+ *   nuclei    nuclei -version 退出 0 且模板目录（nucleiTemplatesDir 给的）里有至少一个 yaml → 'ok'；命令退出了
+ *             但没有模板 → 'no-templates'（这道门是「模板目录为空时 nuclei 会自己联网装模板」的唯一防线）；
+ *             找不到命令或非 0 / 超时 → 'missing'
+ *   npm / dotnet / playwright   退出 0 → 'ok'，其余 → 'missing'。Playwright 用 npx --no-install（没装时立刻
+ *             退出、不联网也不询问），工作目录见 playwrightWorkingDir
+ * @param {object} deps
+ * @param {(command: string, args: string[], options?: object) => Promise<{ ok: boolean, code: number|null, stdout: string, stderr: string, timedOut: boolean }>} [deps.captureImpl]
+ * @param {string} [deps.home]       nuclei 模板目录的 home 落点
+ * @param {string} [deps.platform]
+ * @param {string|null} [deps.projectRoot] 项目根（只用来定位 Playwright 的工作目录）
+ * @param {string} [deps.appData]    Windows 的 %APPDATA%
+ * @param {string} [deps.pathEnv]    PATH 环境变量的值（找 ZAP 本地命令用）
+ * @param {Function} [deps.existsSync] [deps.readdirSync] [deps.readFileSync]  fs 注入
+ * @returns {Promise<{ docker: 'ok'|'missing'|'daemon-down', zap: 'image'|'local'|'missing', nuclei: 'ok'|'missing'|'no-templates', npm: 'ok'|'missing', dotnet: 'ok'|'missing', playwright: 'ok'|'missing' }>}
+ */
+export async function detectTools({ captureImpl = capture, home = os.homedir(), platform = process.platform, projectRoot = null, appData = process.env.APPDATA ?? '', pathEnv = process.env.PATH ?? '', existsSync = fs.existsSync, readdirSync = fs.readdirSync, readFileSync = fs.readFileSync } = {}) {
+  const run = (command, args, options = {}) => captureImpl(command, args, { timeoutMs: PROBE_TIMEOUT_MS, ...options })
+  const viaCmd = (command, args, options = {}) => platform === 'win32'
+    ? run('cmd.exe', ['/d', '/s', '/c', command, ...args], options)
+    : run(command, args, options)
+  const playwrightCwd = playwrightWorkingDir(projectRoot, { existsSync, readdirSync })
+  const [dockerVersion, zapImageInspect, nucleiVersion, npmVersion, dotnetVersion, playwrightVersion] = await Promise.all([
+    run('docker', ['version']),
+    run('docker', ['image', 'inspect', ZAP_IMAGE]),
+    run('nuclei', ['-version']),
+    viaCmd('npm', ['--version']),
+    run('dotnet', ['--version']),
+    viaCmd('npx', ['--no-install', 'playwright', '--version'], playwrightCwd === undefined ? {} : { cwd: playwrightCwd }),
+  ])
+  const commandNotFound = result => result.code === null && !result.timedOut
+  const templates = nucleiVersion.ok ? nucleiTemplatesInfo({ home, platform, readFileSync, existsSync, readdirSync, appData }) : null
+  return {
+    docker: dockerVersion.ok ? 'ok' : commandNotFound(dockerVersion) ? 'missing' : 'daemon-down',
+    zap: zapImageInspect.code === 0 ? 'image' : zapCommandOnPath({ pathEnv, existsSync, platform }) ? 'local' : 'missing',
+    nuclei: !nucleiVersion.ok ? 'missing' : templates.templateCount > 0 ? 'ok' : 'no-templates',
+    npm: npmVersion.ok ? 'ok' : 'missing',
+    dotnet: dotnetVersion.ok ? 'ok' : 'missing',
+    playwright: playwrightVersion.ok ? 'ok' : 'missing',
+  }
 }

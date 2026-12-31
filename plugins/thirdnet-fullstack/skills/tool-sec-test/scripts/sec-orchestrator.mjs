@@ -8,6 +8,8 @@
 //   底座     e2eOrchestratorPath / orchestratorPorts——起 flow-test 的 detect 看已起环境的端口；
 //            spawn 不传 env（capture 的 env 是整个替换、不继承），没有 Admin 解决方案根就不起
 //   门       targetCommand——探活选目标 → classifyTarget → 测试库（every）→ 授权 → buildScope → 过门才写 scope.json
+//   预检     detectCommand——候选发现（与 target 共用 discoverTargets）+ sec-target 的 detectTools 工具探测；
+//            只读：不写 scope、不建运行目录，blocking 只有「没有可达目标」一项
 //   提醒     ignoreWarning——运行根落在仓库里而 .gitignore 没盖住时提醒一句（不替用户改忽略规则）
 // 子命令按计划分阶段实现（IMPLEMENTED_COMMANDS）；未实现的解析照常、执行时退 2 提示尚未实现。
 // 退出码：0 完成；2 用法错误或被门拦（stdout 一行 JSON { code, message, … }）。
@@ -18,7 +20,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { SecError, buildScope, defaultAuthorization, runDir, runRoot, writeScope } from './sec-scope.mjs'
-import { candidateTargets, classifyTarget, detectProject, isTestDatabaseName, probeHttp, readDatabaseNamesFromSettings } from './sec-target.mjs'
+import { candidateTargets, classifyTarget, detectProject, detectTools, isTestDatabaseName, probeHttp, readDatabaseNamesFromSettings } from './sec-target.mjs'
 import { capture, listListeningPorts, newRunId } from './sec-process.mjs'
 
 // ----------------------------------------------------------------------------
@@ -72,7 +74,7 @@ const OPTION_FLAG_OF = { runId: '--run-id', as: '--as', method: '--method', path
 const RUN_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
 
 /** 已实现的子命令；其余命令解析照常、执行时退 2（速查里的命令是否都实现，收尾任务反向核对） */
-export const IMPLEMENTED_COMMANDS = ['target']
+export const IMPLEMENTED_COMMANDS = ['target', 'detect']
 
 /**
  * 命令行参数 → { command, projectRoot, options }。未知命令 / 未知选项 / 缺值 / 缺项目根 / 缺必需选项 /
@@ -445,90 +447,132 @@ function launchSettingsEnvironment(launchSettingsText, chosen) {
 }
 
 /**
- * target 子命令：找候选目标、逐个探活取第一个活的、判回环直连、过授权门、写 scope.json。
+ * 候选发现与探活（target 与 detect 共用；本文件内部，不导出）：读项目配置推候选 → 逐个探活（只发一个 GET）→
+ * 查监听清单逐个套 node 规则、判回环直连（参考文件第 2 节）。deps 可注入 capture（起底座 detect）、fetch（探活）、
+ * listPorts（监听端口清单）。返回 { root, project, sources, probed, database, notes }：
+ *   probed   探活顺序的候选，每项 { url, source, frontend, proxyTarget, alive, status, listenerProcess,
+ *            nodeDevServer, loopback, viaForwarder, viaRemoteProxy, tier }——proxyTarget 是套用 node 规则后的
+ *            代理目标，tier 按 classifyTarget 判（含「node 监听按前端 dev server 看待」的规则）
+ *   database appsettings*.json 读出的库名判定（known / names / placeholder / isTest）
+ *   notes    候选相关的提醒：Vite 不在候选里（给了 --url 用另一种措辞）、node 监听规则
+ * 监听清单只在有候选时查一次（原来 target 只在选中目标后查——没有可达目标时输出不变，只是清单会先查好）。
+ */
+async function discoverTargets({ projectRoot, url = null, deps = {} } = {}) {
+  const captureImpl = deps.capture ?? capture
+  const fetchImpl = deps.fetch ?? fetch
+  const listPorts = deps.listPorts ?? (() => listListeningPorts({ captureImpl }))
+  const root = path.resolve(String(projectRoot ?? ''))
+  const project = detectProject(root)
+  const skillsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
+
+  // 底座只起一次：env.ports 与 layout.web 来自同一份 detect 输出；没有 Admin 解决方案根不起
+  const detectOutput = project.adminSolutionRoot === null ? null : await baseDetectOutput(captureImpl, skillsDir, project.adminSolutionRoot)
+  const sources = targetSources(root, { detectOutput })
+  const candidates = orderCandidates({
+    url,
+    orchestratorPorts: portsOfDetect(detectOutput),
+    launchSettings: sources.launchSettings,
+    vite: sources.vite,
+    dotenvs: [...sources.dotenvs, process.env],
+    targetJson: sources.targetJson,
+  })
+
+  // 逐个探活（只发一个 GET）
+  const probed = []
+  for (const candidate of candidates) {
+    const result = await probeHttp(candidate.url, { fetchImpl })
+    probed.push({ ...candidate, alive: result.ok, status: result.status })
+  }
+
+  // 监听清单一次拿全，逐个候选查监听进程、套 node 规则、判回环直连。orderCandidates 已按端口认领了 Vite 目标的
+  // （proxyTarget 非 null）保持原样；没认领到（proxyTarget 为 null）而端口又是 node 在听——配置在但 server.port
+  // 读不出、或 --url 指向的 dev server 找不到配置——代理目标解不出，传哨兵让 classifyTarget 按 viaRemoteProxy
+  // （非回环）处理（参考文件第 2 节第 3 条）。
+  const listenerRows = candidates.length > 0 ? await listPorts() : []
+  const probedWithTier = probed.map(entry => {
+    const listenerProcess = listenerProcessOf(listenerRows, urlPort(entry.url))
+    let proxyTarget = entry.proxyTarget
+    const nodeDevServer = isNodeProcess(listenerProcess) && proxyTarget === null
+    if (nodeDevServer) proxyTarget = UNRESOLVED_PROXY_TARGET
+    return { ...entry, listenerProcess, nodeDevServer, proxyTarget, ...classifyTarget({ url: entry.url, proxyTarget, listenerProcess }) }
+  })
+
+  const notes = []
+  if (sources.vite === null) {
+    if (url === null) notes.push('未找到管理后台前端的 Vite 配置或读不出 dev server 端口，Vite 不在候选里')
+  } else if (!candidates.some(entry => entry.source === 'vite')) {
+    notes.push(url === null
+      ? '未找到管理后台前端的 Vite 配置或读不出 dev server 端口，Vite 不在候选里'
+      : '指定了 --url，候选只用它——配置里找到的 Vite dev server 不在候选里')
+  }
+  if (probedWithTier.some(entry => entry.nodeDevServer)) {
+    notes.push('监听进程是 node，按前端 dev server 看待；代理目标解不出，按非回环')
+  }
+
+  const names = readDatabaseNamesFromSettings(project.settingsTexts)
+  // 任一库名不是测试库就不算测试库（保守方向：只读）
+  const database = {
+    known: names.known,
+    names: names.names,
+    placeholder: names.placeholder,
+    isTest: names.known && names.names.every(isTestDatabaseName),
+  }
+  return { root, project, sources, probed: probedWithTier, database, notes }
+}
+
+/**
+ * target 子命令：discoverTargets 找候选并探活，取第一个活的、过授权门、写 scope.json。
  * deps 可注入 capture（起底座 detect）、fetch（探活）、listPorts（监听端口清单）、home（运行根的 home 落点）。
- * 被门拦 / 用法不对返回 { code: 2, output: { code, message } }（不写 scope.json；NOT_AUTHORIZED 另带 notes）；
- * 成功返回 { code: 0, output }，output 是 { runId, candidates, chosen, database, authorization, mode, scopePath, notes }。
+ * 被门拦 / 用法不对返回 { code: 2, output: { code, message } }（不写 scope.json；NOT_AUTHORIZED 与
+ * PRODUCTION_REFUSED 另带 notes）；成功返回 { code: 0, output }，output 是
+ * { runId, candidates, chosen, database, authorization, mode, scopePath, notes }。
  * 非 SecError 的意外错误原样抛出（main 兜底）。
  */
 export async function targetCommand({ projectRoot, options, deps = {} } = {}) {
   try {
-    const captureImpl = deps.capture ?? capture
-    const fetchImpl = deps.fetch ?? fetch
-    const listPorts = deps.listPorts ?? (() => listListeningPorts({ captureImpl }))
     const home = deps.home ?? os.homedir()
-    const root = path.resolve(String(projectRoot ?? ''))
-    const project = detectProject(root)
-    const skillsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
+    const found = await discoverTargets({ projectRoot, url: options.url ?? null, deps })
+    const root = found.root
+    const probed = found.probed
 
-    // 底座只起一次：env.ports 与 layout.web 来自同一份 detect 输出；没有 Admin 解决方案根不起
-    const detectOutput = project.adminSolutionRoot === null ? null : await baseDetectOutput(captureImpl, skillsDir, project.adminSolutionRoot)
-    const sources = targetSources(root, { detectOutput })
-    const candidates = orderCandidates({
-      url: options.url ?? null,
-      orchestratorPorts: portsOfDetect(detectOutput),
-      launchSettings: sources.launchSettings,
-      vite: sources.vite,
-      dotenvs: [...sources.dotenvs, process.env],
-      targetJson: sources.targetJson,
-    })
-
-    // 逐个探活（只发一个 GET），取第一个活的
-    const probed = []
-    for (const candidate of candidates) {
-      const result = await probeHttp(candidate.url, { fetchImpl })
-      probed.push({ ...candidate, alive: result.ok, status: result.status })
-    }
+    // 取第一个活的（候选顺序即探活顺序，规则见 references/target-and-authorization.md 第 1 节）
     const chosenEntry = probed.find(entry => entry.alive) ?? null
     if (chosenEntry === null) {
-      const tried = candidates.length > 0 ? candidates.map(entry => entry.url).join('、') : '（配置里没有给出任何候选地址）'
+      const tried = probed.length > 0 ? probed.map(entry => entry.url).join('、') : '（配置里没有给出任何候选地址）'
       throw new SecError('USAGE', `没有可达的目标——先把项目跑起来再重跑 target。探过的地址：${tried}`)
     }
 
-    const port = urlPort(chosenEntry.url)
-    const listenerProcess = listenerProcessOf(await listPorts(), port)
-    // 监听进程是 node 的端口按前端 dev server 看待（参考文件第 2 节第 3 条）：Vite / uni-app 的 dev server 都是
-    // node 在听。orderCandidates 已按端口认领了 Vite 目标的（proxyTarget 非 null）保持原样；没认领到（proxyTarget
-    // 为 null）而端口又是 node 在听——配置在但 server.port 读不出、或 --url 指向的 dev server 找不到配置——
-    // 代理目标解不出，传哨兵让 classifyTarget 按 viaRemoteProxy（非回环）处理。
-    let proxyTarget = chosenEntry.proxyTarget
-    const nodeDevServer = isNodeProcess(listenerProcess) && proxyTarget === null
-    if (nodeDevServer) proxyTarget = UNRESOLVED_PROXY_TARGET
-    const classification = classifyTarget({ url: chosenEntry.url, proxyTarget, listenerProcess })
-    const names = readDatabaseNamesFromSettings(project.settingsTexts)
-    // 任一库名不是测试库就不算测试库（保守方向：只读）
-    const database = {
-      known: names.known,
-      names: names.names,
-      placeholder: names.placeholder,
-      isTest: names.known && names.names.every(isTestDatabaseName),
-    }
     const target = {
       url: chosenEntry.url,
       source: chosenEntry.source,
       frontend: chosenEntry.frontend,
-      environment: launchSettingsEnvironment(sources.launchSettings, chosenEntry),
-      loopback: classification.loopback,
-      viaForwarder: classification.viaForwarder,
-      viaRemoteProxy: classification.viaRemoteProxy,
-      tier: classification.tier,
+      environment: launchSettingsEnvironment(found.sources.launchSettings, chosenEntry),
+      loopback: chosenEntry.loopback,
+      viaForwarder: chosenEntry.viaForwarder,
+      viaRemoteProxy: chosenEntry.viaRemoteProxy,
+      tier: chosenEntry.tier,
     }
     const decision = readDecision(options.authorizationFile)
     const { accounts, credentialsFile, droppedAliases } = readAccounts(options.credentialsFile)
     const runId = options.runId ?? newRunId()
 
-    // notes 在门之前备好：过门随 scope 一起输出，被门拦也随 { code, message } 一起输出
+    // notes 在门之前备好：过门随 scope 一起输出，被门拦（NOT_AUTHORIZED / PRODUCTION_REFUSED）也随输出一起带
     const runRootInfo = runRoot(root, { home })
     const notes = []
     const warning = ignoreWarning({ kind: runRootInfo.kind, root: runRootInfo.root, projectRoot: root })
     if (warning !== null) notes.push(`${warning}；不替用户改忽略规则`)
     if (droppedAliases.length > 0) notes.push(`凭据文件里这些别名不在 A / B / low 之内，没有收进本轮：${droppedAliases.join('、')}`)
-    if (sources.vite === null || !candidates.some(entry => entry.source === 'vite')) {
-      notes.push('未找到管理后台前端的 Vite 配置或读不出 dev server 端口，Vite 不在候选里')
-    }
-    if (nodeDevServer) notes.push('监听进程是 node，按前端 dev server 看待；代理目标解不出，按非回环')
+    notes.push(...found.notes)
 
-    const scope = buildScope({ runId, projectRoot: root, target, database, decision, accounts, credentialsFile })
+    let scope
+    try {
+      scope = buildScope({ runId, projectRoot: root, target, database: found.database, decision, accounts, credentialsFile })
+    } catch (error) {
+      if (error instanceof SecError && error.code === 'PRODUCTION_REFUSED') {
+        return { code: 2, output: { code: error.code, message: error.message, notes } }
+      }
+      throw error
+    }
     if (scope.authorization.required && !scope.authorization.granted) {
       return {
         code: 2,
@@ -545,12 +589,15 @@ export async function targetCommand({ projectRoot, options, deps = {} } = {}) {
           url: chosenEntry.url,
           source: chosenEntry.source,
           frontend: chosenEntry.frontend,
-          proxyTarget,
-          listenerProcess,
-          ...classification,
+          proxyTarget: chosenEntry.proxyTarget,
+          listenerProcess: chosenEntry.listenerProcess,
+          loopback: chosenEntry.loopback,
+          viaForwarder: chosenEntry.viaForwarder,
+          viaRemoteProxy: chosenEntry.viaRemoteProxy,
+          tier: chosenEntry.tier,
         },
-        database,
-        authorization: defaultAuthorization(target, database),
+        database: found.database,
+        authorization: defaultAuthorization(target, found.database),
         mode: scope.mode,
         scopePath: file,
         notes,
@@ -563,8 +610,71 @@ export async function targetCommand({ projectRoot, options, deps = {} } = {}) {
 }
 
 // ----------------------------------------------------------------------------
+// detect 子命令
+// ----------------------------------------------------------------------------
+
+/**
+ * detect 输出的工具提醒：每个不可用的工具各一句（安装指引在计划 03 接入 scanners.md 时补）。
+ */
+function toolNotes(tools) {
+  const notes = []
+  if (tools.docker === 'missing') notes.push('Docker 未安装：本轮不跑该扫描器，AI 探测与基线照跑')
+  if (tools.docker === 'daemon-down') notes.push('Docker 装了但守护进程没起来：本轮不跑该扫描器，AI 探测与基线照跑')
+  if (tools.zap === 'missing') notes.push('ZAP 未安装：本轮不跑该扫描器，AI 探测与基线照跑')
+  if (tools.nuclei === 'missing') notes.push('nuclei 未安装：本轮不跑该扫描器，AI 探测与基线照跑')
+  if (tools.nuclei === 'no-templates') notes.push('nuclei 没有模板：本轮不跑该扫描器，AI 探测与基线照跑')
+  if (tools.npm === 'missing') notes.push('npm 未安装：依赖漏洞扫描跑不了，AI 探测与基线照跑')
+  if (tools.dotnet === 'missing') notes.push('dotnet 未安装：依赖漏洞扫描跑不了，AI 探测与基线照跑')
+  if (tools.playwright === 'missing') notes.push('Playwright 未安装：页面渲染未验证，AI 探测与基线照跑')
+  return notes
+}
+
+/**
+ * detect 子命令：候选发现（discoverTargets，与 target 共用）+ 工具探测（sec-target 的 detectTools），
+ * 产出「能不能开始、缺什么」。只读：不写 scope、不建运行目录、不选目标。blocking 只有「没有可达目标」一项
+ * （列出探过的地址与来源），有它退 2、否则退 0。notes：候选提醒（Vite / node 规则）、跑 target 会问什么
+ * （按 defaultAuthorization 的标记，以第一个活候选为 target 会取的那个）、每个不可用工具各一句。
+ */
+export async function detectCommand({ projectRoot, deps = {} } = {}) {
+  const captureImpl = deps.capture ?? capture
+  const tools = await detectTools({ captureImpl, projectRoot: path.resolve(String(projectRoot ?? '')), home: deps.home ?? os.homedir() })
+  const found = await discoverTargets({ projectRoot, url: null, deps })
+  const candidates = found.probed.map(({ url, source, frontend, alive, status, tier }) => ({ url, source, frontend, alive, status, tier }))
+  const blocking = found.probed.some(entry => entry.alive) ? [] : [
+    `没有可达的目标——先把项目跑起来再重跑 detect。探过的地址：${
+      found.probed.length > 0 ? found.probed.map(entry => `${entry.url}（${entry.source}）`).join('、') : '（配置里没有给出任何候选地址）'
+    }`,
+  ]
+  const notes = [...found.notes]
+  const focus = found.probed.find(entry => entry.alive) ?? null
+  if (focus !== null) {
+    const asks = defaultAuthorization({ tier: focus.tier }, found.database)
+    if (asks.askAuthorization) notes.push(`目标 ${focus.url} 不是回环直连：跑 target 前要问两问（这是你有权测试的环境吗、环境类型是什么）`)
+    notes.push(asks.askDevDbWrite
+      ? '库名读不到或不是测试库：默认只读；跑 target 前会问「是否允许在本机开发库做写类」（写进授权文件 allowDevDbWrite）'
+      : '数据库是已知的测试库：不问「开发库写类」，模式默认 write')
+  }
+  notes.push(...toolNotes(tools))
+  return {
+    code: blocking.length > 0 ? 2 : 0,
+    output: {
+      projectRoot: found.root,
+      shape: found.project.shape,
+      candidates,
+      database: found.database,
+      tools,
+      blocking,
+      notes,
+    },
+  }
+}
+
+// ----------------------------------------------------------------------------
 // main 与命令行入口
 // ----------------------------------------------------------------------------
+
+/** 子命令 → 它的实现（都接 { projectRoot, options, deps }，返回 { code, output }） */
+const COMMAND_IMPLEMENTATIONS = { target: targetCommand, detect: detectCommand }
 
 /**
  * CLI 的返回约定：{ code, stdout }——stdout 是它要打印的那一行 JSON。SecError（门拦 / 用法）退 2；
@@ -573,10 +683,11 @@ export async function targetCommand({ projectRoot, options, deps = {} } = {}) {
 export async function main(argv, deps = {}) {
   try {
     const { command, projectRoot, options } = parseArgs(argv)
-    if (!IMPLEMENTED_COMMANDS.includes(command)) {
+    const implementation = COMMAND_IMPLEMENTATIONS[command]
+    if (implementation === undefined) {
       return { code: 2, stdout: JSON.stringify({ code: 'USAGE', message: `子命令尚未实现：${command}（已实现：${IMPLEMENTED_COMMANDS.join('、')}）` }) }
     }
-    const { code, output } = await targetCommand({ projectRoot, options, deps })
+    const { code, output } = await implementation({ projectRoot, options, deps })
     return { code, stdout: JSON.stringify(output) }
   } catch (error) {
     if (error instanceof SecError) return { code: 2, stdout: JSON.stringify({ code: error.code, message: error.message }) }
