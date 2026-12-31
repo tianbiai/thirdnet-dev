@@ -169,13 +169,11 @@ export function validateFindings(list) {
 }
 
 /**
- * 覆盖矩阵：十类 × 三种手段补齐 30 格。同一格有多行先聚合（任一 not_done → not_done，note 列出未执行的
- * 那些并保留做过的；否则任一 done → done，note 合并；否则 n/a）。没登记的格不是 n/a：AI 行补 not_done
- * 「未登记」——漏做的检查必须触发 P1，不许被「不适用」盖过去；只有基线 / 扫描器行补 n/a「该手段不涉及
- * 此类」。area 'all' 的扫描器整体行不进 30 格（reportCommand 把它的 not_done 换算进「未执行」清单）。
- * @returns {Array<{ area: string, by: string, status: 'done'|'not_done'|'n/a', note: string }>}
+ * 按 (area, by) 把登记行分格：area 'all'（扫描器整体行）与 area / by 形状不对的行不入格。
+ * 「有没有登记」只有这一份判定——矩阵聚合（coverageMatrix）与未执行换算（notDoneFromCoverage）共用，
+ * 别处不再写第二套（没写的格不是 n/a：AI 行整格没登记要同时补进矩阵的 not_done 与结论的未执行）。
  */
-export function coverageMatrix({ checks = [] } = {}) {
+function cellRowsOf(checks) {
   const rows = (Array.isArray(checks) ? checks : []).filter(row => row !== null && typeof row === 'object' && !Array.isArray(row))
   const cells = new Map()
   for (const row of rows) {
@@ -186,6 +184,18 @@ export function coverageMatrix({ checks = [] } = {}) {
     if (!cells.has(key)) cells.set(key, [])
     cells.get(key).push(row)
   }
+  return cells
+}
+
+/**
+ * 覆盖矩阵：十类 × 三种手段补齐 30 格。同一格有多行先聚合（任一 not_done → not_done，note 列出未执行的
+ * 那些并保留做过的；否则任一 done → done，note 合并；否则 n/a）。没登记的格不是 n/a：AI 行补 not_done
+ * 「未登记」——漏做的检查必须触发 P1，不许被「不适用」盖过去；只有基线 / 扫描器行补 n/a「该手段不涉及
+ * 此类」。area 'all' 的扫描器整体行不进 30 格（notDoneFromCoverage 把它的 not_done 换算进「未执行」清单）。
+ * @returns {Array<{ area: string, by: string, status: 'done'|'not_done'|'n/a', note: string }>}
+ */
+export function coverageMatrix({ checks = [] } = {}) {
+  const cells = cellRowsOf(checks)
   const matrix = []
   for (const area of AREAS) {
     for (const by of BYS) {
@@ -211,21 +221,32 @@ export function coverageMatrix({ checks = [] } = {}) {
 }
 
 /**
- * coverage.json → 结论的「未执行」：status 'not_done' 的行换成 { area, by, reason: note }，按
- * (area, by, reason) 去重——同一条 reason 重复的合并成一条，基线同一探针的多个未执行子项各算一项。
- * area 'all' 的行（扫描器整体）也在这里换算，report-format 第 4 节。
+ * coverage.json → 结论的「未执行」：
+ *   显式    status 'not_done' 的行换成 { area, by, reason: note }，按 (area, by, reason) 去重——同一条
+ *           reason 重复的合并成一条，基线同一探针的多个未执行子项各算一项；area 'all' 的行（扫描器整体）
+ *           也在这里原样换算
+ *   补格    十类里 AI 行**整格没有登记行**（done / not_done / n/a 都没有）→ 各补一条 { area, by: 'ai',
+ *           reason: '未登记' }——「未登记」不只在渲染矩阵时补（那只会出现在表格里），必须回流结论触发
+ *           P1（report-format 第 4 节：漏做的检查必须触发 P1，不许被「不适用」盖过去）；显式登记过的格
+ *           （含显式 n/a）不补。补格与矩阵用 cellRowsOf 同一份「有没有登记」的判定
  */
 export function notDoneFromCoverage({ checks = [] } = {}) {
   const notDone = []
   const seen = new Set()
-  for (const row of Array.isArray(checks) ? checks : []) {
-    if (row === null || typeof row !== 'object' || row.status !== 'not_done') continue
-    const entry = { area: String(row.area ?? ''), by: String(row.by ?? ''), reason: String(row.note ?? '') }
-    const key = `${entry.area}\u0000${entry.by}\u0000${entry.reason}`
+  const push = (area, by, reason) => {
+    const key = `${area}\u0000${by}\u0000${reason}`
     if (!seen.has(key)) {
       seen.add(key)
-      notDone.push(entry)
+      notDone.push({ area, by, reason })
     }
+  }
+  for (const row of (Array.isArray(checks) ? checks : [])) {
+    if (row === null || typeof row !== 'object' || row.status !== 'not_done') continue
+    push(String(row.area ?? ''), String(row.by ?? ''), String(row.note ?? ''))
+  }
+  const cells = cellRowsOf(checks)
+  for (const area of AREAS) {
+    if (!cells.has(`${area}\u0000ai`)) push(area, 'ai', '未登记')
   }
   return notDone
 }

@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { TYPE_SEVERITY, SCANNER_SEVERITY, conclude, coverageMatrix, proposeSeverity, renderDeliverySummary, renderReportMarkdown, validateFindings, writeReport } from './sec-report.mjs'
+import { TYPE_SEVERITY, SCANNER_SEVERITY, conclude, countFindings, coverageMatrix, notDoneFromCoverage, proposeSeverity, renderDeliverySummary, renderReportMarkdown, validateFindings, writeReport } from './sec-report.mjs'
 import { TYPE_SEVERITY as TYPE_SEVERITY_SOURCE, SCANNER_SEVERITY as SCANNER_SEVERITY_SOURCE } from './sec-severity.mjs'
 import { classifyDependencyFindings, parseDotnetVulnerable, parseNpmAudit } from './sec-deps.mjs'
 import { executeBaseline } from './sec-baseline-probes.mjs'
@@ -111,6 +111,55 @@ test('conclude：severity 优先于 proposedSeverity；unconfirmed → P1；P0 �
   assert.equal(conclude({ findings: [F({ type: 'auth-bypass', status: 'unconfirmed', verified: false })], notDone: [] }).level, 'P1', '未确认线索 → P1')
   const p0 = conclude({ findings: [F({ type: 'idor-write', proposedSeverity: 'Major' })], notDone: [] })
   assert.equal(p0.verdict, '阻断'); assert.ok(p0.reasons.some(reason => reason.includes('SEC-r1-001')), 'P0 的原因点到条目')
+})
+
+test('conclude：P0 优先于 P1——blocking 与未确认线索 / 未执行并存 → P0（对调分支会红）', () => {
+  const r = conclude({
+    findings: [F({}), F({ id: 'SEC-r1-002', type: 'auth-bypass', status: 'unconfirmed', verified: false })],
+    notDone: [{ area: 'A10', reason: '没有接受 URL 的端点' }],
+  })
+  assert.equal(r.level, 'P0'); assert.equal(r.verdict, '阻断')
+})
+
+test('notDoneFromCoverage：显式 not_done 行原样换算、按 (area, by, reason) 去重；AI 没登记的格补「未登记」进结论', () => {
+  // 空 coverage：AI 十格全部未登记（漏做的检查必须触发 P1，不许被「不适用」盖过去）
+  const empty = notDoneFromCoverage({ checks: [] })
+  assert.equal(empty.length, 10)
+  assert.ok(empty.every(entry => entry.by === 'ai' && entry.reason === '未登记'))
+  assert.deepEqual(empty.map(entry => entry.area).sort(), ['A01', 'A02', 'A03', 'A04', 'A05', 'A06', 'A07', 'A08', 'A09', 'A10'])
+  // 显式登记过（含 n/a）的 AI 格不补——A01 done、A02 显式 n/a 都算登记
+  const partial = notDoneFromCoverage({ checks: [
+    { area: 'A01', by: 'ai', status: 'done', note: '越权已做' },
+    { area: 'A02', by: 'ai', status: 'n/a', note: '本技能未覆盖' },
+  ] })
+  assert.equal(partial.filter(entry => entry.by === 'ai' && entry.reason === '未登记').length, 8, '只剩 8 格未登记')
+  assert.equal(partial.some(entry => entry.area === 'A01'), false, '显式 done 的格不补')
+  assert.equal(partial.some(entry => entry.area === 'A02'), false, '显式 n/a 也算登记过、不补')
+  // 显式 not_done 行原样换算（含 area 'all' 的扫描器整体行）；同一 (area, by, reason) 合并、不同 reason 各算一条
+  const explicit = notDoneFromCoverage({ checks: [
+    { area: 'all', by: 'scanner', status: 'not_done', note: '扫描器超时' },
+    { area: 'A02', by: 'baseline', status: 'not_done', note: 'B07 登录响应：没有账号' },
+    { area: 'A02', by: 'baseline', status: 'not_done', note: 'B07 登录响应：没有账号' },
+    { area: 'A02', by: 'baseline', status: 'not_done', note: 'B07 当前用户信息：没有账号' },
+  ] })
+  assert.equal(explicit.filter(entry => entry.area === 'all' && entry.by === 'scanner').length, 1, "area 'all' 的行原样换算")
+  const a02 = explicit.filter(entry => entry.area === 'A02' && entry.by === 'baseline')
+  assert.equal(a02.length, 2, '同 (area, by, reason) 合并成一条、不同 reason 各算一条')
+  // 基线 / 扫描器行没登记补 n/a、不进结论
+  assert.equal(explicit.some(entry => entry.by === 'scanner' && entry.area !== 'all'), false)
+})
+
+test('countFindings：按状态与有效级别计数——Critical/Major/Minor/Info 只数 status finding', () => {
+  assert.deepEqual(countFindings([
+    F({ type: 'sqli', proposedSeverity: 'Critical' }),
+    F({ id: 'SEC-r1-002', type: 'idor-write', proposedSeverity: 'Major' }),
+    F({ id: 'SEC-r1-003', type: 'missing-header', proposedSeverity: 'Minor' }),
+    F({ id: 'SEC-r1-004', status: 'unconfirmed', verified: false }),
+    F({ id: 'SEC-r1-005', status: 'excluded', exclusionReason: '对照 spec 设计如此' }),
+    F({ id: 'SEC-r1-006', status: 'fixed', fixedNote: '重验 403' }),
+    F({ id: 'SEC-r1-007', status: 'deferred', deferredNote: '用户同意延后' }),
+    F({ id: 'SEC-r1-008', status: 'unconfirmed', verified: false }),
+  ]), { Critical: 1, Major: 1, Minor: 1, Info: 0, unconfirmed: 2, excluded: 1, fixed: 1, deferred: 1 })
 })
 
 test('coverageMatrix：area all 的扫描器整体行不进 30 格', () => {

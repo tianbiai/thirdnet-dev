@@ -21,7 +21,8 @@
 //            dotnet package list 的解析 / 分类在 sec-deps，发现与覆盖的 D01 行按裁定 R3 幂等并入
 //            findings.json / coverage.json（只替换 id 'D01' 的行，B 探针与其它手段的行不动）
 //   报告     reportCommand——requireScope（need read）→ findings.json / coverage.json（缺视为空）→
-//            --conclusion-file（可选）覆盖 status 与 note 并写回（幂等）→ validateFindings → coverage 的
+//            --conclusion-file（可选）覆盖 status 与 note（内存）→ validateFindings 过了才写回（幂等）→
+//            coverage 的
 //            not_done 换算成未执行 → conclude（sec-report）→ writeReport 出 security-report.md / .json；
 //            P3 退 0、非 P3 退 1，报告不写本机绝对路径（目标 URL 例外）
 //   提醒     ignoreWarning——运行根落在仓库里而 .gitignore 没盖住时提醒一句（不替用户改忽略规则）
@@ -1319,12 +1320,15 @@ function readRunObjectFile(file, readFile) {
  * report 子命令：读运行目录的产物渲染七节安全报告与交付摘要（判定 / 渲染在 sec-report）——
  * requireScope（need read）→ findings.json（缺视为空；不是合法数组退 2）→ --conclusion-file（可选：
  * { statuses: { <findingId>: 'fixed'|'deferred'|'excluded' }, notes: { <findingId>: string } }，按它覆盖
- * 对应条目的 status 与 fixedNote / deferredNote / exclusionReason 并写回 findings.json——幂等，下次不带
- * 这个参数重跑也沿用；文件不是合法 JSON / 形状不对 / 有 findings.json 没有的 id 都退 2、报错不回显文件
- * 内容）→ validateFindings 不过退 2 并列出错误 → coverage.json 的 not_done 换算成结论的未执行 →
- * conclude → writeReport（security-report.md / .json）。deps.json 的 leads 单列「依赖线索」（分诊前、
- * 不计入结论）；baseline.json 的 advice / notes 分别进第 7 节与第 6 节；meta.scanners 为空（计划 03 之前）
- * → 「无（AI 探测与基线照跑）」。退出码：P3 退 0、非 P3 退 1；门拦 / 用法错 / 校验不过退 2。
+ * 对应条目的 status 与 fixedNote / deferredNote / exclusionReason——只在内存里改，过了 validateFindings
+ * 才写回 findings.json（幂等，下次不带这个参数重跑也沿用；校验不过不落盘）；文件不是合法 JSON / 形状
+ * 不对 / 有 findings.json 没有的 id / notes 里有而 statuses 里没有的 id 都退 2、报错不回显文件内容）→
+ * validateFindings 不过退 2 并列出错误 → coverage.json 换算成结论的未执行：显式 not_done 行原样换算，
+ * AI 行整格没有登记行的十格各补一条「未登记」（report-format 第 4 节：漏做的检查必须触发 P1——coverage
+ * 缺失或 AI 漏登记都不许出 P3）→ conclude → writeReport（security-report.md / .json）。deps.json 的
+ * leads 单列「依赖线索」（分诊前、不计入结论）；baseline.json 的 advice / notes 分别进第 7 节与第 6 节；
+ * meta.scanners 为空（计划 03 之前）→ 「无（AI 探测与基线照跑）」。退出码：P3 退 0、非 P3 退 1；门拦 /
+ * 用法错 / 校验不过退 2。
  * stdout：{ command: 'report', level, verdict, counts, reportPath }。同输入两次渲染结果一致（幂等）——
  * 生成时间经 deps.now 注入，报告与交接产物不写本机绝对路径（scope.projectRoot / credentialsFile 不进）。
  * deps 可注入：home、readFile / writeFile、now。
@@ -1342,7 +1346,10 @@ export async function reportCommand({ projectRoot, options, deps = {} } = {}) {
     const findingsFile = path.join(dir, 'findings.json')
     const findings = readRunArrayFile(findingsFile, readFile, 'findings.json') ?? []
 
-    // --conclusion-file：AI 在修复闭环重验后 / 用户同意延后后 / 排除候选后写；覆盖结果写回 findings.json
+    // --conclusion-file：AI 在修复闭环重验后 / 用户同意延后后 / 排除候选后写；覆盖只先改在内存里，
+    // 与 findings.json 合并的结果过了 validateFindings 才写回（校验不过就退 2、findings.json 原样不动——
+    // 不让本命令自己拒绝的状态先落盘）
+    let conclusionFileGiven = false
     if (options.conclusionFile !== undefined) {
       const data = readJsonObjectFile(options.conclusionFile, '结论文件')
       const statuses = data.statuses ?? {}
@@ -1364,6 +1371,11 @@ export async function reportCommand({ projectRoot, options, deps = {} } = {}) {
       if (unknown.length > 0) {
         throw new SecError('USAGE', `结论文件里的 id 在 findings.json 里找不到：${unknown.join('、')}`)
       }
+      // notes 里有而 statuses 里没有的 id 会让输入静默失效（note 哪儿也不落）——退 2 并列出
+      const notesOnly = Object.keys(conclusionNotes).filter(id => !Object.prototype.hasOwnProperty.call(statuses, id))
+      if (notesOnly.length > 0) {
+        throw new SecError('USAGE', `结论文件 notes 里的这些 id 不在 statuses 里（notes 只随 statuses 一起生效）：${notesOnly.join('、')}`)
+      }
       for (const [id, status] of Object.entries(statuses)) {
         const finding = findings.find(entry => entry !== null && typeof entry === 'object' && String(entry.id ?? '') === id)
         finding.status = status
@@ -1372,13 +1384,14 @@ export async function reportCommand({ projectRoot, options, deps = {} } = {}) {
         delete finding.deferredNote
         if (conclusionNotes[id] !== undefined) finding[CONCLUSION_NOTE_FIELD[status]] = conclusionNotes[id]
       }
-      writeFile(findingsFile, `${JSON.stringify(findings, null, 2)}\n`, 'utf8')
+      conclusionFileGiven = true
     }
 
     const validation = validateFindings(findings)
     if (!validation.ok) {
       throw new SecError('USAGE', `findings.json 没过校验（${validation.errors.length} 处）：${validation.errors.join('；')}`)
     }
+    if (conclusionFileGiven) writeFile(findingsFile, `${JSON.stringify(findings, null, 2)}\n`, 'utf8')
 
     const coverageRows = readRunArrayFile(path.join(dir, 'coverage.json'), readFile, 'coverage.json') ?? []
     const notDone = notDoneFromCoverage({ checks: coverageRows })
