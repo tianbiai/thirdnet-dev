@@ -1,0 +1,567 @@
+// ============================================================================
+// sec-orchestrator.mjs — tool-sec-test 的唯一 CLI 入口：参数解析与子命令接线
+// ============================================================================
+// 判定 / 解析 / 渲染都在纯函数模块里（sec-target / sec-scope / sec-process），本文件只做接线：
+//   参数     parseArgs——命令、项目根与选项；用法不对抛 SecError('USAGE')；--run-id 有字符白名单
+//            （运行目录是 <运行根>/sec/<runId> 直接拼出来的，runDir 不清洗）
+//   候选     targetSources——读 launchSettings / Vite 配置 / .env* / e2e/target.json；orderCandidates——定探活顺序
+//   底座     e2eOrchestratorPath / orchestratorPorts——起 flow-test 的 detect 看已起环境的端口；
+//            spawn 不传 env（capture 的 env 是整个替换、不继承），没有 Admin 解决方案根就不起
+//   门       targetCommand——探活选目标 → classifyTarget → 测试库（every）→ 授权 → buildScope → 过门才写 scope.json
+//   提醒     ignoreWarning——运行根落在仓库里而 .gitignore 没盖住时提醒一句（不替用户改忽略规则）
+// 子命令按计划分阶段实现（IMPLEMENTED_COMMANDS）；未实现的解析照常、执行时退 2 提示尚未实现。
+// 退出码：0 完成；2 用法错误或被门拦（stdout 一行 JSON { code, message, … }）。
+// ============================================================================
+
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { SecError, buildScope, defaultAuthorization, runDir, runRoot, writeScope } from './sec-scope.mjs'
+import { candidateTargets, classifyTarget, detectProject, isTestDatabaseName, probeHttp, readDatabaseNamesFromSettings } from './sec-target.mjs'
+import { capture, listListeningPorts, newRunId } from './sec-process.mjs'
+
+// ----------------------------------------------------------------------------
+// 参数解析
+// ----------------------------------------------------------------------------
+
+/** CLI 契约（SKILL.md「编排器速查」同款）：命令 → 它认的选项；表外的命令与选项都是用法错误 */
+const COMMAND_OPTIONS = {
+  detect: [],
+  target: ['--url', '--authorization-file', '--credentials-file', '--run-id'],
+  baseline: ['--run-id', '--endpoints-file'],
+  deps: ['--run-id'],
+  probe: ['--run-id', '--as', '--method', '--path', '--body-file', '--created', '--read-only', '--max-body-chars'],
+  report: ['--run-id', '--conclusion-file'],
+  cleanup: ['--run-id'],
+}
+
+/** 布尔开关（后面不跟值）；其余选项都跟一个值 */
+const BOOLEAN_FLAGS = new Set(['--created', '--read-only'])
+
+/** 选项旗标 → options 里的键 */
+const FLAG_TO_OPTION = {
+  '--url': 'url',
+  '--authorization-file': 'authorizationFile',
+  '--credentials-file': 'credentialsFile',
+  '--run-id': 'runId',
+  '--endpoints-file': 'endpointsFile',
+  '--as': 'as',
+  '--method': 'method',
+  '--path': 'path',
+  '--body-file': 'bodyFile',
+  '--created': 'created',
+  '--read-only': 'readOnly',
+  '--max-body-chars': 'maxBodyChars',
+  '--conclusion-file': 'conclusionFile',
+}
+
+/** CLI 契约里不带方括号的选项是必需的：命令 → 必需的 options 键 */
+const REQUIRED_OPTIONS = {
+  baseline: ['runId'],
+  deps: ['runId'],
+  probe: ['runId', 'as', 'method', 'path'],
+  report: ['runId'],
+  cleanup: ['runId'],
+}
+
+/** 报必需选项缺失时点名的旗标 */
+const OPTION_FLAG_OF = { runId: '--run-id', as: '--as', method: '--method', path: '--path' }
+
+/** --run-id 的白名单：不拦会把 scope.json 经 runDir 拼到运行根之外 */
+const RUN_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
+
+/** 已实现的子命令；其余命令解析照常、执行时退 2（速查里的命令是否都实现，收尾任务反向核对） */
+export const IMPLEMENTED_COMMANDS = ['target']
+
+/**
+ * 命令行参数 → { command, projectRoot, options }。未知命令 / 未知选项 / 缺值 / 缺项目根 / 缺必需选项 /
+ * --run-id 越界都抛 SecError('USAGE')。布尔开关记 true；同一选项给了多次以后面的为准。
+ */
+export function parseArgs(argv) {
+  const args = Array.isArray(argv) ? argv : []
+  const [command, projectRoot] = args
+  if (typeof command !== 'string' || !(command in COMMAND_OPTIONS)) {
+    throw new SecError('USAGE', `未知命令：${String(command ?? '')}（可用：${Object.keys(COMMAND_OPTIONS).join('、')}）`)
+  }
+  if (typeof projectRoot !== 'string' || !projectRoot.trim()) throw new SecError('USAGE', '缺少项目根')
+  const allowed = COMMAND_OPTIONS[command]
+  const options = {}
+  for (let i = 2; i < args.length; i++) {
+    const flag = args[i]
+    const key = FLAG_TO_OPTION[flag]
+    if (key === undefined || !allowed.includes(flag)) {
+      throw new SecError('USAGE', `${command} 不认选项 ${flag}（可用：${allowed.length > 0 ? allowed.join('、') : '无'}）`)
+    }
+    if (BOOLEAN_FLAGS.has(flag)) {
+      options[key] = true
+      continue
+    }
+    const value = args[++i]
+    if (typeof value !== 'string' || value === '') throw new SecError('USAGE', `选项缺值：${flag}`)
+    options[key] = value
+  }
+  if (options.runId !== undefined && !RUN_ID_PATTERN.test(options.runId)) {
+    throw new SecError('USAGE', `--run-id 只能是字母或数字开头、只含字母数字下划线连字符、最长 64 个字符：${options.runId}`)
+  }
+  for (const key of REQUIRED_OPTIONS[command] ?? []) {
+    if (options[key] === undefined) throw new SecError('USAGE', `${command} 缺少必需选项 ${OPTION_FLAG_OF[key]}`)
+  }
+  return { command, projectRoot, options }
+}
+
+// ----------------------------------------------------------------------------
+// 底座编排器（flow-test 的 detect）
+// ----------------------------------------------------------------------------
+
+/** flow-test 编排器的位置：skillsDir 是本插件 skills/ 目录（scripts/ 上两级） */
+export function e2eOrchestratorPath(skillsDir) {
+  return path.join(String(skillsDir ?? ''), 'flow-test', 'scripts', 'e2e-orchestrator.mjs')
+}
+
+/** detect 要把项目看一遍（目录树不小），给足到时 */
+const BASE_DETECT_TIMEOUT_MS = 30000
+
+/**
+ * 起底座 detect 并解析 stdout 的 JSON 对象；起不了 / 不是 JSON 对象都返回 null。capture 的 env 参数不传
+ * （它是整个替换、不继承父进程，传了会丢 PATH）。
+ */
+async function baseDetectOutput(captureImpl, skillsDir, adminSolutionRoot) {
+  if (typeof adminSolutionRoot !== 'string' || !adminSolutionRoot.trim()) return null
+  const result = await captureImpl(process.execPath, [e2eOrchestratorPath(skillsDir), 'detect', adminSolutionRoot], { timeoutMs: BASE_DETECT_TIMEOUT_MS })
+  if (!result?.ok) return null
+  try {
+    const data = JSON.parse(result.stdout)
+    return data !== null && typeof data === 'object' && !Array.isArray(data) ? data : null
+  } catch {
+    return null
+  }
+}
+
+/** detect 输出里的 env.ports 原样取（条目只有 name 与 port）；没有 / 不是数组都是 [] */
+function portsOfDetect(detectOutput) {
+  const ports = detectOutput?.env?.ports
+  return Array.isArray(ports) ? ports : []
+}
+
+/**
+ * 底座已起环境的端口：spawn detect、解析 env.ports 原样返回——条目只有 { name, port }，没有 url、没有前端标记。
+ * adminSolutionRoot 为 null（没有 Admin 解决方案根）时不起底座、直接返回 []；起不了 / 解析不了同样 []。
+ */
+export async function orchestratorPorts(skillsDir, adminSolutionRoot, { captureImpl = capture } = {}) {
+  return portsOfDetect(await baseDetectOutput(captureImpl, skillsDir, adminSolutionRoot))
+}
+
+// ----------------------------------------------------------------------------
+// 目标来源与候选顺序
+// ----------------------------------------------------------------------------
+
+/** .env 系文件的读取顺序：后面的覆盖前面的（与 Vite loadEnv 的优先级一致） */
+const DOTENV_NAMES = ['.env', '.env.local', '.env.development', '.env.development.local']
+/** Vite 配置文件名 */
+const VITE_CONFIG_FILE = /^vite\.config\.(m?js|m?ts)$/i
+/** 找前端目录时不进的目录（编译产物、测试底座、依赖、产物报告）；隐藏目录另按名字以点开头跳过 */
+const SCAN_SKIP = new Set(['bin', 'obj', 'e2e', 'node_modules', 'testing', 'dist', 'Properties', 'test-results', 'playwright-report'])
+
+/** 读一个文本文件；不在 / 读不了都是 null */
+function readTextOrNull(file, existsSync, readFileSync) {
+  if (typeof file !== 'string' || !existsSync(file)) return null
+  try {
+    return String(readFileSync(file, 'utf8'))
+  } catch {
+    return null
+  }
+}
+
+/** 目录里有没有 Vite 配置 */
+function hasViteConfig(dir, readdirSync) {
+  try {
+    return readdirSync(dir).some(name => VITE_CONFIG_FILE.test(String(name)))
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 自己找管理后台前端目录：惯例位置 <项目根>/frontend/web 优先；其余在项目根两层内按名字序广度优先找一个带
+ * vite.config.* 的目录（小程序目录按惯例名跳过——target 应是管理后台，它的 /api 代理才是要判的东西）。
+ */
+function findWebDir(root, readdirSync) {
+  const preferred = path.join(root, 'frontend', 'web')
+  if (hasViteConfig(preferred, readdirSync)) return preferred
+  let level = [root]
+  for (let depth = 0; depth < 2; depth++) {
+    const next = []
+    for (const dir of level) {
+      let entries
+      try {
+        entries = readdirSync(dir).map(String).sort()
+      } catch {
+        continue
+      }
+      for (const name of entries) {
+        if (name.startsWith('.') || name === 'minigram' || SCAN_SKIP.has(name)) continue
+        const child = path.join(dir, name)
+        if (hasViteConfig(child, readdirSync)) return child
+        next.push(child)
+      }
+    }
+    level = next
+  }
+  return null
+}
+
+/**
+ * target 的输入从项目配置里来（只读，不发请求、不起进程）：
+ *   launchSettings <backendDir>/Properties/launchSettings.json 的文本
+ *   targetJson     <adminSolutionRoot>/e2e/target.json 的文本
+ *   webDir         管理后台前端目录（绝对路径）：底座 detect 输出的 layout.web（相对项目根）优先，没有就自己找
+ *   vite / dotenvs webDir 里的 Vite 配置与 .env 系文本（顺序见 DOTENV_NAMES）
+ * 文件系统的三个同步函数可注入（默认 fs）；读不到的都是 null / 空数组，不抛错。
+ * @returns {{ launchSettings: string|null, vite: string|null, dotenvs: string[], targetJson: string|null, webDir: string|null }}
+ */
+export function targetSources(projectRoot, { detectOutput = null, existsSync = fs.existsSync, readdirSync = fs.readdirSync, readFileSync = fs.readFileSync } = {}) {
+  const project = detectProject(projectRoot, { existsSync, readdirSync, readFileSync })
+  const launchSettings = readTextOrNull(project.backendDir === null ? null : path.join(project.backendDir, 'Properties', 'launchSettings.json'), existsSync, readFileSync)
+  const targetJson = project.adminSolutionRoot === null ? null : readTextOrNull(path.join(project.adminSolutionRoot, 'e2e', 'target.json'), existsSync, readFileSync)
+  const fromDetect = typeof detectOutput?.layout?.web === 'string' && detectOutput.layout.web.trim()
+    ? path.resolve(String(detectOutput.projectRoot ?? path.resolve(String(projectRoot ?? ''))), detectOutput.layout.web)
+    : null
+  const webDir = fromDetect ?? findWebDir(path.resolve(String(projectRoot ?? '')), readdirSync)
+  const vite = webDir === null ? null : (() => {
+    let names
+    try {
+      names = readdirSync(webDir).map(String)
+    } catch {
+      return null
+    }
+    const hit = names.find(name => VITE_CONFIG_FILE.test(name))
+    return hit === undefined ? null : readTextOrNull(path.join(webDir, hit), existsSync, readFileSync)
+  })()
+  const dotenvs = webDir === null ? [] : DOTENV_NAMES.map(name => readTextOrNull(path.join(webDir, name), existsSync, readFileSync)).filter(text => text !== null)
+  return { launchSettings, vite, dotenvs, targetJson, webDir }
+}
+
+/** URL 的端口：写了的取它；没写按 scheme 补默认（80 / 443）再比。解析不了返回 null */
+function urlPort(url) {
+  try {
+    const parsed = new URL(url)
+    if (parsed.port !== '') return Number(parsed.port)
+    return parsed.protocol === 'https:' ? 443 : 80
+  } catch {
+    return null
+  }
+}
+
+/** URL 的 origin；解析不了返回 null */
+function urlOrigin(url) {
+  try {
+    return new URL(url).origin
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 探活顺序，返回顺序即探活顺序（规则出处：references/target-and-authorization.md 第 1–2 节）：
+ *   --url 给了  只有它一条（source 'user'）；端口与 Vite dev server 的相同（默认端口补齐后比）就是那台 dev
+ *              server——frontend true、proxyTarget 取 Vite 候选的（含哨兵 'unknown'），不按直连算
+ *   没给        底座条目只取 name 为「后端」的（直连后端、排最前——底座已起的环境最准）；其后 launchSettings /
+ *              targetJson 条目；Vite 条目（前端）排最后。端口与 Vite 条目相同的非 Vite 条目是同一台 dev server，
+ *              去掉（Vite 条目带着代理目标）。底座其余条目（管理后台 / 小程序 / 桩 / 数据库）不当候选：它们不是
+ *              后端、代理又不明，当成直连会绕过授权两问
+ * @returns {Array<{ url: string, source: string, frontend: boolean, proxyTarget: string|null }>}
+ */
+export function orderCandidates({ url = null, orchestratorPorts = [], launchSettings = null, vite = null, dotenvs = [], targetJson = null } = {}) {
+  const discovered = candidateTargets({ launchSettings, vite, dotenvs, targetJson, orchestratorPorts: [] })
+  const viteEntry = discovered.find(entry => entry.source === 'vite') ?? null
+  const given = typeof url === 'string' ? url.trim() : ''
+  if (given) {
+    const sameDevServer = viteEntry !== null && urlPort(given) !== null && urlPort(given) === urlPort(viteEntry.url)
+    return [{ url: given, source: 'user', frontend: sameDevServer, proxyTarget: sameDevServer ? viteEntry.proxyTarget : null }]
+  }
+  const fromBase = []
+  for (const entry of Array.isArray(orchestratorPorts) ? orchestratorPorts : []) {
+    if (entry?.name !== '后端') continue
+    const candidate = candidateTargets({ orchestratorPorts: [entry] })[0]
+    if (candidate !== undefined) fromBase.push(candidate)
+  }
+  const devServerPort = viteEntry === null ? null : urlPort(viteEntry.url)
+  const kept = [...fromBase, ...discovered.filter(entry => entry.source !== 'vite')]
+    .filter(entry => devServerPort === null || urlPort(entry.url) !== devServerPort)
+  return viteEntry === null ? kept : [...kept, viteEntry]
+}
+
+// ----------------------------------------------------------------------------
+// 授权文件 / 凭据文件
+// ----------------------------------------------------------------------------
+
+/** scope.json 的 accounts 只认这三个别名（共享类型的规定）；凭据文件里别的键不进 scope */
+const ACCOUNT_ALIASES = ['A', 'B', 'low']
+
+/** 读一个必须是 JSON 对象的文件；读不了 / 不是合法 JSON / 不是对象都抛 SecError('USAGE') 并点名文件 */
+function readJsonObjectFile(file, label) {
+  let text
+  try {
+    text = fs.readFileSync(file, 'utf8')
+  } catch (error) {
+    throw new SecError('USAGE', `${label}读不了（${file}）：${String(error?.message ?? error)}`)
+  }
+  let data
+  try {
+    data = JSON.parse(text)
+  } catch (error) {
+    throw new SecError('USAGE', `${label}不是合法 JSON（${file}）：${String(error?.message ?? error)}`)
+  }
+  if (data === null || typeof data !== 'object' || Array.isArray(data)) {
+    throw new SecError('USAGE', `${label}不是 JSON 对象（${file}）`)
+  }
+  return data
+}
+
+/** --authorization-file → Decision；没给是 {}（全 false——非回环目标会由此得到 NOT_AUTHORIZED） */
+function readDecision(file) {
+  if (file === undefined || file === null || file === '') return {}
+  return readJsonObjectFile(file, '授权文件')
+}
+
+/**
+ * --credentials-file → { accounts, credentialsFile }：文件里的 userName / password 一概不读出，
+ * 只把别名（A / B / low）投影成 [{ alias, source: 'user' }]，路径记进 credentialsFile；
+ * 没给是 { accounts: [], credentialsFile: null }。文件格式支持 { accounts: { A: {…}, … } } 与
+ * { accounts: [{ alias: 'A' }, …] } 两种。
+ */
+function readAccounts(file) {
+  if (file === undefined || file === null || file === '') return { accounts: [], credentialsFile: null }
+  const data = readJsonObjectFile(file, '凭据文件')
+  const entries = data.accounts
+  const accounts = Array.isArray(entries)
+    ? entries
+      .filter(entry => entry !== null && typeof entry === 'object' && !Array.isArray(entry) && ACCOUNT_ALIASES.includes(entry?.alias))
+      .map(entry => ({ alias: entry.alias, source: 'user' }))
+    : ACCOUNT_ALIASES
+      .filter(alias => entries !== null && typeof entries === 'object' && !Array.isArray(entries)
+        && entries[alias] !== null && typeof entries[alias] === 'object')
+      .map(alias => ({ alias, source: 'user' }))
+  return { accounts, credentialsFile: String(file) }
+}
+
+// ----------------------------------------------------------------------------
+// 忽略规则提醒
+// ----------------------------------------------------------------------------
+
+/** 目录下 .gitignore 的文本；没有 / 读不了都是空串 */
+function gitignoreText(dir, existsSync, readFileSync) {
+  return readTextOrNull(path.join(String(dir), '.gitignore'), existsSync, readFileSync) ?? ''
+}
+
+/** 一条 .gitignore 规则盖不盖得住相对路径（posix 分隔）：目录规则带尾斜杠也认；星号当通配；取反规则不认（保守方向：宁可多提醒） */
+function coversPath(relPosix, text) {
+  for (const rawLine of String(text ?? '').split(/\r?\n/)) {
+    const line = rawLine.trim()
+    if (!line || line.startsWith('#') || line.startsWith('!')) continue
+    const pattern = line.replace(/^\/+/, '').replace(/\/+$/, '')
+    if (!pattern) continue
+    if (pattern.includes('*')) {
+      const source = pattern.split('*').map(part => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')
+      if (new RegExp(`^${source}(/|$)`).test(relPosix)) return true
+    } else if (relPosix === pattern || relPosix.startsWith(`${pattern}/`)) {
+      return true
+    }
+  }
+  return false
+}
+
+/**
+ * 运行根落在仓库里（kind 为 e2e / testing）而 projectRoot 的 .gitignore 与运行根上一级的 .gitignore 都没盖住
+ * 它的相对路径时，返回一句提醒；盖住了、kind 是 home（仓库外）、或运行根本不在 projectRoot 下面，都是 null。
+ */
+export function ignoreWarning({ kind, root, projectRoot, existsSync = fs.existsSync, readFileSync = fs.readFileSync } = {}) {
+  if (kind !== 'e2e' && kind !== 'testing') return null
+  const base = path.resolve(String(projectRoot ?? ''))
+  const runtime = path.resolve(String(root ?? ''))
+  const rel = path.relative(base, runtime)
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return null
+  const covered = coversPath(rel.split(path.sep).join('/'), gitignoreText(base, existsSync, readFileSync))
+    || coversPath(path.relative(path.dirname(runtime), runtime).split(path.sep).join('/'), gitignoreText(path.dirname(runtime), existsSync, readFileSync))
+  return covered ? null : `运行根 ${runtime} 未被忽略规则盖住，报告可能入库`
+}
+
+// ----------------------------------------------------------------------------
+// target 子命令
+// ----------------------------------------------------------------------------
+
+/** 监听清单里目标端口的进程名；端口不在清单里或取不到名字都返回 null（classifyTarget 会按非回环处理——取不到就是要问） */
+function listenerProcessOf(rows, port) {
+  if (port === null) return null
+  const hit = (Array.isArray(rows) ? rows : []).find(row => Number(row?.port) === port)
+  return typeof hit?.process === 'string' && hit.process.trim() !== '' ? hit.process : null
+}
+
+/**
+ * 环境标注（'Development' | 'Production' | 'unknown'）：只从选中候选所属的 launchSettings profile 的
+ * ASPNETCORE_ENVIRONMENT 读；值不是这两个字面量（Staging 之类）、profile 对不上、候选不是 launchSettings 来源，
+ * 都记 'unknown'——不猜。它只决定报告里的环境标注，不决定授权。
+ */
+function launchSettingsEnvironment(launchSettingsText, chosen) {
+  if (chosen.source !== 'launchSettings') return 'unknown'
+  let data
+  try {
+    data = JSON.parse(String(launchSettingsText ?? ''))
+  } catch {
+    return 'unknown'
+  }
+  const origin = urlOrigin(chosen.url)
+  if (origin === null) return 'unknown'
+  for (const profile of Object.values(data?.profiles ?? {})) {
+    const urls = typeof profile?.applicationUrl === 'string' ? profile.applicationUrl.split(';').map(part => part.trim()) : []
+    if (!urls.some(candidate => urlOrigin(candidate) === origin)) continue
+    const value = profile?.environmentVariables?.ASPNETCORE_ENVIRONMENT
+    return value === 'Development' || value === 'Production' ? value : 'unknown'
+  }
+  return 'unknown'
+}
+
+/**
+ * target 子命令：找候选目标、逐个探活取第一个活的、判回环直连、过授权门、写 scope.json。
+ * deps 可注入 capture（起底座 detect）、fetch（探活）、listPorts（监听端口清单）、home（运行根的 home 落点）。
+ * 被门拦 / 用法不对返回 { code: 2, output: { code, message } }（不写 scope.json）；成功返回 { code: 0, output }，
+ * output 是 { runId, candidates, chosen, database, authorization, mode, scopePath, notes }。
+ * 非 SecError 的意外错误原样抛出（main 兜底）。
+ */
+export async function targetCommand({ projectRoot, options, deps = {} } = {}) {
+  try {
+    const captureImpl = deps.capture ?? capture
+    const fetchImpl = deps.fetch ?? fetch
+    const listPorts = deps.listPorts ?? (() => listListeningPorts({ captureImpl }))
+    const home = deps.home ?? os.homedir()
+    const root = path.resolve(String(projectRoot ?? ''))
+    const project = detectProject(root)
+    const skillsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
+
+    // 底座只起一次：env.ports 与 layout.web 来自同一份 detect 输出；没有 Admin 解决方案根不起
+    const detectOutput = project.adminSolutionRoot === null ? null : await baseDetectOutput(captureImpl, skillsDir, project.adminSolutionRoot)
+    const sources = targetSources(root, { detectOutput })
+    const candidates = orderCandidates({
+      url: options.url ?? null,
+      orchestratorPorts: portsOfDetect(detectOutput),
+      launchSettings: sources.launchSettings,
+      vite: sources.vite,
+      dotenvs: [...sources.dotenvs, process.env],
+      targetJson: sources.targetJson,
+    })
+
+    // 逐个探活（只发一个 GET），取第一个活的
+    const probed = []
+    for (const candidate of candidates) {
+      const result = await probeHttp(candidate.url, { fetchImpl })
+      probed.push({ ...candidate, alive: result.ok, status: result.status })
+    }
+    const chosenEntry = probed.find(entry => entry.alive) ?? null
+    if (chosenEntry === null) {
+      const tried = candidates.length > 0 ? candidates.map(entry => entry.url).join('、') : '（配置里没有给出任何候选地址）'
+      throw new SecError('USAGE', `没有可达的目标——先把项目跑起来再重跑 target。探过的地址：${tried}`)
+    }
+
+    const port = urlPort(chosenEntry.url)
+    const listenerProcess = listenerProcessOf(await listPorts(), port)
+    const classification = classifyTarget({ url: chosenEntry.url, proxyTarget: chosenEntry.proxyTarget, listenerProcess })
+    const names = readDatabaseNamesFromSettings(project.settingsTexts)
+    // 任一库名不是测试库就不算测试库（保守方向：只读）
+    const database = {
+      known: names.known,
+      names: names.names,
+      placeholder: names.placeholder,
+      isTest: names.known && names.names.every(isTestDatabaseName),
+    }
+    const target = {
+      url: chosenEntry.url,
+      source: chosenEntry.source,
+      frontend: chosenEntry.frontend,
+      environment: launchSettingsEnvironment(sources.launchSettings, chosenEntry),
+      loopback: classification.loopback,
+      viaForwarder: classification.viaForwarder,
+      viaRemoteProxy: classification.viaRemoteProxy,
+      tier: classification.tier,
+    }
+    const decision = readDecision(options.authorizationFile)
+    const { accounts, credentialsFile } = readAccounts(options.credentialsFile)
+    const runId = options.runId ?? newRunId()
+    const scope = buildScope({ runId, projectRoot: root, target, database, decision, accounts, credentialsFile })
+    if (scope.authorization.required && !scope.authorization.granted) {
+      throw new SecError('NOT_AUTHORIZED', `非回环目标没有本轮授权（${chosenEntry.url}）：问两问、把回答写成授权文件，重跑 target`)
+    }
+
+    const runRootInfo = runRoot(root, { home })
+    const notes = []
+    const warning = ignoreWarning({ kind: runRootInfo.kind, root: runRootInfo.root, projectRoot: root })
+    if (warning !== null) notes.push(`${warning}；不替用户改忽略规则`)
+    if (sources.vite === null) notes.push('未找到管理后台前端的 Vite 配置，Vite dev server 不在候选里')
+    const file = writeScope(runDir(runRootInfo.root, runId), scope)
+    return {
+      code: 0,
+      output: {
+        runId,
+        candidates: probed.map(({ url, source, frontend, alive, status }) => ({ url, source, frontend, alive, status })),
+        chosen: {
+          url: chosenEntry.url,
+          source: chosenEntry.source,
+          frontend: chosenEntry.frontend,
+          proxyTarget: chosenEntry.proxyTarget,
+          listenerProcess,
+          ...classification,
+        },
+        database,
+        authorization: defaultAuthorization(target, database),
+        mode: scope.mode,
+        scopePath: file,
+        notes,
+      },
+    }
+  } catch (error) {
+    if (error instanceof SecError) return { code: 2, output: { code: error.code, message: error.message } }
+    throw error
+  }
+}
+
+// ----------------------------------------------------------------------------
+// main 与命令行入口
+// ----------------------------------------------------------------------------
+
+/**
+ * CLI 的返回约定：{ code, stdout }——stdout 是它要打印的那一行 JSON。SecError（门拦 / 用法）退 2；
+ * 意外错误也退 2 并在 message 里说明，不把堆栈打进输出。
+ */
+export async function main(argv, deps = {}) {
+  try {
+    const { command, projectRoot, options } = parseArgs(argv)
+    if (!IMPLEMENTED_COMMANDS.includes(command)) {
+      return { code: 2, stdout: JSON.stringify({ code: 'USAGE', message: `子命令尚未实现：${command}（已实现：${IMPLEMENTED_COMMANDS.join('、')}）` }) }
+    }
+    const { code, output } = await targetCommand({ projectRoot, options, deps })
+    return { code, stdout: JSON.stringify(output) }
+  } catch (error) {
+    if (error instanceof SecError) return { code: 2, stdout: JSON.stringify({ code: error.code, message: error.message }) }
+    return { code: 2, stdout: JSON.stringify({ code: 'USAGE', message: `意外失败：${String(error?.message ?? error)}` }) }
+  }
+}
+
+/** 直接 node 本文件（含经符号链接）才接管标准输出与退出码；被 import 时不做任何事 */
+const isDirectInvocation = (() => {
+  try {
+    const self = fs.realpathSync(fileURLToPath(import.meta.url))
+    const given = process.argv[1] !== undefined ? fs.realpathSync(path.resolve(process.argv[1])) : null
+    return given !== null && given === self
+  } catch {
+    return false
+  }
+})()
+
+if (isDirectInvocation) {
+  main(process.argv.slice(2)).then(({ code, stdout }) => {
+    if (stdout) process.stdout.write(`${stdout}\n`)
+    process.exitCode = code
+  }).catch(() => {
+    process.exitCode = 2
+  })
+}
