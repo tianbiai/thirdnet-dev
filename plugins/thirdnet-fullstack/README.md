@@ -13,7 +13,7 @@ ThirdNet 全栈 Admin 开发插件—— Claude Code / ZCode 插件，为后端 
 - **前端**：Vue 3 + Element Plus + Vite（Web 端）；uni-app 小程序模板（H5 + 微信小程序 mp-weixin 双端，`create-thirdnet-uniapp`）
 - **全栈协调**：按「建项 → 规划 → 前端开发 → 后端开发 → 测试 → 审查验证 → 文档与交付 → 发布」八个环节推进；前端先行、Admin CRUD 页面模式、前后端类型映射、RBAC 权限桥接、共享 API 约定同步；新增模块先冻结契约。默认在主会话顺序推进，用户要求并行时才用 `backend-developer` / `frontend-developer` 两个子代理同时做页面与后端
 
-## 技能清单（34 个自有 + 6 个外部引用）
+## 技能清单（35 个自有 + 6 个外部引用）
 
 自有技能分四层，另有工具技能：**入口**负责流程总图与路由，**阶段**一个环节一个技能，**模块**按端与领域讲编码规则，**手册**讲框架与模板「提供了什么、在哪」，**工具**按需加载（其中 6 个发布运维工具是一套，由阶段 `flow-release` 协调）。「做什么事 → 加载哪些技能」的唯一出处是插件根的 `routing.json`，下面各表的顺序照它排。
 
@@ -54,7 +54,7 @@ ThirdNet 全栈 Admin 开发插件—— Claude Code / ZCode 插件，为后端 
 |------|------|
 | `framework-guide` | 框架与模板说明书：框架类库与各模板「提供了什么、结构在哪」——Admin 模板、Service 模板、框架类库、管理后台前端脚手架、小程序脚手架与升级工具的包名、目录结构、内置模块、配置节与启动流程；编码规则在模块技能与阶段技能的通用约定里，这里不讲 |
 
-### 工具（13 个）
+### 工具（14 个）
 | 技能 | 用途 |
 |------|------|
 | `tool-upgrade` | 前后端模板升级（`thirdnet-migrate` / `create-thirdnet-admin` / `create-thirdnet-uniapp`），工具出 diff、AI 全量判定并直接升级 |
@@ -70,6 +70,7 @@ ThirdNet 全栈 Admin 开发插件—— Claude Code / ZCode 插件，为后端 
 | `tool-jenkins-admin` | Jenkins 供给：插件、脚本批准、凭据、用户令牌、角色、全局变量、节点、项目 Job、框架版本、环境清单、备份，以及配置快照与漂移比对；写操作先展示计划，确认后执行 |
 | `tool-jenkins-release` | Jenkins 发布：触发构建 / 部署 / 回滚（必填参数显式传齐）、等待（成功 0 / 失败 2 / 挂起审批 10 / 超时 11）、读状态与日志、查待审批输入；不审批 |
 | `tool-release-maintain` | 发布运维：巡检、按 Jenkins 构建记录做发布审计、备份与恢复演练、框架升级与目标机变更编排、排障、新项目接入与 Octopus 迁移的验收；目标机只出命令清单 |
+| `tool-sec-test` | 安全测试：对跑着的实例做目标发现与授权门、自动基线探针、依赖漏洞扫描、ZAP / nuclei 扫描与按 OWASP 清单的 AI 探测，出安全报告并走修复闭环；只打授权目标、非测试库默认只读，不改产品代码（修复回 `flow-backend` / `flow-frontend`），不做代码审查与 DoS / 压测 |
 
 ### 外部技能（引用，6 个 · 不随插件内置）
 

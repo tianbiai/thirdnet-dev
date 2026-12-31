@@ -11,13 +11,13 @@ thirdnet-dev/
 ├── .claude-plugin/
 │   └── marketplace.json                      # 插件集合注册清单（顶层 metadata.version + 各 plugin 条目）
 ├── plugins/
-│   └── thirdnet-fullstack/                   # 唯一的本地插件（v4.8.1）：34 个自有技能 + 引用 6 个外部技能
+│   └── thirdnet-fullstack/                   # 唯一的本地插件（v4.8.1）：35 个自有技能 + 引用 6 个外部技能
 │       ├── .claude-plugin/plugin.json        # 插件清单（.claude-plugin/ 只放清单，其余组件都在插件根）
 │       ├── hooks/hooks.json                  # 1 Stop + 3 PreToolUse + 1 PostToolUse（2 prompt + 3 command）——必须在插件根，Claude Code 只认 <插件根>/hooks/hooks.json
 │       ├── hooks/skill-gate.mjs              # Write|Edit 合规门、Read 拦截与软规范告警脚本（command 型钩子）
 │       ├── agents/                           # 子代理：backend-developer.md / frontend-developer.md
 │       ├── routing.json                      # 路由单一出处：分层、环节、任务 → 技能、模块、合规门「路径 → 必需技能」
-│       └── skills/                           # 34 个自有技能（见下「技能体系」）
+│       └── skills/                           # 35 个自有技能（见下「技能体系」）
 ├── scripts/                                  # 发版断言 check-layout.mjs（纯规则与测试同目录）与金丝雀配套 skill-canary.mjs
 ├── docs/
 │   ├── 金丝雀行为回归.md                      # 每次发版前全量跑的行为回归：做法、执行者提示词模板、用量
@@ -76,7 +76,7 @@ thirdnet-fullstack 另引用 6 个外部技能（不在本仓库内，使用前�
 
 4.0.0 起另有六组技能体系结构断言，4.2.0 加第七组「发布编排」：`routing.json` 自身合法（分层前缀、环节 order / next、任务与合规门规则引用的技能都存在）；入口技能三张表（环节表、任务路由表、模块表）与清单逐格一致；发布编排（`flow-release` 的场景编排表恰好一张、列为「场景 / 任务 id / 说明」、任务 id 都在清单的 `tasks` 里）；技能写作约定（描述 ≤ 300 字符、以「。」结尾且恰好三句、阶段技能以「环节 N·」开头、阶段七个与模块三个固定标题）；执行规则一致（flow-backend / flow-frontend 的「执行规则」逐字相同）；规则的单一出处（七条内容只许出现在归属文件，命中式与允许清单见 `SINGLE_SOURCE_RULES`）；插件 README 五个层标题下的技能集合等于 `layers`。另有参考文件孤儿断言（每个技能 `references/` 下的文件须被本技能引用）。4.5.1 另加「金丝雀用例」一组：各技能 `evals/evals.json` 须是合法 JSON，其中 `canary: true` 的用例（每次发版前全量跑的行为回归，做法见 `docs/金丝雀行为回归.md`）字段齐（`kind`、`prompt`、`expected_output`、逐条 `assertions`）、断言类型在 `CANARY_ASSERTION_TYPES` 里、沙箱用例的夹具目录与 `files` 登记在位、总数 8–12 条。23 个旧技能名也进了过期说法规则（迁移对照表与带日期的历史行除外）。改技能结构时按「先改 `routing.json` → 再改入口技能与插件 README → 最后改技能」的顺序，每一步都跑上面三份校验。
 
-## 技能体系（34 个自有技能，统一 thirdnet-fullstack: 命名空间；另有 6 个外部技能经插件市场引用）
+## 技能体系（35 个自有技能，统一 thirdnet-fullstack: 命名空间；另有 6 个外部技能经插件市场引用）
 
 自有技能按项目开发流程分四层，另有一组工具技能：**入口**讲流程总图与路由，**阶段**一个环节一个技能，**模块**按端与领域讲编码规则，**手册**讲框架与模板「提供了什么、在哪」，**工具**按需加载（发布运维六个工具是一套，由阶段 `flow-release` 协调，共用规则——凭据、确认、四眼、密钥、目标机只出清单——只在它的 `references/shared-rules.md` 写全）。「做什么事 → 加载哪些技能」的唯一出处是插件根 `routing.json`；每条规则只有一个出处（是什么归手册；领域规则「必须怎么用」留模块；端的通用约定如配置、注释留在对应阶段技能；阶段技能只写流程、通用约定与指向）。旧名对照见插件 `README.md`。
 
@@ -105,7 +105,7 @@ thirdnet-fullstack 另引用 6 个外部技能（不在本仓库内，使用前�
   - `fe-style`——Apple 风格设计系统与 CSS/SCSS 规范
 - **手册（1）**
   - `framework-guide`——框架与模板说明书：框架类库与各模板「提供了什么、结构在哪」（Admin 模板、Service 模板、框架类库、管理后台前端脚手架、小程序脚手架与升级工具的包名、目录结构、内置模块、配置节与启动流程）；编码规则在模块技能与阶段技能的通用约定里，这里不讲
-- **工具（13）**
+- **工具（14）**
   - `tool-upgrade`——前后端模板升级（`thirdnet-migrate` / `create-thirdnet-admin` / `create-thirdnet-uniapp`）：工具只做 diff 对比，由 AI 逐文件判定并直接改文件
   - `tool-prototype`——原型分支同步编排（固定命名 `.Proto` 分支 + 与 main 双向 `svn merge` 同步；支持派生 `.Proto.{Feature}` 并行功能分支、选择性合并到主干，六确认门 A/B/C/D/E/F）
   - `tool-mcp`——Postgres MCP 装配（Admin 创建时默认挂 `@bytebase/dbhub`，让 AI 助手直查 PostgreSQL（Claude Code 与 ZCode 各写各的项目级配置）；连接串从 appsettings 读出、用户确认用哪个库）
@@ -119,6 +119,7 @@ thirdnet-fullstack 另引用 6 个外部技能（不在本仓库内，使用前�
   - `tool-jenkins-admin`——Jenkins 供给：`doctor` 体检、插件、脚本批准、凭据、用户令牌、角色、全局变量、节点、项目 Job（按 `ci/release-manifest.json`）、框架版本、环境清单、备份，以及配置快照 `export snapshot|diff`；写操作先出计划、确认后 `--yes`，用管理员凭据
   - `tool-jenkins-release`——Jenkins 发布：`probe` / `trigger`（必填参数显式传齐，先预览后 `--yes`）/ `wait`（成功 0 / 失败 2 / 挂起审批 10 / 超时 11）/ `status` / `console` / `pending-input`，用只属于 `release-engineers` 的发布账号；不审批
   - `tool-release-maintain`——发布运维：巡检（九项）、按 Jenkins 构建记录做发布审计、备份与季度恢复演练、框架升级与目标机变更编排、排障、新项目接入与 Octopus 迁移的验收；没有自己的脚本，复用上面两个 Jenkins 工具的命令，目标机只出命令清单
+  - `tool-sec-test`——安全测试：目标发现与授权门（回环确认直连、非回环两问授权、生产只读）、自动基线探针（安全响应头 / HTTP 方法 / CORS / 暴露面 / 报错泄露 / 认证基础 / 敏感字段 / HTTPS）、依赖漏洞扫描、ZAP / nuclei 扫描与按 OWASP 清单的 AI 探测，经脚本 `probe` 发包（令牌不进命令行与上下文），每条发现复现验证，出 `security-report.json` 由 `flow-review` 并入审查报告；只打授权目标、非测试库默认只读、写类只打 `SEC_` 一次性对象，不改产品代码
 - **外部技能（6，引用不内置）**：`vue-best-practices`、`vue-pinia-best-practices`、`vue-router-best-practices`、`vue-jsx-best-practices`、`create-adaptable-composable`（vuejs-ai/skills）、`frontend-design`（anthropics/skills）——前端开发环节在编码前检验其是否已安装（`flow-frontend`「外部技能依赖」），缺失则停止并给出安装命令（Claude Code 用 `/plugin`，ZCode 在「设置 → 插件管理 → 发现页」）
 
 ## 技能编写约定

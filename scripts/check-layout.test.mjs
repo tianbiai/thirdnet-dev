@@ -168,17 +168,17 @@ test('routing.json 缺失或不是合法 JSON → FAIL routing 且退出码 1', 
 test('自有技能计数有一处漏改 → FAIL 且退出码 1；删掉一个技能目录而文档不改同样 FAIL', (t) => {
   const dir = copyRepo(t)
   const readme = path.join(dir, 'plugins/thirdnet-fullstack/README.md')
-  fs.writeFileSync(readme, fs.readFileSync(readme, 'utf8').replace('技能清单（34 个自有', '技能清单（35 个自有'))
+  fs.writeFileSync(readme, fs.readFileSync(readme, 'utf8').replace('技能清单（35 个自有', '技能清单（36 个自有'))
   const r = run(dir)
   assert.equal(r.status, 1, r.out + r.err)
-  assert.match(r.err, /FAIL 自有技能计数: 插件 README\.md: 应含「技能清单（34 个自有」.*共 34 个/)
+  assert.match(r.err, /FAIL 自有技能计数: 插件 README\.md: 应含「技能清单（35 个自有」.*共 35 个/)
   assert.equal(r.out.includes('OK   自有技能计数'), false)
 
   const dir2 = copyRepo(t)
   fs.rmSync(path.join(dir2, 'plugins/thirdnet-fullstack/skills/fe-admin'), { recursive: true, force: true })
   const r2 = run(dir2)
   assert.equal(r2.status, 1, r2.out + r2.err)
-  assert.match(r2.err, /FAIL 自有技能计数: plugin\.json description: 应含「等 33 个自有技能」.*共 33 个/)
+  assert.match(r2.err, /FAIL 自有技能计数: plugin\.json description: 应含「等 34 个自有技能」.*共 34 个/)
 })
 
 // ---- 纯规则：JSON 重复键 ----
@@ -1089,9 +1089,9 @@ test('发布编排：任务 id 不在清单里、第二列没写成反引号、�
   assert.deepEqual(releaseFlowErrors(md(['| 回滚（Jenkins） | `release-rollback` | 说明 |', '| 回滚（目标机） | `release-rollback` | 说明 |']), RELEASE_ROUTING), [])
 })
 
-test('写作约定：现行 34 个技能无错；描述超 300 字符（折叠块、单行两种写法）、阶段描述缺「环节 N·」、模块缺固定标题各自报出', () => {
+test('写作约定：现行 35 个技能无错；描述超 300 字符（折叠块、单行两种写法）、阶段描述缺「环节 N·」、模块缺固定标题各自报出', () => {
   const r = realRouting(), texts = skillTexts()
-  assert.equal(Object.keys(texts).length, 34)
+  assert.equal(Object.keys(texts).length, 35)
   assert.deepEqual(writingConventionErrors(texts, r), [])
   const longDesc = { ...texts, 'be-api': texts['be-api'].replace(/description: >\r?\n/, m => m + '  ' + '长'.repeat(301) + '\n') }
   assert.ok(writingConventionErrors(longDesc, r).some(e => e.includes('be-api') && e.includes('300')))
@@ -1215,7 +1215,7 @@ test('参考文件孤儿：本技能内被引用不报；未被引用报出；�
 test('插件 README 分层：五个层标题下的技能集合与 layers 一致才通过；缺标题、技能名不对各自报出', () => {
   const r = realRouting(), readme = readPlugin('README.md')
   assert.deepEqual(pluginReadmeLayerErrors(readme, r.layers), [])
-  for (const [heading, label] of [['### 入口（1 个）', '入口'], ['### 阶段（8 个）', '阶段'], ['### 模块（11 个）', '模块'], ['### 手册（1 个）', '手册'], ['### 工具（13 个）', '工具']]) {
+  for (const [heading, label] of [['### 入口（1 个）', '入口'], ['### 阶段（8 个）', '阶段'], ['### 模块（11 个）', '模块'], ['### 手册（1 个）', '手册'], ['### 工具（14 个）', '工具']]) {
     assert.ok(readme.includes(heading), `插件 README 应有「${heading}」`)
     assert.deepEqual(pluginReadmeLayerErrors(readme.replace(heading, `### 其它（${label}）`), r.layers), [`插件 README.md: 找不到「### ${label}」层标题`])
   }
@@ -1832,7 +1832,7 @@ test('篇幅接入 check-layout：参考文件写长同样 FAIL；仓库不改�
   r = run(copyRepo(t))
   assert.equal(r.status, 0, r.out + r.err)
   assert.match(r.out, /OK   宿主中立: /)
-  assert.match(r.out, /OK   篇幅: 34 个技能/)
+  assert.match(r.out, /OK   篇幅: 35 个技能/)
 })
 
 test('CHANGELOG 两节接入 check-layout：首个版本条目把「### 测试」「### 未验证」改了名 → FAIL 版本同步 且退出码 1；仓库不改时 OK', (t) => {
