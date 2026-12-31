@@ -144,7 +144,7 @@ Finding = {
 // security-report.json：tool-sec-test 的唯一交接产物，flow-review 读它把未修的 Critical / Major 并入审查报告（级别沿用、注明来源）
 SecurityReport = {
   meta,                     // runId、生成时间、技能版本
-  scope,                    // scope.json 原样（无凭据）
+  scope,                    // scope.json 去掉 projectRoot 与 credentialsFile（报告不带本机路径；目标 URL 保留）
   conclusion: { level: 'P0'|'P1'|'P2'|'P3', verdict, reasons: string[] },
   findings: Finding[],      // 与 findings.json 相同（含已修 / 延后的条目与 note）
   coverage: Coverage[],     // 与 coverage.json 相同（已补齐十类 × 三种手段）
