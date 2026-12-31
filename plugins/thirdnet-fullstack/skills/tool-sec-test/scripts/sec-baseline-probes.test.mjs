@@ -67,9 +67,10 @@ test('judgeSecurityHeaders 细节：头名不分大小写；frame 防护二选�
 
 // ---- B02 判定 ----
 
-test('judgeHttpMethods：回显成发现并带网关注；Allow 列了 TRACE 但被拒记建议；2xx 无回显不算', () => {
+test('judgeHttpMethods：回显成发现并带网关注与需部署后复核；Allow 列了 TRACE 但被拒记建议；2xx 无回显不算', () => {
   const hit = judgeHttpMethods({ optionsAllow: 'GET, HEAD, TRACE', traceStatus: 200, traceEchoes: true })
   assert.equal(hit.hit, true); assert.equal(hit.type, 'trace-enabled'); assert.equal(hit.level, 'Minor'); assert.match(hit.note, /网关/)
+  assert.equal(hit.needsDeployRecheck, true, 'B02 命中与 B01 / B04 / B05 一样标需部署后复核')
   const advised = judgeHttpMethods({ optionsAllow: 'GET, TRACE', traceStatus: 405, traceEchoes: false })
   assert.equal(advised.hit, false); assert.match(advised.advice, /Allow/)
   const silent = judgeHttpMethods({ optionsAllow: 'GET', traceStatus: 200, traceEchoes: false })
@@ -99,7 +100,7 @@ test('judgeExposure：/health 只有带细节才算，/help 可达按环境标�
   assert.equal(judgeExposure({ path: '/health', status: 200, contentType: 'application/json', bodyDetail: false, environment: 'Development' }).hit, false)
   const h = judgeExposure({ path: '/help/index.html', status: 200, contentType: 'text/html', bodyDetail: true, environment: 'Development' })
   assert.equal(h.hit, true); assert.match(h.note, /生产须关闭/)
-  assert.equal(judgeExposure({ path: '/.env', status: 200, contentType: 'text/html', bodyDetail: false, environment: 'Development' }).hit, false, '前端 dev server 把未知路径回退成入口页')
+  assert.equal(judgeExposure({ path: '/.env', status: 200, contentType: 'text/html', bodyDetail: false, environment: 'Development', frontend: true }).hit, false, '前端 dev server 把未知路径回退成入口页')
   assert.equal(judgeExposure({ path: '/metrics', status: 401, contentType: 'application/json', bodyDetail: false, environment: 'Development' }).hit, false)
   assert.equal(judgeExposure({ path: '/.env', status: 200, contentType: 'application/octet-stream', bodyDetail: false, environment: 'Production' }).hit, true)
 })
@@ -111,8 +112,17 @@ test('judgeExposure 细节：/health 带细节命中；/openapi 2xx 命中带需
   assert.equal(openapi.hit, true); assert.equal(openapi.needsDeployRecheck, true)
   const prod = judgeExposure({ path: '/.env', status: 200, contentType: 'application/octet-stream', bodyDetail: false, environment: 'Production' })
   assert.equal(prod.needsDeployRecheck, false)
-  const swagger = judgeExposure({ path: '/help/admin/swagger.json', status: 200, contentType: 'text/html', bodyDetail: false, environment: 'Development' })
+  const swagger = judgeExposure({ path: '/help/admin/swagger.json', status: 200, contentType: 'text/html', bodyDetail: false, environment: 'Development', frontend: true })
   assert.equal(swagger.hit, false)
+})
+
+test('judgeExposure：SPA 回退只对前端目标抑制——后端目标上 text/html 的真实页面照常命中', () => {
+  const backend = judgeExposure({ path: '/debug', status: 200, contentType: 'text/html', bodyDetail: false, environment: 'Development' })
+  assert.equal(backend.hit, true, 'frontend 缺省 false，不抑制')
+  assert.equal(backend.level, 'Minor')
+  const frontend = judgeExposure({ path: '/debug', status: 200, contentType: 'text/html', bodyDetail: false, environment: 'Development', frontend: true })
+  assert.equal(frontend.hit, false)
+  assert.match(frontend.note, /SPA 回退/)
 })
 
 // ---- B05 判定 ----
@@ -170,7 +180,7 @@ test('judgeHttpsRedirect：2xx 与跳到 http 都是命中；301 / 302 / 307 / 3
   assert.equal(judgeHttpsRedirect({ httpStatus: 302, location: 'http://sec.example/home' }).hit, true)
   for (const code of [301, 302, 307, 308]) assert.equal(judgeHttpsRedirect({ httpStatus: code, location: 'https://sec.example/' }).hit, false, String(code))
   const noLocation = judgeHttpsRedirect({ httpStatus: 301, location: null })
-  assert.equal(noLocation.hit, true); assert.match(noLocation.note, /Location/)
+  assert.equal(noLocation.hit, false, '3xx 无 Location 落地协议未证明，不命中'); assert.match(noLocation.note, /落地协议未证明/)
 })
 
 // ---- 只读语义 ----
@@ -293,6 +303,21 @@ test('planBaselineProbes B07：登录 / 当前用户 / 列表 / 详情四个响�
   assert.deepEqual(bare.requests.map(r => r.label), ['login', 'current'], '没有端点表时只有登录与当前用户')
 })
 
+test('planBaselineProbes B07：列表 / 详情优先不选导出类端点（/export 结尾排到最后），避免结构性落到非 JSON', () => {
+  const endpoints = [
+    { method: 'POST', path: '/api/manager/order/export', kind: 'permission', anonymous: false },
+    { method: 'GET', path: '/api/manager/report/export', kind: 'permission', anonymous: false },
+    { method: 'GET', path: '/api/manager/order/list', kind: 'permission', anonymous: false },
+    { method: 'GET', path: '/api/manager/order/detail', kind: 'permission', anonymous: false },
+  ]
+  const b07 = planBaselineProbes({ scope: { target: { tier: 'local' }, mode: 'write' }, endpoints, random: seededRandom }).find(p => p.id === 'B07')
+  const byLabel = Object.fromEntries(b07.requests.map(r => [r.label, r]))
+  assert.equal(byLabel.list.path, '/api/manager/order/list')
+  assert.equal(byLabel.detail.path, '/api/manager/order/detail')
+  const onlyExport = planBaselineProbes({ scope: { target: { tier: 'local' }, mode: 'write' }, endpoints: [endpoints[0]], random: seededRandom }).find(p => p.id === 'B07')
+  assert.equal(onlyExport.requests.find(r => r.label === 'list').path, '/api/manager/order/export', '只有导出端点时仍然要查（非 JSON 由 notes 记未查）')
+})
+
 test('planBaselineProbes B08：同主机换 http:// 的 absoluteUrl；默认注入 crypto.randomBytes 也有标记', () => {
   const plan = planBaselineProbes({ scope: { runId: 'r1', target: { url: 'https://sec.example:8443', tier: 'remote' }, mode: 'readonly' }, endpoints: [], random: seededRandom })
   const b08 = plan.find(p => p.id === 'B08')
@@ -352,6 +377,7 @@ test('executeBaseline B02：TRACE 回显成发现并带「经网关需复核」�
   assert.equal(a.findings[0].type, 'trace-enabled')
   assert.equal(a.findings[0].endpoint, 'TRACE /')
   assert.equal(a.findings[0].environmentNote, '直连应用测得；经网关是否可达需部署后复核')
+  assert.equal(a.findings[0].needsDeployRecheck, true)
   const refused = stubSend({ options: { status: 200, headers: { allow: 'GET, TRACE' } }, trace: { status: 405 } })
   const b = await executeBaseline(plan, { send: refused, scope: scopeOf(), environment: 'Development' })
   assert.equal(b.findings.length, 0)
@@ -390,7 +416,7 @@ test('executeBaseline B04：多个命中并成一条、证据列全；SPA 回退
     '/trace': { status: 302, headers: { location: 'http://10.0.0.5:5000/index.html' } },
     follow: { status: 200, headers: { 'content-type': 'text/html' }, bodyText: '<html>入口</html>' },
   })
-  const result = await executeBaseline(plan, { send, scope: scopeOf(), environment: 'Development' })
+  const result = await executeBaseline(plan, { send, scope: scopeOf({ target: { url: 'http://10.0.0.5:5000', tier: 'local', frontend: true, environment: 'Development' } }), environment: 'Development' })
   assert.equal(result.findings.length, 1, '多个路径命中并成一条发现')
   const f = result.findings[0]
   assert.equal(f.type, 'exposure'); assert.equal(f.proposedSeverity, 'Minor')
@@ -403,6 +429,18 @@ test('executeBaseline B04：多个命中并成一条、证据列全；SPA 回退
   assert.doesNotMatch(f.evidence.response, /\/debug/, '401 不算公开可达')
   assert.doesNotMatch(f.evidence.response, /\/health/, '存活探针无细节不算')
   assert.equal(send.calls.some(c => c.label === 'follow'), true, '同源 3xx 跟随了一次')
+  assert.equal(result.notes.some(n => /需认证/.test(n.note)), true, '401 的「需认证」攻击面信息进 notes')
+  assert.equal(result.notes.some(n => /SPA 回退/.test(n.note)), true, '落到入口页的路径进 notes')
+  assert.equal(result.notes.some(n => /存活探针/.test(n.note)), true)
+})
+
+test('executeBaseline B04：后端目标不启用 SPA 回退抑制——/debug 的 text/html 页面命中', async () => {
+  const plan = planBaselineProbes({ scope: { target: { tier: 'local', frontend: false }, mode: 'write' }, random: seededRandom }).filter(p => p.id === 'B04')
+  const send = stubSend({ '*': { status: 404 }, '/debug': { status: 200, headers: { 'content-type': 'text/html' }, bodyText: '<html>调试面板</html>' } })
+  const result = await executeBaseline(plan, { send, scope: scopeOf(), environment: 'Development' })
+  assert.equal(result.findings.length, 1)
+  assert.match(result.findings[0].evidence.response, /\/debug/)
+  assert.equal(result.findings[0].environmentNote, '生产须关闭，核对配置')
 })
 
 test('executeBaseline B04：3xx 跳到别的域不跟随，记一句建议、不算可达', async () => {
@@ -413,9 +451,10 @@ test('executeBaseline B04：3xx 跳到别的域不跟随，记一句建议、不
   })
   const result = await executeBaseline(plan, { send, scope: scopeOf(), environment: 'Development' })
   assert.equal(result.findings.length, 0)
-  assert.equal(result.advice.length, 1)
-  assert.match(result.advice[0].advice, /别的域/)
-  assert.match(result.advice[0].advice, /未跟随/)
+  assert.equal(result.notes.length, 1)
+  assert.match(result.notes[0].note, /别的域/)
+  assert.match(result.notes[0].note, /未跟随（不在本轮授权范围）/)
+  assert.equal(result.advice.length, 0, '备注走 notes，advice 只放加固建议')
 })
 
 test('executeBaseline B05：5xx 带技术细节成发现并带「生产须关闭」标注；4xx 校验提示不算', async () => {
@@ -448,6 +487,8 @@ test('executeBaseline B06：全 401 无发现；非 401 拒绝进未确认线索
   assert.equal(b.findings[0].type, 'auth-bypass'); assert.equal(b.findings[0].category, 'A01')
   assert.equal(b.findings[0].proposedSeverity, 'Critical')
   assert.match(b.findings[0].evidence.response, /403/)
+  assert.match(b.findings[0].note, /复现时定性/, 'unconfirmed 的定性指引落在发现上')
+  assert.equal(b.notes.some(n => /复现时定性/.test(n.note)), true, '定性指引同时进 notes 观察通道')
 
   const routesC = Object.fromEntries(plan[0].requests.map(r => [r.label, { status: 401 }]))
   routesC['tampered'] = { error: err('SEC_NO_TOKEN', '没有可用账号') }
@@ -458,6 +499,20 @@ test('executeBaseline B06：全 401 无发现；非 401 拒绝进未确认线索
   assert.equal(c.notDone.length, 1)
   assert.equal(c.notDone[0].id, 'B06')
   assert.match(c.notDone[0].reason, /篡改载荷/); assert.match(c.notDone[0].reason, /没有账号/)
+})
+
+test('executeBaseline B06：notDone 按 id + reason 去重——多端点的「没有账号」子项只记一条', async () => {
+  const endpoints = [
+    { method: 'GET', path: '/api/manager/order/list', kind: 'permission', anonymous: false },
+    { method: 'GET', path: '/api/b/thing/list', kind: 'permission', anonymous: false },
+  ]
+  const plan = planBaselineProbes({ scope: { target: { tier: 'local' }, mode: 'write' }, endpoints, random: seededRandom }).filter(p => p.id === 'B06')
+  const routes = Object.fromEntries(plan[0].requests.map(r => [r.label, { status: 401 }]))
+  routes['tampered'] = { error: err('SEC_NO_TOKEN', '没有可用账号') }
+  const result = await executeBaseline(plan, { send: stubSend(routes), scope: scopeOf(), environment: 'Development' })
+  const noToken = result.notDone.filter(n => n.id === 'B06' && /没有账号/.test(n.reason))
+  assert.equal(noToken.length, 1, '两个端点的篡改载荷子项同因，只记一条')
+  assert.equal(result.findings.length, 0, '其余变体照判、全是 401')
 })
 
 test('executeBaseline B07：登录白名单放行、列表里的口令哈希是真发现且证据只有键路径；没有账号记「未执行」子项', async () => {
@@ -482,6 +537,22 @@ test('executeBaseline B07：登录白名单放行、列表里的口令哈希是�
   assert.match(result.notDone[0].reason, /没有账号/)
 })
 
+test('executeBaseline B07：列表 / 详情不是 JSON（导出文件）→ notes 记「未查」，不进 notDone、不算未执行', async () => {
+  const plan = planBaselineProbes({ scope: { target: { tier: 'local' }, mode: 'write' }, endpoints: [{ method: 'GET', path: '/api/manager/order/export', kind: 'permission', anonymous: false }], random: seededRandom }).filter(p => p.id === 'B07')
+  const send = stubSend({
+    login: { status: 200, headers: {}, bodyText: '{"access_token":"tok"}' },
+    current: { status: 200, headers: {}, bodyText: '{"user":{}}' },
+    list: { status: 200, headers: { 'content-type': 'text/csv' }, bodyText: 'id,name\n1,x' },
+  })
+  const result = await executeBaseline(plan, { send, scope: scopeOf(), environment: 'Development' })
+  assert.equal(result.findings.length, 0)
+  assert.equal(result.notDone.length, 0, '非 JSON 不是未执行——参考文件把导出文件的敏感列交给 AI 清单探测')
+  assert.equal(result.notes.length, 1)
+  assert.match(result.notes[0].note, /列表响应不是 JSON（导出文件），未查/)
+  assert.match(result.notes[0].note, /AI 清单探测/)
+  assert.equal(result.notes[0].id, 'B07')
+})
+
 test('executeBaseline B08：连接被拒不适用；200 命中；同主机 https 跳转不命中；跨域 https 记「落地协议未确认」；跳到别的 http 命中', async () => {
   const scope = { runId: 'r1', mode: 'readonly', target: { url: 'https://sec.example:8443', tier: 'remote', frontend: false, environment: 'unknown' } }
   const plan = planBaselineProbes({ scope, endpoints: [], random: seededRandom }).filter(p => p.id === 'B08')
@@ -493,19 +564,30 @@ test('executeBaseline B08：连接被拒不适用；200 命中；同主机 https
   const open = stubSend({ http: { status: 200, headers: {}, bodyText: 'ok' } })
   const b = await executeBaseline(plan, { send: open, scope, environment: 'unknown' })
   assert.equal(b.findings.length, 1); assert.equal(b.findings[0].type, 'https-redirect'); assert.equal(b.findings[0].category, 'A02')
+  assert.equal(b.findings[0].endpoint, 'GET http://sec.example:8443/', '发现里带真实入口，不只记 GET /')
 
   const httpsRedirect = stubSend({ http: { status: 301, headers: { location: 'https://sec.example:8443/' } } })
   const c = await executeBaseline(plan, { send: httpsRedirect, scope, environment: 'unknown' })
-  assert.equal(c.findings.length, 0); assert.equal(c.advice.length, 0)
+  assert.equal(c.findings.length, 0); assert.equal(c.advice.length, 0); assert.equal(c.notes.length, 0)
 
   const crossDomain = stubSend({ http: { status: 302, headers: { location: 'https://sso.example/login' } } })
   const d = await executeBaseline(plan, { send: crossDomain, scope, environment: 'unknown' })
   assert.equal(d.findings.length, 0)
-  assert.equal(d.advice.length, 1); assert.match(d.advice[0].advice, /落地协议未确认/)
+  assert.equal(d.notes.length, 1)
+  assert.match(d.notes[0].note, /落地在别的域/)
+  assert.match(d.notes[0].note, /未跟随（不在本轮授权范围）/)
+  assert.match(d.notes[0].note, /按 Location 的协议判/)
+  assert.equal(d.advice.length, 0)
 
   const httpRedirect = stubSend({ http: { status: 302, headers: { location: 'http://sec.example:8443/home' } } })
   const e = await executeBaseline(plan, { send: httpRedirect, scope, environment: 'unknown' })
   assert.equal(e.findings.length, 1, '跳到别的 http 地址也是没强制 HTTPS')
+
+  const noLocation = stubSend({ http: { status: 302, headers: {} } })
+  const f = await executeBaseline(plan, { send: noLocation, scope, environment: 'unknown' })
+  assert.equal(f.findings.length, 0, '3xx 无 Location 落地协议未证明，不命中')
+  assert.equal(f.notes.length, 1)
+  assert.match(f.notes[0].note, /落地协议未证明/)
 })
 
 test('executeBaseline 错误分类：ECONNREFUSED 只对 B08 记不适用、别的探针记未执行；其它错误整条探针未执行；requests 为空取 note', async () => {

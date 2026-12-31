@@ -13,7 +13,9 @@
 //   执行     executeBaseline——把计划逐条经注入的 send(request) 发出去、判定、攒成 Finding（source 'baseline'）。
 //            错误分类：ECONNREFUSED 只对 B08 记不适用（没有明文入口）；SEC_NO_TOKEN 只把那个子项记未执行、
 //            同探针其余请求照跑；其它错误 / 超时整条探针记未执行。证据脱敏：不带 Authorization 的值，
-//            正文里的 Bearer / access_token / refresh_token / password 值替换成 ***
+//            正文里的 Bearer / access_token / refresh_token / password 值替换成 ***。
+//            返回值另有 notes 观察通道（Array<{ id, note }>）：hit:false 的 note（如 B07 非 JSON「未查」、
+//            B04 需认证 / SPA 回退、B08 无 Location）与跨域备注落这里——advice 只放加固建议
 // 本模块不碰网络、不起子进程、不读磁盘：executeBaseline 的全部副作用都经注入的 send。
 // ============================================================================
 
@@ -173,7 +175,8 @@ export function judgeVersionDisclosure({ headers } = {}) {
 /**
  * B02：HTTP 方法。TRACE 返回 2xx 且正文 / 响应头回显了请求内容（标记命中）→ 命中；TRACE 被拒且 `Allow`
  * 列了它 → 加固建议（从 Allow 里去掉）；其余（含 2xx 但没回显——框架 / 代理改写后的响应）不算。
- * 命中项的 note 是环境标注：经网关部署时 TRACE 通常到不了应用。
+ * 命中项 needsDeployRecheck: true（经网关部署时 TRACE 通常到不了应用，与 B01 / B04 / B05 一致），
+ * note 是环境标注、落进发现的 environmentNote。
  */
 export function judgeHttpMethods({ optionsAllow = null, traceStatus = null, traceEchoes = false } = {}) {
   const status = typeof traceStatus === 'number' ? traceStatus : null
@@ -181,7 +184,7 @@ export function judgeHttpMethods({ optionsAllow = null, traceStatus = null, trac
   if (is2xx && traceEchoes) {
     return {
       id: 'B02', type: 'trace-enabled', hit: true, level: proposeSeverity({ type: 'trace-enabled' }),
-      title: 'TRACE 方法可用且回显请求', evidence: `TRACE ${status}，正文 / 响应头回显了请求内容`, needsDeployRecheck: false,
+      title: 'TRACE 方法可用且回显请求', evidence: `TRACE ${status}，正文 / 响应头回显了请求内容`, needsDeployRecheck: true,
       note: '直连应用测得；经网关是否可达需部署后复核',
     }
   }
@@ -243,12 +246,13 @@ function isHtmlPage(path) {
 
 /**
  * B04（单路径）：暴露面。2xx 可达（3xx 由执行方跟一次后带最终状态进来）；`/health` 只有正文带细节
- * （bodyDetail 由执行方对正文判 hasOperationalDetail 得来）才命中；2xx 且 text/html 而路径不是 HTML 页
- * = 前端 dev server 的 SPA 回退，不算可达；401 / 403 不算公开可达。Development 下命中项 note 写
- * 「生产须关闭，核对配置」并 needsDeployRecheck；Production 下按发现报、note 建议立即关闭；环境未知
- * 只标 needsDeployRecheck。
+ * （bodyDetail 由执行方对正文判 hasOperationalDetail 得来）才命中；SPA 回退抑制只对前端目标生效
+ * （frontend: true 时 2xx 且 text/html 而路径不是 HTML 页 = 前端 dev server 的回退，不算可达；
+ * 后端目标上 /debug 这类 text/html 的真实页面照常命中）；401 / 403 不算公开可达。Development 下命中项
+ * note 写「生产须关闭，核对配置」并 needsDeployRecheck；Production 下按发现报、note 建议立即关闭；
+ * 环境未知只标 needsDeployRecheck。
  */
-export function judgeExposure({ path = '', status = null, contentType = '', bodyDetail = false, environment = 'unknown' } = {}) {
+export function judgeExposure({ path = '', status = null, contentType = '', bodyDetail = false, environment = 'unknown', frontend = false } = {}) {
   const p = String(path ?? '')
   const code = typeof status === 'number' ? status : 0
   const notHit = extra => ({ id: 'B04', type: 'exposure', hit: false, level: null, title: '暴露面未命中', evidence: `${p} → ${code}`, needsDeployRecheck: false, ...extra })
@@ -256,7 +260,7 @@ export function judgeExposure({ path = '', status = null, contentType = '', body
   if (!(code >= 200 && code < 300)) return notHit(code >= 300 && code < 400 ? { note: '3xx 未跟随确认' } : {})
   if (String(p).replace(/\/+$/, '') === '/health') {
     if (!bodyDetail) return notHit({ note: '/health 只有存活探针，正文无细节' })
-  } else if (/text\/html/i.test(String(contentType ?? '')) && !isHtmlPage(p)) {
+  } else if (frontend === true && /text\/html/i.test(String(contentType ?? '')) && !isHtmlPage(p)) {
     return notHit({ note: '2xx 且 text/html 但路径不是 HTML 页——前端 dev server 的 SPA 回退，不算可达' })
   }
   const verdict = {
@@ -364,7 +368,8 @@ export function findSecretFields(value, path = '$', found = []) {
 /**
  * B07：敏感字段。键名精确等于清单（或非登录响应里的白名单三键）→ 命中；值为 null / 空串 → 加固建议
  * （序列化没裁掉字段但没泄露材料）；白名单只在 label === 'login' 时放行。证据只写键路径、不写值。
- * 正文不是 JSON → 记「未查（非 JSON）」，导出文件归 AI 清单探测。
+ * 正文不是 JSON → note 记「未查」（执行方落 notes 观察通道，不进 notDone——参考文件把导出文件的
+ * 敏感列明确交给 AI 清单探测，记成未执行会让带导出端点的项目结构性 P1）。
  */
 export function judgeSensitiveFields({ label = '', text = '' } = {}) {
   const keys = label === 'login' ? SECRET_FIELDS : [...SECRET_FIELDS, ...LOGIN_WHITELIST]
@@ -372,9 +377,10 @@ export function judgeSensitiveFields({ label = '', text = '' } = {}) {
   try {
     parsed = JSON.parse(String(text ?? ''))
   } catch {
+    const name = label === 'login' ? '登录响应' : (B07_LABEL_NAMES[label] ?? label)
     return {
       id: 'B07', type: 'secret-field', hit: false, level: null, title: '响应不是 JSON，未查', evidence: '', needsDeployRecheck: false,
-      note: '非 JSON（如导出文件）——该项记「未查」，导出文件的敏感列归 AI 清单探测',
+      note: label === 'login' ? `${name}不是 JSON，未查` : `${name}不是 JSON（导出文件），未查；导出文件的敏感列归 AI 清单探测`,
     }
   }
   const found = collectSensitiveKeys(parsed, [...keys])
@@ -400,8 +406,9 @@ export function judgeSensitiveFields({ label = '', text = '' } = {}) {
 
 /**
  * B08（单响应）：HTTPS。301 / 302 / 307 / 308 且 Location 是 https → 不命中（跳了）；200、其它状态、
- * 跳到别的 http 地址、3xx 无 Location → 命中。「跳到别的域、落地协议未确认」由执行方按同主机判断后补
- * note（执行方拿得到目标地址，判定函数只看状态与 Location）。
+ * 跳到别的 http 地址 → 命中；3xx 但没有 Location → 不命中（落地协议未证明），note 走执行方的 notes
+ * 观察通道。「落地在别的域」由执行方按同主机判断后补 note（执行方拿得到目标地址，判定函数只看状态与
+ * Location）。
  */
 export function judgeHttpsRedirect({ httpStatus = null, location = null } = {}) {
   const code = typeof httpStatus === 'number' ? httpStatus : 0
@@ -410,10 +417,16 @@ export function judgeHttpsRedirect({ httpStatus = null, location = null } = {}) 
     if (/^https:/i.test(loc)) {
       return { id: 'B08', type: 'https-redirect', hit: false, level: null, title: '已跳转 HTTPS', evidence: `${code} → ${loc}`, needsDeployRecheck: false }
     }
-    const evidence = loc ? `${code} → ${loc}（跳的是 HTTP，未跳 HTTPS）` : `${code} 但没有 Location`
+    if (loc !== '') {
+      return {
+        id: 'B08', type: 'https-redirect', hit: true, level: proposeSeverity({ type: 'https-redirect' }),
+        title: 'HTTP 未强制跳转 HTTPS', evidence: `${code} → ${loc}（跳的是 HTTP，未跳 HTTPS）`, needsDeployRecheck: false,
+      }
+    }
     return {
-      id: 'B08', type: 'https-redirect', hit: true, level: proposeSeverity({ type: 'https-redirect' }),
-      title: 'HTTP 未强制跳转 HTTPS', evidence, needsDeployRecheck: false, ...(loc ? {} : { note: '3xx 无有效 Location，按未跳转处理' }),
+      id: 'B08', type: 'https-redirect', hit: false, level: null, title: '3xx 但没有 Location',
+      evidence: `${code}，无 Location`, needsDeployRecheck: false,
+      note: '3xx 但没有 Location，落地协议未证明',
     }
   }
   return {
@@ -451,6 +464,13 @@ const isReadOnlyEndpoint = endpoint => (typeof endpoint?.readOnly === 'boolean' 
 const lastSegment = path => {
   const clean = String(path ?? '').split('?')[0].replace(/\/+$/, '')
   return clean.slice(clean.lastIndexOf('/') + 1).toLowerCase()
+}
+
+/** 导出类端点（路径以 /export 结尾）排到最后：B07 的列表 / 详情优先挑非导出端点，避免结构性落到非 JSON 响应上 */
+function preferNonExport(endpoints) {
+  const plain = endpoints.filter(endpoint => !/\/export$/i.test(String(endpoint?.path ?? '').replace(/\/+$/, '')))
+  const exported = endpoints.filter(endpoint => /\/export$/i.test(String(endpoint?.path ?? '').replace(/\/+$/, '')))
+  return [...plain, ...exported]
 }
 
 /** 随机源：注入的 random 或默认 crypto.randomBytes；Buffer / TypedArray 转十六进制，其余原样字符串化 */
@@ -582,9 +602,10 @@ export function planBaselineProbes({ scope = {}, endpoints = [], helpGroups = ['
     { method: 'POST', path: DEFAULT_LOGIN_PATH, auth: 'login', label: 'login' },
     { method: 'GET', path: DEFAULT_PROTECTED_PATH, auth: 'A', label: 'current' },
   ]
-  const listEndpoint = readOnlyList.find(endpoint => lastSegment(endpoint.path) === 'list') ?? readOnlyList[0] ?? null
-  const detailEndpoint = readOnlyList.find(endpoint => ['detail', 'get'].includes(lastSegment(endpoint.path)))
-    ?? readOnlyList.find(endpoint => endpoint !== listEndpoint) ?? null
+  const preferred = preferNonExport(readOnlyList)
+  const listEndpoint = preferred.find(endpoint => lastSegment(endpoint.path) === 'list') ?? preferred[0] ?? null
+  const detailEndpoint = preferred.find(endpoint => ['detail', 'get'].includes(lastSegment(endpoint.path)))
+    ?? preferred.find(endpoint => endpoint !== listEndpoint) ?? null
   if (listEndpoint) b07Requests.push({ method: methodOf(listEndpoint), path: listEndpoint.path, auth: 'A', label: 'list' })
   if (detailEndpoint) b07Requests.push({ method: methodOf(detailEndpoint), path: detailEndpoint.path, auth: 'A', label: 'detail' })
   probes.push({ id: 'B07', requests: b07Requests })
@@ -632,9 +653,10 @@ function describeRequest(request) {
     if (['origin', 'x-sec-marker', 'content-type'].includes(name.toLowerCase())) parts.push(`${name}: ${String(value)}`)
   }
   if (Object.keys(headers).some(name => name.toLowerCase() === 'authorization')) parts.push('Authorization: <变体凭据，值不入证据>')
+  if (request.absoluteUrl) parts.push(`absoluteUrl: ${request.absoluteUrl}`)
   if (request.query !== undefined && request.query !== null) parts.push(`query: ${sanitizeText(String(request.query)).slice(0, 120)}`)
   if (request.body !== undefined && request.body !== null) {
-    const text = typeof request.body === 'string' ? sanitizeText(request.body) : JSON.stringify(request.body)
+    const text = typeof request.body === 'string' ? sanitizeText(request.body) : sanitizeText(JSON.stringify(request.body))
     parts.push(`body: ${text.slice(0, 120)}`)
   }
   if (request.auth) parts.push(`auth: ${request.auth}`)
@@ -672,26 +694,47 @@ function hostOf(url) {
 
 /**
  * 执行基线计划：逐条探针把请求经注入的 send 发出去、判定、攒成 Finding。返回
- * `Promise<{ findings, notDone, notApplicable, advice }>`：
+ * `Promise<{ findings, notDone, notApplicable, advice, notes }>`：
  *   findings      Verdict.hit 的攒成 Finding（source 'baseline'；unconfirmed → status 'unconfirmed' /
  *                 verified false，其余命中 → status 'finding' / verified true）；同一探针多条按序号排 id
- *                 （SEC-<runId>-B01、SEC-<runId>-B01-2…）
+ *                 （SEC-<runId>-B01、SEC-<runId>-B01-2…）。hit Verdict 的 note：B02 / B04 / B05 落
+ *                 environmentNote，其余探针落 Finding.note；unconfirmed 的定性指引同时进 notes
  *   notDone       请求抛错 / 超时 → 整条探针；SEC_NO_TOKEN 只记那个子项（同探针其余请求照跑）；
- *                 requests 为空的探针 → 原因取计划里的 note
+ *                 requests 为空的探针 → 原因取计划里的 note；按 id + reason 去重
  *   notApplicable B08 的 HTTP 端口没监听（ECONNREFUSED）——没有明文入口
- *   advice        hit:false 带 advice 的 Verdict（加固建议）与执行方记下的备注（B04 跨域未跟随、
- *                 B08 落地协议未确认）
- * environment 取参数（缺省用 scope.target.environment，再缺省 'unknown'），决定「生产须关闭」类标注。
+ *   advice        hit:false 带 advice 的 Verdict（加固建议），只放加固建议
+ *   notes         观察通道（Array<{ id, note }>，note 带 [请求 label] 前缀）：hit:false 的 note
+ *                 （B07 非 JSON「未查」、B04 需认证 / SPA 回退 / 无细节 health、B08 无 Location）、
+ *                 B04 跨域未跟随与 B08 落地在别的域的备注、unconfirmed 的定性指引
+ * environment 取参数（缺省用 scope.target.environment，再缺省 'unknown'），决定「生产须关闭」类标注；
+ * scope.target.frontend === true 时 B04 才启用 SPA 回退抑制。
  */
 export async function executeBaseline(plan, { send, scope = {}, environment } = {}) {
   const findings = []
   const notDone = []
   const notApplicable = []
   const advice = []
+  const notes = []
+  const seenNotDone = new Set()
   const runId = String(scope?.runId ?? '')
   const env = environment ?? scope?.target?.environment ?? 'unknown'
   const base = typeof scope?.target?.url === 'string' && scope.target.url !== '' ? scope.target.url : null
   const idCounters = new Map()
+
+  /** notes 观察通道：note 文本带 [请求 label]（没有 label 用「方法 路径」）前缀 */
+  const pushNote = (probeId, request, text) => {
+    const context = request?.label ?? `${request?.method ?? ''} ${request?.path ?? ''}`
+    notes.push({ id: probeId, note: `[${context}] ${text}` })
+  }
+
+  /** notDone 按 id + reason 去重（多端点的同因子项只记一条） */
+  const addNotDone = (id, reason) => {
+    const key = `${id}\n${reason}`
+    if (!seenNotDone.has(key)) {
+      seenNotDone.add(key)
+      notDone.push({ id, reason })
+    }
+  }
 
   /** Verdict（hit）→ Finding；同探针第 2 条起加序号 */
   const addFinding = (probeId, verdict, request) => {
@@ -703,21 +746,29 @@ export async function executeBaseline(plan, { send, scope = {}, environment } = 
       type: verdict.type,
       category: CATEGORY_OF[probeId] ?? 'A05',
       title: verdict.title,
-      endpoint: `${request.method} ${request.path}`,
+      endpoint: `${request.method} ${request.absoluteUrl ?? request.path}`,
       evidence: { request: describeRequest(request), response: verdict.evidence },
       proposedSeverity: verdict.level,
       verified: verdict.unconfirmed !== true,
       status: verdict.unconfirmed === true ? 'unconfirmed' : 'finding',
     }
     if (verdict.needsDeployRecheck === true) finding.needsDeployRecheck = true
-    if (ENV_NOTE_PROBES.has(probeId) && typeof verdict.note === 'string' && verdict.note !== '') finding.environmentNote = verdict.note
+    if (typeof verdict.note === 'string' && verdict.note !== '') {
+      if (ENV_NOTE_PROBES.has(probeId)) finding.environmentNote = verdict.note
+      else finding.note = verdict.note
+      if (verdict.unconfirmed === true) pushNote(probeId, request, verdict.note)
+    }
     findings.push(finding)
   }
 
-  /** Verdict 分发：hit → 发现；advice → 加固建议；只有 note 的未命中不落盘（B04 / B08 的备注在各自运行器里走 advice） */
+  /** Verdict 分发：hit → 发现；advice → 加固建议；note → notes 观察通道 */
   const emitVerdict = (probeId, verdict, request) => {
-    if (verdict.hit) addFinding(probeId, verdict, request)
-    else if (verdict.advice) advice.push({ id: probeId, advice: verdict.advice })
+    if (verdict.hit) {
+      addFinding(probeId, verdict, request)
+      return
+    }
+    if (verdict.advice) advice.push({ id: probeId, advice: verdict.advice })
+    if (typeof verdict.note === 'string' && verdict.note !== '') pushNote(probeId, request, verdict.note)
   }
 
   const runners = {
@@ -735,21 +786,21 @@ export async function executeBaseline(plan, { send, scope = {}, environment } = 
     const id = String(probe?.id ?? '')
     const requests = Array.isArray(probe?.requests) ? probe.requests : []
     if (requests.length === 0) {
-      notDone.push({ id, reason: typeof probe?.note === 'string' && probe.note !== '' ? probe.note : '没有可发的请求' })
+      addNotDone(id, typeof probe?.note === 'string' && probe.note !== '' ? probe.note : '没有可发的请求')
       continue
     }
     const runner = runners[id]
     if (!runner) {
-      notDone.push({ id, reason: `未知探针 ${id}` })
+      addNotDone(id, `未知探针 ${id}`)
       continue
     }
     try {
-      await runner(requests, { send, base, environment: env, addFinding, emitVerdict, notDone, notApplicable, advice })
+      await runner(requests, { send, base, environment: env, frontend: scope?.target?.frontend === true, addFinding, emitVerdict, addNotDone, pushNote, notApplicable, advice })
     } catch (error) {
-      notDone.push({ id, reason: error?.code === 'ECONNREFUSED' ? '连接被拒（ECONNREFUSED）' : `请求失败：${error?.message ?? String(error)}` })
+      addNotDone(id, error?.code === 'ECONNREFUSED' ? '连接被拒（ECONNREFUSED）' : `请求失败：${error?.message ?? String(error)}`)
     }
   }
-  return { findings, notDone, notApplicable, advice }
+  return { findings, notDone, notApplicable, advice, notes }
 }
 
 /** 各探针运行器的公共入参：requests（计划条目）与 ctx（send / base / environment / 收集器） */
@@ -787,14 +838,16 @@ async function runB03(requests, ctx) {
   }
 }
 
-/** B04：逐路径判暴露面，3xx 只跟一次且只跟同源的 Location；命中的路径并成一条发现、证据列全 */
+/** B04：逐路径判暴露面，3xx 只跟一次且只跟同源的 Location；命中的路径并成一条发现、证据列全；
+ * 未命中的 note（需认证 / SPA 回退 / 存活探针）与跨域未跟随落 notes 观察通道 */
 async function runB04(requests, ctx) {
   const hits = []
-  const notes = []
   for (const request of requests) {
     let response = await callSend(ctx.send, request)
     let followed = null
+    let redirected = false
     if (response.status >= 300 && response.status < 400) {
+      redirected = true
       const location = getHeader(response.headers, 'location')
       const resolved = resolveLocation(location, ctx.base)
       const requestHost = ctx.base ? hostOf(ctx.base) : null
@@ -804,24 +857,25 @@ async function runB04(requests, ctx) {
         followed = { location: followRequest.path, status: second.status }
         response = second
       } else if (resolved) {
-        notes.push(`${request.path} 3xx → 别的域（${resolved.host}），未跟随`)
+        ctx.pushNote('B04', request, `3xx → 别的域（${resolved.host}），未跟随（不在本轮授权范围）`)
       } else {
-        notes.push(`${request.path} 3xx 的 Location 解不出，未跟随`)
+        ctx.pushNote('B04', request, '3xx 的 Location 解不出，未跟随')
       }
     }
     const bodyDetail = String(request.path).replace(/\/+$/, '') === '/health' && hasOperationalDetail(response.bodyText)
-    const verdict = judgeExposure({ path: request.path, status: response.status, contentType: contentTypeOf(response), bodyDetail, environment: ctx.environment })
-    if (verdict.hit) hits.push({ verdict, request, followed })
+    const verdict = judgeExposure({ path: request.path, status: response.status, contentType: contentTypeOf(response), bodyDetail, environment: ctx.environment, frontend: ctx.frontend === true })
+    if (verdict.hit) {
+      hits.push({ verdict, request, followed })
+    } else if (!(redirected && followed === null) && typeof verdict.note === 'string' && verdict.note !== '') {
+      // 未跟随的 3xx 已有执行方备注（别的域 / Location 解不出），判定里的「3xx 未跟随确认」不重复推
+      ctx.pushNote('B04', request, verdict.note)
+    }
   }
-  if (hits.length === 0) {
-    if (notes.length > 0) ctx.advice.push({ id: 'B04', advice: notes.join('；') })
-    return
-  }
+  if (hits.length === 0) return
   const evidenceParts = hits.map(hit => {
     const text = hit.verdict.evidence
     return hit.followed ? `${text}；3xx → ${hit.followed.location}（${hit.followed.status}）` : text
   })
-  if (notes.length > 0) evidenceParts.push(...notes)
   const annotated = hits.find(hit => typeof hit.verdict.note === 'string' && hit.verdict.note !== '')?.verdict.note
   ctx.addFinding('B04', {
     id: 'B04', type: 'exposure', hit: true, level: proposeSeverity({ type: 'exposure' }),
@@ -850,7 +904,7 @@ async function runB06(requests, ctx) {
       response = await callSend(ctx.send, request)
     } catch (error) {
       if (classifyError(error) === 'no-token') {
-        ctx.notDone.push({ id: 'B06', reason: `${B06_VARIANT_NAMES[request.label] ?? request.label}：没有账号` })
+        ctx.addNotDone('B06', `${B06_VARIANT_NAMES[request.label] ?? request.label}：没有账号`)
         continue
       }
       throw error
@@ -871,7 +925,7 @@ async function runB07(requests, ctx) {
       response = await callSend(ctx.send, request)
     } catch (error) {
       if (classifyError(error) === 'no-token') {
-        ctx.notDone.push({ id: 'B07', reason: `${B07_LABEL_NAMES[request.label] ?? request.label}：没有账号` })
+        ctx.addNotDone('B07', `${B07_LABEL_NAMES[request.label] ?? request.label}：没有账号`)
         continue
       }
       throw error
@@ -899,11 +953,12 @@ async function runB08(requests, ctx) {
     ctx.addFinding('B08', verdict, request)
     return
   }
+  ctx.emitVerdict('B08', verdict, request)
   if (REDIRECT_STATUSES.has(response.status)) {
     const resolved = resolveLocation(location, ctx.base ?? request.absoluteUrl)
     const requestHost = hostOf(String(request.absoluteUrl ?? ''))
     if (resolved && requestHost !== null && resolved.host !== requestHost && /^https:$/i.test(resolved.protocol)) {
-      ctx.advice.push({ id: 'B08', advice: `HTTP 跳到别的域（${resolved.host}），只跟同源、落地协议未确认——按未命中处理` })
+      ctx.pushNote('B08', request, `HTTP 落地在别的域（${resolved.host}），未跟随（不在本轮授权范围），按 Location 的协议判`)
     }
   }
 }
