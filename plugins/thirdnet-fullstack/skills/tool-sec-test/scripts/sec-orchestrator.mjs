@@ -1,7 +1,7 @@
 // ============================================================================
 // sec-orchestrator.mjs — tool-sec-test 的唯一 CLI 入口：参数解析与子命令接线
 // ============================================================================
-// 判定 / 解析 / 渲染都在纯函数模块里（sec-target / sec-scope / sec-process），本文件只做接线：
+// 判定 / 解析 / 渲染都在纯函数模块里（sec-target / sec-scope / sec-process / sec-probe），本文件只做接线：
 //   参数     parseArgs——命令、项目根与选项；用法不对抛 SecError('USAGE')；--run-id 有字符白名单
 //            （运行目录是 <运行根>/sec/<runId> 直接拼出来的，runDir 不清洗）
 //   候选     targetSources——读 launchSettings / Vite 配置 / .env* / e2e/target.json；orderCandidates——定探活顺序
@@ -10,6 +10,8 @@
 //   门       targetCommand——探活选目标 → classifyTarget → 测试库（every）→ 授权 → buildScope → 过门才写 scope.json
 //   预检     detectCommand——候选发现（与 target 共用 discoverTargets）+ sec-target 的 detectTools 工具探测；
 //            只读：不写 scope、不建运行目录，blocking 只有「没有可达目标」一项
+//   探测     probeCommand——AI 清单探测的发包口：requireScope（need 按请求性质）→ Session 登录与请求
+//            （令牌只进脚本内存）→ 审计脱敏追加 audit.jsonl、写类带 --created 记 created.json
 //   提醒     ignoreWarning——运行根落在仓库里而 .gitignore 没盖住时提醒一句（不替用户改忽略规则）
 // 子命令按计划分阶段实现（IMPLEMENTED_COMMANDS）；未实现的解析照常、执行时退 2 提示尚未实现。
 // 退出码：0 完成；2 用法错误或被门拦（stdout 一行 JSON { code, message, … }）。
@@ -19,9 +21,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { SecError, buildScope, defaultAuthorization, runDir, runRoot, writeScope } from './sec-scope.mjs'
+import { SecError, buildScope, defaultAuthorization, requireScope, runDir, runRoot, writeScope } from './sec-scope.mjs'
 import { candidateTargets, classifyTarget, detectProject, detectTools, isTestDatabaseName, probeHttp, readDatabaseNamesFromSettings } from './sec-target.mjs'
 import { capture, listListeningPorts, newRunId } from './sec-process.mjs'
+import { Session, isLoginPath, loadCredentials } from './sec-probe.mjs'
 
 // ----------------------------------------------------------------------------
 // 参数解析
@@ -668,11 +671,138 @@ export async function detectCommand({ projectRoot, deps = {} } = {}) {
 }
 
 // ----------------------------------------------------------------------------
+// probe 子命令
+// ----------------------------------------------------------------------------
+
+/** probe 输出里保留的响应头（白名单之外的不进输出——响应交给模型前只留判定用得上的几项） */
+const PROBE_OUTPUT_HEADERS = ['content-type', 'content-length', 'server', 'location']
+
+/**
+ * created.json 追加一条 { method, path, at }（JSON 数组、两格缩进——cleanup 以它为删除依据）。文件不存在就新建；
+ * 存在但不是 JSON 数组时拒绝覆盖（悄悄冲掉旧记录会让残留清不掉），抛 USAGE 让调用方手工处理。
+ */
+function appendCreated(dirPath, entry, readFile = fs.readFileSync, writeFile = fs.writeFileSync) {
+  const file = path.join(dirPath, 'created.json')
+  let text = null
+  try {
+    text = readFile(file, 'utf8')
+  } catch (error) {
+    if (error?.code !== 'ENOENT') throw new SecError('USAGE', `created.json 读不了（${file}）`)
+  }
+  let entries = []
+  if (text !== null) {
+    try {
+      const parsed = JSON.parse(text)
+      if (!Array.isArray(parsed)) throw new TypeError('不是 JSON 数组')
+      entries = parsed
+    } catch {
+      throw new SecError('USAGE', `created.json 不是合法的 JSON 数组（${file}）：cleanup 以它为删除依据，手工修复或删除后重跑`)
+    }
+  }
+  entries.push(entry)
+  writeFile(file, `${JSON.stringify(entries, null, 2)}\n`, 'utf8')
+  return file
+}
+
+/**
+ * probe 子命令：AI 清单探测的唯一发包口——先过授权门（requireScope），再由 Session 登录（令牌只进脚本内存）
+ * 并发一条请求；审计逐条脱敏追加进 audit.jsonl，写类请求带 --created 记 created.json。
+ * 模式闸分两层：need 按请求性质算——非 GET 且非登录且没声明 --read-only 的请求要 write 模式，其余 read；
+ * requireScope 过了之后，Session 的 guardWrite 再拦一道（production-readonly 下 --read-only 不生效、
+ * 登录 POST 也拦）。拿到了响应就退 0（不管状态码）；门拦 / 用法错退 2（stdout 是 { code, message, … }）。
+ * deps 可注入：home（运行根落点）、fetch（外发请求）、now（created.json 的时间）、readFile / writeFile /
+ * appendFile（文件系统）、perSecond / timeoutMs（Session 的限速与超时）。
+ */
+export async function probeCommand({ projectRoot, options, deps = {} } = {}) {
+  try {
+    const readFile = deps.readFile ?? fs.readFileSync
+    const writeFile = deps.writeFile ?? fs.writeFileSync
+    const appendFile = deps.appendFile ?? fs.appendFileSync
+    const now = deps.now ?? (() => new Date())
+    const home = deps.home ?? os.homedir()
+
+    const method = String(options.method ?? '').trim().toUpperCase()
+    if (method !== 'GET' && method !== 'POST') throw new SecError('USAGE', `--method 只能是 GET 或 POST：${String(options.method ?? '')}`)
+    const requestPath = String(options.path ?? '')
+    if (!requestPath.startsWith('/')) throw new SecError('USAGE', '--path 必须是以 / 开头的相对路径——origin 由本轮 scope 决定，不带在路径里')
+    const maxBodyChars = options.maxBodyChars === undefined ? 4000 : Number(options.maxBodyChars)
+    if (!Number.isInteger(maxBodyChars) || maxBodyChars < 0) throw new SecError('USAGE', `--max-body-chars 必须是非负整数：${String(options.maxBodyChars)}`)
+
+    const need = method !== 'GET' && !isLoginPath(requestPath) && options.readOnly !== true ? 'write' : 'read'
+    const root = path.resolve(String(projectRoot ?? ''))
+    const dir = runDir(runRoot(root, { home }).root, options.runId)
+    const scope = requireScope(dir, { need })
+    if (options.created === true && need !== 'write') {
+      throw new SecError('USAGE', '--created 只配合写类请求（非 GET 且未声明只读语义）：去掉 --created 重发')
+    }
+
+    let body
+    if (options.bodyFile !== undefined) {
+      if (method === 'GET') throw new SecError('USAGE', '--body-file 不能与 --method GET 同时使用（GET 不带请求体）')
+      try {
+        body = readFile(options.bodyFile, 'utf8')
+      } catch {
+        throw new SecError('USAGE', `请求体文件读不了（${options.bodyFile}）`)
+      }
+    }
+
+    let account = null
+    let loginPath = null
+    if (options.as !== undefined) {
+      if (!ACCOUNT_ALIASES.includes(options.as)) throw new SecError('USAGE', `--as 只能是 A、B 或 low：${String(options.as)}`)
+      if (!scope.credentialsFile) throw new SecError('USAGE', '没有凭据文件：跑 target 时带 --credentials-file，或去掉 --as 匿名探测')
+      const credentials = loadCredentials(scope.credentialsFile)
+      account = credentials.accounts[options.as] ?? null
+      if (account === null) throw new SecError('USAGE', `凭据文件里没有账号 ${options.as}（${scope.credentialsFile}）`)
+      loginPath = credentials.loginPath
+    }
+
+    // 审计：Session 每发一条请求（含登录、含失败的）push 一条脱敏记录，这里逐行追加进 audit.jsonl
+    const auditFile = path.join(dir, 'audit.jsonl')
+    const audit = { push: entry => appendFile(auditFile, `${JSON.stringify(entry)}\n`, 'utf8') }
+    const session = new Session({
+      baseUrl: scope.target.url,
+      scope,
+      fetchImpl: deps.fetch,
+      perSecond: deps.perSecond,
+      timeoutMs: deps.timeoutMs,
+      audit,
+      ...(loginPath === null ? {} : { loginPath }),
+    })
+    if (account !== null) await session.login(options.as, account)
+    const response = await session.request({
+      method,
+      path: requestPath,
+      headers: body !== undefined && method === 'POST' ? { 'content-type': 'application/json' } : {},
+      body,
+      as: options.as ?? null,
+      maxBodyChars,
+      readOnly: options.readOnly === true,
+    })
+
+    if (options.created === true) {
+      appendCreated(dir, { method, path: requestPath, at: now().toISOString() }, readFile, writeFile)
+    }
+    const headers = {}
+    for (const key of PROBE_OUTPUT_HEADERS) {
+      if (response.headers[key] !== undefined) headers[key] = response.headers[key]
+    }
+    return {
+      code: 0,
+      output: { status: response.status, headers, body: response.body, truncated: response.truncated, durationMs: response.durationMs },
+    }
+  } catch (error) {
+    if (error instanceof SecError) return { code: 2, output: { code: error.code, message: error.message } }
+    throw error
+  }
+}
+
+// ----------------------------------------------------------------------------
 // main 与命令行入口
 // ----------------------------------------------------------------------------
 
 /** 子命令 → 它的实现（都接 { projectRoot, options, deps }，返回 { code, output }）；加子命令只记这一处 */
-const COMMAND_IMPLEMENTATIONS = { target: targetCommand, detect: detectCommand }
+const COMMAND_IMPLEMENTATIONS = { target: targetCommand, detect: detectCommand, probe: probeCommand }
 
 /** 已实现的子命令名单由上一行派生；其余命令解析照常、执行时退 2（速查里的命令是否都实现，收尾任务反向核对） */
 export const IMPLEMENTED_COMMANDS = Object.keys(COMMAND_IMPLEMENTATIONS)

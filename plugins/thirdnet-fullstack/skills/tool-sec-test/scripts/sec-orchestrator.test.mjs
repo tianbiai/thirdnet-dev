@@ -579,3 +579,280 @@ test('target：死候选的端口被 node 占着——选中的是活的后端�
     project.cleanup(); home.cleanup()
   }
 })
+
+// ---- probe 子命令：令牌由脚本持有、目标白名单、写闸、限速、审计脱敏 ----
+
+const PROBE_PW = 'pw-probe-leak-9'
+const PROBE_TOKEN = 'tok-probe-leak-7'
+
+/** probe 的假 fetch：登录回令牌、其余回 JSON；calls 记录每一次调用（url 与 init） */
+function probeFetch(calls, { loginStatus = 200, loginBody = null, status = 200, body = 'ok', fail = false } = {}) {
+  return async (url, init) => {
+    calls.push({ url: String(url), init })
+    if (fail) throw new Error('目标不响应')
+    if (String(url).includes('/public-login')) {
+      return new Response(loginBody ?? JSON.stringify({ access_token: PROBE_TOKEN, must_change_password: false }), { status: loginStatus })
+    }
+    return new Response(body, { status, headers: { 'content-type': 'application/json', 'x-not-allowed': 'strip-me' } })
+  }
+}
+
+/** probe 用例的公共准备：建项目、写凭据文件、跑 target 写 scope.json（授权文件可选） */
+async function prepareProbeRun(homeDir, { runId, appsettings = {}, credentials = true, url = 'http://127.0.0.1:5000', authorizationFile = null } = {}) {
+  const project = makeProject({ appsettings })
+  const credsFile = path.join(project.dir, 'creds.json')
+  fs.writeFileSync(credsFile, JSON.stringify({ accounts: { A: { userName: 'user-a-probe', password: PROBE_PW }, B: { userName: 'user-b-probe', password: 'pw-b-probe' } } }))
+  const args = ['target', project.dir, '--url', url, '--run-id', runId]
+  if (credentials) args.push('--credentials-file', credsFile)
+  if (authorizationFile !== null) args.push('--authorization-file', authorizationFile)
+  const r = await main(args, depsFor(homeDir))
+  assert.equal(r.code, 0, `target 准备应成功：${r.stdout}`)
+  return { project, runDir: path.join(runDirOf(homeDir, project.dir), runId) }
+}
+
+test('parseArgs：probe 的必需选项与布尔开关', () => {
+  assert.throws(() => parseArgs(['probe', '/p']), /USAGE/)
+  assert.throws(() => parseArgs(['probe', '/p', '--run-id', 'r']), /USAGE/, '缺 --as --method --path')
+  assert.throws(() => parseArgs(['probe', '/p', '--run-id', 'r', '--as', 'A']), /USAGE/)
+  assert.throws(() => parseArgs(['probe', '/p', '--run-id', 'r', '--as', 'A', '--method', 'GET']), /USAGE/)
+  const parsed = parseArgs(['probe', '/p', '--run-id', 'r', '--as', 'A', '--method', 'POST', '--path', '/x', '--created', '--read-only'])
+  assert.equal(parsed.options.created, true)
+  assert.equal(parsed.options.readOnly, true)
+  assert.equal(parsed.options.maxBodyChars, undefined)
+})
+
+test('probe：只读模式 GET 带 --as——登录一次、退 0、输出只留白名单头；audit.jsonl 全文不含口令与令牌', async () => {
+  const home = makeDir('sec-orch-home-')
+  const { project, runDir } = await prepareProbeRun(home.dir, { runId: 'pa1' })
+  try {
+    const calls = []
+    const r = await main(['probe', project.dir, '--run-id', 'pa1', '--as', 'A', '--method', 'GET', '--path', '/api/manager/order/list'],
+      { ...depsFor(home.dir), fetch: probeFetch(calls), perSecond: 1000 })
+    assert.equal(r.code, 0, r.stdout)
+    const out = JSON.parse(r.stdout)
+    assert.equal(out.status, 200)
+    assert.deepEqual(Object.keys(out.headers).sort(), ['content-type'], '输出头只留 content-type / content-length / server / location')
+    assert.equal(out.body, 'ok')
+    assert.equal(out.truncated, false)
+    assert.ok(typeof out.durationMs === 'number' && out.durationMs >= 0)
+    assert.ok(!r.stdout.includes(PROBE_PW) && !r.stdout.includes(PROBE_TOKEN), '输出不含口令与令牌')
+    assert.equal(calls.length, 2, '登录一次 + 请求一次')
+    assert.match(String(calls[0].init.body), /"user_name":"user-a-probe"/, '凭据由脚本从文件读出拼进登录体')
+    assert.equal(calls[1].init.headers.authorization, `Bearer ${PROBE_TOKEN}`, '令牌由脚本拼进请求头')
+    const auditText = fs.readFileSync(path.join(runDir, 'audit.jsonl'), 'utf8')
+    assert.ok(!auditText.includes(PROBE_PW) && !auditText.includes(PROBE_TOKEN), 'audit.jsonl 全文不含口令与令牌')
+    const lines = auditText.trim().split('\n').map(line => JSON.parse(line))
+    assert.equal(lines.length, 2, '登录与请求各一条审计')
+    assert.equal(lines[0].method, 'POST')
+    assert.equal(lines[0].path, '/api/manager/auth/public-login')
+    assert.match(lines[0].body, /"password":"\*\*\*"/, '登录体里的口令脱敏')
+    assert.equal(lines[1].method, 'GET')
+    assert.equal(lines[1].as, 'A')
+    assert.equal(lines[1].readOnly, false)
+    assert.equal(lines[1].status, 200)
+    assert.ok(!('authorization' in lines[1].headers), '请求头里的令牌被去掉')
+    assert.equal(fs.existsSync(path.join(runDir, 'created.json')), false, '没带 --created 不写 created.json')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+test('probe：只读模式非 GET 没带 --read-only → 退 2 MODE_INSUFFICIENT，一个包都不发、不留审计', async () => {
+  const home = makeDir('sec-orch-home-')
+  const { project, runDir } = await prepareProbeRun(home.dir, { runId: 'pa2' })
+  try {
+    const calls = []
+    const r = await main(['probe', project.dir, '--run-id', 'pa2', '--as', 'A', '--method', 'POST', '--path', '/api/manager/order/create'],
+      { ...depsFor(home.dir), fetch: probeFetch(calls), perSecond: 1000 })
+    assert.equal(r.code, 2)
+    assert.equal(JSON.parse(r.stdout).code, 'MODE_INSUFFICIENT')
+    assert.equal(calls.length, 0, '门先于一切外发请求')
+    assert.equal(fs.existsSync(path.join(runDir, 'audit.jsonl')), false, '没有外发请求就没有审计')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+test('probe：只读模式非 GET 带 --read-only（声明只读语义）→ 退 0，审计记 readOnly=true', async () => {
+  const home = makeDir('sec-orch-home-')
+  const { project, runDir } = await prepareProbeRun(home.dir, { runId: 'pa3' })
+  try {
+    const calls = []
+    const r = await main(['probe', project.dir, '--run-id', 'pa3', '--as', 'A', '--method', 'POST', '--path', '/api/manager/order/list', '--read-only'],
+      { ...depsFor(home.dir), fetch: probeFetch(calls), perSecond: 1000 })
+    assert.equal(r.code, 0, r.stdout)
+    const lines = fs.readFileSync(path.join(runDir, 'audit.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line))
+    assert.equal(lines[0].readOnly, false, '登录请求不算只读语义')
+    assert.equal(lines[1].readOnly, true, '声明随审计留痕')
+    assert.equal(lines[1].method, 'POST')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+test('probe：生产只读下 --read-only 不生效——非 GET 退 2 MODE_INSUFFICIENT，不发包', async () => {
+  const home = makeDir('sec-orch-home-')
+  const auth = path.join(home.dir, 'auth-prod.json')
+  fs.writeFileSync(auth, JSON.stringify({ authorized: true, environmentType: 'production', productionAcknowledged: true, statement: '测试用生产声明' }))
+  const { project, runDir } = await prepareProbeRun(home.dir, { runId: 'pa4', url: 'http://10.0.0.8:5000', authorizationFile: auth })
+  try {
+    assert.equal(readScope(runDir).mode, 'production-readonly')
+    const calls = []
+    const r = await main(['probe', project.dir, '--run-id', 'pa4', '--as', 'A', '--method', 'POST', '--path', '/api/manager/order/list', '--read-only'],
+      { ...depsFor(home.dir), fetch: probeFetch(calls), perSecond: 1000 })
+    assert.equal(r.code, 2)
+    assert.equal(JSON.parse(r.stdout).code, 'MODE_INSUFFICIENT')
+    assert.equal(calls.length, 0)
+    assert.equal(fs.existsSync(path.join(runDir, 'audit.jsonl')), false)
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+test('probe：生产只读下 --as 也拦在登录（登录尝试就是锁号风险）', async () => {
+  const home = makeDir('sec-orch-home-')
+  const auth = path.join(home.dir, 'auth-prod.json')
+  fs.writeFileSync(auth, JSON.stringify({ authorized: true, environmentType: 'production', productionAcknowledged: true, statement: '测试用生产声明' }))
+  const { project } = await prepareProbeRun(home.dir, { runId: 'pa5', url: 'http://10.0.0.8:5000', authorizationFile: auth })
+  try {
+    const calls = []
+    const r = await main(['probe', project.dir, '--run-id', 'pa5', '--as', 'A', '--method', 'GET', '--path', '/api/manager/order/list'],
+      { ...depsFor(home.dir), fetch: probeFetch(calls), perSecond: 1000 })
+    assert.equal(r.code, 2)
+    assert.equal(JSON.parse(r.stdout).code, 'MODE_INSUFFICIENT')
+    assert.equal(calls.length, 0, '登录 POST 在生产只读下被拦，一个包都不发')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+test('probe：写模式 POST 带 --created——created.json 记 { method, path, at }；GET 带 --created 退 2 USAGE', async () => {
+  const home = makeDir('sec-orch-home-')
+  const testDb = { appsettings: { 'appsettings.json': JSON.stringify({ ConnectionString: 'Server=127.0.0.1;Database=thirdnet_e2e;User Id=<占位符>;Password=<占位符>;' }) } }
+  const { project, runDir } = await prepareProbeRun(home.dir, { runId: 'pw1', appsettings: testDb.appsettings })
+  try {
+    const calls = []
+    const r = await main(['probe', project.dir, '--run-id', 'pw1', '--as', 'A', '--method', 'POST', '--path', '/api/manager/secobj/create', '--created'],
+      { ...depsFor(home.dir), fetch: probeFetch(calls), perSecond: 1000 })
+    assert.equal(r.code, 0, r.stdout)
+    const created = JSON.parse(fs.readFileSync(path.join(runDir, 'created.json'), 'utf8'))
+    assert.equal(created.length, 1)
+    assert.equal(created[0].method, 'POST')
+    assert.equal(created[0].path, '/api/manager/secobj/create')
+    assert.match(created[0].at, /^20\d{2}-/, 'at 是 ISO 时间')
+    const r2 = await main(['probe', project.dir, '--run-id', 'pw1', '--as', 'A', '--method', 'GET', '--path', '/api/manager/order/list', '--created'],
+      { ...depsFor(home.dir), fetch: probeFetch(calls), perSecond: 1000 })
+    assert.equal(r2.code, 2)
+    assert.equal(JSON.parse(r2.stdout).code, 'USAGE')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+test('probe：--body-file 原样作请求体（POST 补 content-type）；文件不存在与 GET 带体都退 2 USAGE', async () => {
+  const home = makeDir('sec-orch-home-')
+  const { project } = await prepareProbeRun(home.dir, { runId: 'pb1' })
+  try {
+    const bodyFile = path.join(project.dir, 'body.json')
+    fs.writeFileSync(bodyFile, '{"name":"SEC_probe_body"}')
+    const calls = []
+    const r = await main(['probe', project.dir, '--run-id', 'pb1', '--as', 'A', '--method', 'POST', '--path', '/api/manager/order/list', '--read-only', '--body-file', bodyFile],
+      { ...depsFor(home.dir), fetch: probeFetch(calls), perSecond: 1000 })
+    assert.equal(r.code, 0, r.stdout)
+    assert.equal(calls[1].init.body, '{"name":"SEC_probe_body"}', '文件内容原样作 body')
+    assert.equal(calls[1].init.headers['content-type'], 'application/json', '带体的 POST 补 content-type')
+    const r2 = await main(['probe', project.dir, '--run-id', 'pb1', '--as', 'A', '--method', 'POST', '--path', '/api/manager/order/list', '--read-only', '--body-file', path.join(project.dir, 'nope.json')],
+      { ...depsFor(home.dir), fetch: probeFetch(calls), perSecond: 1000 })
+    assert.equal(r2.code, 2)
+    assert.equal(JSON.parse(r2.stdout).code, 'USAGE')
+    const r3 = await main(['probe', project.dir, '--run-id', 'pb1', '--as', 'A', '--method', 'GET', '--path', '/api/manager/order/list', '--body-file', bodyFile],
+      { ...depsFor(home.dir), fetch: probeFetch(calls), perSecond: 1000 })
+    assert.equal(r3.code, 2, 'GET 不带请求体')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+test('probe：scope 没有凭据文件时 --as 退 2 USAGE；--as 名单外也 USAGE', async () => {
+  const home = makeDir('sec-orch-home-')
+  const { project } = await prepareProbeRun(home.dir, { runId: 'pc1', credentials: false })
+  try {
+    const calls = []
+    const r = await main(['probe', project.dir, '--run-id', 'pc1', '--as', 'A', '--method', 'GET', '--path', '/api/manager/order/list'],
+      { ...depsFor(home.dir), fetch: probeFetch(calls), perSecond: 1000 })
+    assert.equal(r.code, 2)
+    assert.equal(JSON.parse(r.stdout).code, 'USAGE')
+    assert.match(JSON.parse(r.stdout).message, /没有凭据文件/)
+    const r2 = await main(['probe', project.dir, '--run-id', 'pc1', '--as', 'Z', '--method', 'GET', '--path', '/api/manager/order/list'],
+      { ...depsFor(home.dir), fetch: probeFetch(calls), perSecond: 1000 })
+    assert.equal(r2.code, 2)
+    assert.match(JSON.parse(r2.stdout).message, /A、B/)
+    assert.equal(calls.length, 0, '用法错误不发包')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+test('probe：登录失败只试一次——退 2、信息只有状态码不带正文；审计仍记这条失败的请求', async () => {
+  const home = makeDir('sec-orch-home-')
+  const { project, runDir } = await prepareProbeRun(home.dir, { runId: 'pd1' })
+  try {
+    const calls = []
+    const r = await main(['probe', project.dir, '--run-id', 'pd1', '--as', 'A', '--method', 'GET', '--path', '/api/manager/order/list'],
+      { ...depsFor(home.dir), fetch: probeFetch(calls, { loginStatus: 401, loginBody: '账号或口令不对的具体正文-leak-marker' }), perSecond: 1000 })
+    assert.equal(r.code, 2)
+    const out = JSON.parse(r.stdout)
+    assert.equal(out.code, 'USAGE')
+    assert.match(out.message, /HTTP 401/)
+    assert.match(out.message, /不重试/)
+    assert.ok(!out.message.includes('leak-marker'), '登录失败的信息不带响应正文')
+    assert.ok(!r.stdout.includes(PROBE_PW), '输出不含口令')
+    assert.equal(calls.length, 1, '登录只发一次（连续失败会锁号）')
+    const lines = fs.readFileSync(path.join(runDir, 'audit.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line))
+    assert.equal(lines.length, 1)
+    assert.equal(lines[0].status, 401)
+    assert.match(lines[0].body, /"password":"\*\*\*"/, '失败的登录体也脱敏')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+test('probe：目标不响应（fetch 抛错）→ 退 2，审计仍记一条 status=null 的请求', async () => {
+  const home = makeDir('sec-orch-home-')
+  const { project, runDir } = await prepareProbeRun(home.dir, { runId: 'pe1' })
+  try {
+    const calls = []
+    const r = await main(['probe', project.dir, '--run-id', 'pe1', '--as', 'A', '--method', 'GET', '--path', '/api/manager/order/list'],
+      { ...depsFor(home.dir), fetch: probeFetch(calls, { fail: true }), perSecond: 1000 })
+    assert.equal(r.code, 2)
+    assert.match(JSON.parse(r.stdout).message, /意外失败/)
+    const lines = fs.readFileSync(path.join(runDir, 'audit.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line))
+    assert.equal(lines.length, 1)
+    assert.equal(lines[0].status, null)
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+test('probe：--max-body-chars 截断大响应；非法值退 2 USAGE；--path 带 origin 一律 USAGE', async () => {
+  const home = makeDir('sec-orch-home-')
+  const { project } = await prepareProbeRun(home.dir, { runId: 'pf1' })
+  try {
+    const calls = []
+    const r = await main(['probe', project.dir, '--run-id', 'pf1', '--as', 'A', '--method', 'GET', '--path', '/api/manager/order/list', '--max-body-chars', '2'],
+      { ...depsFor(home.dir), fetch: probeFetch(calls, { body: 'x'.repeat(50) }), perSecond: 1000 })
+    assert.equal(r.code, 0, r.stdout)
+    const out = JSON.parse(r.stdout)
+    assert.equal(out.body, 'xx')
+    assert.equal(out.truncated, true)
+    const r2 = await main(['probe', project.dir, '--run-id', 'pf1', '--as', 'A', '--method', 'GET', '--path', '/api/manager/order/list', '--max-body-chars', 'abc'],
+      { ...depsFor(home.dir), fetch: probeFetch(calls), perSecond: 1000 })
+    assert.equal(r2.code, 2)
+    assert.equal(JSON.parse(r2.stdout).code, 'USAGE')
+    const r3 = await main(['probe', project.dir, '--run-id', 'pf1', '--as', 'A', '--method', 'GET', '--path', 'http://10.0.0.9/x'],
+      { ...depsFor(home.dir), fetch: probeFetch(calls), perSecond: 1000 })
+    assert.equal(r3.code, 2, '路径必须以 / 开头——origin 由本轮 scope 决定')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
