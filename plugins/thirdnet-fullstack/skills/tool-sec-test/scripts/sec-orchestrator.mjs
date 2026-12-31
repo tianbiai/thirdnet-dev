@@ -30,7 +30,7 @@ import { SecError, buildScope, defaultAuthorization, readScope, requireScope, ru
 import { candidateTargets, classifyTarget, detectProject, detectTools, isTestDatabaseName, probeHttp, readDatabaseNamesFromSettings } from './sec-target.mjs'
 import { capture, listListeningPorts, newRunId } from './sec-process.mjs'
 import { DEFAULT_LOGIN_PATH, RateLimiter, Session, assertTargetAllowed, isLoginPath, loadCredentials, sanitizeEntry } from './sec-probe.mjs'
-import { CATEGORY_OF, PROBE_IDS, executeBaseline, loadEndpointRows, planBaselineProbes, renderBaselineMarkdown } from './sec-baseline-probes.mjs'
+import { CATEGORY_OF, PROBE_IDS, executeBaseline, loadEndpointRows, mergeEndpointRows, planBaselineProbes, renderBaselineMarkdown } from './sec-baseline-probes.mjs'
 
 // ----------------------------------------------------------------------------
 // 参数解析
@@ -902,8 +902,22 @@ function tamperedToken(token) {
   return tamperSegment(String(token))
 }
 
-/** SEC_NO_TOKEN 的普通 Error（SecError 的 code 是封闭集合，不扩）——executeBaseline 按它只记那个子项 */
-const noTokenError = alias => Object.assign(new Error(`没有账号（${alias}）：带凭据的请求发不了，先在 target 带 --credentials-file`), { code: 'SEC_NO_TOKEN' })
+/**
+ * SEC_NO_TOKEN 的普通 Error（SecError 的 code 是封闭集合，不扩）。reason 是未执行的人话归因
+ * （「没有账号」/「登录失败（HTTP 401）」/「登录响应里没有令牌」/「登录响应正文捕获失败」——只带类别与
+ * 状态码，不带凭据与响应正文），executeBaseline 的 runB06 / runB07 记子项时用它，报告读者才能分清
+ * 「补账号」还是「查登录为何失败」。
+ */
+const noTokenError = (alias, reason = '没有账号') =>
+  Object.assign(new Error(`${reason}（${alias}）：带凭据的请求发不了${reason === '没有账号' ? '，先在 target 带 --credentials-file' : '，先解决登录再重跑'}`), { code: 'SEC_NO_TOKEN', reason })
+
+/** 登录抛错 → 未执行原因：Session.login 的 message 只带状态码，写闸拦下是 SecError 的 code——都不带响应正文与凭据 */
+function loginFailureReason(error) {
+  const match = /登录失败（HTTP (\d+)）/.exec(String(error?.message ?? ''))
+  if (match !== null) return `登录失败（HTTP ${match[1]}）`
+  if (typeof error?.code === 'string' && error.code !== '') return `登录失败（${error.code}）`
+  return '登录失败（未知错误）'
+}
 
 /**
  * 基线发送方：八条探针的全部外发请求都经它。契约（baseline.md「共同口径」与裁定 R3 / R6）：
@@ -913,24 +927,30 @@ const noTokenError = alias => Object.assign(new Error(`没有账号（${alias}�
  *          （裁定 R6）：基线请求是规划器按规则计划好的（只读模式只选只读语义端点、B06 不带真令牌或只带篡改
  *          令牌、请求体为空），生产只读下写闸会拦掉全部非 GET——而 B05 的畸形 JSON 在生产只读下是要发的。
  *   凭据   auth 'A' → 甲的真令牌；'tampered:A' → 真令牌按 . 分三段、载荷段改 1–2 个字符（保持 base64url）、
- *          签名不动；tokenOf 回 null（没有账号 / 没登录成）时对任何带 auth 的请求抛 code 'SEC_NO_TOKEN' 的
- *          普通 Error；auth 'login' 不照计划里的占位 path 发——baselineCommand 已用 Session.login 登录一次，
- *          登录响应经 loginResponse 交进来，没有就 SEC_NO_TOKEN。
+ *          签名不动；tokenOf 回 null 时对任何带 auth 的请求抛 code 'SEC_NO_TOKEN' 的普通 Error，reason 取
+ *          noTokenReason（baselineCommand 按登录结局给：没有账号 / 登录失败（HTTP <状态码>）/ 登录响应里
+ *          没有令牌；不传退回「没有账号」）；auth 'login' 不照计划里的占位 path 发——baselineCommand 已用
+ *          Session.login 登录一次，登录响应经 loginResponse 交进来，没有就 SEC_NO_TOKEN：令牌在手而
+ *          loginResponse 没有 → reason「登录响应正文捕获失败」，否则同 noTokenReason。
  *   顺序   凭据换头 → 目标检查 → 限速（limiter.wait）→ fetch（redirect 一律 'manual'，超时 timeoutMs）。
  *   审计   每条请求（含发失败的，status null）经 sanitizeEntry 记进 audit；不记响应体。
  *   错误   fetch 失败把 cause.code 带出来再抛（连接被拒 → code 'ECONNREFUSED'，executeBaseline 只对 B08 记不适用）。
  * 返回 { status, headers, bodyText, truncated }——headers 小写键、set-cookie 不带；bodyText 截到
  * BASELINE_MAX_BODY_CHARS。
  */
-export function makeSender({ baseUrl, scope, fetchImpl = fetch, timeoutMs = 5000, limiter = null, audit = null, tokenOf = () => null, loginResponse = null } = {}) {
+export function makeSender({ baseUrl, scope, fetchImpl = fetch, timeoutMs = 5000, limiter = null, audit = null, tokenOf = () => null, loginResponse = null, noTokenReason = null } = {}) {
   const base = String(baseUrl ?? '').replace(/\/+$/, '')
   if (base === '') throw new TypeError('baseUrl 不能为空')
   const doFetch = typeof fetchImpl === 'function' ? fetchImpl : fetch
   return async request => {
     // 登录条目不照计划里的占位 path 发：baselineCommand 已登录一次，把响应正文交回来
     if (request?.auth === 'login') {
-      if (loginResponse === null || loginResponse === undefined) throw noTokenError('login')
-      return { status: loginResponse.status, headers: {}, bodyText: String(loginResponse.bodyText ?? ''), truncated: false }
+      if (loginResponse !== null && loginResponse !== undefined) {
+        return { status: loginResponse.status, headers: {}, bodyText: String(loginResponse.bodyText ?? ''), truncated: false }
+      }
+      // 没有正文可交：令牌在手说明登录成了、是正文捕获环节失败；令牌不在就按 baselineCommand 给的登录结局归因
+      const tokenReady = (() => { try { const token = tokenOf('A'); return typeof token === 'string' && token !== '' } catch { return false } })()
+      throw noTokenError('login', tokenReady ? '登录响应正文捕获失败' : (noTokenReason ?? '没有账号'))
     }
     // 凭据：auth 换 Authorization 头，令牌只在进程内拼进请求，不进输出 / 审计（审计的头整个去掉）
     const headers = { ...(request?.headers ?? {}) }
@@ -938,7 +958,7 @@ export function makeSender({ baseUrl, scope, fetchImpl = fetch, timeoutMs = 5000
       const tampered = request.auth.startsWith('tampered:')
       const alias = tampered ? request.auth.slice('tampered:'.length) : request.auth
       const token = tokenOf(alias)
-      if (typeof token !== 'string' || token === '') throw noTokenError(alias)
+      if (typeof token !== 'string' || token === '') throw noTokenError(alias, noTokenReason ?? '没有账号')
       headers.authorization = tampered ? `Bearer ${tamperedToken(token)}` : `Bearer ${token}`
     }
     const absolute = request?.absoluteUrl !== undefined && request.absoluteUrl !== null
@@ -1034,7 +1054,7 @@ function readRunArrayFile(file, readFile, label) {
 /**
  * 一条探针的 coverage 行（裁定 R3，形状见 report-format 第 4 节）：notDone → not_done（note 取 reason）；
  * notApplicable 与没进计划的（B08 对回环目标）→ n/a（note 写明「回环目标不发」「没有明文入口」）；其余 →
- * done（note 写做了什么：计划几个请求、几条发现、几条建议）。
+ * done（note 写做了什么：计划几个请求、几条发现——未确认候选以「（含未确认 K 条）」单独点出——几条建议）。
  */
 function baselineCoverageRow({ id, plan, result, runId }) {
   const area = CATEGORY_OF[id] ?? 'A05'
@@ -1047,9 +1067,13 @@ function baselineCoverageRow({ id, plan, result, runId }) {
   const notApplicable = result.notApplicable.find(entry => entry.id === id)
   if (notApplicable !== undefined) return { id, area, by: 'baseline', status: 'n/a', note: notApplicable.reason }
   const requests = Array.isArray(probe.requests) ? probe.requests.length : 0
-  const hits = result.findings.filter(finding => finding.id === `SEC-${runId}-${id}` || finding.id.startsWith(`SEC-${runId}-${id}-`)).length
+  const probeFindings = result.findings.filter(finding => finding.id === `SEC-${runId}-${id}` || finding.id.startsWith(`SEC-${runId}-${id}-`))
+  const hits = probeFindings.length
+  const unconfirmed = probeFindings.filter(finding => finding.status === 'unconfirmed').length
   const hints = result.advice.filter(entry => entry.id === id).length
-  return { id, area, by: 'baseline', status: 'done', note: `计划 ${requests} 个请求，发现 ${hits} 条、加固建议 ${hints} 条` }
+  // 未确认候选单独点出（M 含 K），不混进「发现」里高估——与 stdout 的分开计数一个口径
+  const countText = unconfirmed > 0 ? `发现 ${hits} 条（含未确认 ${unconfirmed} 条）` : `发现 ${hits} 条`
+  return { id, area, by: 'baseline', status: 'done', note: `计划 ${requests} 个请求，${countText}、加固建议 ${hints} 条` }
 }
 
 /**
@@ -1072,15 +1096,21 @@ export async function baselineCommand({ projectRoot, options, deps = {} } = {}) 
     const dir = runDir(runRoot(root, { home }).root, options.runId)
     const scope = requireScope(dir, { need: 'read' })
 
-    // 端点表：行缺 readOnly / destructive 由规划器按 readOnlySemantic 算 / 按 false 处理——不用预处理
-    const endpoints = [...loadEndpointRows({ adminSolutionRoot: detectProject(root).adminSolutionRoot })]
-    if (options.endpointsFile !== undefined) endpoints.push(...readJsonArrayFile(options.endpointsFile, readFile))
+    // 端点表：矩阵行（框架 + 项目）与 --endpoints-file 的行按「方法 + 路径」归并（文件行覆盖矩阵行，
+    // 与 loadEndpointRows 内部项目表覆盖框架表同一套规则）——不归并的话同径行重复，B06 会对同一路径把
+    // 变体发两遍、B07 的兜底可能选中重复行。行缺 readOnly / destructive 由规划器现算 / 按 false 处理。
+    const endpoints = mergeEndpointRows(
+      loadEndpointRows({ adminSolutionRoot: detectProject(root).adminSolutionRoot }),
+      options.endpointsFile !== undefined ? readJsonArrayFile(options.endpointsFile, readFile) : [],
+    )
     const plan = planBaselineProbes({ scope, endpoints })
 
     const auditFile = path.join(dir, 'audit.jsonl')
     const audit = { push: entry => appendFile(auditFile, `${JSON.stringify(entry)}\n`, 'utf8') }
     let tokenOf = () => null
     let loginResponse = null
+    let noTokenReason = null   // 发送方抛 SEC_NO_TOKEN 时的人话归因（runB06 / runB07 记子项用）
+    let loginNote = null       // 登录抛错时往 baseline.json 的 notes 加一条归因（id 用 'B07'——登录是它自己的请求）
     const credentialsFile = typeof scope.credentialsFile === 'string' && scope.credentialsFile !== '' ? scope.credentialsFile : null
     if (credentialsFile !== null) {
       const credentials = loadCredentials(credentialsFile)
@@ -1113,16 +1143,24 @@ export async function baselineCommand({ projectRoot, options, deps = {} } = {}) 
         try {
           await session.login('A', account)
           if (captured !== null && captured.status >= 200 && captured.status < 300) loginResponse = captured
-        } catch { /* 登录失败（含生产只读下被写闸拦在本地）不阻断基线：其余探针照跑，子项记未执行 */ }
+          if (session.tokenOf('A') === null) noTokenReason = '登录响应里没有令牌'
+        } catch (error) {
+          // 登录失败（含生产只读下被写闸拦在本地）不阻断基线：其余探针照跑，带凭据的子项按登录结局归因
+          noTokenReason = loginFailureReason(error)
+          loginNote = `账号 A ${noTokenReason}，带凭据的子项按未执行`
+        }
         tokenOf = alias => session.tokenOf(alias)
       }
     }
 
     const limiter = new RateLimiter({ perSecond: deps.perSecond ?? 5 })
-    const send = makeSender({ baseUrl: scope.target.url, scope, fetchImpl: deps.fetch, timeoutMs: deps.timeoutMs, limiter, audit, tokenOf, loginResponse })
+    const send = makeSender({ baseUrl: scope.target.url, scope, fetchImpl: deps.fetch, timeoutMs: deps.timeoutMs, limiter, audit, tokenOf, loginResponse, noTokenReason })
     const result = await executeBaseline(plan, { send, scope, environment: scope.target.environment })
 
-    const data = { findings: result.findings, notDone: result.notDone, notApplicable: result.notApplicable, advice: result.advice, notes: result.notes }
+    // 登录抛错时给 notes 加一条归因（id 用 'B07'：登录是 B07 自己的请求、受影响子项最多；B06 只有变体 2
+    // 受影响，其未执行原因已带同样的「登录失败」字样）——让报告读者去查登录为何失败，而不是补账号
+    const notes = loginNote !== null ? [...result.notes, { id: 'B07', note: loginNote }] : result.notes
+    const data = { findings: result.findings, notDone: result.notDone, notApplicable: result.notApplicable, advice: result.advice, notes }
     writeFile(path.join(dir, 'baseline.json'), `${JSON.stringify(data, null, 2)}\n`, 'utf8')
     writeFile(path.join(dir, 'baseline.md'), renderBaselineMarkdown({ ...data, scope }), 'utf8')
 
@@ -1151,7 +1189,7 @@ export async function baselineCommand({ projectRoot, options, deps = {} } = {}) 
         notDone: result.notDone.length,
         notApplicable: result.notApplicable.length,
         advice: result.advice.length,
-        notes: result.notes.length,
+        notes: notes.length,
         reportPath: path.join(dir, 'baseline.md'),
       },
     }

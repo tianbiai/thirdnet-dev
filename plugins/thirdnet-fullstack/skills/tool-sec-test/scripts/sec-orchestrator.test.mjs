@@ -1000,6 +1000,9 @@ test('makeSender：没有账号抛 SEC_NO_TOKEN；同主机换 scheme 的 absolu
   await httpsSend({ method: 'GET', path: '/', absoluteUrl: 'http://10.0.0.5:5002/', label: 'http' })
   assert.ok(calls.includes('http://10.0.0.5:5002/'), 'B08 的同主机换 scheme 入口按它发（origin 不同但同主机）')
   await assert.rejects(() => httpsSend({ method: 'GET', path: '/', absoluteUrl: 'http://10.0.0.6:5002/' }), error => error.code === 'TARGET_NOT_ALLOWED')
+  await assert.rejects(() => send({ method: 'GET', path: '/', absoluteUrl: 'http://127.0.0.1:5000@10.0.0.9/' }), error => error.code === 'TARGET_NOT_ALLOWED', 'userinfo 伪装不了——host 是 10.0.0.9 不是本轮目标')
+  await send({ method: 'GET', path: '/', absoluteUrl: 'http://x@127.0.0.1:5000/' })
+  assert.ok(calls.includes('http://x@127.0.0.1:5000/'), 'userinfo 在前但 host 是本轮目标——不被白名单拦')
 })
 
 // ---- baseline 集成：账号、令牌不落盘、只读端点、coverage、重跑幂等 ----
@@ -1083,6 +1086,7 @@ test('baseline：只读模式 + 混合端点表——请求只落在只读语义
     const calls = []
     const r = await main(['baseline', project.dir, '--run-id', 'bn3', '--endpoints-file', endpointsFile], { ...depsFor(home.dir), fetch: baselineFetch(calls), perSecond: 1000 })
     assert.equal(r.code, 0, r.stdout)
+    assert.equal(readScope(runDir).mode, 'readonly', '本用例的只读前提——模式计算变了这里先红')
     const sentPaths = calls.map(call => new URL(call.url).pathname)
     assert.ok(sentPaths.includes('/api/manager/order/list'), '只读语义端点被打到')
     assert.ok(!sentPaths.includes('/api/manager/order/create'), '写端点不发')
@@ -1182,6 +1186,87 @@ test('baseline：coverage 重跑幂等——行数不变、按 id 排序后逐�
     assert.deepEqual(sorted(after2), sorted(after1), '按 id 排序后逐行一致')
     assert.deepEqual(after2.filter(row => row.by === 'scanner'), foreign.filter(row => row.by === 'scanner'), 'scanner 行两次都不动')
     assert.deepEqual(after2.filter(row => row.by === 'ai'), foreign.filter(row => row.by === 'ai'), 'ai 行两次都不动')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+// ---- 第 2 轮修正：未执行原因分清登录失败、coverage 备注分开计数、端点表按「方法 + 路径」归并 ----
+
+test('baseline：登录 401——带凭据子项记「登录失败（HTTP 401）」而非「没有账号」，notes 归因，口令不落盘', async () => {
+  const home = makeDir('sec-orch-home-')
+  const { project, runDir, endpointsFile } = await prepareBaselineRun(home.dir, { runId: 'bn8' })
+  try {
+    const calls = []
+    const r = await main(['baseline', project.dir, '--run-id', 'bn8', '--endpoints-file', endpointsFile],
+      { ...depsFor(home.dir), fetch: baselineFetch(calls, { loginStatus: 401 }), perSecond: 1000 })
+    assert.equal(r.code, 0, r.stdout)
+    const data = JSON.parse(fs.readFileSync(path.join(runDir, 'baseline.json'), 'utf8'))
+    const b06 = data.notDone.filter(entry => entry.id === 'B06')
+    const b07 = data.notDone.filter(entry => entry.id === 'B07')
+    assert.equal(b06.length, 1)
+    assert.ok(b06[0].reason.includes('登录失败') && b06[0].reason.includes('HTTP 401') && !b06[0].reason.includes('没有账号'), '变体 2 的原因指向登录失败')
+    assert.equal(b07.length, 4, '登录 / 当前用户 / 列表 / 详情四个子项都记未执行')
+    assert.ok(b07.every(entry => entry.reason.includes('登录失败（HTTP 401）') && !entry.reason.includes('没有账号')), 'B07 的原因都指向登录失败')
+    assert.ok(data.notes.some(entry => entry.note.includes('账号 A 登录失败（HTTP 401）')), 'notes 里有一条登录失败归因')
+    assert.ok(data.notes.every(entry => !entry.note.includes(PROBE_PW) && !entry.note.includes('T0K')), '归因与备注不带凭据')
+    for (const name of fs.readdirSync(runDir)) {
+      assert.ok(!fs.readFileSync(path.join(runDir, name), 'utf8').includes(PROBE_PW), `${name} 不含凭据文件里的口令`)
+    }
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+test('baseline：coverage 的 done note 分开计数——「发现 M 条（含未确认 K 条）」，K 为 0 不加括号', async () => {
+  const home = makeDir('sec-orch-home-')
+  const { project, runDir, endpointsFile } = await prepareBaselineRun(home.dir, { runId: 'bn9' })
+  try {
+    const calls = []
+    // 403 → B06 的七个变体全是「拒绝但不是 401」→ 一条未确认候选；B01 只有加固建议
+    const r = await main(['baseline', project.dir, '--run-id', 'bn9', '--endpoints-file', endpointsFile],
+      { ...depsFor(home.dir), fetch: baselineFetch(calls, { status: 403, body: 'forbidden' }), perSecond: 1000 })
+    assert.equal(r.code, 1, r.stdout)
+    const coverage = JSON.parse(fs.readFileSync(path.join(runDir, 'coverage.json'), 'utf8'))
+    const b06 = coverage.find(row => row.id === 'B06')
+    assert.equal(b06.status, 'done')
+    assert.match(b06.note, /发现 1 条（含未确认 1 条）/, '未确认单独点出，不计成已证实发现')
+    const b01 = coverage.find(row => row.id === 'B01')
+    assert.match(b01.note, /发现 0 条、/)
+    assert.ok(!b01.note.includes('含未确认'), 'K 为 0 不加括号')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+test('baseline：--endpoints-file 行覆盖矩阵里同「方法 + 路径」的行——标注用文件行的，B06 对该路径只按文件行发', async () => {
+  const home = makeDir('sec-orch-home-')
+  // 测试库连接串 → write 模式（readonly 过滤不参与，B06 的行为只由 kind 标注决定）
+  const project = makeProject({ appsettings: { 'appsettings.json': JSON.stringify({ ConnectionString: 'Server=127.0.0.1;Database=thirdnet_e2e;User Id=<占位符>;Password=<占位符>;' }) } })
+  try {
+    // 矩阵文件要先落盘：e2e/ 一旦存在，运行根在 <解决方案根>/e2e/.e2e-runtime——target 与 baseline 必须同处
+    const matrix = path.join(project.dir, 'backend', 'Demo.Admin', 'e2e', 'helpers', 'perm-matrix.mjs')
+    fs.mkdirSync(path.dirname(matrix), { recursive: true })
+    fs.writeFileSync(matrix, "export const ENDPOINT_MATRIX = [\n  { domain: 'api', method: 'GET', path: '/api/manager/order/list', kind: 'permission', probe: { expect: 200 } },\n]\n")
+    const credsFile = path.join(project.dir, 'creds.json')
+    fs.writeFileSync(credsFile, JSON.stringify({ accounts: { A: { userName: 'user-a-probe', password: PROBE_PW } } }))
+    const t = await main(['target', project.dir, '--url', 'http://127.0.0.1:5000', '--credentials-file', credsFile, '--run-id', 'bn10'], depsFor(home.dir))
+    assert.equal(t.code, 0, t.stdout)
+    const runDir = path.join(runDirOf(home.dir, project.dir), 'bn10')
+    assert.equal(readScope(runDir).mode, 'write')
+    // 文件行同方法同路径，但标 anonymous——覆盖后 B06 不该再抽它
+    const endpointsFile = path.join(project.dir, 'endpoints.json')
+    fs.writeFileSync(endpointsFile, JSON.stringify([
+      { domain: 'api', method: 'GET', path: '/api/manager/order/list', kind: 'anonymous', probe: { expect: 200 } },
+      { domain: 'api', method: 'GET', path: '/api/manager/order/public', kind: 'anonymous', probe: { expect: 200 } },
+    ]))
+    const calls = []
+    const r = await main(['baseline', project.dir, '--run-id', 'bn10', '--endpoints-file', endpointsFile], { ...depsFor(home.dir), fetch: baselineFetch(calls), perSecond: 1000 })
+    assert.equal(r.code, 0, r.stdout)
+    const onList = calls.filter(call => new URL(call.url).pathname === '/api/manager/order/list')
+    const hasAuthHeader = call => Object.keys(call.init.headers ?? {}).some(key => key.toLowerCase() === 'authorization')
+    assert.equal(onList.filter(call => !String(call.url).includes('?') && !hasAuthHeader(call)).length, 0, '文件行的 anonymous 标注生效——B06 不对 list 发变体（旧实现会发变体）')
+    assert.equal(onList.filter(call => String(call.url).includes('?')).length, 3, 'list 仍是只读语义端点——B05 的三个畸形输入照打（行没被丢掉，只是换了标注）')
   } finally {
     project.cleanup(); home.cleanup()
   }

@@ -499,6 +499,21 @@ export function parsePermissionRows(text) {
 }
 
 /**
+ * 两份端点行按「方法 + 路径」归并：extra 的行覆盖 base 的同径行，其余追加在后（覆盖规则的单一出处——
+ * loadEndpointRows 内部框架表与项目表用它，编排器的 --endpoints-file 与矩阵行也用它，文件行覆盖矩阵行）。
+ * 方法按原样字符串全等比较（矩阵行与文件行都按登记惯例写大写方法）。
+ */
+export function mergeEndpointRows(base, extra) {
+  const rows = [...(Array.isArray(base) ? base : [])]
+  for (const row of Array.isArray(extra) ? extra : []) {
+    const index = rows.findIndex(existing => existing?.method === row?.method && existing?.path === row?.path)
+    if (index >= 0) rows[index] = row
+    else rows.push(row)
+  }
+  return rows
+}
+
+/**
  * Admin 解决方案根的端点表：框架表（<根>/e2e/helpers/perm-matrix.mjs）在前、项目表
  * （<根>/e2e/business/permission-matrix.mjs）在后，同「方法 + 路径」的项目行覆盖框架行；哪个文件不在就
  * 跳过哪个，adminSolutionRoot 为 null（没有解决方案根）→ 空表。existsSync / readFileSync 可注入
@@ -519,11 +534,7 @@ export function loadEndpointRows({ adminSolutionRoot, existsSync = fs.existsSync
     } catch {
       continue
     }
-    for (const row of parsePermissionRows(text)) {
-      const index = rows.findIndex(existing => existing.method === row.method && existing.path === row.path)
-      if (index >= 0) rows[index] = row
-      else rows.push(row)
-    }
+    rows = mergeEndpointRows(rows, parsePermissionRows(text))
   }
   return rows
 }
@@ -1030,7 +1041,8 @@ async function runB06(requests, ctx) {
       response = await callSend(ctx.send, request)
     } catch (error) {
       if (classifyError(error) === 'no-token') {
-        ctx.addNotDone('B06', `${B06_VARIANT_NAMES[request.label] ?? request.label}：没有账号`)
+        // 原因取发送方给的人话（没有账号 / 登录失败（HTTP 401）/ 登录响应里没有令牌…），旧发送方没带就退回「没有账号」
+        ctx.addNotDone('B06', `${B06_VARIANT_NAMES[request.label] ?? request.label}：${typeof error?.reason === 'string' && error.reason !== '' ? error.reason : '没有账号'}`)
         continue
       }
       throw error
@@ -1043,7 +1055,7 @@ async function runB06(requests, ctx) {
   }
 }
 
-/** B07：四个响应各判敏感字段（label 决定白名单）；没有账号只记那个响应的子项 */
+/** B07：四个响应各判敏感字段（label 决定白名单）；拿不到凭据只记那个响应的子项（原因由发送方给） */
 async function runB07(requests, ctx) {
   for (const request of requests) {
     let response
@@ -1051,7 +1063,7 @@ async function runB07(requests, ctx) {
       response = await callSend(ctx.send, request)
     } catch (error) {
       if (classifyError(error) === 'no-token') {
-        ctx.addNotDone('B07', `${B07_LABEL_NAMES[request.label] ?? request.label}：没有账号`)
+        ctx.addNotDone('B07', `${B07_LABEL_NAMES[request.label] ?? request.label}：${typeof error?.reason === 'string' && error.reason !== '' ? error.reason : '没有账号'}`)
         continue
       }
       throw error
