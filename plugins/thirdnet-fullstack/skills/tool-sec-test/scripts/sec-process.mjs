@@ -21,6 +21,10 @@ export const FORWARDER_PROCESSES = new Set(['ssh', 'docker-proxy', 'cloudflared'
 /** PID 文件所在的子目录 */
 const PID_DIR = 'pids'
 
+/** 类 Unix 上结束进程树：先发 SIGTERM，这么久之内每这么久看一次，还活着就升到 SIGKILL */
+const SIGTERM_GRACE_MS = 200
+const SIGTERM_POLL_MS = 50
+
 // ----------------------------------------------------------------------------
 // 子进程
 // ----------------------------------------------------------------------------
@@ -31,6 +35,9 @@ const PID_DIR = 'pids'
  * stdout / stderr 是到时前收到的部分（已去掉首尾空白）。
  * cwd、env 同 spawn（env 给了就整个替换，不继承父进程的）；input 是写给子进程标准输入的文本，不给就把标准输入
  * 直接关掉——读标准输入的子进程拿到 EOF 就往下走，不会等到超时。
+ * 类 Unix 上子进程是 detached 起的、自成进程组——到时才能按组结束它派生的子孙；代价是它不随终端的 Ctrl-C 退出。
+ * 所以自己起的长驻进程要走 PID 文件 + killProcessTree 收，收完以 isAlive 复核。到时结束失败只发一条带进程号的
+ * 警告（type SecProcessWarning），返回值照旧——capture 不返回子进程的进程号，残留靠这条警告发现。
  * @returns {Promise<{ ok: boolean, code: number|null, stdout: string, stderr: string, timedOut: boolean }>}
  */
 export function capture(command, args, { timeoutMs = 8000, cwd, env, input } = {}) {
@@ -45,12 +52,18 @@ export function capture(command, args, { timeoutMs = 8000, cwd, env, input } = {
     }
     let child
     try {
-      child = spawn(command, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+      child = spawn(command, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32' })
     } catch (error) {
       return finish({ ok: false, code: null, stdout: '', stderr: String(error?.message ?? error), timedOut: false })
     }
     const timer = setTimeout(() => {
-      if (child.pid !== undefined) killProcessTree(child.pid)
+      // 结束失败只警告、不改返回值。子进程已经不在的不报：退出与到时撞在一起的那种不算结束失败
+      if (child.pid !== undefined) {
+        const killed = killProcessTree(child.pid)
+        if (!killed.ok && isAlive(child.pid)) {
+          process.emitWarning(`到时结束子进程失败（PID ${child.pid}）：${killed.error ?? '未知原因'}`, { type: 'SecProcessWarning', code: 'SEC_KILL_FAILED' })
+        }
+      }
       finish({ ok: false, code: null, stdout: stdout.trim(), stderr: stderr.trim(), timedOut: true })
     }, timeoutMs)
     // 按字符解码：多字节字符跨块时不会被切成乱码
@@ -62,8 +75,9 @@ export function capture(command, args, { timeoutMs = 8000, cwd, env, input } = {
     child.stderr.on('data', chunk => {
       stderr += chunk
     })
-    // 子进程不读标准输入就退出时，往里写会报 EPIPE——不影响结果，接住就行
-    child.stdin.on('error', () => {})
+    // 子进程不读标准输入就退出时往里写会报 EPIPE；到时结束子进程后管道的读错误也可能以 error 事件出现。
+    // 都不影响结果，接住就行——不能让它们成为未捕获异常
+    for (const stream of [child.stdin, child.stdout, child.stderr]) stream.on('error', () => {})
     child.stdin.end(input ?? '')
     child.on('error', error => {
       clearTimeout(timer)
@@ -78,20 +92,32 @@ export function capture(command, args, { timeoutMs = 8000, cwd, env, input } = {
 
 /** 进程是否还在。非法进程号一律算不在；查得到但没权限（EPERM）算在 */
 export function isAlive(pid) {
-  if (!Number.isInteger(pid) || pid <= 0) return false
+  return Number.isInteger(pid) && pid > 0 && signalable(pid)
+}
+
+/** 一个进程（负的进程号表示整个进程组）还在不在：发信号 0 只探测不发送。没权限（EPERM）也算在 */
+function signalable(target) {
   try {
-    process.kill(pid, 0)
+    process.kill(target, 0)
     return true
   } catch (error) {
     return error.code === 'EPERM'
   }
 }
 
+/** 同步等一会儿：killProcessTree 是同步函数（capture 的到时回调与测试都同步调用），等 SIGTERM 生效只能这样等 */
+function sleepSync(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+}
+
 /**
- * 结束一个进程连同它的子进程。Windows 用 taskkill /T；类 Unix 先给整个进程组发 SIGTERM，不是组长再只发给它自己。
- * 不抛错：ok 只说明结束命令成功执行了，调用方之后用 isAlive 确认（进程已经不在时结束命令自己会失败，带 error）。
+ * 结束一个进程连同它的子进程。Windows 用 taskkill /T。
+ * 类 Unix：先给整个进程组发 SIGTERM（子进程是 capture 那样 detached 起的才自成一组；不是组长就退回只发给它自己），
+ * 等它退出——SIGTERM_GRACE_MS 内每 SIGTERM_POLL_MS 看一次，还活着就升到 SIGKILL：忽略 SIGTERM 的进程不会自己死，
+ * 父进程握着的管道句柄会让事件循环不退出。按组发的按组升。
+ * 不抛错：ok 只说明结束命令发出去了，调用方之后用 isAlive 确认（进程已经不在时结束命令自己会失败，带 error）。
  * 非法进程号直接报失败——尤其 0：给 -0 发信号等于给自己的整个进程组发。
- * @returns {{ ok: boolean, method: 'taskkill'|'group'|'kill', error?: string }}
+ * @returns {{ ok: boolean, method: 'taskkill'|'group'|'kill', error?: string }} method：taskkill 整棵树；group 按进程组；kill 只发给它自己
  */
 export function killProcessTree(pid) {
   const platformMethod = process.platform === 'win32' ? 'taskkill' : 'kill'
@@ -106,16 +132,34 @@ export function killProcessTree(pid) {
       error: detail || String(result.error?.message ?? `taskkill ${result.signal ? `被 ${result.signal} 结束` : `退出码 ${result.status}`}`),
     }
   }
+  let method = null
   let lastError = null
-  for (const [target, method] of [[-pid, 'group'], [pid, 'kill']]) {
+  for (const [target, how] of [[-pid, 'group'], [pid, 'kill']]) {
     try {
       process.kill(target)
-      return { ok: true, method }
+      method = how
+      break
     } catch (error) {
       lastError = error
     }
   }
-  return { ok: false, method: 'kill', error: String(lastError?.message ?? lastError) }
+  if (method === null) return { ok: false, method: 'kill', error: String(lastError?.message ?? lastError) }
+  const target = method === 'group' ? -pid : pid
+  const deadline = Date.now() + SIGTERM_GRACE_MS
+  while (signalable(target)) {
+    const left = deadline - Date.now()
+    if (left <= 0) break
+    sleepSync(Math.min(SIGTERM_POLL_MS, left))
+  }
+  if (signalable(target)) {
+    try {
+      process.kill(target, 'SIGKILL')
+    } catch (error) {
+      // 恰好在这一会儿里退掉了：已经结束，不算失败
+      if (error.code !== 'ESRCH') return { ok: false, method, error: String(error.message ?? error) }
+    }
+  }
+  return { ok: true, method }
 }
 
 // ----------------------------------------------------------------------------
@@ -317,7 +361,7 @@ export async function listListeningPorts({ captureImpl = capture } = {}) {
 // 转发器
 // ----------------------------------------------------------------------------
 
-/** 进程名是不是端口转发 / 隧道工具：去掉最后一个扩展名、不分大小写（SecSpike.APIService.exe 只去 .exe） */
+/** 进程名是不是端口转发 / 隧道工具：去掉最后一个扩展名、不分大小写（Demo.ApiService.exe 只去 .exe） */
 export function isForwarderProcess(name) {
   if (typeof name !== 'string') return false
   const base = name.toLowerCase()

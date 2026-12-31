@@ -113,8 +113,12 @@ test('newRunId：本地时间的 YYYYMMDD-HHmmss', () => {
 
 test('PID 文件：名字带时间戳与随机后缀，读回一致', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-pid-'))
-  const p1 = writePidFile(dir, 'zap', process.pid), p2 = writePidFile(dir, 'zap', process.pid)
-  assert.notEqual(p1, p2); assert.equal(readPidFile(p1).pid, process.pid); assert.equal(listPidFiles(dir).length, 2)
+  try {
+    const p1 = writePidFile(dir, 'zap', process.pid), p2 = writePidFile(dir, 'zap', process.pid)
+    assert.notEqual(p1, p2); assert.equal(readPidFile(p1).pid, process.pid); assert.equal(listPidFiles(dir).length, 2)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('pidFilePath：只拼路径不建目录；时间戳在前、4 位十六进制随机后缀在后', () => {
@@ -247,7 +251,7 @@ const NETSTAT = [
 const TASKLIST = [
   '"node.exe","1234","Console","1","45,678 K"',
   '"ssh.exe","5678","Console","1","1,234 K"',
-  '"SecSpike.APIService.exe","4321","Console","1","88,000 K"',
+  '"Demo.ApiService.exe","4321","Console","1","88,000 K"',
 ].join('\r\n')
 
 test('listListeningPorts：Windows 走 netstat + tasklist，按进程号拼进程名；命令以参数数组下发', { skip: onlyOnWindows }, async () => {
@@ -257,7 +261,7 @@ test('listListeningPorts：Windows 走 netstat + tasklist，按进程号拼进�
   // 按端口排；同一端口具体地址在前、通配在后（连到具体地址的请求由具体监听者接）；进程号对不上的进程名为 null
   assert.deepEqual(rows, [
     { port: 3009, address: '::', pid: 5678, process: 'ssh.exe' },
-    { port: 5000, address: '127.0.0.1', pid: 4321, process: 'SecSpike.APIService.exe' },
+    { port: 5000, address: '127.0.0.1', pid: 4321, process: 'Demo.ApiService.exe' },
     { port: 5000, address: '0.0.0.0', pid: 1234, process: 'node.exe' },
     { port: 5002, address: '127.0.0.1', pid: 9999, process: null },
   ])
@@ -292,7 +296,7 @@ test('listListeningPorts：本机真跑一次 netstat / tasklist，形状对得�
 
 test('isForwarderProcess：转发器算、普通进程不算', () => {
   assert.equal(isForwarderProcess('ssh.exe'), true); assert.equal(isForwarderProcess('docker-proxy'), true)
-  assert.equal(isForwarderProcess('node.exe'), false); assert.equal(isForwarderProcess('SecSpike.APIService.exe'), false)
+  assert.equal(isForwarderProcess('node.exe'), false); assert.equal(isForwarderProcess('Demo.ApiService.exe'), false)
 })
 
 test('isForwarderProcess：不分大小写；清单与 target-and-authorization.md 点名的四个一致；非字符串给 false', () => {
