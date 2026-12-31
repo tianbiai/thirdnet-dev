@@ -614,4 +614,6 @@ test('renderDepsMarkdown：发现 / 线索 / 未执行三段；发现带编号�
   assert.match(md, /超时（frontend\/web）/)
   assert.match(md, /不代表依赖没有漏洞/, '未执行不是无漏洞的提醒')
   assert.ok(!md.includes('npm notice'), '原始 stdout / stderr 不进报告')
+  const clean = renderDepsMarkdown({ runId: 'r9', findings: [], leads: [], notRun: [] })
+  assert.ok(clean.endsWith('\n'), '未执行 0 条时报告也以换行收尾（LF + 尾换行）')
 })

@@ -34,8 +34,8 @@ const SECRET_HEADER_KEYS = new Set(['authorization', 'cookie', 'set-cookie'])
 
 /** "password":"…" → "password":"***"（键不分大小写） */
 const PASSWORD_JSON_RE = /"password"\s*:\s*"(?:[^"\\]|\\.)*"/gi
-/** "access_token" / "refresh_token":"…" → "***" */
-const TOKEN_JSON_RE = /"((?:access|refresh)_token)"\s*:\s*"(?:[^"\\]|\\.)*"/gi
+/** "access_token" / "refresh_token" / 裸 "token":"…" → 键保留、值 "***" */
+const TOKEN_JSON_RE = /"((?:(?:access|refresh)_)?token)"\s*:\s*"(?:[^"\\]|\\.)*"/gi
 /** access_token=… / refresh_token=…（URL 或表单形态）→ key=*** */
 const TOKEN_QUERY_RE = /\b(?:access|refresh)_token=[^&\s"'<>]+/gi
 /** Bearer <token> → ***（token 只认 token 形态的字符——\S+ 会把后面的引号逗号一起吞掉） */
@@ -43,8 +43,8 @@ const BEARER_RE = /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi
 /** 三段式 JWT 形态的串（三段各至少 8 个 base64url 字符）→ *** */
 const JWT_RE = /\b[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g
 
-/** 一段文本里的口令与令牌形态的串全部掩码（顺序：JSON 键值在前，免得 JWT 规则先咬掉半个） */
-function maskText(text) {
+/** 一段文本里的口令与令牌形态的串全部掩码（顺序：JSON 键值在前，免得 JWT 规则先咬掉半个）。probe 子命令的响应体出 stdout 前也过它 */
+export function maskText(text) {
   let out = String(text)
   out = out.replace(PASSWORD_JSON_RE, '"password":"***"')
   out = out.replace(TOKEN_JSON_RE, (match, key) => `"${key}":"***"`)

@@ -43,7 +43,7 @@ import { fileURLToPath } from 'node:url'
 import { SecError, buildScope, defaultAuthorization, readScope, requireScope, runDir, runRoot, writeScope } from './sec-scope.mjs'
 import { candidateTargets, classifyTarget, detectProject, detectTools, isTestDatabaseName, probeHttp, readDatabaseNamesFromSettings } from './sec-target.mjs'
 import { capture, isAlive, killProcessTree, listListeningPorts, newRunId } from './sec-process.mjs'
-import { DEFAULT_LOGIN_PATH, RateLimiter, Session, assertTargetAllowed, isLoginPath, loadCredentials, sanitizeEntry } from './sec-probe.mjs'
+import { DEFAULT_LOGIN_PATH, RateLimiter, Session, assertTargetAllowed, isLoginPath, loadCredentials, maskText, sanitizeEntry } from './sec-probe.mjs'
 import { CATEGORY_OF, PROBE_IDS, executeBaseline, loadEndpointRows, mergeEndpointRows, planBaselineProbes, renderBaselineMarkdown } from './sec-baseline-probes.mjs'
 import { DEPS_CATEGORY, classifyDependencyFindings, renderDepsMarkdown, runDependencyScans } from './sec-deps.mjs'
 import { CONCLUSION_NOTE_FIELD, conclude, countFindings, notDoneFromCoverage, validateFindings, writeReport } from './sec-report.mjs'
@@ -656,7 +656,8 @@ function toolNotes(tools) {
 /**
  * detect 子命令：候选发现（discoverTargets，与 target 共用）+ 工具探测（sec-target 的 detectTools），
  * 产出「能不能开始、缺什么」。只读：不写 scope、不建运行目录、不选目标。blocking 只有「没有可达目标」一项
- * （列出探过的地址与来源），有它退 2、否则退 0。notes：候选提醒（Vite / node 规则）、跑 target 会问什么
+ * （列出探过的地址与来源），有它退 2、stdout 附 `code: 'NO_TARGET'`（与 { code, message, … } 契约一致）、否则退 0。
+ * notes：候选提醒（Vite / node 规则）、跑 target 会问什么
  * （按 defaultAuthorization 的标记，以第一个活候选为 target 会取的那个）、每个不可用工具各一句。
  */
 export async function detectCommand({ projectRoot, deps = {} } = {}) {
@@ -682,6 +683,7 @@ export async function detectCommand({ projectRoot, deps = {} } = {}) {
   return {
     code: blocking.length > 0 ? 2 : 0,
     output: {
+      ...(blocking.length > 0 ? { code: 'NO_TARGET' } : {}),
       projectRoot: found.root,
       shape: found.project.shape,
       candidates,
@@ -767,7 +769,7 @@ function appendCreated(dirPath, entry, readFile = fs.readFileSync, writeFile = f
 /**
  * probe 子命令：AI 清单探测的唯一发包口——先过授权门（requireScope），再由 Session 登录（令牌只进脚本内存）
  * 并发一条请求；审计逐条脱敏追加进 audit.jsonl，写类请求带 --created 记 created.json（条目带从创建响应取的
- * 对象 ID）。
+ * 对象 ID）。响应体出 stdout 前过 maskText（登录路径的响应带令牌——令牌不进任何输出）。
  * 模式闸分两层：need 按请求性质算——非 GET 且非登录且没声明 --read-only 的请求要 write 模式，其余 read；
  * isLogin 按凭据文件的 loginPath 算（--as 给了才读凭据；没给或没有凭据文件用默认登录路径），与 Session 的
  * 登录路径一个口径。requireScope 过了之后，Session 的 guardWrite 再拦一道（production-readonly 下
@@ -861,7 +863,8 @@ export async function probeCommand({ projectRoot, options, deps = {} } = {}) {
     }
     return {
       code: 0,
-      output: { status: response.status, headers, body: response.body, truncated: response.truncated, durationMs: response.durationMs },
+      // body 出 stdout 前过一次掩码（登录路径的响应会带令牌——铁律 8「令牌不进上下文」的纵深，与审计同一套规则）
+      output: { status: response.status, headers, body: maskText(response.body), truncated: response.truncated, durationMs: response.durationMs },
     }
   } catch (error) {
     if (error instanceof SecError) return { code: 2, output: { code: error.code, message: error.message } }
@@ -928,8 +931,10 @@ function tamperedToken(token) {
 const noTokenError = (alias, reason = '没有账号') =>
   Object.assign(new Error(`${reason}（${alias}）：带凭据的请求发不了${reason === '没有账号' ? '，先在 target 带 --credentials-file' : '，先解决登录再重跑'}`), { code: 'SEC_NO_TOKEN', reason })
 
-/** 登录抛错 → 未执行原因：Session.login 的 message 只带状态码，写闸拦下是 SecError 的 code——都不带响应正文与凭据 */
+/** 登录抛错 → 未执行原因：Session.login 的 message 只带状态码，写闸拦下是 SecError 的 code——都不带响应正文与凭据。
+ * MODE_INSUFFICIENT（生产只读写闸拦登录）映射成与本地跳过同义的句子（防御：正常路径走不到这里）。 */
 function loginFailureReason(error) {
+  if (error?.code === 'MODE_INSUFFICIENT') return '生产只读模式下不发登录请求（防锁号）'
   const match = /登录失败（HTTP (\d+)）/.exec(String(error?.message ?? ''))
   if (match !== null) return `登录失败（HTTP ${match[1]}）`
   if (typeof error?.code === 'string' && error.code !== '') return `登录失败（${error.code}）`
@@ -1099,8 +1104,10 @@ function baselineCoverageRow({ id, plan, result, runId }) {
  * （登录请求本身记一条审计；登录响应的正文只在进程内交给 B07 的登录条目）→ executeBaseline（send 用
  * makeSender）→ baseline.json / baseline.md；按裁定 R3 把发现整组并入 findings.json（其它来源原样保留）、
  * coverage.json 每条探针一行按 by 幂等替换（B 探针的行整组换掉、放过 deps 的 D01 行；不写 A06——那是
- * deps 的 D01 行）。退出码：无命中 0；有命中（含未确认线索）1；门拦 / 用法错 2。没有凭据文件 / 没有 A /
- * 登录失败都不抛错——tokenOf 回 null，带 auth 的请求由发送方抛 SEC_NO_TOKEN，executeBaseline 把子项记未执行。
+ * deps 的 D01 行）。退出码：有命中（含未确认线索）或有未执行 1；无命中且无未执行 0；门拦 / 用法错 2。
+ * 生产只读不调登录（防锁号）：带凭据的子项按未执行、原因写明模式。
+ * 没有凭据文件 / 没有 A / 登录失败都不抛错——tokenOf 回 null，带 auth 的请求由发送方抛 SEC_NO_TOKEN，
+ * executeBaseline 把子项记未执行。
  * deps 可注入：home、fetch、readFile / writeFile / appendFile、perSecond / timeoutMs。
  */
 export async function baselineCommand({ projectRoot, options, deps = {} } = {}) {
@@ -1129,7 +1136,12 @@ export async function baselineCommand({ projectRoot, options, deps = {} } = {}) 
     let noTokenReason = null   // 发送方抛 SEC_NO_TOKEN 时的人话归因（runB06 / runB07 记子项用）
     let loginNote = null       // 登录抛错时往 baseline.json 的 notes 加一条归因（id 用 'B07'——登录是它自己的请求）
     const credentialsFile = typeof scope.credentialsFile === 'string' && scope.credentialsFile !== '' ? scope.credentialsFile : null
-    if (credentialsFile !== null) {
+    if (credentialsFile !== null && scope.mode === 'production-readonly') {
+      // 生产只读不调登录（防锁号）：登录尝试本身就是锁号风险，带凭据的子项按未执行、原因写明模式——
+      // 登录路径一个包都不发（fetch 收不到登录路径）
+      noTokenReason = '生产只读模式下不发登录请求（防锁号）'
+      loginNote = `账号 A ${noTokenReason}，带凭据的子项按未执行`
+    } else if (credentialsFile !== null) {
       const credentials = loadCredentials(credentialsFile)
       const account = credentials.accounts.A ?? null
       if (account !== null) {
@@ -1196,7 +1208,7 @@ export async function baselineCommand({ projectRoot, options, deps = {} } = {}) 
     writeFile(coverageFile, `${JSON.stringify(mergedCoverage, null, 2)}\n`, 'utf8')
 
     return {
-      code: result.findings.length > 0 ? 1 : 0,
+      code: result.findings.length > 0 || result.notDone.length > 0 ? 1 : 0,
       output: {
         runId: scope.runId,
         counts: {
@@ -1482,7 +1494,7 @@ export async function reportCommand({ projectRoot, options, deps = {} } = {}) {
  * scope.json 在就先过门（requireScope need read；门拦 / 被手改退 2、什么都不清），不在记 null：进程 / 容器 /
  * 产物照清，数据项全部进残留「没有 scope，未删」。
  * 容器先核对再删：docker 的 name 过滤是子串匹配（name=sec-cl1 也命中 sec-cl10），所以 ps 带
- * --format '{{.ID}} {{.Names}}' 逐行核对——名字必须与本轮 sec-<runId> 全等、ID 过 CONTAINER_ID_PATTERN
+ * --format '{{.ID}} {{.Names}}' 逐行核对——名字剥掉前导斜杠后与本轮 sec-<runId> 全等、ID 过 CONTAINER_ID_PATTERN
  * 才交给 docker rm -f；名字不全等的是别的轮次的容器，不碰、也不算残留；「ID 名字」形状解不出的行
  * （可能混入警告）计残留但不碰；docker 不可用 / ps 失败 → 不碰任何容器、记残留「容器无法核对
  * （docker 不可用）」；rm 失败的容器也进残留「容器删除失败」。
@@ -1521,7 +1533,7 @@ export async function cleanupCommand({ projectRoot, options, deps = {} } = {}) {
     const planResidue = planned.residue
 
     // 容器先核对再删：docker 的 name 过滤是子串匹配（name=sec-cl1 也命中 sec-cl10），所以 ps 带 --format
-    // 回「ID 名字」逐行核对——名字必须与本轮的 sec-<runId> 全等才交给 rm -f；名字不全等的是别的轮次的
+    // 回「ID 名字」逐行核对——名字剥前导斜杠后与本轮的 sec-<runId> 全等才交给 rm -f；名字不全等的是别的轮次的
     // 容器，不碰、也不算本轮残留；「ID 名字」形状解不出的行（可能混入警告）与形状不对的 ID 同样不碰、计残留
     if (plan.some(item => item.kind === 'container')) {
       const ps = await captureImpl('docker', ['ps', '--filter', `name=sec-${options.runId}`, '--format', '{{.ID}} {{.Names}}'])
@@ -1537,7 +1549,8 @@ export async function cleanupCommand({ projectRoot, options, deps = {} } = {}) {
           const parts = line.split(/\s+/)
           if (parts.length !== 2) { unrecognized++; continue }
           const [id, name] = parts
-          if (name !== containerTarget) continue
+          // docker 的部分实现 Names 带前导斜杠（/sec-<runId>）——剥掉再比对，别让本轮容器收不进
+          if (String(name).replace(/^\//, '') !== containerTarget) continue
           if (!CONTAINER_ID_PATTERN.test(id)) { unrecognized++; continue }
           ids.push(id)
         }

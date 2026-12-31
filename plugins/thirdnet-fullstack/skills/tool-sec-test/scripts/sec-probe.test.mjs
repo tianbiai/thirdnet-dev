@@ -52,22 +52,23 @@ test('Session：带令牌、截断、审计已脱敏', async () => {
 
 // ---- sanitizeEntry：令牌形态的串（专项）----
 
-test('sanitizeEntry：Bearer 串、三段式 JWT、access_token / refresh_token 的值都替换为 ***', () => {
+test('sanitizeEntry：Bearer 串、三段式 JWT、access_token / refresh_token / 裸 token 的值都替换为 ***', () => {
   const jwt = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.c2lnbmF0dXJlLXNpZ25hdHVyZQ'
   const e = sanitizeEntry({
     method: 'GET',
     path: '/api/manager/file/download?access_token=t0k3n&x=1',
     headers: { 'content-type': 'application/json', 'x-echo': `Bearer ${jwt}` },
-    body: `{"access_token":"${jwt}","refresh_token":"r3fr3sh","note":"Bearer ${jwt}","raw":"${jwt}"}`,
+    body: `{"access_token":"${jwt}","refresh_token":"r3fr3sh","token":"pl4in-t0k","note":"Bearer ${jwt}","raw":"${jwt}"}`,
   })
   assert.match(e.body, /"access_token":"\*\*\*"/)
   assert.match(e.body, /"refresh_token":"\*\*\*"/)
+  assert.match(e.body, /"token":"\*\*\*"/, '裸 token 键的值也掩码')
   assert.match(e.body, /"note":"\*\*\*"/, 'Bearer 串整体替换为 ***')
   assert.match(e.body, /"raw":"\*\*\*"/, '三段式 JWT 形态的串替换为 ***')
   assert.match(e.path, /access_token=\*\*\*/)
   assert.equal(e.headers['x-echo'], '***')
   const text = JSON.stringify(e)
-  assert.ok(!text.includes('t0k3n') && !text.includes('r3fr3sh') && !text.includes(jwt), '任何令牌形态的串都不留在审计条目里')
+  assert.ok(!text.includes('t0k3n') && !text.includes('r3fr3sh') && !text.includes('pl4in-t0k') && !text.includes(jwt), '任何令牌形态的串都不留在审计条目里')
 })
 
 test('sanitizeEntry：不改输入对象，非字符串的 body 先序列化再掩码', () => {

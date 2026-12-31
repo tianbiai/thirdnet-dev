@@ -38,8 +38,8 @@ const LOGIN_WHITELIST = ['access_token', 'refresh_token', 'must_change_password'
 
 /** 端点表为空或没有可选端点时，B01 的 JSON 响应、B03 的 CORS 探测、B07 的当前用户信息都用它 */
 const DEFAULT_PROTECTED_PATH = '/api/manager/auth/info'
-/** B07 登录响应的占位路径：Task 9 的发送方对 auth:'login' 自行登录并交回响应正文，不用这个路径 */
-const DEFAULT_LOGIN_PATH = '/api/manager/auth/login'
+/** B07 登录响应的占位路径（不是默认登录路径——Task 9 的发送方对 auth:'login' 自行登录并交回响应正文，不照它发） */
+const LOGIN_PATH_PLACEHOLDER = '/api/manager/auth/login'
 
 /** 底座权限矩阵里「受保护端点」的 kind（baseline.md B06） */
 const PROTECTED_KINDS = new Set(['permission', 'login', 'bare'])
@@ -253,14 +253,16 @@ function isHtmlPage(path) {
  * B04（单路径）：暴露面。2xx 可达（3xx 由执行方跟一次后带最终状态进来）；`/health` 只有正文带细节
  * （bodyDetail 由执行方对正文判 hasOperationalDetail 得来）才命中；SPA 回退抑制只对前端目标生效
  * （frontend: true 时 2xx 且 text/html 而路径不是 HTML 页 = 前端 dev server 的回退，不算可达；
- * 后端目标上 /debug 这类 text/html 的真实页面照常命中）；401 / 403 不算公开可达。Development 下命中项
+ * 后端目标上 /debug 这类 text/html 的真实页面照常命中）；401 / 403 不算公开可达。swagger.json 路径未命中时
+ * 证据注明「只自动试 admin 组」（业务版本组不在自动探测里）。Development 下命中项
  * note 写「生产须关闭，核对配置」并 needsDeployRecheck；Production 下按发现报、note 建议立即关闭；
  * 环境未知只标 needsDeployRecheck。
  */
 export function judgeExposure({ path = '', status = null, contentType = '', bodyDetail = false, environment = 'unknown', frontend = false } = {}) {
   const p = String(path ?? '')
   const code = typeof status === 'number' ? status : 0
-  const notHit = extra => ({ id: 'B04', type: 'exposure', hit: false, level: null, title: '暴露面未命中', evidence: `${p} → ${code}`, needsDeployRecheck: false, ...extra })
+  const swaggerScope = /\/help\/[^/]+\/swagger\.json$/i.test(p) ? '（swagger 分组只自动试 admin）' : ''
+  const notHit = extra => ({ id: 'B04', type: 'exposure', hit: false, level: null, title: '暴露面未命中', evidence: `${p} → ${code}${swaggerScope}`, needsDeployRecheck: false, ...extra })
   if (code === 401 || code === 403) return notHit({ note: '需认证（401/403），记攻击面清单「需认证」' })
   if (!(code >= 200 && code < 300)) return notHit(code >= 300 && code < 400 ? { note: '3xx 未跟随确认' } : {})
   if (String(p).replace(/\/+$/, '') === '/health') {
@@ -647,7 +649,7 @@ function buildB06Tokens(nextRandom) {
  *        端点表为空用 `/api/manager/auth/info`
  *   B02  OPTIONS 与 TRACE 打目标根路径，TRACE 带 `X-SEC-Marker: <随机串>`
  *   B03  第一个受保护的 GET 端点发两次，Origin 分别是 `http://<随机串>.example` 与字面 `null`
- *   B04  固定路径表（分组名取 helpGroups）
+ *   B04  固定路径表（swagger 分组默认只试 admin——helpGroups 无调用方传值，业务版本组由 AI 清单探测手工核对）
  *   B05  一律只挑只读语义的端点；production-readonly 只发畸形 JSON；没有可选端点 → requests 空 + note
  *   B06  前 3 个受保护端点 × 7 个请求（错误方案与乱码各两式）；readonly / production-readonly 只挑只读语义的；
  *        没有可选端点 → requests 空 + note；请求体为空
@@ -736,7 +738,7 @@ export function planBaselineProbes({ scope = {}, endpoints = [], helpGroups = ['
   }
 
   const b07Requests = [
-    { method: 'POST', path: DEFAULT_LOGIN_PATH, auth: 'login', label: 'login' },
+    { method: 'POST', path: LOGIN_PATH_PLACEHOLDER, auth: 'login', label: 'login' },
     { method: 'GET', path: DEFAULT_PROTECTED_PATH, auth: 'A', label: 'current' },
   ]
   const preferred = preferNonExport(readOnlyList)

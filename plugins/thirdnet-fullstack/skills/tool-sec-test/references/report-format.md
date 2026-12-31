@@ -63,12 +63,12 @@
 
   ```json
   {
-    "statuses": { "<findingId>": "fixed", "<另一个 id>": "deferred" },
-    "notes": { "<findingId>": "<重验证据>", "<另一个 id>": "<同意延后的原话与日期>" }
+    "statuses": { "<findingId>": "fixed", "<另一个 id>": "deferred", "<第三个 id>": "excluded" },
+    "notes": { "<findingId>": "<重验证据>", "<另一个 id>": "<同意延后的原话与日期>", "<第三个 id>": "<排除的原因>" }
   }
   ```
 
-  `statuses` 的值只有 `fixed` / `deferred`；id 在 `findings.json` 里找不到 → 退出 2 并列出。已修 / 延后的条目在报告「发现清单」里单列一组、带 note；之后重跑 `report`，结论按上表重新算。
+  `statuses` 的值只有 `fixed` / `deferred` / `excluded`（note 分别落 `fixedNote` / `deferredNote` / `exclusionReason`；`excluded` 用于验证时排除候选）；id 在 `findings.json` 里找不到 → 退出 2 并列出。已修 / 延后的条目在报告「发现清单」里单列一组、带 note；之后重跑 `report`，结论按上表重新算。
 - P0 写成「谁、做什么之后可以解除」（同 E2E 报告的写法），P1 写缺什么，不写「有发现」了事。
 - 「未完成」不等于「没有发现」：P1 的报告同样列出已有发现；扫描器超时、未认证、没扫到端点的轮次标「未完成」，不写成「扫描完成、0 发现」。
 
@@ -81,7 +81,7 @@
 3. **攻击面摘要**：从 `attack-surface.md` 摘——端点数与分类、认证方案、配置事实、依赖清单规模。
 4. **发现清单（按级别）**：Critical → Major → Minor → Info。每条：编号、类型键、端点、脱敏的请求 / 响应证据、复现步骤、环境标注（「生产须关闭，核对配置」「需部署后复核」）、修复方向（交回 `flow-backend` / `flow-frontend`）。可附 CVSS 3.1 向量。**已修 / 延后的单列一组**，各带 note（重验证据 / 延后原话与日期），不算进未修的发现。
 5. **已排除的告警（附原因）**：扫描器、基线、AI 候选里被排除的——告警名、端点、原因（对照 spec「设计如此」、环境原因、复现不成立）。
-6. **覆盖矩阵**：OWASP Top 10 × {基线, 扫描器, AI 探测}，每格做了 / 没做及原因 / 不适用（第 4 节）；矩阵后列**未执行**与**未确认线索**（每条：是什么、卡在哪、需要什么才能确认）。
+6. **覆盖矩阵**：OWASP Top 10 × {基线, 扫描器, AI 探测}，每格做了 / 没做及原因 / 不适用（第 4 节）；矩阵后列**未执行**与**未确认线索**（每条：是什么、卡在哪、需要什么才能确认），另有**依赖线索**（`deps.json` 的线索，分诊前、不计入结论）与**观察备注**（`baseline.json` 的备注）两个子段。
 7. **修复建议 / 修复过程 / 失败归因**：按执行模式二选一，写法同 E2E 报告第 7 节（三类归因见 `flow-test` 的 [fix-loop](../../flow-test/references/fix-loop.md)）；修过的逐条写重验结果，并经 `--conclusion-file` 标 `fixed`；加固建议单列；末尾摘 `cleanup.md` 的残留清单。
 
 报告里不得有凭据、令牌、内网地址（`audit.jsonl` 与证据都经脱敏）。
@@ -91,9 +91,10 @@
 `coverage.json` 是数组，每项一行：
 
 ```js
-{ area, by, status: 'done' | 'not_done' | 'n/a', note }
+{ id?, area, by, status: 'done' | 'not_done' | 'n/a', note }
 ```
 
+- `id`：可省；脚本写的行带它（基线行是探针号 `B01`–`B08`、`D01`），AI 追加的行可以没有。
 - `area`：OWASP 编号 `A01`–`A10`；`'all'` 留给扫描器整体（接入后的 `scan` 写「本轮扫描器跑完没有」）。
 - `by`：`baseline` / `scanner` / `ai`。
 - `status` 与 `note`：

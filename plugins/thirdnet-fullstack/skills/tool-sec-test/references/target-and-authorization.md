@@ -79,7 +79,7 @@
 
 `deps` 不碰实例、不向目标发包，不过这道门。
 
-`scope.json` 无凭据，只有五段：`target`（地址、来源、环境模式、`tier`、是否经转发 / 代理）、`database`（库名是否已知、是否测试库）、`authorization`（两问的回答、开发库写类、生产声明）、`accounts`（别名与来源）、`mode`。
+`scope.json` 无凭据；核心是五段：`target`（地址、来源、环境模式、`tier`、是否经转发 / 代理）、`database`（库名是否已知、是否测试库）、`authorization`（两问的回答、开发库写类、生产声明）、`accounts`（别名与来源）、`mode`（另有 `version` / `runId` / `projectRoot` / `createdAt` / `credentialsFile` 几个脚本字段）。
 
 ## 5. 模式矩阵
 

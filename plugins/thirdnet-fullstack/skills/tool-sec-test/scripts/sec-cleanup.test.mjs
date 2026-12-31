@@ -329,7 +329,7 @@ test('renderCleanupMarkdown：固定种类逐类写「无」或说明、isTestDa
     done: [
       { kind: 'data', action: 'delete', method: 'POST', target: '/api/manager/order/delete/7', alias: 'A' },
       { kind: 'data', action: 'delete', method: 'POST', target: '/api/manager/order/delete/9', note: '已不存在（HTTP 404）' },
-      { kind: 'artifact', action: 'delete', target: 'C:\\临时\\run\\token.txt' },
+      { kind: 'artifact', action: 'delete', target: '<runDir>/token.txt' },
     ],
     failed: [{ kind: 'container', action: 'rm', target: 'abc123def456', error: 'no such container' }],
     residue: [{ kind: 'process', note: 'PID 42 可能被复用 / 无法核对启动时刻，未杀' }],

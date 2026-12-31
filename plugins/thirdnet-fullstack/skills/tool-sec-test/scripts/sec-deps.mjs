@@ -537,7 +537,7 @@ export function renderDepsMarkdown({ runId = '', findings = [], leads = [], notR
   for (const lead of leads) lines.push(`- [${lead.ecosystem}] ${lead.name}（${lead.severity}）：${lead.reason}`)
   lines.push('')
   lines.push(`## 未执行（${notRun.length} 条）`, '')
-  if (notRun.length === 0) lines.push('无。')
+  if (notRun.length === 0) lines.push('无。', '')
   for (const entry of notRun) lines.push(`- **${entry.tool}**：${entry.reason}`)
   if (notRun.length > 0) {
     lines.push('', '有未执行项不代表依赖没有漏洞：对应工具这一轮没有结论，补齐后重跑 `deps`。', '')

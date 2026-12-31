@@ -115,6 +115,9 @@ test('judgeExposure 细节：/health 带细节命中；/openapi 2xx 命中带需
   assert.equal(prod.needsDeployRecheck, false)
   const swagger = judgeExposure({ path: '/help/admin/swagger.json', status: 200, contentType: 'text/html', bodyDetail: false, environment: 'Development', frontend: true })
   assert.equal(swagger.hit, false)
+  const swaggerMiss = judgeExposure({ path: '/help/admin/swagger.json', status: 404, contentType: 'text/html', bodyDetail: false, environment: 'Development' })
+  assert.match(swaggerMiss.evidence, /只自动试 admin/, 'swagger 分组的未命中证据注明只自动试 admin 组（业务版本组不自动探）')
+  assert.ok(!judgeExposure({ path: '/metrics', status: 404 }).evidence.includes('admin'), '非 swagger 路径的未命中证据不带分组说明')
 })
 
 test('judgeExposure：SPA 回退只对前端目标抑制——后端目标上 text/html 的真实页面照常命中', () => {

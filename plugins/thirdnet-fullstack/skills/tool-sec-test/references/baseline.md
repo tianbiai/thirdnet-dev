@@ -46,7 +46,7 @@
 
 ## B04 暴露面
 
-- **请求**：逐个 GET 固定路径表：`/help/index.html`、`/help/{分组名}/swagger.json`（分组名 = `HelpPage:Versions` 的键：admin 与业务版本组，从配置读，默认先试 `admin`）、`/openapi`、`/metrics`、`/health`、`/debug`、`/.env`、`/trace`。记状态码与内容类型；`/health` 另看正文。
+- **请求**：逐个 GET 固定路径表：`/help/index.html`、`/help/{分组名}/swagger.json`（分组默认只试 `admin`；业务版本组不自动探，AI 清单探测时手工核对）、`/openapi`、`/metrics`、`/health`、`/debug`、`/.env`、`/trace`。记状态码与内容类型；`/health` 另看正文。
 - **判定**：路径可达（2xx，或 3xx 后落到 2xx）→ 命中（类型键 `exposure`）；`/health` 只有正文带细节（依赖清单、组件版本、连接信息、机器名）才命中，单纯 200 的存活探针不算；返回 401 / 403 → 不算公开可达，记进攻击面清单「需认证」。`/.env`、`/debug`、`/trace`、`/metrics` 可达不因 Development 豁免。多个路径命中记一条发现，证据里列全路径。
 - **默认级别 / 计入结论**：按 `exposure` 查映射表；计入。
 - **环境标注**：Development 下帮助页 / OpenAPI 可达属预期——命中项 `environmentNote` 写「生产须关闭，核对配置」，同时 `needsDeployRecheck: true`；目标本身是预发 / 生产环境时可达就不是环境标注能了的，按发现报、建议立即关闭。

@@ -59,7 +59,7 @@ metadata:
 
 **运行目录** `<运行根>/sec/<runId>/`（`runId` 同编排器的时间戳格式）：
 
-- Admin 解决方案根带 `e2e/`（底座）→ `e2e/.e2e-runtime/`（沿用其忽略规则）；有 `testing/` → `testing/.e2e-runtime/`；都没有 → `~/.thirdnet-sec/<项目短名>/`（`SEC_ORCHESTRATOR_STATE_DIR` 可改）。
+- Admin 解决方案根带 `e2e/`（底座）→ `e2e/.e2e-runtime/`（沿用其忽略规则）；有 `testing/` → `testing/.e2e-runtime/`；都没有 → `~/.thirdnet-sec/<项目短名>_<路径 sha1 前 6 位>/`（`SEC_ORCHESTRATOR_STATE_DIR` 可改）。
 - 写入前检查运行根是否被忽略规则盖住，没有就提示用户，不替用户改忽略规则。
 
 ## 自动基线探针
@@ -69,9 +69,9 @@ metadata:
 | B01 安全响应头 | 按响应类型判：HTML / 文档响应查 `X-Content-Type-Options: nosniff`、`X-Frame-Options` 或 CSP `frame-ancestors`、`Referrer-Policy`、`Content-Security-Policy`；JSON 响应只查 nosniff 与 `Server` / `X-Powered-By` 版本泄露，其余头缺失记「加固建议」（不计发现） | 缺 nosniff / 版本泄露任意响应算发现；HTML 缺其余头算发现 | 反向代理加的头本机测不出 → 标「需部署后复核」 |
 | B02 HTTP 方法 | `OPTIONS` 的 `Allow`；`TRACE` 是否回显 | `TRACE` 可用 / 回显 | — |
 | B03 CORS | 任意 `Origin` 与 `null` Origin；看 `Access-Control-Allow-Origin` 是否回显该源、是否为 `*`、是否带 `Allow-Credentials` | 回显任意源（无论是否带凭据）或 `*` 且允许凭据 → 发现；`*` 无凭据 → 加固建议 | — |
-| B04 暴露面 | `/help/index.html`、`/help/{分组名}/swagger.json`（分组名 admin 与业务版本组）、`/openapi`、`/metrics`、`/health`（是否带依赖 / 版本细节）、`/debug`、`/.env`、`/trace` | 可达；`/health` 带细节 | Development 下可达属预期，标「生产须关闭，核对配置」 |
+| B04 暴露面 | `/help/index.html`、`/help/{分组名}/swagger.json`（分组默认只试 `admin`）、`/openapi`、`/metrics`、`/health`（是否带依赖 / 版本细节）、`/debug`、`/.env`、`/trace` | 可达；`/health` 带细节 | Development 下可达属预期，标「生产须关闭，核对配置」 |
 | B05 报错信息泄露 | 向已知端点发畸形 JSON / 超长 / 错类型 | 500 的正文带堆栈、SQL、文件路径 | Development 下堆栈属预期（同 B04 标「生产须关闭」） |
-| B06 认证基础 | 抽 3 个受保护端点（排除 `anonymous` 行）：无令牌、篡改载荷、`alg=none`、错误方案、乱码 | 任一不是 401 | 不造「过期令牌」（没有签名密钥造不出）；有底座的横扫结果只在同目标同代码版本时才可引用 |
+| B06 认证基础 | 抽 3 个受保护端点（排除 `anonymous` 行）：无令牌、篡改载荷、`alg=none`、错误方案、乱码 | 2xx 算发现；其余非 401 是未确认候选（详见 baseline.md） | 不造「过期令牌」（没有签名密钥造不出）；有底座的横扫结果只在同目标同代码版本时才可引用 |
 | B07 敏感字段 | 登录 / 当前用户 / 列表 / 详情响应的键名，复用底座 `SEC-AUTH-005` 的精确清单（`password`、`password_hash`、`passwordHash`、`pwd`、`pwd_hash`、`salt`；递归查）——不用子串匹配；`access_token` / `refresh_token` / `must_change_password` 是登录响应的预期键、不算 | 清单内的键出现在任何响应里 | 单测用真实响应夹具做正反例 |
 | B08 HTTPS | 仅非回环目标：HTTP 是否跳 HTTPS | 不跳 | 回环目标「不适用」；测试环境不跳记低级别 |
 | D01 依赖漏洞 | `npm audit --json`（区分 prod / dev：dev-only 记线索；有发现时退出码 1 不算错误）+ `dotnet package list <工程> --format json --vulnerable --include-transitive`（.NET 10 新命令；以实施时 `-h` 为准） | high / critical 经可达性分诊后计发现；moderate / low / dev-only 计线索 | 需网络取公告库；离线标「未执行」 |
@@ -88,14 +88,14 @@ metadata:
 - **垂直越权**：低权限令牌调高权限端点（有底座的项目引用横扫结果，只补未登记的）。
 - **参数篡改与批量赋值**：请求体里塞 `deptId`、`userId`、`roleIds`、状态、金额等服务器应忽略或校验的字段（写类只打一次性对象）。
 - **流程绕过**：多步流程跳步、重复提交（幂等）、状态机逆流转（写类只打一次性对象）。
-- **并发 / 竞态**：同一资源并发更新——只在回环 + 隔离测试库、并发度 ≤ 5。
+- **并发 / 竞态**：同一资源并发更新（门槛按铁律 3）。
 - **输入边界**：超长、负数、超大分页、类型混淆、Unicode / 空字节。
 - **注入**：业务字段的 SQL 注入（报错 / 布尔差异）；存储型 XSS（载荷无害，用 Playwright 读渲染后的 DOM 验证是否转义）；路径穿越（文件名 / 路径参数）。
 - **敏感信息**：响应里的多余字段、报错、导出文件。
 - **开放重定向**：`redirect` / `returnUrl` 类参数。
 - **SSRF**：接受 URL 的端点是否拒绝回环 / 内网地址；不用 OOB 外联。
 
-每个候选记 `{ id, category, title, endpoint, evidence（请求 / 响应摘要，脱敏）, proposedSeverity, steps }`。
+每个候选按 report-format 第 5 节的 Finding 形状记；候选期先记 `source: 'ai'`、`status: 'unconfirmed'`、`verified: false`，复现定性后改 `status: 'finding'` / `'excluded'` 并填 `severity` / `exclusionReason`。
 
 **适用范围**：基线探针与扫描器对任意可达的 HTTP 目标可用；AI 清单以 ThirdNet 形态为主路径（端点从 `PROJECT_MATRIX_ROWS` / Controller / 前端 `src/api/**` 推导，认证按 `be-auth` 口径）。非 ThirdNet 目标只跑栈无关的通用类别（越权、参数篡改、边界、注入、**认证 / 安全头 / SSRF / 开放重定向**、暴露面），端点与认证方案从前端接口层 / OpenAPI / 登录流程探测得到（端口来源不在 ThirdNet 文件里时由用户 `--url` 给），清单里按框架口径写的条目标「不适用」；第一版不做其它技术栈的专门支持。
 
@@ -157,6 +157,7 @@ node <技能目录>/scripts/sec-orchestrator.mjs cleanup  <项目根> --run-id <
 | `coverage.json` | 覆盖矩阵 |
 | `security-report.md` / `.json` | 安全报告；`.json` 供 `flow-review` 并入 Critical / Major |
 | `cleanup.md` | 清理记录与残留清单 |
+| `cleanup.json` | 清理结果的机器可读形状（report 第 7 节的残留摘要取自它） |
 | `pids/` | 本技能起的进程的 PID 记录（带时间戳的唯一文件） |
 
 ## 完成判据

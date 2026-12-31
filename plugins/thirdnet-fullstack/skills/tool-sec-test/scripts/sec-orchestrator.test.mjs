@@ -464,7 +464,7 @@ test('已实现的命令都出现在 SKILL.md 的编排器速查里', () => {
 
 // ---- detect：候选发现（与 target 共用）+ 工具探测，产出「能不能开始、缺什么」----
 
-test('detect：没有可达的候选目标 → blocking 带原因，退出 2', async () => {
+test('detect：没有可达的候选目标 → blocking 带原因，退出 2，stdout 附 code NO_TARGET', async () => {
   const project = makeProject()
   const home = makeDir('sec-orch-home-')
   try {
@@ -472,6 +472,7 @@ test('detect：没有可达的候选目标 → blocking 带原因，退出 2', a
     const deps = depsFor(home.dir)
     const r = await main(['detect', projectDir], { ...deps, fetch: async () => { throw new Error('ECONNREFUSED') } })
     assert.equal(r.code, 2); assert.match(JSON.parse(r.stdout).blocking.join(), /先把项目跑起来/)
+    assert.equal(JSON.parse(r.stdout).code, 'NO_TARGET', '门拦类输出带 code（{ code, message, … } 契约）')
   } finally {
     project.cleanup(); home.cleanup()
   }
@@ -656,6 +657,28 @@ test('probe：只读模式 GET 带 --as——登录一次、退 0、输出只留
     assert.equal(lines[1].status, 200)
     assert.ok(!('authorization' in lines[1].headers), '请求头里的令牌被去掉')
     assert.equal(fs.existsSync(path.join(runDir, 'created.json')), false, '没带 --created 不写 created.json')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+test('probe：--as A POST 登录路径——响应体出 stdout 前掩码（access_token / refresh_token / token / password → ***），stdout 不含令牌', async () => {
+  const home = makeDir('sec-orch-home-')
+  const { project, runDir } = await prepareProbeRun(home.dir, { runId: 'pa6' })
+  try {
+    const calls = []
+    const loginEcho = JSON.stringify({ access_token: PROBE_TOKEN, refresh_token: 'rft-leak-2', token: 'tkn-leak-3', password: 'pw-leak-4', keep: 'plain' })
+    const r = await main(['probe', project.dir, '--run-id', 'pa6', '--as', 'A', '--method', 'POST', '--path', '/api/manager/auth/public-login'],
+      { ...depsFor(home.dir), fetch: probeFetch(calls, { loginBody: loginEcho }), perSecond: 1000 })
+    assert.equal(r.code, 0, r.stdout)
+    const out = JSON.parse(r.stdout)
+    assert.match(out.body, /"access_token":"\*\*\*"/, 'access_token 的值掩码')
+    assert.match(out.body, /"refresh_token":"\*\*\*"/, 'refresh_token 的值掩码')
+    assert.match(out.body, /"token":"\*\*\*"/, '裸 token 的值掩码')
+    assert.match(out.body, /"password":"\*\*\*"/, 'password 的值掩码')
+    assert.match(out.body, /"keep":"plain"/, '无关字段原样保留')
+    assert.ok(!r.stdout.includes(PROBE_TOKEN) && !r.stdout.includes('rft-leak-2') && !r.stdout.includes('tkn-leak-3') && !r.stdout.includes('pw-leak-4'), 'stdout 不含任何令牌与口令')
+    assert.equal(calls.length, 2, '登录一次 + 登录路径的探测请求一次')
   } finally {
     project.cleanup(); home.cleanup()
   }
@@ -1031,13 +1054,13 @@ async function prepareBaselineRun(homeDir, { runId, endpoints = null, credential
   return { project, runDir, endpointsFile }
 }
 
-test('baseline：没有凭据文件——B06 变体 2 与 B07 带令牌子项记未执行（原因含「没有账号」），其余探针照发', async () => {
+test('baseline：没有凭据文件——B06 变体 2 与 B07 带令牌子项记未执行（原因含「没有账号」），其余探针照发；有未执行退 1', async () => {
   const home = makeDir('sec-orch-home-')
   const { project, runDir, endpointsFile } = await prepareBaselineRun(home.dir, { runId: 'bn1', credentials: false })
   try {
     const calls = []
     const r = await main(['baseline', project.dir, '--run-id', 'bn1', '--endpoints-file', endpointsFile], { ...depsFor(home.dir), fetch: baselineFetch(calls), perSecond: 1000 })
-    assert.equal(r.code, 0, r.stdout)
+    assert.equal(r.code, 1, '有未执行 → 1（退出码契约「完成但有发现或未执行」）')
     const data = JSON.parse(fs.readFileSync(path.join(runDir, 'baseline.json'), 'utf8'))
     const b06 = data.notDone.filter(entry => entry.id === 'B06')
     const b07 = data.notDone.filter(entry => entry.id === 'B07')
@@ -1068,7 +1091,10 @@ test('baseline：有凭据文件（登录回 T0K 令牌）——运行目录任�
     for (const name of files) {
       assert.ok(!fs.readFileSync(path.join(runDir, name), 'utf8').includes('T0K'), `${name} 不含令牌`)
     }
-    assert.equal(JSON.parse(fs.readFileSync(path.join(runDir, 'baseline.json'), 'utf8')).findings.length, 0, '夹具不构成发现（退出码由此确定为 0）')
+    const bn2Data = JSON.parse(fs.readFileSync(path.join(runDir, 'baseline.json'), 'utf8'))
+    assert.equal(bn2Data.findings.length, 0, '夹具不构成发现')
+    assert.equal(bn2Data.notDone.length, 0, '凭据齐全 → 无未执行')
+    assert.equal(r.code, 0, '无未执行、零命中 → 0（与 bn1 的「有未执行 → 1」成对照）')
     const lines = fs.readFileSync(path.join(runDir, 'audit.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line))
     assert.ok(lines.some(line => line.path === '/api/manager/auth/public-login' && line.status === 200), '登录请求记了一条审计')
     const withToken = calls.filter(call => typeof call.init.headers?.authorization === 'string' && call.init.headers.authorization.startsWith('Bearer '))
@@ -1132,7 +1158,7 @@ test('baseline：重跑幂等——findings.json 的 baseline 条目整组替换
   }
 })
 
-test('baseline：生产只读下 B05 的畸形 JSON 照发（发送方不经写闸，裁定 R6）', async () => {
+test('baseline：生产只读下 B05 的畸形 JSON 照发（发送方不经写闸，裁定 R6）；不调登录——带凭据子项按未执行、原因写明生产只读', async () => {
   const home = makeDir('sec-orch-home-')
   const auth = path.join(home.dir, 'auth-prod.json')
   fs.writeFileSync(auth, JSON.stringify({ authorized: true, environmentType: 'production', productionAcknowledged: true, statement: '测试用生产声明' }))
@@ -1146,7 +1172,12 @@ test('baseline：生产只读下 B05 的畸形 JSON 照发（发送方不经写�
     const post = calls.find(call => call.init.method === 'POST' && String(call.url).includes('/api/manager/order/list'))
     assert.ok(post !== undefined, '只读语义的 POST（B05 畸形 JSON）在生产只读下也发得出去')
     assert.equal(post.init.body, '{"a":', '生产只读只发畸形 JSON 一种')
-    assert.ok(!calls.some(call => String(call.url).includes('/public-login') && typeof call.init.body === 'string' && call.init.body.includes('password')), '登录在生产只读下被拦在本地（一个包都不发）')
+    assert.ok(!calls.some(call => String(call.url).includes('/public-login')), '生产只读不调登录：fetch 一次都没收到登录路径')
+    const data = JSON.parse(fs.readFileSync(path.join(runDir, 'baseline.json'), 'utf8'))
+    const withAuth = data.notDone.filter(entry => entry.id === 'B06' || entry.id === 'B07')
+    assert.ok(withAuth.length > 0, '带凭据的子项记了未执行')
+    assert.ok(withAuth.every(entry => entry.reason.includes('生产只读') && !entry.reason.includes('没有账号')), '未执行原因写明生产只读（防锁号），不是「没有账号」')
+    assert.ok(data.notes.some(entry => entry.note.includes('生产只读')), 'notes 的登录归因同义写明生产只读')
   } finally {
     project.cleanup(); home.cleanup()
   }
@@ -1193,14 +1224,14 @@ test('baseline：coverage 重跑幂等——行数不变、按 id 排序后逐�
 
 // ---- 第 2 轮修正：未执行原因分清登录失败、coverage 备注分开计数、端点表按「方法 + 路径」归并 ----
 
-test('baseline：登录 401——带凭据子项记「登录失败（HTTP 401）」而非「没有账号」，notes 归因，口令不落盘', async () => {
+test('baseline：登录 401——带凭据子项记「登录失败（HTTP 401）」而非「没有账号」，notes 归因，口令不落盘；有未执行退 1', async () => {
   const home = makeDir('sec-orch-home-')
   const { project, runDir, endpointsFile } = await prepareBaselineRun(home.dir, { runId: 'bn8' })
   try {
     const calls = []
     const r = await main(['baseline', project.dir, '--run-id', 'bn8', '--endpoints-file', endpointsFile],
       { ...depsFor(home.dir), fetch: baselineFetch(calls, { loginStatus: 401 }), perSecond: 1000 })
-    assert.equal(r.code, 0, r.stdout)
+    assert.equal(r.code, 1, '登录失败 → 子项未执行 → 1')
     const data = JSON.parse(fs.readFileSync(path.join(runDir, 'baseline.json'), 'utf8'))
     const b06 = data.notDone.filter(entry => entry.id === 'B06')
     const b07 = data.notDone.filter(entry => entry.id === 'B07')
@@ -1262,7 +1293,7 @@ test('baseline：--endpoints-file 行覆盖矩阵里同「方法 + 路径」的�
     ]))
     const calls = []
     const r = await main(['baseline', project.dir, '--run-id', 'bn10', '--endpoints-file', endpointsFile], { ...depsFor(home.dir), fetch: baselineFetch(calls), perSecond: 1000 })
-    assert.equal(r.code, 0, r.stdout)
+    assert.equal(r.code, 1, 'B06 没有可选端点记未执行 → 1（退出码契约「完成但有发现或未执行」）')
     const onList = calls.filter(call => new URL(call.url).pathname === '/api/manager/order/list')
     const hasAuthHeader = call => Object.keys(call.init.headers ?? {}).some(key => key.toLowerCase() === 'authorization')
     assert.equal(onList.filter(call => !String(call.url).includes('?') && !hasAuthHeader(call)).length, 0, '文件行的 anonymous 标注生效——B06 不对 list 发变体（旧实现会发变体）')
@@ -1943,6 +1974,17 @@ test('cleanup：docker ps 名字全等核对——子串命中的别的轮次容
     assert.deepEqual(dockerRm, [], '名字不全等的容器一个都不碰')
     const json = JSON.parse(fs.readFileSync(path.join(runDir, 'cleanup.json'), 'utf8'))
     assert.equal(json.residue.filter(entry => entry.kind === 'container' && entry.note !== '无').length, 0, '别人的容器不算本轮残留')
+  } finally { project.cleanup(); home.cleanup() }
+})
+
+test('cleanup：docker ps 回的名字带前导斜杠（/sec-<runId> 形态）——剥掉后全等照样收进 rm', async () => {
+  const home = makeDir('sec-orch-home-')
+  const { project } = await prepareProbeRun(home.dir, { runId: 'cl8' })
+  try {
+    const { capture, dockerRm } = cleanupCapture({ psStdout: 'eeee111222333f /sec-cl8\n' })
+    const r = await main(['cleanup', project.dir, '--run-id', 'cl8'], { home: home.dir, capture })
+    assert.equal(r.code, 0, r.stdout)
+    assert.deepEqual(dockerRm, ['eeee111222333f'], '带前导斜杠的本轮容器名剥掉后照样被收进')
   } finally { project.cleanup(); home.cleanup() }
 })
 
