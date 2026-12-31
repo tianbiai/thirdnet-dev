@@ -4,19 +4,23 @@
 // 判定口径的单一出处是 references/baseline.md 的 D01 一节，本文件只是执行它；级别一律查 sec-severity 的映射
 // 表（dep-critical / dep-high → Major），解析与分类里不写级别字面量：
 //   解析     parseNpmAudit——npm audit --json 的 v2 输出（退出码 1 是「有发现」，由调用方当成功解析）；
+//            形状门槛：vulnerabilities 不是普通对象（缺键、v1 老输出、{"error": …}）→ ok false；
 //            parseDotnetVulnerable——dotnet package list --format json --vulnerable --include-transitive 的输出
-//            （字段名按 .NET 10 的真实输出核对：topLevelPackages / transitivePackages / advisoryurl 全小写键）
+//            （字段名按 .NET 10 的真实输出核对：topLevelPackages / transitivePackages / advisoryurl 全小写键），
+//            projects 不是数组 → ok false——「合法 JSON 缺预期键」绝不落成「干净、0 发现」
 //   分类     classifyDependencyFindings——prod（--omit=dev）的 high / critical 与 dotnet 的 High / Critical →
 //            Finding（source 'deps'、status 'unconfirmed'、verified false——分诊前的候选）；dev-only、
-//            moderate / low → 线索（不进 findings.json，明细在 deps.md）。dotnet 按「包 + 公告」去重：
+//            moderate / low → 线索（不进 findings.json，明细在 deps.md）；prod 侧没跑成 → 线索不冒充
+//            dev-only，reason 写「prod 侧未执行，dev / prod 归属未知」。dotnet 按「包 + 公告」去重：
 //            同一公告经多条传递依赖重复出现只记一条
-//   找文件   findDependencyFiles——package-lock.json 与 *.csproj，跳过 node_modules / bin / obj 与隐藏目录
+//   找文件   findDependencyFiles——package-lock.json 与 *.csproj，跳过 node_modules / bin / obj 与隐藏目录；
+//            限深遍历、不跟随目录符号链接（成环的链接不能把遍历带进死循环）
 //   计划     planDependencyCommands——npm 每个锁两条（全量 + --omit=dev；Windows 上 npm 是 .cmd，spawn 不带
 //            shell 起不了，经 cmd.exe 转一手）；dotnet 每个工程一条 --project（只读工程文件，不还原、不构建）
 //   执行     runDependencyScans——逐条计划经注入的 capture 跑并解析，不抛错：命令不可用 / 超时 / 输出不是
-//            预期的 JSON / 没锁文件 / 工程未还原都进 notRun（「未执行」不是「无漏洞」）。命令的原始 stdout /
-//            stderr 不进任何产物：只进解析结果与分类后的原因
-//   渲染     renderDepsMarkdown——发现 / 线索 / 未执行三段，工程只写相对项目根的路径
+//            预期的 JSON（含「形状」不对）/ 没锁文件 / 工程未还原都进 notRun（「未执行」不是「无漏洞」）。
+//            命令的原始 stdout / stderr 不进任何产物：只进解析结果与分类后的原因
+//   渲染     renderDepsMarkdown——发现 / 线索 / 未执行三段，工程只写相对项目根的路径（根外只留文件名）
 // 写运行目录、并 findings / coverage 是接线（sec-orchestrator.mjs 的 depsCommand）的事，本模块不做。
 // ============================================================================
 
@@ -60,9 +64,10 @@ export function parseNpmAudit(text) {
   // audit 端点取不到（离线 / 镜像不支持）时 npm 输出的是 {"error": …} 这种 JSON 错误对象——它不是审计报告，
   // 当成「干净」会把没跑成记成无漏洞；解析失败让调用方记 notRun「公告库取不到」
   if (data.error !== undefined) return npmBadResult()
-  const vulnerabilities = data.vulnerabilities !== null && typeof data.vulnerabilities === 'object' && !Array.isArray(data.vulnerabilities)
-    ? data.vulnerabilities
-    : {}
+  // 形状门槛：vulnerabilities 缺了 / 不是对象（v1 老输出 `{"advisories":…}`、形状漂移、`{"foo":1}` 这类）绝不能
+  // 落成「干净、0 发现」——解析失败让调用方记 notRun「输出不是预期的 JSON 形状」
+  if (data.vulnerabilities === null || typeof data.vulnerabilities !== 'object' || Array.isArray(data.vulnerabilities)) return npmBadResult()
+  const vulnerabilities = data.vulnerabilities
   const items = []
   for (const [key, entry] of Object.entries(vulnerabilities)) {
     if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue
@@ -109,8 +114,11 @@ export function parseDotnetVulnerable(text) {
     return { ok: false, items: [] }
   }
   if (data === null || typeof data !== 'object' || Array.isArray(data)) return { ok: false, items: [] }
+  // 形状门槛：projects 缺了 / 不是数组（形状漂移、problems 非空的错误输出）不当「干净、0 条」——解析失败
+  // 让调用方记 notRun「输出不是预期的 JSON 形状」
+  if (!Array.isArray(data.projects)) return { ok: false, items: [] }
   const items = []
-  for (const project of Array.isArray(data.projects) ? data.projects : []) {
+  for (const project of data.projects) {
     if (project === null || typeof project !== 'object' || Array.isArray(project)) continue
     const projectPath = typeof project.path === 'string' ? project.path : ''
     for (const framework of Array.isArray(project.frameworks) ? project.frameworks : []) {
@@ -150,7 +158,8 @@ export function parseDotnetVulnerable(text) {
 
 /**
  * 一条（包 + 公告）→ Finding（共享类型；分诊前的候选）：source 'deps'、status 'unconfirmed'、verified false、
- * needsDeployRecheck false，级别一律查映射表。工程与生态写进 endpoint 与证据，路径由调用方保证已是相对项目根的。
+ * needsDeployRecheck false，级别一律查映射表。工程与生态写进 endpoint 与证据；endpoint / 证据里的工程路径由
+ * 调用方保证不含绝对路径（根下是相对项目根的，根外只有工程文件名）。
  */
 function findingOf({ runId, serial, type, title, endpoint, request, response }) {
   return {
@@ -213,12 +222,17 @@ export function classifyDependencyFindings({ npmAll, npmProd, dotnet, runId = ''
   }
   npmProdFindings.sort(byName)
 
-  // npm：只出现在全量结果里的是 dev-only（prod 结果没有它）；moderate / low 在全量侧也只记线索
+  // npm：只出现在全量结果里的是 dev-only（prod 结果没有它）；moderate / low 在全量侧也只记线索。prod 侧
+  // 没跑成时「是否 dev-only」无从判断——单独一类线索，不冒充 dev-only：prod 整体没跑成（ok 不真），或
+  // 该锁的 prod 没跑成（runDependencyScans 在条目上标了 prodRan: false）
   const prodNames = new Set((npmProd?.items ?? []).map(item => item.name))
+  const prodAttributionUnknown = item => item.prodRan === false || npmProd?.ok !== true
   for (const item of npmAll?.items ?? []) {
     if (prodNames.has(item.name)) continue
     const severe = NPM_TYPE_OF[String(item.severity ?? '').toLowerCase()] !== undefined
-    pushLead('npm', item.name, item.severity, severe ? 'dev-only' : `级别 ${item.severity}（dev-only）`)
+    pushLead('npm', item.name, item.severity, prodAttributionUnknown(item)
+      ? 'prod 侧未执行，dev / prod 归属未知'
+      : (severe ? 'dev-only' : `级别 ${item.severity}（dev-only）`))
   }
 
   // dotnet：Critical / High 成候选发现，Moderate / Low 记线索；按「包 + 公告」去重（同一公告经多条传递
@@ -271,39 +285,51 @@ export function classifyDependencyFindings({ npmAll, npmProd, dotnet, runId = ''
 const DEPS_SKIP_DIRS = new Set(['node_modules', 'bin', 'obj'])
 
 /**
- * 项目根两层树里找 package-lock.json（npm）与 *.csproj（dotnet）：跳过 node_modules / bin / obj 与隐藏目录。
- * 文件系统经 readdirSync 注入；列不了的条目当文件处理（按名字收，读不了的目录会漏掉，可接受）。
+ * 遍历的目录层级上限。真实项目树不过几层（锁文件与工程文件都在浅层），封顶只为双保险：
+ * 即便某层目录绕过了符号链接检查（比如注入的 readdirSync 给不出链接信息），也不会无限走下去。
+ */
+const DEPS_MAX_DEPTH = 12
+
+/**
+ * 项目根整棵树（限 DEPS_MAX_DEPTH 层深、不跟随目录符号链接——指回祖先的链接会成环）里找 package-lock.json
+ * （npm）与 *.csproj（dotnet）：跳过 node_modules / bin / obj 与隐藏目录。文件系统经 readdirSync 注入，两种
+ * 返回都认：带 withFileTypes 的 Dirent（真实 fs 的默认调用，用 isSymbolicLink 跳过目录链接）、普通文件名数组
+ * （旧式注入，给不出链接信息，按文件名与「列不开即文件」处理）；列不了的条目当文件处理（按名字收，读不了的
+ * 目录会漏掉，可接受）。
  * @returns {{ npmLocks: string[], dotnetProjects: string[] }} 绝对路径，按名字序（id 与命令序列稳定）
  */
 export function findDependencyFiles(projectRoot, { readdirSync = fs.readdirSync } = {}) {
   const root = path.resolve(String(projectRoot ?? ''))
   const npmLocks = []
   const dotnetProjects = []
-  const walk = dir => {
-    let names
+  const walk = (dir, depth) => {
+    if (depth >= DEPS_MAX_DEPTH) return
+    let entries
     try {
-      names = readdirSync(dir).map(String).sort()
+      // 码元序排序（不用 localeCompare：它会随环境变，破坏 id 与命令序列的跨机稳定性）
+      entries = readdirSync(dir, { withFileTypes: true })
+        .sort((a, b) => { const x = String(a?.name ?? a); const y = String(b?.name ?? b); return x < y ? -1 : x > y ? 1 : 0 })
     } catch {
       return
     }
-    for (const name of names) {
-      if (name.startsWith('.') || DEPS_SKIP_DIRS.has(name)) continue
+    for (const entry of entries) {
+      const name = typeof entry === 'string' ? entry : String(entry?.name ?? '')
+      if (name === '' || name.startsWith('.') || DEPS_SKIP_DIRS.has(name)) continue
       const child = path.join(dir, name)
-      let childNames = null
-      try {
-        childNames = readdirSync(child)
-      } catch {
-        // 文件（或读不了的目录）——按名字收；下面 walk 前已确认它列得开
-      }
-      if (childNames !== null) {
-        walk(child)
+      const isDir = typeof entry?.isDirectory === 'function'
+        ? entry.isDirectory()
+        : (() => { try { readdirSync(child); return true } catch { return false } })()
+      const isSymlink = typeof entry?.isSymbolicLink === 'function' ? entry.isSymbolicLink() : false
+      if (isSymlink && isDir) continue
+      if (isDir) {
+        walk(child, depth + 1)
         continue
       }
       if (name === 'package-lock.json') npmLocks.push(child)
       else if (name.toLowerCase().endsWith('.csproj')) dotnetProjects.push(child)
     }
   }
-  walk(root)
+  walk(root, 0)
   return { npmLocks, dotnetProjects }
 }
 
@@ -348,13 +374,23 @@ function notRunReason(result, plan) {
 }
 
 /**
- * npm audit 的输出是不是错误对象（{"error": …}——audit 端点取不到时 npm 输出它）：是 JSON 对象且带 error
+ * 识别 npm audit 的输出是不是错误对象（{"error": …}——audit 端点取不到时 npm 输出它）：是 JSON 对象且带 error
  * 键就算。只用来选 notRun 的原因措辞，不让错误对象的内容进任何产物。
  */
 function isAuditErrorOutput(text) {
   try {
     const data = JSON.parse(String(text ?? ''))
     return data !== null && typeof data === 'object' && !Array.isArray(data) && data.error !== undefined
+  } catch {
+    return false
+  }
+}
+
+/** 文本是不是能解析成 JSON 对象——只用来选 notRun 的原因措辞（「形状」不对还是「根本不是 JSON」） */
+function parsesToJsonObject(text) {
+  try {
+    const data = JSON.parse(String(text ?? ''))
+    return data !== null && typeof data === 'object' && !Array.isArray(data)
   } catch {
     return false
   }
@@ -386,43 +422,57 @@ export async function runDependencyScans({
     const rel = path.relative(root, path.resolve(String(target)))
     return rel === '' ? '.' : rel.split(path.sep).join('/')
   }
-  /** dotnet 输出里的工程路径 → 相对项目根的 posix 路径；不在根下的（别的盘符这类）原样保留 */
+  /** dotnet 输出里的工程路径 → 相对项目根的 posix 路径；项目根之外只留工程文件名——任何情况下不写绝对路径 */
   const projectRel = raw => {
     const text = String(raw ?? '')
     if (text === '') return ''
     if (path.isAbsolute(text)) {
       const rel = path.relative(root, text)
       if (rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel)) return rel.split(path.sep).join('/')
+      return path.basename(text)
     }
     return text.split(path.sep).join('/')
   }
   const npmAll = { ok: false, total: 0, bySeverity: { critical: 0, high: 0, moderate: 0, low: 0 }, items: [] }
   const npmProd = { ok: false, total: 0, bySeverity: { critical: 0, high: 0, moderate: 0, low: 0 }, items: [] }
-  const mergeNpm = (target, parsed, project) => {
+  const mergeNpm = (target, parsed, project, prodRan) => {
     target.ok = target.ok || parsed.ok
     target.total += parsed.total
     for (const key of ['critical', 'high', 'moderate', 'low']) target.bySeverity[key] += parsed.bySeverity[key] ?? 0
-    target.items.push(...parsed.items.map(item => ({ ...item, project })))
+    // npmAll 的条目带 prodRan（该锁的 prod 侧跑成没有）——prod 没跑成的锁，「是否 dev-only」未知（classify 用）
+    target.items.push(...parsed.items.map(item => (prodRan === undefined ? { ...item, project } : { ...item, project, prodRan })))
+  }
+  /** 跑一条计划并解析：成功给 { parsed }，失败给 { reason }（工程名由外层拼） */
+  const runAndParse = async (plan, tool) => {
+    const result = await captureImpl(plan.command, plan.args, { timeoutMs, cwd: plan.cwd, env })
+    const reason = notRunReason(result, plan)
+    if (reason !== null) return { reason }
+    const parsed = tool === 'npm' ? parseNpmAudit(result.stdout) : parseDotnetVulnerable(result.stdout)
+    if (!parsed.ok) {
+      // 三种失败分开写，读者才知道往哪边查：{"error": …} 是公告库（审计端点）取不到；JSON 合法但缺预期键
+      // 是形状不对（v1 老输出、漂移）；其余（含非 JSON 文本）是输出不是预期的 JSON
+      if (tool === 'npm' && isAuditErrorOutput(result.stdout)) return { reason: '公告库取不到（离线或审计端点不可用）' }
+      return { reason: parsesToJsonObject(result.stdout) ? '输出不是预期的 JSON 形状' : '输出不是预期的 JSON' }
+    }
+    return { parsed }
   }
 
   if (npmLocks.length === 0) {
     notRun.push({ tool: 'npm', reason: '没找到 package-lock.json，npm audit 未执行' })
   } else {
-    for (const plan of planDependencyCommands({ npmLocks }, { platform })) {
-      const result = await captureImpl(plan.command, plan.args, { timeoutMs, cwd: plan.cwd, env })
-      const reason = notRunReason(result, plan)
-      const project = relPosix(plan.cwd)
-      if (reason !== null) {
-        notRun.push({ tool: 'npm', reason: `${reason}（${project}）` })
-        continue
-      }
-      const parsed = parseNpmAudit(result.stdout)
-      if (!parsed.ok) {
-        // {"error": …} 是审计端点（公告库）取不到，其余是输出形状不对——原因分开写，读者才知道往哪边查
-        notRun.push({ tool: 'npm', reason: isAuditErrorOutput(result.stdout) ? `公告库取不到（离线或审计端点不可用，${project}）` : `输出不是预期的 JSON（${project}）` })
-        continue
-      }
-      mergeNpm(plan.kind === 'npm-prod' ? npmProd : npmAll, parsed, project)
+    // 计划按「全量、prod」成对生成（planDependencyCommands 的顺序）；先跑完成对再归并，全量条目才能带上
+    // 该锁 prod 侧跑成与否的标注
+    const npmPlans = planDependencyCommands({ npmLocks }, { platform })
+    for (let i = 0; i < npmPlans.length; i += 2) {
+      const allPlan = npmPlans[i]
+      const prodPlan = npmPlans[i + 1] ?? null
+      const project = relPosix(allPlan.cwd)
+      const allOutcome = await runAndParse(allPlan, 'npm')
+      const prodOutcome = prodPlan !== null ? await runAndParse(prodPlan, 'npm') : { reason: '输出不是预期的 JSON 形状' }
+      if (allOutcome.reason !== undefined) notRun.push({ tool: 'npm', reason: `${allOutcome.reason}（${project}）` })
+      if (prodOutcome.reason !== undefined) notRun.push({ tool: 'npm', reason: `${prodOutcome.reason}（${project}）` })
+      if (allOutcome.parsed !== undefined) mergeNpm(npmAll, allOutcome.parsed, project, prodOutcome.parsed !== undefined)
+      if (prodOutcome.parsed !== undefined) mergeNpm(npmProd, prodOutcome.parsed, project)
     }
   }
 
@@ -437,19 +487,13 @@ export async function runDependencyScans({
         continue
       }
       const [plan] = planDependencyCommands({ dotnetProjects: [csproj] }, { platform })
-      const result = await captureImpl(plan.command, plan.args, { timeoutMs, cwd: plan.cwd, env })
-      const reason = notRunReason(result, plan)
-      if (reason !== null) {
-        notRun.push({ tool: 'dotnet', reason: `${reason}：${relPosix(csproj)}` })
-        continue
-      }
-      const parsed = parseDotnetVulnerable(result.stdout)
-      if (!parsed.ok) {
-        notRun.push({ tool: 'dotnet', reason: `输出不是预期的 JSON：${relPosix(csproj)}` })
+      const outcome = await runAndParse(plan, 'dotnet')
+      if (outcome.reason !== undefined) {
+        notRun.push({ tool: 'dotnet', reason: `${outcome.reason}：${relPosix(csproj)}` })
         continue
       }
       dotnet.ok = true
-      dotnet.items.push(...parsed.items.map(item => ({ ...item, project: projectRel(item.project) })))
+      dotnet.items.push(...outcome.parsed.items.map(item => ({ ...item, project: projectRel(item.project) })))
     }
   }
   return { npmAll, npmProd, dotnet, notRun, scanned: { npmLocks: npmLocks.length, dotnetProjects: dotnetProjects.length } }

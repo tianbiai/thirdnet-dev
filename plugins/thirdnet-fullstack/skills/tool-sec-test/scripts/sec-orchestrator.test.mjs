@@ -1476,3 +1476,47 @@ test('deps：findings.json 不是合法数组 → 退 2 USAGE 点名文件且不
     project.cleanup(); home.cleanup()
   }
 })
+
+test('deps：只有线索（dev-only 与 moderate）→ 退 0，findings.json 没有发现条目、D01 行 done', async () => {
+  const project = makeDepsProject()
+  const home = makeDir('sec-orch-deps-home-')
+  try {
+    const npmProdModerate = '{"vulnerabilities":{"minor-pkg":{"name":"minor-pkg","severity":"moderate","isDirect":true,"via":[{"title":"示例公告"}],"range":"<2.0.0"}},"metadata":{"vulnerabilities":{"total":1,"critical":0,"high":0,"moderate":1,"low":0}}}'
+    const capture = depsCapture({ npmAll: fixtureOf('npm-audit.json'), npmProd: npmProdModerate, dotnetText: fixtureOf('dotnet-package-list.json') })
+    const r = await main(['deps', project.dir, '--run-id', 'dp7'], { home: home.dir, capture })
+    assert.equal(r.code, 0, r.stdout)
+    const out = JSON.parse(r.stdout)
+    assert.deepEqual(out.counts, { finding: 0, lead: 3, notRun: 0 }, '左 / 2 条 dev-only + 1 条 moderate 都是线索；退出条件不含线索数')
+    const runDir = path.join(runDirOf(home.dir, project.dir), 'dp7')
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(runDir, 'findings.json'), 'utf8')), [], 'findings.json 没有发现条目')
+    const coverage = JSON.parse(fs.readFileSync(path.join(runDir, 'coverage.json'), 'utf8'))
+    assert.equal(coverage.find(row => row.id === 'D01').status, 'done', '只有线索也是「做了」，不算未执行')
+    const md = fs.readFileSync(path.join(runDir, 'deps.md'), 'utf8')
+    assert.match(md, /## 发现（0 条）/); assert.match(md, /## 线索（3 条）/)
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+test('deps：npm 回合法 JSON 但缺 vulnerabilities（{"foo":1}）→ 退 1、D01 行 not_done，findings.json 没有新条目', async () => {
+  const project = makeDepsProject()
+  const home = makeDir('sec-orch-deps-home-')
+  try {
+    const capture = depsCapture({ npmAll: '{"foo":1}', npmProd: '{"foo":1}', dotnetText: fixtureOf('dotnet-package-list.json') })
+    const r = await main(['deps', project.dir, '--run-id', 'dp8'], { home: home.dir, capture })
+    assert.equal(r.code, 1, r.stdout, '没跑成绝不落成「干净、退 0」')
+    const out = JSON.parse(r.stdout)
+    assert.equal(out.counts.finding, 0)
+    assert.equal(out.counts.notRun, 2, '全量与 prod 各记一条未执行')
+    const runDir = path.join(runDirOf(home.dir, project.dir), 'dp8')
+    const data = JSON.parse(fs.readFileSync(path.join(runDir, 'deps.json'), 'utf8'))
+    assert.ok(data.notRun.every(entry => entry.reason.includes('输出不是预期的 JSON 形状')), '原因写「形状」——JSON 合法但缺预期键')
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(runDir, 'findings.json'), 'utf8')), [], 'findings.json 没有新条目')
+    const coverage = JSON.parse(fs.readFileSync(path.join(runDir, 'coverage.json'), 'utf8'))
+    const d01 = coverage.find(row => row.id === 'D01')
+    assert.equal(d01.status, 'not_done')
+    assert.match(d01.note, /输出不是预期的 JSON 形状/)
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})

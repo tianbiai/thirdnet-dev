@@ -53,14 +53,14 @@ test('parseNpmAudit：统计与逐条', () => {
   assert.deepEqual(r.items.map(i => [i.name, i.severity, i.isDirect]), [['left-pad', 'critical', true], ['eslint-plugin-x', 'high', false]])
 })
 
-test('parseNpmAudit：空对象是干净结果（ok、total 0）；不是 JSON / 不是对象 → ok false，不抛错', () => {
-  const clean = parseNpmAudit('{}')
-  assert.deepEqual(clean, { ok: true, total: 0, bySeverity: { critical: 0, high: 0, moderate: 0, low: 0 }, items: [] })
-  for (const bad of ['不是 JSON', '[]', 'null']) {
+test('parseNpmAudit：缺 vulnerabilities 键的合法 JSON 不是干净结果 → ok false（v1 老输出、形状漂移不许落成 0 发现）', () => {
+  for (const bad of ['不是 JSON', '[]', 'null', '{}', '{"foo":1}', '{"advisories":{"a":1},"metadata":{"vulnerabilities":{"total":3,"critical":3}}}', '{"vulnerabilities":[]}', '{"vulnerabilities":null}']) {
     const r = parseNpmAudit(bad)
     assert.equal(r.ok, false, bad)
     assert.deepEqual(r.items, [], bad)
   }
+  const clean = parseNpmAudit('{"vulnerabilities":{},"metadata":{"vulnerabilities":{"total":0,"critical":0,"high":0,"moderate":0,"low":0}}}')
+  assert.deepEqual(clean, { ok: true, total: 0, bySeverity: { critical: 0, high: 0, moderate: 0, low: 0 }, items: [] }, 'vulnerabilities 在（哪怕是空对象）才是干净形状——npm audit v2 的 0 告警输出带这个键')
 })
 
 test('parseNpmAudit：{"error": …} 的错误对象（audit 端点取不到时 npm 的输出）不是干净结果 → ok false', () => {
@@ -110,7 +110,7 @@ test('parseDotnetVulnerable：直接依赖条目 transitive false；不是 JSON 
   }))
   assert.equal(twoAdvisories.items.length, 2, '一条包两条公告 → 两条（级别各自带走）')
   assert.equal(twoAdvisories.items[1].advisoryUrl, null, '没有公告地址记 null')
-  for (const bad of ['不是 JSON', '[]']) assert.equal(parseDotnetVulnerable(bad).ok, false, bad)
+  for (const bad of ['不是 JSON', '[]', '{}', '{"version":1,"problems":["示例问题"]}', '{"projects":{}}']) assert.equal(parseDotnetVulnerable(bad).ok, false, bad)
 })
 
 // ---- classifyDependencyFindings：prod 的 high 计候选 Major，dev-only 与 low 记线索（简报用例逐字保留）----
@@ -176,6 +176,28 @@ test('classifyDependencyFindings：npm prod 的 moderate / low 只记线索不�
   assert.deepEqual(empty, { findings: [], leads: [] })
 })
 
+test('classifyDependencyFindings：prod 侧没跑成（整体没跑或该锁 prod 没跑）→ 全量侧线索不冒充 dev-only，reason 指向归属未知', () => {
+  const npmAll = parseNpmAudit(readFixture('npm-audit.json'))
+  // prod 整体没跑成（ok false）——「是否 dev-only」无从判断
+  const r1 = classifyDependencyFindings({ npmAll, npmProd: { ok: false, items: [] }, dotnet: { ok: true, items: [] } })
+  assert.equal(r1.findings.length, 0)
+  assert.deepEqual(r1.leads.map(l => [l.name, l.reason]), [['left-pad', 'prod 侧未执行，dev / prod 归属未知'], ['eslint-plugin-x', 'prod 侧未执行，dev / prod 归属未知']])
+  // 该锁的 prod 没跑成（runDependencyScans 在条目上标 prodRan: false）——同样不冒充
+  const r2 = classifyDependencyFindings({
+    npmAll: { ok: true, items: [{ name: 'x', severity: 'high', isDirect: false, via: [], range: '*', url: null, project: 'web', prodRan: false }] },
+    npmProd: { ok: true, items: [] },
+    dotnet: { ok: true, items: [] },
+  })
+  assert.deepEqual(r2.leads.map(l => [l.name, l.reason]), [['x', 'prod 侧未执行，dev / prod 归属未知']])
+  // prod 跑成了 → 照旧标 dev-only
+  const r3 = classifyDependencyFindings({
+    npmAll,
+    npmProd: { ok: true, items: [{ name: 'left-pad', severity: 'critical', isDirect: true, via: [], range: '*' }] },
+    dotnet: { ok: true, items: [] },
+  })
+  assert.deepEqual(r3.leads.map(l => [l.name, l.reason]), [['eslint-plugin-x', 'dev-only']], 'prod 跑成时维持 dev-only 口径')
+})
+
 // ---- findDependencyFiles：跳过 node_modules / bin / obj 与隐藏目录 ----
 
 test('findDependencyFiles：找到 package-lock.json 与 *.csproj，跳过 node_modules / bin / obj / 隐藏目录', () => {
@@ -224,6 +246,55 @@ test('findDependencyFiles：readdirSync 抛错的条目按文件处理（按名�
     assert.deepEqual(findDependencyFiles(path.join(root, 'nope'), { readdirSync: () => { throw new Error('ENOENT') } }), { npmLocks: [], dotnetProjects: [] })
   } finally {
     project.cleanup()
+  }
+})
+
+test('findDependencyFiles：目录符号链接不跟随（注入 Dirent 形条目钉住；真实 junction 建得起来也验一遍）', () => {
+  const project = makeDir('sec-deps-sym-')
+  try {
+    const root = project.dir
+    fs.writeFileSync(path.join(root, 'App.csproj'), '<Project />')
+    const readdirSync = (dir, options) => {
+      const p = String(dir)
+      if (p === root) {
+        return [
+          { name: 'loop', isDirectory: () => true, isSymbolicLink: () => true },
+          { name: 'App.csproj', isDirectory: () => false, isSymbolicLink: () => false },
+        ]
+      }
+      if (p === path.join(root, 'loop')) return [{ name: 'Nested.csproj', isDirectory: () => false, isSymbolicLink: () => false }]
+      return []
+    }
+    const found = findDependencyFiles(root, { readdirSync })
+    assert.deepEqual(found.dotnetProjects, [path.join(root, 'App.csproj')], '符号链接目录整棵跳过（loop 里的工程不收、也不成环）')
+    let linked = false
+    try {
+      fs.symlinkSync(root, path.join(root, 'selfloop'), process.platform === 'win32' ? 'junction' : 'dir')
+      linked = true
+    } catch { /* Windows 没权限建不了就跳过这半段——注入那条已钉住行为 */ }
+    if (linked) {
+      const real = findDependencyFiles(root, { readdirSync: fs.readdirSync })
+      assert.deepEqual(real.dotnetProjects, [path.join(root, 'App.csproj')], '真实符号链接同样不跟随（只收根下的 App.csproj，绕 selfloop 不重复）')
+    }
+  } finally {
+    project.cleanup()
+  }
+})
+
+test('findDependencyFiles：递归限深——深处的锁不收、不会无限走下去', () => {
+  const deep = makeDir('sec-deps-deep-')
+  try {
+    const base = deep.dir
+    const readdirSync = dir => {
+      const p = String(dir)
+      if (p === base) return ['a']
+      const depth = p.slice(base.length + 1).split(path.sep).length
+      return depth >= 15 ? ['package-lock.json'] : ['a']
+    }
+    const found = findDependencyFiles(base, { readdirSync })
+    assert.deepEqual(found, { npmLocks: [], dotnetProjects: [] }, '超过限深的层级不再遍历')
+  } finally {
+    deep.cleanup()
   }
 })
 
@@ -356,6 +427,82 @@ test('runDependencyScans：npm 回 {"error": …}（公告库取不到）→ not
     assert.equal(npmNotRun.length, 2, '全量与 prod 两次各记一条')
     for (const entry of npmNotRun) assert.match(entry.reason, /公告库取不到/)
     assert.equal(r.npmAll.ok, false)
+  } finally {
+    project.cleanup()
+  }
+})
+
+test('runDependencyScans：合法 JSON 缺预期键（{"foo":1}）→ notRun「输出不是预期的 JSON 形状」，npm 与 dotnet 同口径', async () => {
+  const project = makeDir('sec-deps-shape-')
+  try {
+    const root = project.dir
+    const lock = path.join(root, 'package-lock.json')
+    const csproj = path.join(root, 'App.csproj')
+    fs.writeFileSync(lock, '{}')
+    fs.writeFileSync(csproj, '<Project />')
+    fs.mkdirSync(path.join(root, 'obj'), { recursive: true })
+    fs.writeFileSync(path.join(root, 'obj', 'project.assets.json'), '{}')
+    const r = await runDependencyScans({
+      projectRoot: root,
+      captureImpl: async () => ({ ok: true, code: 0, stdout: '{"foo":1}', stderr: '', timedOut: false }),
+      files: { npmLocks: [lock], dotnetProjects: [csproj] },
+    })
+    assert.equal(r.npmAll.ok, false, '缺 vulnerabilities 键不是干净')
+    assert.equal(r.dotnet.ok, false, '缺 projects 键不是干净')
+    const npmReasons = r.notRun.filter(entry => entry.tool === 'npm')
+    assert.equal(npmReasons.length, 2, '全量与 prod 各一条')
+    for (const entry of npmReasons) assert.match(entry.reason, /输出不是预期的 JSON 形状/)
+    assert.match(r.notRun.find(entry => entry.tool === 'dotnet').reason, /输出不是预期的 JSON 形状/)
+  } finally {
+    project.cleanup()
+  }
+})
+
+test('runDependencyScans：全量跑成、该锁 prod 没跑成 → notRun 非空、条目标 prodRan false（归属未知给 classify 用）', async () => {
+  const project = makeDir('sec-deps-prodran-')
+  try {
+    const root = project.dir
+    const lock = path.join(root, 'package-lock.json')
+    fs.writeFileSync(lock, '{}')
+    const auditText = '{"vulnerabilities":{"dev-dep":{"name":"dev-dep","severity":"high","isDirect":false,"dev":true,"via":[{"title":"示例公告"}],"range":"<2.0.0"}},"metadata":{"vulnerabilities":{"total":1,"critical":0,"high":1,"moderate":0,"low":0}}}'
+    let calls = 0
+    const r = await runDependencyScans({
+      projectRoot: root,
+      captureImpl: async () => {
+        calls++
+        return calls === 1
+          ? { ok: true, code: 0, stdout: auditText, stderr: '', timedOut: false }
+          : { ok: false, code: null, stdout: '', stderr: '', timedOut: false }
+      },
+      files: { npmLocks: [lock], dotnetProjects: [] },
+    })
+    assert.equal(r.npmAll.ok, true)
+    assert.equal(r.npmProd.ok, false)
+    assert.ok(r.notRun.length >= 1, 'prod 没跑成进 notRun')
+    assert.equal(r.npmAll.items[0].prodRan, false, '该锁的 prod 侧没跑成——条目带标注')
+  } finally {
+    project.cleanup()
+  }
+})
+
+test('runDependencyScans：项目根之外的工程只留工程文件名——任何情况下不写绝对路径', async () => {
+  const project = makeDir('sec-deps-root-')
+  try {
+    const outside = path.join(os.tmpdir(), `sec-deps-outside-${Date.now()}`, 'Elsewhere.csproj')
+    const r = await runDependencyScans({
+      projectRoot: project.dir,
+      captureImpl: async () => ({
+        ok: true, code: 0,
+        stdout: JSON.stringify({ projects: [{ path: outside, frameworks: [{ framework: 'net10.0', topLevelPackages: [{ id: 'A.B', resolvedVersion: '1.0.0', vulnerabilities: [{ severity: 'High', advisoryurl: 'https://example.com/x' }] }] }] }] }),
+        stderr: '', timedOut: false,
+      }),
+      files: { npmLocks: [], dotnetProjects: [outside] },
+      existsSync: () => true,
+    })
+    assert.equal(r.dotnet.items[0].project, 'Elsewhere.csproj', '根外的工程只留文件名')
+    assert.ok(!JSON.stringify(r.dotnet).includes('sec-deps-outside-'), '整份扫描结果不含根外绝对路径片段')
+    const { findings } = classifyDependencyFindings({ npmAll: { ok: true, items: [] }, npmProd: { ok: true, items: [] }, dotnet: r.dotnet, runId: 'r-out' })
+    assert.ok(!JSON.stringify(findings).includes('sec-deps-outside-'), 'finding 里不出现绝对路径')
   } finally {
     project.cleanup()
   }
