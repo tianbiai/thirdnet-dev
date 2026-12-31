@@ -2,8 +2,9 @@
 // 判定 / 计划是纯函数；executeBaseline 的副作用全部经注入的 send 桩——不发网络、不起子进程、不碰磁盘。
 // 判定口径的单一出处是 references/baseline.md，用例按它的每条探针正反例组织。
 import assert from 'node:assert/strict'
+import path from 'node:path'
 import test from 'node:test'
-import { executeBaseline, findSecretFields, judgeAuth, judgeCors, judgeErrorLeak, judgeExposure, judgeHttpMethods, judgeHttpsRedirect, judgeSecurityHeaders, judgeSensitiveFields, judgeVersionDisclosure, planBaselineProbes, PROBE_IDS, readOnlySemantic, SECRET_FIELDS } from './sec-baseline-probes.mjs'
+import { executeBaseline, findSecretFields, judgeAuth, judgeCors, judgeErrorLeak, judgeExposure, judgeHttpMethods, judgeHttpsRedirect, judgeSecurityHeaders, judgeSensitiveFields, judgeVersionDisclosure, loadEndpointRows, parsePermissionRows, planBaselineProbes, PROBE_IDS, readOnlySemantic, renderBaselineMarkdown, SECRET_FIELDS } from './sec-baseline-probes.mjs'
 
 /** 确定性随机：注入 planBaselineProbes 的 random，固定串让断言稳定 */
 const seededRandom = () => 'feed0001'
@@ -611,4 +612,64 @@ test('executeBaseline 错误分类：ECONNREFUSED 只对 B08 记不适用、别�
   const d = await executeBaseline(emptyPlan, { send: stubSend({ '*': { status: 404 } }), scope: scopeOf({ mode: 'readonly' }), environment: 'Development' })
   assert.match(d.notDone.find(n => n.id === 'B05').reason, /只读语义/)
   assert.match(d.notDone.find(n => n.id === 'B06').reason, /只读语义/)
+})
+
+// ---- 端点表与渲染（Task 9）：parsePermissionRows / loadEndpointRows / destructive 过滤 / renderBaselineMarkdown ----
+// 简报用例逐字保留
+
+test('parsePermissionRows：取 method / path / kind / destructive / probe.expect，anonymous 与 readOnly 标出来', () => {
+  const rows = parsePermissionRows("export const PROJECT_MATRIX_ROWS = [\n  { domain: 'api', method: 'POST', path: '/api/manager/order/create', kind: 'permission', codes: ['order:add'], probe: { expect: 400, body: {} } },\n  { domain: 'api', method: 'GET', path: '/api/manager/order/public', kind: 'anonymous', probe: { expect: 200 } },\n  { domain: 'sys', method: 'POST', path: '/api/manager/cache/refresh-all', kind: 'permission', probe: { expect: 200 }, destructive: true },\n]")
+  assert.deepEqual(rows, [
+    { domain: 'api', method: 'POST', path: '/api/manager/order/create', kind: 'permission', anonymous: false, readOnly: false, destructive: false, expect: 400 },
+    { domain: 'api', method: 'GET', path: '/api/manager/order/public', kind: 'anonymous', anonymous: true, readOnly: true, destructive: false, expect: 200 },
+    { domain: 'sys', method: 'POST', path: '/api/manager/cache/refresh-all', kind: 'permission', anonymous: false, readOnly: false, destructive: true, expect: 200 },
+  ])
+})
+
+test('loadEndpointRows：两份矩阵都读、项目行按「方法 + 路径」覆盖框架行、缺哪个跳哪个、根为 null 给空表', () => {
+  const framework = "export const ENDPOINT_MATRIX = [\n  { domain: 'sys', method: 'POST', path: '/api/manager/cache/refresh-all', kind: 'permission', probe: { expect: 200 }, destructive: true },\n  { domain: 'api', method: 'GET', path: '/api/manager/auth/info', kind: 'login', probe: { expect: 200 } },\n]"
+  const business = "export const PROJECT_MATRIX_ROWS = [\n  { domain: 'api', method: 'GET', path: '/api/manager/order/list', kind: 'permission', probe: { expect: 200 } },\n  { domain: 'api', method: 'GET', path: '/api/manager/auth/info', kind: 'permission', probe: { expect: 200 } },\n]"
+  const helpersFile = path.join('/sol', 'e2e', 'helpers', 'perm-matrix.mjs')
+  const texts = { [helpersFile]: framework, [path.join('/sol', 'e2e', 'business', 'permission-matrix.mjs')]: business }
+  const rows = loadEndpointRows({ adminSolutionRoot: '/sol', existsSync: file => file in texts, readFileSync: file => texts[file] })
+  assert.deepEqual(rows.map(row => `${row.method} ${row.path}`), ['POST /api/manager/cache/refresh-all', 'GET /api/manager/auth/info', 'GET /api/manager/order/list'], '项目行追加在后、同「方法 + 路径」的覆盖框架行')
+  assert.equal(rows[1].kind, 'permission', 'auth/info 被项目行覆盖成 permission')
+  assert.equal(rows[0].destructive, true, 'destructive 原样保留——过滤是规划器的职责')
+  const onlyFramework = loadEndpointRows({ adminSolutionRoot: '/sol', existsSync: file => file === helpersFile, readFileSync: file => texts[file] })
+  assert.equal(onlyFramework.length, 2, '项目表不在就只读框架表')
+  assert.deepEqual(loadEndpointRows({ adminSolutionRoot: null }), [], '没有 Admin 解决方案根给空表')
+  assert.deepEqual(loadEndpointRows({ adminSolutionRoot: '/sol', existsSync: () => false, readFileSync: () => { throw new Error('不该读') } }), [], '两个文件都不在给空表')
+})
+
+test('planBaselineProbes：跳过 destructive 的端点', () => {
+  const plan = planBaselineProbes({ scope: { target: { tier: 'local' }, mode: 'write' }, endpoints: [{ method: 'POST', path: '/api/manager/cache/refresh-all', kind: 'permission', destructive: true }, { method: 'GET', path: '/api/manager/order/list', kind: 'permission' }] })
+  assert.equal(plan.find(p => p.id === 'B06').requests.some(r => r.path.includes('refresh-all')), false)
+  assert.equal(plan.find(p => p.id === 'B01').requests.find(r => r.label === 'json').path, '/api/manager/order/list', 'B01 的 JSON 响应也不挑 destructive 端点')
+})
+
+test('renderBaselineMarkdown：发现 / 未执行 / 不适用 / 建议栏 / 备注五段，数量与原因照实', () => {
+  const md = renderBaselineMarkdown({
+    findings: [{ id: 'SEC-r1-B01', source: 'baseline', type: 'missing-header', category: 'A05', title: '缺少安全响应头', endpoint: 'GET /help/index.html', evidence: { request: 'GET /help/index.html', response: '缺少：X-Content-Type-Options' }, proposedSeverity: 'Minor', verified: true, status: 'finding', needsDeployRecheck: true }],
+    notDone: [{ id: 'B05', reason: '没有只读语义的端点可选（B05 未执行）' }],
+    notApplicable: [{ id: 'B08', reason: '没有明文入口（HTTP 端口未监听，连接被拒）' }],
+    advice: [{ id: 'B03', advice: 'Access-Control-Allow-Origin: *——建议收紧为白名单' }],
+    notes: [{ id: 'B04', note: '[/.env] 需认证（401/403），记攻击面清单「需认证」' }],
+    scope: scopeOf(),
+  })
+  assert.match(md, /# 基线探针报告（r1）/)
+  assert.match(md, /## 发现（1 条）/)
+  assert.match(md, /SEC-r1-B01 缺少安全响应头/)
+  assert.match(md, /GET \/help\/index\.html/)
+  assert.match(md, /需部署后复核|needsDeployRecheck/)
+  assert.match(md, /## 未执行（1 条）/)
+  assert.match(md, /B05.*没有只读语义的端点可选/)
+  assert.match(md, /## 不适用（1 条）/)
+  assert.match(md, /B08.*没有明文入口/)
+  assert.match(md, /## 加固建议（1 条）/)
+  assert.match(md, /收紧为白名单/)
+  assert.match(md, /## 备注（1 条）/)
+  assert.match(md, /需认证/)
+  const empty = renderBaselineMarkdown({ findings: [], notDone: [], notApplicable: [], advice: [], notes: [], scope: scopeOf() })
+  assert.match(empty, /## 发现（0 条）/)
+  assert.match(empty, /## 未执行（0 条）/)
 })

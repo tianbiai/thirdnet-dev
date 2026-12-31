@@ -13,11 +13,13 @@ import {
   extractCreatedId,
   ignoreWarning,
   main,
+  makeSender,
   orderCandidates,
   orchestratorPorts,
   parseArgs,
   targetSources,
 } from './sec-orchestrator.mjs'
+import { executeBaseline } from './sec-baseline-probes.mjs'
 import { readScope, runRoot } from './sec-scope.mjs'
 
 /** probeHttp 认的响应形状：带整数 status 就是活 */
@@ -915,6 +917,232 @@ test('probe：凭据文件的自定义 loginPath 参与 need 计算——只读�
     assert.equal(lines[0].path, '/api/auth/login', '登录走凭据文件的 loginPath')
     assert.equal(lines[1].path, '/api/auth/login')
     assert.equal(lines[1].readOnly, false, '登录路径不需要 --read-only 声明')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+// ---- baseline 子命令（Task 9）：简报用例逐字保留 ----
+
+test('makeSender：超时抛错，由 executeBaseline 记未执行', async () => {
+  const send = makeSender({ baseUrl: 'http://127.0.0.1:5000', scope: { target: { url: 'http://127.0.0.1:5000' } }, fetchImpl: async () => { throw new Error('timeout') }, timeoutMs: 10, limiter: { wait: async () => {} }, audit: [], tokenOf: () => null })
+  await assert.rejects(() => send({ method: 'GET', path: '/' }))
+})
+
+test('executeBaseline：请求失败进 notDone，不记通过', async () => {
+  const plan = [{ id: 'B02', requests: [{ method: 'OPTIONS', path: '/' }] }]
+  const r = await executeBaseline(plan, { send: async () => { throw new Error('ECONNREFUSED') }, scope: { target: { tier: 'local' } }, environment: 'Development' })
+  assert.equal(r.findings.length, 0); assert.equal(r.notDone[0].id, 'B02'); assert.match(r.notDone[0].reason, /ECONNREFUSED/)
+})
+
+test('executeBaseline：没有请求的探针进 notDone，不记通过', async () => {
+  const r = await executeBaseline([{ id: 'B05', requests: [], note: '没有只读语义的端点可选' }], { send: async () => { throw new Error('不该发') }, scope: { target: { tier: 'local' }, mode: 'readonly' }, environment: 'Development' })
+  assert.equal(r.findings.length, 0); assert.equal(r.notDone[0].id, 'B05'); assert.match(r.notDone[0].reason, /只读语义/)
+})
+
+test('baseline：scope 不存在 → 退出 2 且不发请求', async () => {
+  const project = makeProject()
+  const home = makeDir('sec-orch-home-')
+  try {
+    const projectDir = project.dir
+    let calls = 0
+    const r = await main(['baseline', projectDir, '--run-id', 'nope'], { ...depsFor(home.dir), fetch: async () => { calls++; return new Response('{}') } })
+    assert.equal(r.code, 2); assert.equal(calls, 0); assert.equal(JSON.parse(r.stdout).code, 'SCOPE_MISSING')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+// ---- makeSender 契约：令牌只在进程内、不经 guardWrite、白名单先于一切外发 ----
+
+test('makeSender：auth 换 Bearer 头、tampered 只改载荷段不动签名；follow 与无 auth 不带凭据；query URL 编码；审计脱敏；manual 重定向', async () => {
+  const calls = []
+  const token = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhLW1hbmFnZXIifQ.c2lnbmF0dXJlLXNpZ25hdHVyZQ'
+  const fetchImpl = async (url, init) => { calls.push({ url: String(url), init }); return new Response('ok', { status: 200, headers: { 'content-type': 'application/json' } }) }
+  const audit = []
+  const send = makeSender({ baseUrl: 'http://127.0.0.1:5000', scope: { target: { url: 'http://127.0.0.1:5000' } }, fetchImpl, timeoutMs: 500, limiter: { wait: async () => {} }, audit, tokenOf: alias => (alias === 'A' ? token : null) })
+  await send({ method: 'GET', path: '/api/manager/auth/info', auth: 'A', label: 'current' })
+  assert.equal(calls[0].init.headers.authorization, `Bearer ${token}`, 'auth A → 甲的真令牌')
+  assert.equal(calls[0].init.redirect, 'manual', '一律 manual 重定向')
+  await send({ method: 'GET', path: '/api/manager/auth/info', auth: 'tampered:A' })
+  const [head1, payload1, sign1] = token.split('.')
+  const [head2, payload2, sign2] = calls[1].init.headers.authorization.slice('Bearer '.length).split('.')
+  assert.equal(head2, head1); assert.notEqual(payload2, payload1, '载荷段改掉了 1–2 个字符'); assert.equal(sign2, sign1, '签名不动')
+  assert.match(payload2, /^[A-Za-z0-9_-]+$/, '载荷段保持 base64url 字符集')
+  await send({ method: 'GET', path: '/api/manager/order/list', query: '{"a":' })
+  assert.ok(calls[2].url.endsWith('/api/manager/order/list?%7B%22a%22%3A'), 'query URL 编码后追加')
+  await send({ method: 'GET', path: '/x', label: 'follow' })
+  assert.equal(calls[3].init.headers.authorization, undefined, 'follow 是裸 GET 不带凭据')
+  await send({ method: 'POST', path: '/api/x', body: '{"password":"pw-base-1"}', headers: { 'content-type': 'application/json' } })
+  const entry = audit[audit.length - 1]
+  assert.ok(!('authorization' in entry.headers), 'Authorization 头整个去掉')
+  assert.match(entry.body, /"password":"\*\*\*"/, '审计里的体已脱敏')
+  assert.equal(entry.status, 200)
+  assert.ok(!JSON.stringify(entry).includes('pw-base-1'), '口令不进审计')
+  assert.ok(!('responseBody' in entry) && !('bodyText' in entry), '响应体不进审计')
+})
+
+test('makeSender：没有账号抛 SEC_NO_TOKEN；同主机换 scheme 的 absoluteUrl 按它发、别的主机拒发；ECONNREFUSED 从 cause.code 取', async () => {
+  const calls = []
+  const fetchImpl = async url => { calls.push(String(url)); return new Response('ok', { status: 200 }) }
+  const refusing = async url => {
+    if (String(url).includes('/refuse-me')) throw new Error('fetch failed', { cause: { code: 'ECONNREFUSED' } })
+    return fetchImpl(url)
+  }
+  const send = makeSender({ baseUrl: 'http://127.0.0.1:5000', scope: { target: { url: 'http://127.0.0.1:5000' } }, fetchImpl: refusing, timeoutMs: 500, limiter: { wait: async () => {} }, audit: [], tokenOf: () => null })
+  await assert.rejects(() => send({ method: 'GET', path: '/', auth: 'A' }), error => error.code === 'SEC_NO_TOKEN')
+  await assert.rejects(() => send({ method: 'GET', path: '/', auth: 'tampered:A' }), error => error.code === 'SEC_NO_TOKEN')
+  assert.equal(calls.length, 0, '没有令牌就不发包')
+  await assert.rejects(() => send({ method: 'GET', path: '/refuse-me' }), error => error.code === 'ECONNREFUSED')
+  await assert.rejects(() => send({ method: 'GET', path: '/', absoluteUrl: 'http://10.0.0.9:5000/x' }), error => error.code === 'TARGET_NOT_ALLOWED', '别的主机拒发')
+  assert.equal(calls.length, 0, '白名单外的 absoluteUrl 不发包')
+  const httpsSend = makeSender({ baseUrl: 'https://10.0.0.5:5002', scope: { target: { url: 'https://10.0.0.5:5002' } }, fetchImpl, timeoutMs: 500, limiter: { wait: async () => {} }, audit: [], tokenOf: () => null })
+  await httpsSend({ method: 'GET', path: '/', absoluteUrl: 'http://10.0.0.5:5002/', label: 'http' })
+  assert.ok(calls.includes('http://10.0.0.5:5002/'), 'B08 的同主机换 scheme 入口按它发（origin 不同但同主机）')
+  await assert.rejects(() => httpsSend({ method: 'GET', path: '/', absoluteUrl: 'http://10.0.0.6:5002/' }), error => error.code === 'TARGET_NOT_ALLOWED')
+})
+
+// ---- baseline 集成：账号、令牌不落盘、只读端点、coverage、重跑幂等 ----
+
+/** baseline 的假 fetch：登录路径回令牌、其余回带安全头的 401（默认不构成任何发现）；calls 记录每次调用 */
+function baselineFetch(calls, { loginStatus = 200, loginBody = JSON.stringify({ access_token: 'T0K' }), status = 401, body = '需要登录', headers = {} } = {}) {
+  const secure = { 'content-type': 'application/json', 'x-content-type-options': 'nosniff', server: 'Kestrel', ...headers }
+  return async (url, init) => {
+    calls.push({ url: String(url), init })
+    if (String(url).includes('/public-login')) return new Response(loginBody, { status: loginStatus, headers: { 'content-type': 'application/json' } })
+    return new Response(body, { status, headers: secure })
+  }
+}
+
+/** baseline 用例的公共准备：prepareProbeRun + 混合端点表（只读 list 在前——create / refresh-all 不该被打到） */
+async function prepareBaselineRun(homeDir, { runId, endpoints = null, credentials = true, url = 'http://127.0.0.1:5000', authorizationFile = null } = {}) {
+  const rows = endpoints ?? [
+    { domain: 'api', method: 'GET', path: '/api/manager/order/list', kind: 'permission', probe: { expect: 200 } },
+    { domain: 'api', method: 'POST', path: '/api/manager/order/create', kind: 'permission', probe: { expect: 400, body: {} } },
+    { domain: 'sys', method: 'POST', path: '/api/manager/cache/refresh-all', kind: 'permission', probe: { expect: 200 }, destructive: true },
+    { domain: 'api', method: 'GET', path: '/api/manager/order/public', kind: 'anonymous', probe: { expect: 200 } },
+  ]
+  const { project, runDir } = await prepareProbeRun(homeDir, { runId, credentials, url, authorizationFile })
+  const endpointsFile = path.join(project.dir, 'endpoints.json')
+  fs.writeFileSync(endpointsFile, JSON.stringify(rows))
+  return { project, runDir, endpointsFile }
+}
+
+test('baseline：没有凭据文件——B06 变体 2 与 B07 带令牌子项记未执行（原因含「没有账号」），其余探针照发', async () => {
+  const home = makeDir('sec-orch-home-')
+  const { project, runDir, endpointsFile } = await prepareBaselineRun(home.dir, { runId: 'bn1', credentials: false })
+  try {
+    const calls = []
+    const r = await main(['baseline', project.dir, '--run-id', 'bn1', '--endpoints-file', endpointsFile], { ...depsFor(home.dir), fetch: baselineFetch(calls), perSecond: 1000 })
+    assert.equal(r.code, 0, r.stdout)
+    const data = JSON.parse(fs.readFileSync(path.join(runDir, 'baseline.json'), 'utf8'))
+    const b06 = data.notDone.filter(entry => entry.id === 'B06')
+    const b07 = data.notDone.filter(entry => entry.id === 'B07')
+    assert.ok(b06.some(entry => /没有账号/.test(entry.reason) && /变体 2/.test(entry.reason)), 'B06 变体 2 记未执行')
+    assert.equal(b06.filter(entry => !/变体 2/.test(entry.reason)).length, 0, 'B06 其它变体照发、不记未执行')
+    assert.equal(b07.length, 4, '登录 / 当前用户 / 列表 / 详情四个带凭据子项都记未执行')
+    assert.ok(b07.every(entry => /没有账号/.test(entry.reason)))
+    const urls = calls.map(call => call.url)
+    assert.ok(urls.some(url => url.includes('/api/manager/order/list')), 'B01 / B03 / B05 / B06 照发（打到只读列表端点）')
+    assert.ok(urls.some(url => url.includes('/health')), 'B04 照发')
+    assert.ok(calls.some(call => call.init.method === 'TRACE'), 'B02 照发')
+    assert.ok(!urls.some(url => url.includes('refresh-all')), 'destructive 端点不发')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+test('baseline：有凭据文件（登录回 T0K 令牌）——运行目录任何文件与 stdout 都不含令牌', async () => {
+  const home = makeDir('sec-orch-home-')
+  const { project, runDir, endpointsFile } = await prepareBaselineRun(home.dir, { runId: 'bn2' })
+  try {
+    const calls = []
+    const r = await main(['baseline', project.dir, '--run-id', 'bn2', '--endpoints-file', endpointsFile], { ...depsFor(home.dir), fetch: baselineFetch(calls), perSecond: 1000 })
+    assert.equal(r.code, 0, r.stdout)
+    assert.ok(!r.stdout.includes('T0K'), 'stdout 不含令牌')
+    const files = fs.readdirSync(runDir)
+    assert.ok(files.includes('baseline.json') && files.includes('baseline.md') && files.includes('audit.jsonl') && files.includes('coverage.json') && files.includes('findings.json'), '产物都在')
+    for (const name of files) {
+      assert.ok(!fs.readFileSync(path.join(runDir, name), 'utf8').includes('T0K'), `${name} 不含令牌`)
+    }
+    assert.equal(JSON.parse(fs.readFileSync(path.join(runDir, 'baseline.json'), 'utf8')).findings.length, 0, '夹具不构成发现（退出码由此确定为 0）')
+    const lines = fs.readFileSync(path.join(runDir, 'audit.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line))
+    assert.ok(lines.some(line => line.path === '/api/manager/auth/public-login' && line.status === 200), '登录请求记了一条审计')
+    const withToken = calls.filter(call => typeof call.init.headers?.authorization === 'string' && call.init.headers.authorization.startsWith('Bearer '))
+    assert.ok(withToken.some(call => call.init.headers.authorization === 'Bearer T0K'), 'auth A 带真令牌发出（只在进程内拼进头）')
+    assert.ok(withToken.some(call => call.init.headers.authorization !== 'Bearer T0K'), '变体 2 带篡改载荷的令牌发出')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+test('baseline：只读模式 + 混合端点表——请求只落在只读语义端点；coverage 行带 id、B08 对回环目标记 n/a', async () => {
+  const home = makeDir('sec-orch-home-')
+  const { project, runDir, endpointsFile } = await prepareBaselineRun(home.dir, { runId: 'bn3' })
+  try {
+    const calls = []
+    const r = await main(['baseline', project.dir, '--run-id', 'bn3', '--endpoints-file', endpointsFile], { ...depsFor(home.dir), fetch: baselineFetch(calls), perSecond: 1000 })
+    assert.equal(r.code, 0, r.stdout)
+    const sentPaths = calls.map(call => new URL(call.url).pathname)
+    assert.ok(sentPaths.includes('/api/manager/order/list'), '只读语义端点被打到')
+    assert.ok(!sentPaths.includes('/api/manager/order/create'), '写端点不发')
+    assert.ok(!sentPaths.includes('/api/manager/cache/refresh-all'), 'destructive 端点不发')
+    const coverage = JSON.parse(fs.readFileSync(path.join(runDir, 'coverage.json'), 'utf8'))
+    assert.ok(coverage.every(row => typeof row.id === 'string' && row.by === 'baseline'), '基线行都带 id 与 by')
+    assert.deepEqual(coverage.map(row => row.id).sort(), ['B01', 'B02', 'B03', 'B04', 'B05', 'B06', 'B07', 'B08'])
+    const b08 = coverage.find(row => row.id === 'B08')
+    assert.equal(b08.status, 'n/a'); assert.match(b08.note, /回环/)
+    assert.equal(coverage.find(row => row.id === 'B01').area, 'A05')
+    assert.equal(coverage.find(row => row.id === 'B06').area, 'A01')
+    assert.equal(coverage.find(row => row.id === 'B07').area, 'A02')
+    assert.equal(coverage.find(row => row.id === 'B06').status, 'done')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+test('baseline：重跑幂等——findings.json 的 baseline 条目整组替换不翻倍，其它来源的条目不动', async () => {
+  const home = makeDir('sec-orch-home-')
+  const { project, runDir, endpointsFile } = await prepareBaselineRun(home.dir, { runId: 'bn4' })
+  try {
+    fs.writeFileSync(path.join(runDir, 'findings.json'), JSON.stringify([
+      { id: 'AI-1', source: 'ai', type: 'sqli', category: 'A03', title: 'AI 候选', endpoint: 'POST /api/x', evidence: { request: 'x', response: 'y' }, proposedSeverity: 'Critical', verified: false, status: 'unconfirmed' },
+      { id: 'SEC-old-B01', source: 'baseline', type: 'missing-header', category: 'A05', title: '上一轮的旧条目', endpoint: 'GET /old', evidence: { request: 'x', response: 'y' }, proposedSeverity: 'Minor', verified: true, status: 'finding' },
+    ], null, 2))
+    const args = ['baseline', project.dir, '--run-id', 'bn4', '--endpoints-file', endpointsFile]
+    // 无 nosniff + Server 带版本号 → B01 每个响应各出一条缺头与版本披露
+    const leakHeaders = { 'content-type': 'application/json', server: 'Kestrel/12.1' }
+    const r1 = await main(args, { ...depsFor(home.dir), fetch: baselineFetch([], { headers: leakHeaders }), perSecond: 1000 })
+    assert.equal(r1.code, 1, '有发现退 1')
+    const after1 = JSON.parse(fs.readFileSync(path.join(runDir, 'findings.json'), 'utf8'))
+    const baseline1 = after1.filter(entry => entry.source === 'baseline')
+    assert.ok(baseline1.length >= 2, '本轮基线发现已并入')
+    assert.ok(after1.every(entry => entry.id !== 'SEC-old-B01'), '旧的 baseline 条目被整组替换')
+    const r2 = await main(args, { ...depsFor(home.dir), fetch: baselineFetch([], { headers: leakHeaders }), perSecond: 1000 })
+    assert.equal(r2.code, 1)
+    const after2 = JSON.parse(fs.readFileSync(path.join(runDir, 'findings.json'), 'utf8'))
+    assert.deepEqual(after2.filter(entry => entry.source === 'baseline').map(entry => entry.id), baseline1.map(entry => entry.id), '重跑 baseline 条目不翻倍')
+    assert.deepEqual(after2.find(entry => entry.id === 'AI-1'), after1.find(entry => entry.id === 'AI-1'), '其它来源的条目原样保留')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+test('baseline：生产只读下 B05 的畸形 JSON 照发（发送方不经写闸，裁定 R6）', async () => {
+  const home = makeDir('sec-orch-home-')
+  const auth = path.join(home.dir, 'auth-prod.json')
+  fs.writeFileSync(auth, JSON.stringify({ authorized: true, environmentType: 'production', productionAcknowledged: true, statement: '测试用生产声明' }))
+  const rows = [{ domain: 'api', method: 'POST', path: '/api/manager/order/list', kind: 'permission', probe: { expect: 200 } }]
+  const { project, runDir, endpointsFile } = await prepareBaselineRun(home.dir, { runId: 'bn5', endpoints: rows, url: 'http://10.0.0.8:5000', authorizationFile: auth })
+  try {
+    assert.equal(readScope(runDir).mode, 'production-readonly')
+    const calls = []
+    const r = await main(['baseline', project.dir, '--run-id', 'bn5', '--endpoints-file', endpointsFile], { ...depsFor(home.dir), fetch: baselineFetch(calls), perSecond: 1000 })
+    assert.equal(r.code, 1, r.stdout)
+    const post = calls.find(call => call.init.method === 'POST' && String(call.url).includes('/api/manager/order/list'))
+    assert.ok(post !== undefined, '只读语义的 POST（B05 畸形 JSON）在生产只读下也发得出去')
+    assert.equal(post.init.body, '{"a":', '生产只读只发畸形 JSON 一种')
+    assert.ok(!calls.some(call => String(call.url).includes('/public-login') && typeof call.init.body === 'string' && call.init.body.includes('password')), '登录在生产只读下被拦在本地（一个包都不发）')
   } finally {
     project.cleanup(); home.cleanup()
   }

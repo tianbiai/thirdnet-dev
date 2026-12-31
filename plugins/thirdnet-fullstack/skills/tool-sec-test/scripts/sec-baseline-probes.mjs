@@ -16,10 +16,15 @@
 //            正文里的 Bearer / access_token / refresh_token / password 值替换成 ***。
 //            返回值另有 notes 观察通道（Array<{ id, note }>）：hit:false 的 note（如 B07 非 JSON「未查」、
 //            B04 需认证 / SPA 回退、B08 无 Location）与跨域备注落这里——advice 只放加固建议
-// 本模块不碰网络、不起子进程、不读磁盘：executeBaseline 的全部副作用都经注入的 send。
+//   端点表   parsePermissionRows / loadEndpointRows——读权限矩阵的两份文件（框架表 helpers/perm-matrix.mjs 的
+//            ENDPOINT_MATRIX 与项目表 business/permission-matrix.mjs 的 PROJECT_MATRIX_ROWS，正则取行、
+//            项目行按「方法 + 路径」覆盖框架行）；文件系统经参数注入，哪个文件不在就跳过哪个
+// 本模块不碰网络、不起子进程：executeBaseline 的全部副作用都经注入的 send；loadEndpointRows 只读注入的本地文件。
 // ============================================================================
 
 import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
 import { proposeSeverity } from './sec-severity.mjs'
 
 /** 八条探针的编号与顺序（覆盖矩阵落点见 CATEGORY_OF） */
@@ -52,8 +57,8 @@ const ERROR_LEAK_PATTERN = /at [A-Za-z0-9_.]+\(.*\):\s*line|Exception|\.cs:\d+|S
 /** /health 正文「带细节」的特征（依赖清单、组件版本、连接信息、机器名）——单纯 200 的存活探针不算 */
 const HEALTH_DETAIL_PATTERN = /version|components?|dependencies|connection\s*string|hostname|machine\s*name|runtime|commit|build/i
 
-/** 探针 → OWASP 覆盖矩阵落点（baseline.md「覆盖矩阵落点」） */
-const CATEGORY_OF = Object.freeze({ B01: 'A05', B02: 'A05', B03: 'A05', B04: 'A05', B05: 'A05', B06: 'A01', B07: 'A02', B08: 'A02' })
+/** 探针 → OWASP 覆盖矩阵落点（baseline.md「覆盖矩阵落点」；编排器的 coverage 行也用它，不另写一份） */
+export const CATEGORY_OF = Object.freeze({ B01: 'A05', B02: 'A05', B03: 'A05', B04: 'A05', B05: 'A05', B06: 'A01', B07: 'A02', B08: 'A02' })
 /** 判定的 note 属于环境标注、要落进 Finding.environmentNote 的探针（B06 的 note 是分析提示，不算） */
 const ENV_NOTE_PROBES = new Set(['B02', 'B04', 'B05'])
 
@@ -452,6 +457,124 @@ export function readOnlySemantic(method, path) {
 }
 
 // ----------------------------------------------------------------------------
+// 端点表（权限矩阵的两份文件；编排器的 --endpoints-file 行与这里同形状，缺 readOnly 由 readOnlySemantic 算）
+// ----------------------------------------------------------------------------
+
+/** 矩阵行的字面量形态：`{ domain: '…', method: '…', path: '…', kind: '…', … }`（引号单双都认） */
+const MATRIX_ROW_RE = /domain:\s*['"]([^'"]*)['"]\s*,\s*method:\s*['"]([^'"]*)['"]\s*,\s*path:\s*['"]([^'"]*)['"]\s*,\s*kind:\s*['"]([^'"]*)['"]/g
+const MATRIX_DESTRUCTIVE_RE = /destructive:\s*(true|false)/
+const MATRIX_EXPECT_RE = /expect:\s*(\d+)/
+
+/**
+ * 权限矩阵文本 → 端点行数组：正则逐个抓行的 domain / method / path / kind 字面量，destructive 与
+ * probe.expect 在该行 till 下一个 domain: 的片段里找。行形状
+ * `{ domain, method, path, kind, anonymous, readOnly, destructive, expect }`：anonymous = kind === 'anonymous'、
+ * readOnly = readOnlySemantic(method, path)（矩阵不标读写，按方法与路径尾动词算）、destructive 缺省 false、
+ * expect 缺省 null。两份矩阵都过它：e2e/helpers/perm-matrix.mjs 的框架表 ENDPOINT_MATRIX 与
+ * e2e/business/permission-matrix.mjs 的项目表 PROJECT_MATRIX_ROWS——只读项目表不够，模板里它几乎全是
+ * 注释示例，标准端点都在框架表。
+ */
+export function parsePermissionRows(text) {
+  const source = String(text ?? '')
+  const matches = [...source.matchAll(MATRIX_ROW_RE)]
+  const rows = []
+  matches.forEach((match, index) => {
+    const end = index + 1 < matches.length ? matches[index + 1].index : source.length
+    const segment = source.slice(match.index, end)
+    const destructive = segment.match(MATRIX_DESTRUCTIVE_RE)
+    const expect = segment.match(MATRIX_EXPECT_RE)
+    const [domain, method, path, kind] = match.slice(1)
+    rows.push({
+      domain,
+      method,
+      path,
+      kind,
+      anonymous: kind === 'anonymous',
+      readOnly: readOnlySemantic(method, path),
+      destructive: destructive !== null && destructive[1] === 'true',
+      expect: expect !== null ? Number(expect[1]) : null,
+    })
+  })
+  return rows
+}
+
+/**
+ * Admin 解决方案根的端点表：框架表（<根>/e2e/helpers/perm-matrix.mjs）在前、项目表
+ * （<根>/e2e/business/permission-matrix.mjs）在后，同「方法 + 路径」的项目行覆盖框架行；哪个文件不在就
+ * 跳过哪个，adminSolutionRoot 为 null（没有解决方案根）→ 空表。existsSync / readFileSync 可注入
+ * （计划 03 的 scan 也从这里导入，别再写一份）。destructive 行不过滤——过滤是 planBaselineProbes 的职责。
+ */
+export function loadEndpointRows({ adminSolutionRoot, existsSync = fs.existsSync, readFileSync = fs.readFileSync } = {}) {
+  if (typeof adminSolutionRoot !== 'string' || adminSolutionRoot.trim() === '') return []
+  const files = [
+    path.join(adminSolutionRoot, 'e2e', 'helpers', 'perm-matrix.mjs'),
+    path.join(adminSolutionRoot, 'e2e', 'business', 'permission-matrix.mjs'),
+  ]
+  let rows = []
+  for (const file of files) {
+    if (!existsSync(file)) continue
+    let text = null
+    try {
+      text = String(readFileSync(file, 'utf8'))
+    } catch {
+      continue
+    }
+    for (const row of parsePermissionRows(text)) {
+      const index = rows.findIndex(existing => existing.method === row.method && existing.path === row.path)
+      if (index >= 0) rows[index] = row
+      else rows.push(row)
+    }
+  }
+  return rows
+}
+
+// ----------------------------------------------------------------------------
+// 渲染（baseline.md；发现 / 未执行 / 不适用 / 建议栏 / 备注五段，数字与原因照实）
+// ----------------------------------------------------------------------------
+
+/**
+ * 基线结果 → Markdown 报告。五段：发现（每条 id、类型 / 候选级别 / 状态、端点、脱敏证据、环境标注与
+ * 需部署后复核）、未执行（notDone 的原因）、不适用（notApplicable 的原因）、加固建议（advice）、备注
+ * （notes 观察通道）。头部带模式 / 环境 / 目标层级——scope 无凭据，地址只留在本机运行目录里。
+ */
+export function renderBaselineMarkdown({ findings = [], notDone = [], notApplicable = [], advice = [], notes = [], scope = {} } = {}) {
+  const target = scope?.target ?? {}
+  const lines = []
+  lines.push(`# 基线探针报告（${scope?.runId ?? ''}）`, '')
+  lines.push(`- 模式：${scope?.mode ?? 'unknown'}；环境：${target.environment ?? 'unknown'}；目标层级：${target.tier ?? 'unknown'}；目标地址：${target.url ?? '未知'}`, '')
+  lines.push(`## 发现（${findings.length} 条）`, '')
+  if (findings.length === 0) lines.push('本轮基线没有命中。', '')
+  for (const finding of findings) {
+    lines.push(`### ${finding.id} ${finding.title}`)
+    lines.push(`- 类型 ${finding.type}；候选级别 ${finding.proposedSeverity ?? '-'}；状态 ${finding.status}${finding.verified === true ? '' : '（未确认线索）'}；覆盖 ${finding.category}`)
+    lines.push(`- 端点：${finding.endpoint}`)
+    lines.push(`- 请求：${finding.evidence?.request ?? ''}`)
+    lines.push(`- 响应：${finding.evidence?.response ?? ''}`)
+    if (finding.note) lines.push(`- 备注：${finding.note}`)
+    if (finding.environmentNote) lines.push(`- 环境标注：${finding.environmentNote}`)
+    if (finding.needsDeployRecheck === true) lines.push('- 需部署后复核（生产由网关 / 部署形态决定，直连测得的要复核）')
+    lines.push('')
+  }
+  lines.push(`## 未执行（${notDone.length} 条）`, '')
+  for (const entry of notDone) lines.push(`- **${entry.id}**：${entry.reason}`)
+  if (notDone.length === 0) lines.push('无。')
+  lines.push('')
+  lines.push(`## 不适用（${notApplicable.length} 条）`, '')
+  for (const entry of notApplicable) lines.push(`- **${entry.id}**：${entry.reason}`)
+  if (notApplicable.length === 0) lines.push('无。')
+  lines.push('')
+  lines.push(`## 加固建议（${advice.length} 条）`, '')
+  for (const entry of advice) lines.push(`- **${entry.id}**：${entry.advice}`)
+  if (advice.length === 0) lines.push('无。')
+  lines.push('')
+  lines.push(`## 备注（${notes.length} 条）`, '')
+  for (const entry of notes) lines.push(`- **${entry.id}**：${entry.note}`)
+  if (notes.length === 0) lines.push('无。')
+  lines.push('')
+  return lines.join('\n')
+}
+
+// ----------------------------------------------------------------------------
 // 计划
 // ----------------------------------------------------------------------------
 
@@ -504,7 +627,7 @@ function buildB06Tokens(nextRandom) {
 }
 
 /**
- * 八条探针的请求计划：`Array<{ id, requests, note? }>`。requests 的条目是
+ * 八条探针的请求计划：`Array<{ id, requests, note? }>`。destructive === true 的端点行整条跳过。requests 的条目是
  * `{ method, path, headers?, body?, auth?, label?, query?, absoluteUrl? }`——Task 9 的发送方按
  * method / path / headers / body / auth 发（auth: 'A' 填甲的令牌、'tampered:A' 填改过载荷的、'login' 自己登录
  * 并交回响应正文；B08 另带 absoluteUrl、B05 的 GET 端点畸形值放 query，label 供执行方分组判定）。
@@ -523,7 +646,10 @@ function buildB06Tokens(nextRandom) {
  */
 export function planBaselineProbes({ scope = {}, endpoints = [], helpGroups = ['admin'], random } = {}) {
   const nextRandom = makeRandom(random)
-  const list = Array.isArray(endpoints) ? endpoints.filter(endpoint => isPlainObject(endpoint) && typeof endpoint.path === 'string' && endpoint.path !== '') : []
+  // destructive === true 的行整条跳过（登出 / 重签 / 清缓存这类有副作用的，基线不碰——即使不带令牌它们也会被拒，别赌）
+  const list = Array.isArray(endpoints)
+    ? endpoints.filter(endpoint => isPlainObject(endpoint) && typeof endpoint.path === 'string' && endpoint.path !== '' && endpoint.destructive !== true)
+    : []
   const protectedList = list.filter(isProtectedEndpoint)
   const readOnlyList = list.filter(isReadOnlyEndpoint)
   const readonlyMode = scope?.mode === 'readonly' || scope?.mode === 'production-readonly'

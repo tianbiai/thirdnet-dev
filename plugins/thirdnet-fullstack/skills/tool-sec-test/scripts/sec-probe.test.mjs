@@ -345,3 +345,16 @@ test('Session.request：fullBody 给完整响应体（--created 从中取对象 
   assert.equal(r.fullBody.length, 100, 'fullBody 是截断前的完整正文')
   assert.equal(r.body.length, 10)
 })
+
+// ---- Task 9：Session.tokenOf——基线发送方与计划 03 的头文件写入都在进程内取令牌 ----
+
+test('Session.tokenOf：登录后给令牌、未登录回 null；令牌不进字符串化结果与键清单', async () => {
+  const fetchImpl = async () => new Response(JSON.stringify({ access_token: 'tok-visibility-9' }), { status: 200 })
+  const s = new Session({ baseUrl: 'http://127.0.0.1:5000', scope: { target: { url: 'http://127.0.0.1:5000' }, mode: 'readonly' }, fetchImpl, perSecond: 1000, audit: [] })
+  assert.equal(s.tokenOf('A'), null, '未登录回 null')
+  await s.login('A', { userName: 'a', password: 'p' })
+  assert.equal(s.tokenOf('A'), 'tok-visibility-9', '登录后是令牌本身')
+  assert.equal(s.tokenOf('B'), null, '没登录的身份回 null')
+  assert.ok(!JSON.stringify(s).includes('tok-visibility-9'), '字符串化实例看不到令牌')
+  assert.ok(!JSON.stringify(Object.keys(s)).includes('tok-visibility-9'), '键清单看不到令牌')
+})

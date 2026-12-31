@@ -13,6 +13,10 @@
 //   探测     probeCommand——AI 清单探测的发包口：requireScope（need 按请求性质与凭据文件的 loginPath 算）
 //            → Session 登录与请求（令牌只进脚本内存）→ 审计脱敏追加 audit.jsonl、写类带 --created 记
 //            created.json（条目带从创建响应取的对象 ID）
+//   基线     baselineCommand——requireScope → 端点表（框架 + 项目两份权限矩阵 ∪ --endpoints-file）→
+//            planBaselineProbes → 有账号就登录一次（令牌只进内存）→ executeBaseline 经 makeSender 发包
+//            （白名单先于一切、限速、审计脱敏、不经写闸——裁定 R6）→ baseline.json / baseline.md，
+//            发现与覆盖行按裁定 R3 幂等并入 findings.json / coverage.json
 //   提醒     ignoreWarning——运行根落在仓库里而 .gitignore 没盖住时提醒一句（不替用户改忽略规则）
 // 子命令按计划分阶段实现（IMPLEMENTED_COMMANDS）；未实现的解析照常、执行时退 2 提示尚未实现。
 // 退出码：0 完成；2 用法错误或被门拦（stdout 一行 JSON { code, message, … }）。
@@ -25,7 +29,8 @@ import { fileURLToPath } from 'node:url'
 import { SecError, buildScope, defaultAuthorization, readScope, requireScope, runDir, runRoot, writeScope } from './sec-scope.mjs'
 import { candidateTargets, classifyTarget, detectProject, detectTools, isTestDatabaseName, probeHttp, readDatabaseNamesFromSettings } from './sec-target.mjs'
 import { capture, listListeningPorts, newRunId } from './sec-process.mjs'
-import { DEFAULT_LOGIN_PATH, Session, isLoginPath, loadCredentials } from './sec-probe.mjs'
+import { DEFAULT_LOGIN_PATH, RateLimiter, Session, assertTargetAllowed, isLoginPath, loadCredentials, sanitizeEntry } from './sec-probe.mjs'
+import { CATEGORY_OF, PROBE_IDS, executeBaseline, loadEndpointRows, planBaselineProbes, renderBaselineMarkdown } from './sec-baseline-probes.mjs'
 
 // ----------------------------------------------------------------------------
 // 参数解析
@@ -848,11 +853,317 @@ export async function probeCommand({ projectRoot, options, deps = {} } = {}) {
 }
 
 // ----------------------------------------------------------------------------
+// baseline 子命令
+// ----------------------------------------------------------------------------
+
+/** 基线响应体保留的上限：判定（B05 正文特征、B07 JSON、B02 标记回显）够用，又不把超大响应整段搬进结果 */
+const BASELINE_MAX_BODY_CHARS = 20000
+
+/** base64url 字符集：篡改载荷段只在里面换字符，保持段可解析（值只在进程内，Math.random 即可） */
+const BASE64URL_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
+
+/** 响应头 → 小写键的普通对象（set-cookie 不带；fetch 的 Headers 与普通对象都认） */
+function collectBaselineHeaders(headers) {
+  const out = {}
+  const pairs = typeof headers?.entries === 'function' ? Array.from(headers.entries()) : headers !== null && typeof headers === 'object' ? Object.entries(headers) : []
+  for (const [key, value] of pairs) {
+    if (String(key).toLowerCase() === 'set-cookie') continue
+    out[String(key).toLowerCase()] = value
+  }
+  return out
+}
+
+/** URL 的 host（含端口）；解不出返回 null——absoluteUrl 的同主机检查用 */
+function baselineHostOf(url) {
+  try {
+    return new URL(url).host
+  } catch {
+    return null
+  }
+}
+
+/** 一段里把前 1–2 个字符换成其它的 base64url 字符（长度不变、仍可解析） */
+function tamperSegment(segment) {
+  const chars = Array.from(String(segment))
+  const touched = Math.min(2, Math.max(1, chars.length))
+  for (let i = 0; i < touched; i++) {
+    const original = chars[i]
+    let replacement = original
+    while (replacement === original) replacement = BASE64URL_CHARS[Math.floor(Math.random() * BASE64URL_CHARS.length)]
+    chars[i] = replacement
+  }
+  return chars.join('')
+}
+
+/** 真令牌 → 篡改载荷的令牌：按 . 分三段（且都非空）时改载荷段、签名不动；不是三段式就改开头 1–2 个字符 */
+function tamperedToken(token) {
+  const parts = String(token).split('.')
+  if (parts.length === 3 && parts.every(part => part !== '')) return `${parts[0]}.${tamperSegment(parts[1])}.${parts[2]}`
+  return tamperSegment(String(token))
+}
+
+/** SEC_NO_TOKEN 的普通 Error（SecError 的 code 是封闭集合，不扩）——executeBaseline 按它只记那个子项 */
+const noTokenError = alias => Object.assign(new Error(`没有账号（${alias}）：带凭据的请求发不了，先在 target 带 --credentials-file`), { code: 'SEC_NO_TOKEN' })
+
+/**
+ * 基线发送方：八条探针的全部外发请求都经它。契约（baseline.md「共同口径」与裁定 R3 / R6）：
+ *   闸     非绝对地址的请求一律按 baseUrl + path 拼（B04 的跟随条目 label 'follow' 也是裸 GET、不带凭据）并先过
+ *          assertTargetAllowed——跟随与拼址都到不了别的域；absoluteUrl（B08 的换 scheme 入口）按它发，但 host
+ *          （含端口）必须与本轮目标相同（scheme 可以不同），别的主机 TARGET_NOT_ALLOWED。**不经 guardWrite**
+ *          （裁定 R6）：基线请求是规划器按规则计划好的（只读模式只选只读语义端点、B06 不带真令牌或只带篡改
+ *          令牌、请求体为空），生产只读下写闸会拦掉全部非 GET——而 B05 的畸形 JSON 在生产只读下是要发的。
+ *   凭据   auth 'A' → 甲的真令牌；'tampered:A' → 真令牌按 . 分三段、载荷段改 1–2 个字符（保持 base64url）、
+ *          签名不动；tokenOf 回 null（没有账号 / 没登录成）时对任何带 auth 的请求抛 code 'SEC_NO_TOKEN' 的
+ *          普通 Error；auth 'login' 不照计划里的占位 path 发——baselineCommand 已用 Session.login 登录一次，
+ *          登录响应经 loginResponse 交进来，没有就 SEC_NO_TOKEN。
+ *   顺序   凭据换头 → 目标检查 → 限速（limiter.wait）→ fetch（redirect 一律 'manual'，超时 timeoutMs）。
+ *   审计   每条请求（含发失败的，status null）经 sanitizeEntry 记进 audit；不记响应体。
+ *   错误   fetch 失败把 cause.code 带出来再抛（连接被拒 → code 'ECONNREFUSED'，executeBaseline 只对 B08 记不适用）。
+ * 返回 { status, headers, bodyText, truncated }——headers 小写键、set-cookie 不带；bodyText 截到
+ * BASELINE_MAX_BODY_CHARS。
+ */
+export function makeSender({ baseUrl, scope, fetchImpl = fetch, timeoutMs = 5000, limiter = null, audit = null, tokenOf = () => null, loginResponse = null } = {}) {
+  const base = String(baseUrl ?? '').replace(/\/+$/, '')
+  if (base === '') throw new TypeError('baseUrl 不能为空')
+  const doFetch = typeof fetchImpl === 'function' ? fetchImpl : fetch
+  return async request => {
+    // 登录条目不照计划里的占位 path 发：baselineCommand 已登录一次，把响应正文交回来
+    if (request?.auth === 'login') {
+      if (loginResponse === null || loginResponse === undefined) throw noTokenError('login')
+      return { status: loginResponse.status, headers: {}, bodyText: String(loginResponse.bodyText ?? ''), truncated: false }
+    }
+    // 凭据：auth 换 Authorization 头，令牌只在进程内拼进请求，不进输出 / 审计（审计的头整个去掉）
+    const headers = { ...(request?.headers ?? {}) }
+    if (typeof request?.auth === 'string' && request.auth !== '') {
+      const tampered = request.auth.startsWith('tampered:')
+      const alias = tampered ? request.auth.slice('tampered:'.length) : request.auth
+      const token = tokenOf(alias)
+      if (typeof token !== 'string' || token === '') throw noTokenError(alias)
+      headers.authorization = tampered ? `Bearer ${tamperedToken(token)}` : `Bearer ${token}`
+    }
+    const absolute = request?.absoluteUrl !== undefined && request.absoluteUrl !== null
+    const suffix = request?.query !== undefined && request.query !== null
+      ? `${String(request?.path ?? '').includes('?') ? '&' : '?'}${encodeURIComponent(String(request.query))}`
+      : ''
+    const url = absolute ? String(request.absoluteUrl) : `${base}${String(request?.path ?? '')}${suffix}`
+    if (absolute) {
+      const targetHost = baselineHostOf(scope?.target?.url)
+      if (targetHost === null || baselineHostOf(url) !== targetHost) {
+        throw Object.assign(new Error(`请求的 host 不是本轮目标的 host（${scope?.target?.url ?? '未知'}）：只打本轮目标，别的地址另起一轮`), { code: 'TARGET_NOT_ALLOWED' })
+      }
+    } else {
+      assertTargetAllowed(url, scope)
+    }
+    if (limiter !== null) await limiter.wait()
+    const init = { method: String(request?.method ?? 'GET'), headers, redirect: 'manual' }
+    if (request?.body !== undefined && request.body !== null) init.body = typeof request.body === 'string' ? request.body : JSON.stringify(request.body)
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), timeoutMs)
+    const startedAt = Date.now()
+    let status = null
+    let responseHeaders = {}
+    let text = ''
+    try {
+      const response = await doFetch(url, init)
+      status = typeof response?.status === 'number' ? response.status : null
+      responseHeaders = collectBaselineHeaders(response?.headers)
+      text = String(await response?.text?.() ?? '')
+    } catch (error) {
+      // fetch 的失败原因在 cause（undici 的连接被拒是 TypeError: fetch failed，cause.code 才是 ECONNREFUSED）
+      const code = error?.cause?.code ?? error?.code
+      const wrapped = new Error(code !== undefined && code !== null ? `${code}：${error?.message ?? String(error)}` : String(error?.message ?? error))
+      if (code !== undefined && code !== null) wrapped.code = code
+      throw wrapped
+    } finally {
+      clearTimeout(timer)
+      if (audit !== null) {
+        audit.push(sanitizeEntry({
+          at: new Date().toISOString(),
+          method: init.method,
+          path: absolute ? url : `${String(request?.path ?? '')}${suffix}`,
+          auth: request?.auth ?? null,
+          status,
+          durationMs: Date.now() - startedAt,
+          headers,
+          body: init.body,
+        }))
+      }
+    }
+    return { status, headers: responseHeaders, bodyText: text.slice(0, BASELINE_MAX_BODY_CHARS), truncated: text.length > BASELINE_MAX_BODY_CHARS }
+  }
+}
+
+/** 读一个必须是 JSON 数组的文件（--endpoints-file）；读不了 / 不是合法数组 → USAGE 点名文件 */
+function readJsonArrayFile(file, readFile = fs.readFileSync) {
+  let text
+  try {
+    text = readFile(file, 'utf8')
+  } catch {
+    throw new SecError('USAGE', `端点表文件读不了（${file}）`)
+  }
+  try {
+    const parsed = JSON.parse(text)
+    if (!Array.isArray(parsed)) throw new TypeError('不是 JSON 数组')
+    return parsed.filter(entry => entry !== null && typeof entry === 'object' && !Array.isArray(entry))
+  } catch {
+    throw new SecError('USAGE', `端点表文件不是合法的 JSON 数组（${file}）`)
+  }
+}
+
+/**
+ * 读运行目录里的 JSON 数组文件（findings.json / coverage.json）：不存在 → null（当作空）；存在但不是合法
+ * 数组 → USAGE——拒绝悄悄覆盖（findings 有别的来源、coverage 有别的手段的行，冲掉就找不回来了）。
+ */
+function readRunArrayFile(file, readFile, label) {
+  let text
+  try {
+    text = readFile(file, 'utf8')
+  } catch (error) {
+    if (error?.code === 'ENOENT') return null
+    throw new SecError('USAGE', `${label}读不了（${file}）`)
+  }
+  try {
+    const parsed = JSON.parse(text)
+    if (!Array.isArray(parsed)) throw new TypeError('不是 JSON 数组')
+    return parsed
+  } catch {
+    throw new SecError('USAGE', `${label}不是合法的 JSON 数组（${file}）：手工修复或删除后重跑`)
+  }
+}
+
+/**
+ * 一条探针的 coverage 行（裁定 R3，形状见 report-format 第 4 节）：notDone → not_done（note 取 reason）；
+ * notApplicable 与没进计划的（B08 对回环目标）→ n/a（note 写明「回环目标不发」「没有明文入口」）；其余 →
+ * done（note 写做了什么：计划几个请求、几条发现、几条建议）。
+ */
+function baselineCoverageRow({ id, plan, result, runId }) {
+  const area = CATEGORY_OF[id] ?? 'A05'
+  const reasons = result.notDone.filter(entry => entry.id === id).map(entry => entry.reason)
+  if (reasons.length > 0) return { id, area, by: 'baseline', status: 'not_done', note: reasons.join('；') }
+  const probe = Array.isArray(plan) ? plan.find(entry => entry?.id === id) : null
+  if (probe === undefined || probe === null) {
+    return { id, area, by: 'baseline', status: 'n/a', note: id === 'B08' ? '回环目标不发（B08 只对非回环目标查明文入口）' : '不在本轮计划' }
+  }
+  const notApplicable = result.notApplicable.find(entry => entry.id === id)
+  if (notApplicable !== undefined) return { id, area, by: 'baseline', status: 'n/a', note: notApplicable.reason }
+  const requests = Array.isArray(probe.requests) ? probe.requests.length : 0
+  const hits = result.findings.filter(finding => finding.id === `SEC-${runId}-${id}` || finding.id.startsWith(`SEC-${runId}-${id}-`)).length
+  const hints = result.advice.filter(entry => entry.id === id).length
+  return { id, area, by: 'baseline', status: 'done', note: `计划 ${requests} 个请求，发现 ${hits} 条、加固建议 ${hints} 条` }
+}
+
+/**
+ * baseline 子命令：把规划与判定（sec-baseline-probes）接到真实的发送方上——requireScope → 端点表（框架 +
+ * 项目两份权限矩阵 ∪ --endpoints-file）→ planBaselineProbes → 有凭据文件且有 A 就用 Session 登录一次
+ * （登录请求本身记一条审计；登录响应的正文只在进程内交给 B07 的登录条目）→ executeBaseline（send 用
+ * makeSender）→ baseline.json / baseline.md；按裁定 R3 把发现整组并入 findings.json（其它来源原样保留）、
+ * coverage.json 每条探针一行按 by 幂等替换（不写 A06——那是 deps 的 D01 行）。退出码：无命中 0；有命中
+ * （含未确认线索）1；门拦 / 用法错 2。没有凭据文件 / 没有 A / 登录失败都不抛错——tokenOf 回 null，带 auth
+ * 的请求由发送方抛 SEC_NO_TOKEN，executeBaseline 把子项记未执行。
+ * deps 可注入：home、fetch、readFile / writeFile / appendFile、perSecond / timeoutMs。
+ */
+export async function baselineCommand({ projectRoot, options, deps = {} } = {}) {
+  try {
+    const readFile = deps.readFile ?? fs.readFileSync
+    const writeFile = deps.writeFile ?? fs.writeFileSync
+    const appendFile = deps.appendFile ?? fs.appendFileSync
+    const home = deps.home ?? os.homedir()
+    const root = path.resolve(String(projectRoot ?? ''))
+    const dir = runDir(runRoot(root, { home }).root, options.runId)
+    const scope = requireScope(dir, { need: 'read' })
+
+    // 端点表：行缺 readOnly / destructive 由规划器按 readOnlySemantic 算 / 按 false 处理——不用预处理
+    const endpoints = [...loadEndpointRows({ adminSolutionRoot: detectProject(root).adminSolutionRoot })]
+    if (options.endpointsFile !== undefined) endpoints.push(...readJsonArrayFile(options.endpointsFile, readFile))
+    const plan = planBaselineProbes({ scope, endpoints })
+
+    const auditFile = path.join(dir, 'audit.jsonl')
+    const audit = { push: entry => appendFile(auditFile, `${JSON.stringify(entry)}\n`, 'utf8') }
+    let tokenOf = () => null
+    let loginResponse = null
+    const credentialsFile = typeof scope.credentialsFile === 'string' && scope.credentialsFile !== '' ? scope.credentialsFile : null
+    if (credentialsFile !== null) {
+      const credentials = loadCredentials(credentialsFile)
+      const account = credentials.accounts.A ?? null
+      if (account !== null) {
+        // Session.login 不回响应正文，包一层 fetch 把登录路径的响应记下来：正文只在进程内交给 B07 的登录
+        // 条目（判定只看键名、证据只写键路径），令牌与正文不进任何输出 / 审计 / 落盘文件
+        let captured = null
+        const underlying = deps.fetch ?? fetch
+        const capturingFetch = async (url, init) => {
+          const response = await underlying(url, init)
+          try {
+            if (captured === null && isLoginPath(new URL(String(url)).pathname, credentials.loginPath)) {
+              const text = String(await response.text())
+              captured = { status: response.status, bodyText: text }
+              return new Response(text, { status: response.status, statusText: response.statusText, headers: response.headers })
+            }
+          } catch { /* 捕获失败不影响原请求 */ }
+          return response
+        }
+        const session = new Session({
+          baseUrl: scope.target.url,
+          scope,
+          fetchImpl: capturingFetch,
+          loginPath: credentials.loginPath,
+          perSecond: deps.perSecond,
+          timeoutMs: deps.timeoutMs,
+          audit,
+        })
+        try {
+          await session.login('A', account)
+          if (captured !== null && captured.status >= 200 && captured.status < 300) loginResponse = captured
+        } catch { /* 登录失败（含生产只读下被写闸拦在本地）不阻断基线：其余探针照跑，子项记未执行 */ }
+        tokenOf = alias => session.tokenOf(alias)
+      }
+    }
+
+    const limiter = new RateLimiter({ perSecond: deps.perSecond ?? 5 })
+    const send = makeSender({ baseUrl: scope.target.url, scope, fetchImpl: deps.fetch, timeoutMs: deps.timeoutMs, limiter, audit, tokenOf, loginResponse })
+    const result = await executeBaseline(plan, { send, scope, environment: scope.target.environment })
+
+    const data = { findings: result.findings, notDone: result.notDone, notApplicable: result.notApplicable, advice: result.advice, notes: result.notes }
+    writeFile(path.join(dir, 'baseline.json'), `${JSON.stringify(data, null, 2)}\n`, 'utf8')
+    writeFile(path.join(dir, 'baseline.md'), renderBaselineMarkdown({ ...data, scope }), 'utf8')
+
+    const findingsFile = path.join(dir, 'findings.json')
+    const existingFindings = readRunArrayFile(findingsFile, readFile, 'findings.json') ?? []
+    const mergedFindings = [...existingFindings.filter(entry => entry?.source !== 'baseline'), ...result.findings]
+    writeFile(findingsFile, `${JSON.stringify(mergedFindings, null, 2)}\n`, 'utf8')
+
+    const coverageFile = path.join(dir, 'coverage.json')
+    const existingCoverage = readRunArrayFile(coverageFile, readFile, 'coverage.json') ?? []
+    const coverageRows = PROBE_IDS.map(id => baselineCoverageRow({ id, plan, result, runId: scope.runId }))
+    const mergedCoverage = [...existingCoverage.filter(entry => entry?.by !== 'baseline'), ...coverageRows]
+    writeFile(coverageFile, `${JSON.stringify(mergedCoverage, null, 2)}\n`, 'utf8')
+
+    return {
+      code: result.findings.length > 0 ? 1 : 0,
+      output: {
+        runId: scope.runId,
+        counts: {
+          finding: result.findings.filter(finding => finding.status === 'finding').length,
+          unconfirmed: result.findings.filter(finding => finding.status === 'unconfirmed').length,
+        },
+        notDone: result.notDone.length,
+        notApplicable: result.notApplicable.length,
+        advice: result.advice.length,
+        notes: result.notes.length,
+        reportPath: path.join(dir, 'baseline.md'),
+      },
+    }
+  } catch (error) {
+    if (error instanceof SecError) return { code: 2, output: { code: error.code, message: error.message } }
+    throw error
+  }
+}
+
+// ----------------------------------------------------------------------------
 // main 与命令行入口
 // ----------------------------------------------------------------------------
 
 /** 子命令 → 它的实现（都接 { projectRoot, options, deps }，返回 { code, output }）；加子命令只记这一处 */
-const COMMAND_IMPLEMENTATIONS = { target: targetCommand, detect: detectCommand, probe: probeCommand }
+const COMMAND_IMPLEMENTATIONS = { target: targetCommand, detect: detectCommand, probe: probeCommand, baseline: baselineCommand }
 
 /** 已实现的子命令名单由上一行派生；其余命令解析照常、执行时退 2（速查里的命令是否都实现，收尾任务反向核对） */
 export const IMPLEMENTED_COMMANDS = Object.keys(COMMAND_IMPLEMENTATIONS)

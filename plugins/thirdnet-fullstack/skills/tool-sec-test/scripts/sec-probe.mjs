@@ -283,6 +283,16 @@ export class Session {
   }
 
   /**
+   * 已登录身份的令牌字符串（没登录 / 别的身份回 null）。只在进程内交给基线发送方拼 Authorization / 篡改载荷、
+   * 计划 03 的 writeReplacerFile / writeNucleiHeader 写头文件用——不进任何输出、审计、落盘文件
+   * （头文件本身由 cleanup 收走）；别把它打进 stdout、findings、coverage 或审计日志。
+   */
+  tokenOf(alias) {
+    const token = this.#tokens.get(String(alias))
+    return typeof token === 'string' && token !== '' ? token : null
+  }
+
+  /**
    * 登录一个身份：POST 登录路径 + JSON { user_name, password }，令牌取自 access_token。
    * 只发一次（连续失败会锁号）：非 2xx 或没有 access_token 就抛 SecError('USAGE')，message 只带状态码、
    * 不带响应正文。成功把令牌记进内存，返回 { mustChangePassword }——令牌本身不出去。
