@@ -30,7 +30,8 @@
     "P8": "对本次活动管理模块的改动做一次全栈代码审查。",
     "P9": "按审查报告修复 Major 和 Minor 问题，修完重新审查。",
     "P10": "基于当前项目生成用户手册和测试用例文档。",
-    "P11": "把 docs 目录下的用户手册和测试用例文档转成 Word。"
+    "P11": "把 docs 目录下的用户手册和测试用例文档转成 Word。",
+    "P12": "把这个改动提交到 SVN。"
   },
   "chapter_prompts": {
     "02-建项.md": [
@@ -55,7 +56,8 @@
     ],
     "07-交付.md": [
       "P10",
-      "P11"
+      "P11",
+      "P12"
     ]
   },
   "faq_titles": [
@@ -76,12 +78,14 @@
     "数据库迁移没有自动执行",
     "Docker 没开或没装",
     "想在微信开发者工具里自己调试小程序",
-    "覆盖率不到 100%，是不是没测好"
+    "覆盖率不到 100%，是不是没测好",
+    "小程序生产构建直接失败"
   ],
   "required_strings": {
     "00-封面与导读.md": [
       "上篇",
-      "下篇"
+      "下篇",
+      "全流程一览"
     ],
     "02-建项.md": [
       "按自己的情况回答"
@@ -95,7 +99,20 @@
       "继续",
       "覆盖率",
       "未覆盖清单",
-      "coverage.md"
+      "coverage.md",
+      "静态检查"
+    ],
+    "07-交付.md": [
+      "flow-deliver",
+      "tool-md-to-word",
+      "flow-release",
+      "tool-deploy-standard",
+      "tool-env-config-extract",
+      "tool-config-export",
+      "tool-svn-release",
+      "tool-jenkins-release",
+      "接入发布标准",
+      "发布回执"
     ],
     "08-下篇导读与skill总表.md": [
       "skill",

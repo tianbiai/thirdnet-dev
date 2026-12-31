@@ -1,13 +1,13 @@
 # 下篇 8 先认识 skill 和提示词
 
-> **说明**：上篇的 12 条主线提示词（P1、P2a、P2b、P3～P11）已经实跑验证过，照着做能走通。下篇的示例是按 skill 的说明写的，还没有逐条实跑——照着说一般没问题；要是 AI 没按预期响应，换成上篇的写法，或者带上 skill 的名字说（见 8.3）。
+> **说明**：上篇第 2～6 章和 7.1、7.2 的 12 条主线提示词（P1、P2a、P2b、P3～P11）已经实跑验证过，照着做能走通。第 7 章的提交提示词（P12）、7.5 表里的发布说法和下篇的示例是按 skill 的说明写的，还没有逐条实跑——照着说一般没问题；要是 AI 没按预期响应，换成上篇的写法，或者带上 skill 的名字说（见 8.3）。
 
 ## 8.1 三个词：插件、skill、提示词
 
 | 词 | 大白话 |
 |----|--------|
 | 插件 | 给 AI 装的一整套「工作手册 + 检查员」。装了 thirdnet-fullstack 插件，AI 就知道这个团队的项目该怎么建、代码该怎么写、测试该怎么跑。 |
-| skill（技能） | 插件里的一本本「操作手册」。每一本管一类活：建项目、写页面、跑测试、做审查……AI 遇到对应的活就会翻开照着做。插件里有 34 个自有 skill，按「入口、阶段、模块、手册」四层加上一组工具来分，另外装了 6 个外部通用 skill。 |
+| skill（技能） | 插件里的一本本「操作手册」。每一本管一类活：建项目、写页面、跑测试、做审查……AI 遇到对应的活就会翻开照着做。插件里有 34 个自有 skill，按「入口、阶段、模块、手册」四层加上一组工具来分；另外还要单独装 6 个外部通用 skill（见本节末尾）。 |
 | 提示词 | 你在对话框里对 AI 说的话。不用背命令，用平常的话说清楚要做什么就行；想更稳，可以直接叫 skill 的名字（见 8.3）。 |
 
 ## 8.2 一张地图：每个阶段谁在干活
@@ -21,8 +21,8 @@
 | 开发 | thirdnet-fullstack、flow-frontend、flow-backend | 模块 skill：fe-api、fe-admin、fe-miniapp、fe-dict、fe-style、be-api、be-data、be-auth、be-cache、be-job、be-dict；6 个外部通用 skill；你要求并行时还会派子代理 frontend-developer / backend-developer | 第 11 章 |
 | 测试 | flow-test | — | 第 12 章 |
 | 审查与交付 | flow-review、flow-deliver | tool-md-to-word（要 Word 时）；tool-env-config-extract（本次改了配置项时，交付前刷新部署配置清单）；收尾检查（四道门） | 第 13 章 |
-| 发布 | flow-release | tool-svn-release（提交与发布分支）、tool-config-export（配置交接单）、tool-jenkins-release（构建、部署、小程序上传）；审批由人在 Jenkins 页面点 | 13.5 |
-| 接入发布标准、Jenkins 配置、发布运维 | tool-deploy-standard、tool-jenkins-admin、tool-release-maintain | tool-svn-release、tool-env-config-extract、tool-config-export | 14.5 |
+| 发布（可选，通常由运维操作） | flow-release | tool-svn-release（提交与发布分支）、tool-config-export（配置交接单）、tool-jenkins-release（构建、部署、小程序上传）；审批由人在 Jenkins 页面点 | 7.3、7.5、13.5 |
+| 接入发布标准、Jenkins 配置、发布运维 | tool-deploy-standard、tool-jenkins-admin、tool-release-maintain | tool-env-config-extract、tool-config-export（接入时出配置清单与交接单）；tool-jenkins-admin（巡检、排障时查 Jenkins） | 7.5、14.5 |
 | 进阶与专项 | tool-prototype、tool-upgrade、tool-token-usage、tool-digital-twin、tool-env-config-extract | — | 第 14 章 |
 
 **34 个 skill 总表**
@@ -43,8 +43,8 @@
 | `flow-backend` | 后端开发：按契约写实体、接口、权限 | 11.4 |
 | `flow-test` | 测试：补用例、起环境、跑全量、出报告和覆盖率 | 第 12 章 |
 | `flow-review` | 审查：全栈代码审查，七个维度，出 `review-report.md` | 13.1 |
-| `flow-deliver` | 交付：生成交付文档（需求规格、系统设计、用户手册、测试用例、数据库表结构） | 13.3 |
-| `flow-release` | 发布：交付之后要上线时用。先汇总现状（有没有没提交的改动、配置填没填齐、最近一次构建），再带着你一步步做：提交 → 配置交接 → 构建 → 发测试 → 你验收 → 发正式（提醒审批人去 Jenkins 页面点）→ 发布回执；小程序改为上传到微信；也能回滚 | 13.5 |
+| `flow-deliver` | 交付：生成交付文档——默认四类（需求规格说明书、系统设计文档、用户手册、测试用例文档），数据库表结构文档按需追加 | 7.1、13.3 |
+| `flow-release` | 发布：交付之后要上线时用。先汇总现状（有没有没提交的改动、配置填没填齐、最近一次构建），再带着你一步步做：提交 → 配置交接 → 构建 → 发测试 → 你验收 → 发正式（提醒审批人去 Jenkins 页面点）→ 发布回执；小程序改为上传到微信；也能回滚 | 7.5、13.5 |
 
 **模块（11 个，写到某类代码时用的规矩）**
 
@@ -54,7 +54,7 @@
 | `fe-admin` | 管理后台的页面写法：模板自带的模块哪些不能乱动、CRUD 页面怎么写 | 11.3 |
 | `fe-miniapp` | 小程序（uni-app）的页面写法：模板自带的模块哪些不能乱动、页面怎么开发 | 11.3 |
 | `fe-dict` | 前端用枚举字典、自定义字典（下拉选项、状态显示） | 11.3 |
-| `fe-style` | Apple 风格的配色、字体、圆角、按钮等视觉规范 | 11.3 |
+| `fe-style` | 管理后台这类 Web 端的 Apple 风格视觉规范（配色、字体、圆角、按钮）；小程序样式以模板自带的 token 为准，不套用它 | 11.3 |
 | `be-api` | 写后端接口：Controller / Service / DTO | 11.4 |
 | `be-data` | 实体、数据库迁移、批量操作 | 11.4 |
 | `be-auth` | 登录认证与权限（角色、菜单、按钮权限） | 11.4 |
@@ -76,15 +76,15 @@
 | `tool-upgrade` | 把旧项目升级到最新模板 | 14.2 |
 | `tool-token-usage` | 分析当前会话的 Token 消耗 | 14.3 |
 | `tool-digital-twin` | 生成园区数字孪生 3D 大屏 | 14.4 |
-| `tool-env-config-extract` | 部署配置提取：找出服务器上要填哪些配置，生成 `.env` 清单和配置说明；换服务器时对比旧配置 | 14.5 |
+| `tool-env-config-extract` | 部署配置提取：找出服务器上要填哪些配置，生成 `.env` 清单和配置说明；换服务器时对比旧配置 | 13.3、14.5 |
 | `tool-mcp` | 给项目装 Postgres 数据库 MCP（让 AI 能直接查库） | 9.3 |
-| `tool-md-to-word` | Markdown 转 Word（.docx） | 13.4 |
-| `tool-svn-release` | 提交 SVN：先给你一份提交计划，你确认后才提交，并告诉你修订号；需要时建发布分支 | 13.5 |
-| `tool-config-export` | 配置交接：按环境生成要填的配置清单、检查没填的项、导出给运维的配置交接单（不含任何真实值） | 13.5 |
-| `tool-jenkins-release` | 在 Jenkins 上构建、发到测试或正式环境、上传小程序、等结果、看日志；审批不代点 | 13.5 |
-| `tool-deploy-standard` | 新项目第一次接入发布标准：生成部署配置和 Jenkins 用的文件，做自检 | 14.5 |
+| `tool-md-to-word` | Markdown 转 Word（.docx） | 7.2、13.4 |
+| `tool-svn-release` | 提交 SVN：先给你一份提交计划，你确认后才提交，并告诉你修订号；需要时建发布分支 | 7.3、13.5 |
+| `tool-config-export` | 配置交接：按环境生成要填的配置清单、检查没填的项、导出给运维的配置交接单（不含任何真实值） | 7.5、13.5 |
+| `tool-jenkins-release` | 在 Jenkins 上构建、发到测试或正式环境、上传小程序、等结果、看日志；审批不代点 | 7.5、13.5 |
+| `tool-deploy-standard` | 新项目第一次接入发布标准：生成部署配置和 Jenkins 用的文件，做自检 | 7.5、14.5 |
 | `tool-jenkins-admin` | 管理员用：配置 Jenkins（插件、凭据、账号、节点、Job、备份、配置快照） | 14.5 |
-| `tool-release-maintain` | 发布运维：巡检、审计、备份演练、框架升级、排障、验收 | 14.5 |
+| `tool-release-maintain` | 发布运维：巡检、审计、备份演练、框架升级、排障、验收（新项目接入或从 Octopus 迁移后） | 14.5 |
 
 > 另外还有 6 个外部通用 skill（vue-best-practices 等）——不随 thirdnet-fullstack 一起装，要按 1.3 第 4 步单独安装；装好后 AI 写 Vue 代码时会自己参考，不用你点名。少装了任何一个，AI 写前端代码前会停下来、给你安装命令，装好再继续。
 
