@@ -45,7 +45,7 @@ metadata:
 
 | 步骤 | 做什么 | 谁做 | 产物 |
 |---|---|---|---|
-| 0 探测 | `detect <项目根>`（只读）：项目形态（Admin 解决方案根有 `e2e/` / `testing/` / 都没有）、目标候选（从 `launchSettings.json` 的 `applicationUrl`、Vite 配置端口与 **`VITE_API_TARGET`** 代理目标、`e2e/target.json`、编排器 `detect` 输出的 `env.ports` 推出端口后探活；回环端口再看监听进程名——`ssh` / `docker-proxy` / `cloudflared` / `ngrok` 这类转发器按非回环处理，Vite 则读它的代理目标）、环境模式、**库名是否测试库**（只读）、工具（Docker、ZAP 本机或镜像、nuclei 与模板目录、npm、dotnet、Playwright）、阻断项 | 脚本 | `detect` 输出 |
+| 0 探测 | `detect <项目根>`（只读）：项目形态（Admin 解决方案根有 `e2e/` / `testing/` / 都没有）、目标候选（从 `launchSettings.json` 的 `applicationUrl`、Vite 配置端口与 **`VITE_API_TARGET`** 代理目标、`e2e/target.json`、编排器 `detect` 输出的 `env.ports` 推出端口后探活；回环端口再看监听进程名——`ssh` / `docker-proxy` / `com.docker.backend`（Docker Desktop 发布端口）/ `cloudflared` / `ngrok` 这类转发器按非回环处理，Vite 则读它的代理目标）、环境模式、**库名是否测试库**（只读）、工具（Docker、ZAP 本机或镜像、nuclei 与模板目录、npm、dotnet、Playwright）、阻断项 | 脚本 | `detect` 输出 |
 | 1 目标与授权门 | `target <项目根> [--url <地址>]`：两问式授权（授权、环境类型）；生产 → 只读模式；账号——有底座的隔离环境用底座夹具账号（须跨部门），否则向用户要：**两个各带数据的账号（甲、乙，分属不同部门）** + 可选一个低权限账号；只给一个时越权类标「未执行」；不替用户编凭据、不回显 | 脚本 + AskUserQuestion | `scope.json`（地址、来源、环境模式、本轮授权记录、是否测试库、开发库写类是否放开、回环直连或经代理；无密码。不叫 `target.json`——底座里已有同名的模板文件） |
 | 2 攻击面清单 | 只读：端点清单（`PROJECT_MATRIX_ROWS` / Controller 路由与权限标注 / 前端 `src/api/**`）、认证方案（`be-auth` 口径）、配置事实（帮助页 / Swagger 开关、CORS 允许源、限流、上传策略、调试开关）、依赖清单 | AI | `attack-surface.md` |
 | 3 自动基线与依赖 | `baseline <项目根> --run-id <id>`：「自动基线探针」的探针；`deps <项目根> --run-id <id>`：依赖漏洞（D01，不碰实例、不需要 scope） | 脚本 | `baseline.json` / `baseline.md`、`deps.json` / `deps.md` |
