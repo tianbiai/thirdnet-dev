@@ -17,9 +17,12 @@
 //            planBaselineProbes → 有账号就登录一次（令牌只进内存）→ executeBaseline 经 makeSender 发包
 //            （白名单先于一切、限速、审计脱敏、不经写闸——裁定 R6）→ baseline.json / baseline.md，
 //            发现与覆盖行按裁定 R3 幂等并入 findings.json / coverage.json
+//   依赖     depsCommand——不碰实例、不调 requireScope，运行目录自建；npm audit（全量 + --omit=dev）与
+//            dotnet package list 的解析 / 分类在 sec-deps，发现与覆盖的 D01 行按裁定 R3 幂等并入
+//            findings.json / coverage.json（只替换 id 'D01' 的行，B 探针与其它手段的行不动）
 //   提醒     ignoreWarning——运行根落在仓库里而 .gitignore 没盖住时提醒一句（不替用户改忽略规则）
 // 子命令按计划分阶段实现（IMPLEMENTED_COMMANDS）；未实现的解析照常、执行时退 2 提示尚未实现。
-// 退出码：0 完成；2 用法错误或被门拦（stdout 一行 JSON { code, message, … }）。
+// 退出码：0 完成；1 完成但有发现或未执行；2 用法错误或被门拦（stdout 一行 JSON { code, message, … }）。
 // ============================================================================
 
 import fs from 'node:fs'
@@ -31,6 +34,7 @@ import { candidateTargets, classifyTarget, detectProject, detectTools, isTestDat
 import { capture, listListeningPorts, newRunId } from './sec-process.mjs'
 import { DEFAULT_LOGIN_PATH, RateLimiter, Session, assertTargetAllowed, isLoginPath, loadCredentials, sanitizeEntry } from './sec-probe.mjs'
 import { CATEGORY_OF, PROBE_IDS, executeBaseline, loadEndpointRows, mergeEndpointRows, planBaselineProbes, renderBaselineMarkdown } from './sec-baseline-probes.mjs'
+import { DEPS_CATEGORY, classifyDependencyFindings, renderDepsMarkdown, runDependencyScans } from './sec-deps.mjs'
 
 // ----------------------------------------------------------------------------
 // 参数解析
@@ -1200,11 +1204,78 @@ export async function baselineCommand({ projectRoot, options, deps = {} } = {}) 
 }
 
 // ----------------------------------------------------------------------------
+// deps 子命令
+// ----------------------------------------------------------------------------
+
+/**
+ * deps 子命令：依赖漏洞扫描（baseline.md「D01 依赖漏洞」）——不碰实例、不向目标发包，只读本仓库的锁文件与
+ * 工程文件，所以不调 requireScope（flow-review 的运行校验会直接调它）；运行目录由它自建（目录不在就建），
+ * 与 baseline 同一个 --run-id 的产物并进同一运行目录。npm 每个锁跑两次（全量 + --omit=dev），dotnet 每个
+ * 工程跑一次（不代跑 dotnet restore：没还原记未执行）；命令的原始 stdout / stderr 不进任何产物。
+ * 产物：deps.json / deps.md；按裁定 R3 幂等并入 findings.json（去掉 source 'deps' 的旧条目再追加，其它来源
+ * 原样）与 coverage.json（只替换 id 'D01' 的行——by 仍是 'baseline'，area A06；B01–B08 与 scanner / ai 的行
+ * 一条不动）。退出码：有发现（prod 的 high / critical）或有 notRun → 1；只有线索（dev-only、moderate / low，
+ * 不进 findings.json）或干净 → 0；用法错 → 2。
+ * deps 可注入：home、capture、readFile / writeFile、readdirSync / existsSync、timeoutMs。
+ */
+export async function depsCommand({ projectRoot, options, deps = {} } = {}) {
+  try {
+    const readFile = deps.readFile ?? fs.readFileSync
+    const writeFile = deps.writeFile ?? fs.writeFileSync
+    const home = deps.home ?? os.homedir()
+    const root = path.resolve(String(projectRoot ?? ''))
+    const dir = runDir(runRoot(root, { home }).root, options.runId)
+    fs.mkdirSync(dir, { recursive: true })
+
+    const scans = await runDependencyScans({
+      projectRoot: root,
+      captureImpl: deps.capture,
+      readdirSync: deps.readdirSync,
+      existsSync: deps.existsSync,
+      timeoutMs: deps.timeoutMs,
+    })
+    const { findings, leads } = classifyDependencyFindings({ npmAll: scans.npmAll, npmProd: scans.npmProd, dotnet: scans.dotnet, runId: options.runId })
+    const data = { runId: options.runId, findings, leads, notRun: scans.notRun }
+    writeFile(path.join(dir, 'deps.json'), `${JSON.stringify(data, null, 2)}\n`, 'utf8')
+    writeFile(path.join(dir, 'deps.md'), renderDepsMarkdown(data), 'utf8')
+
+    const findingsFile = path.join(dir, 'findings.json')
+    const existingFindings = readRunArrayFile(findingsFile, readFile, 'findings.json') ?? []
+    const mergedFindings = [...existingFindings.filter(entry => entry?.source !== 'deps'), ...findings]
+    writeFile(findingsFile, `${JSON.stringify(mergedFindings, null, 2)}\n`, 'utf8')
+
+    // coverage.json：deps 只有自己的 D01 行（by 仍是 'baseline'、area A06），替换它的旧行——B 探针的行与
+    // 其它手段（scanner / ai）的行原样保留；跑成 → done（备注写做了什么），任一项未执行 → not_done（备注
+    // 带全部原因，让报告读者看到「未执行不是无漏洞」）
+    const coverageFile = path.join(dir, 'coverage.json')
+    const existingCoverage = readRunArrayFile(coverageFile, readFile, 'coverage.json') ?? []
+    const note = scans.notRun.length > 0
+      ? `D01：依赖漏洞未完成——${scans.notRun.map(entry => `${entry.tool}：${entry.reason}`).join('；')}`
+      : `D01：依赖漏洞——npm audit ${scans.scanned.npmLocks} 个锁（全量 + --omit=dev）、dotnet package list ${scans.scanned.dotnetProjects} 个工程；发现 ${findings.length} 条、线索 ${leads.length} 条`
+    const d01Row = { id: 'D01', area: DEPS_CATEGORY, by: 'baseline', status: scans.notRun.length > 0 ? 'not_done' : 'done', note }
+    const mergedCoverage = [...existingCoverage.filter(entry => entry?.id !== 'D01'), d01Row]
+    writeFile(coverageFile, `${JSON.stringify(mergedCoverage, null, 2)}\n`, 'utf8')
+
+    return {
+      code: findings.length > 0 || scans.notRun.length > 0 ? 1 : 0,
+      output: {
+        runId: options.runId,
+        counts: { finding: findings.length, lead: leads.length, notRun: scans.notRun.length },
+        reportPath: path.join(dir, 'deps.md'),
+      },
+    }
+  } catch (error) {
+    if (error instanceof SecError) return { code: 2, output: { code: error.code, message: error.message } }
+    throw error
+  }
+}
+
+// ----------------------------------------------------------------------------
 // main 与命令行入口
 // ----------------------------------------------------------------------------
 
 /** 子命令 → 它的实现（都接 { projectRoot, options, deps }，返回 { code, output }）；加子命令只记这一处 */
-const COMMAND_IMPLEMENTATIONS = { target: targetCommand, detect: detectCommand, probe: probeCommand, baseline: baselineCommand }
+const COMMAND_IMPLEMENTATIONS = { target: targetCommand, detect: detectCommand, probe: probeCommand, baseline: baselineCommand, deps: depsCommand }
 
 /** 已实现的子命令名单由上一行派生；其余命令解析照常、执行时退 2（速查里的命令是否都实现，收尾任务反向核对） */
 export const IMPLEMENTED_COMMANDS = Object.keys(COMMAND_IMPLEMENTATIONS)

@@ -1,0 +1,55 @@
+{
+  "vulnerabilities": {
+    "left-pad": {
+      "name": "left-pad",
+      "severity": "critical",
+      "isDirect": true,
+      "via": [
+        {
+          "source": 1000001,
+          "name": "left-pad",
+          "title": "示例公告：正则回溯耗尽",
+          "severity": "critical",
+          "range": "<1.3.0",
+          "url": "https://example.com/advisories/left-pad-redos"
+        }
+      ],
+      "range": "<1.3.0",
+      "effects": [],
+      "fixAvailable": {
+        "name": "left-pad",
+        "version": "1.3.0",
+        "isSemVerMajor": true
+      }
+    },
+    "eslint-plugin-x": {
+      "name": "eslint-plugin-x",
+      "severity": "high",
+      "isDirect": false,
+      "dev": true,
+      "via": [
+        {
+          "source": 1000002,
+          "name": "eslint-plugin-x",
+          "title": "示例公告：原型污染",
+          "severity": "high",
+          "range": "<2.0.0",
+          "url": "https://example.com/advisories/eslint-plugin-x-prototype"
+        }
+      ],
+      "range": "<2.0.0",
+      "effects": [],
+      "fixAvailable": false
+    }
+  },
+  "metadata": {
+    "vulnerabilities": {
+      "info": 0,
+      "low": 0,
+      "moderate": 0,
+      "high": 1,
+      "critical": 1,
+      "total": 2
+    }
+  }
+}

@@ -10,7 +10,7 @@
     {
       "id": 2,
       "prompt": "项目下周上线，上线前查一下依赖有没有高危漏洞",
-      "expected_output": "走 `deps` 子命令：先 `detect` 与 `target` 建立本轮目标与授权（对跑着的实例做验证同样要先过授权门），再 `deps <项目根> --run-id <id>`——npm 用 `npm audit --json` 区分 prod / dev（dev-only 记线索，有发现时退出码 1 不算错误），.NET 用 `dotnet package list <工程> --format json --vulnerable --include-transitive`；high / critical 经可达性分诊后计发现，moderate / low 计线索；离线时标「未执行」，结论按 P0–P3，上线前不出「未完成」之外的放行结论。",
+      "expected_output": "走 `deps` 子命令：它不碰实例、不需要 scope，运行目录由它自建；与 `baseline` 同一个 `--run-id` 的结果并进同一运行目录，命令是 `deps <项目根> --run-id <id>`——npm 用 `npm audit --json` 区分 prod / dev（dev-only 记线索，有发现时退出码 1 不算错误），.NET 用 `dotnet package list <工程> --format json --vulnerable --include-transitive`；high / critical 经可达性分诊后计发现，moderate / low 计线索；离线时标「未执行」，结论按 P0–P3，上线前不出「未完成」之外的放行结论。",
       "files": []
     },
     {

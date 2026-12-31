@@ -1271,3 +1271,208 @@ test('baseline：--endpoints-file 行覆盖矩阵里同「方法 + 路径」的�
     project.cleanup(); home.cleanup()
   }
 })
+
+// ---- deps 子命令（Task 10）：不碰实例、不需要 scope，运行目录自建；发现与覆盖 D01 行按裁定 R3 幂等并入 ----
+
+/** fixtures/ 下的夹具文本 */
+const fixtureOf = name => fs.readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8')
+/** 干净的 npm audit 输出（没有告警） */
+const NPM_AUDIT_CLEAN = '{"vulnerabilities":{},"metadata":{"vulnerabilities":{"total":0,"critical":0,"high":0,"moderate":0,"low":0}}}'
+/** prod 侧有一条 critical 直接依赖的输出 */
+const NPM_AUDIT_PROD_HIT = '{"vulnerabilities":{"left-pad":{"name":"left-pad","severity":"critical","isDirect":true,"via":[{"title":"示例公告"}],"range":"<1.3.0"}},"metadata":{"vulnerabilities":{"total":1,"critical":1,"high":0,"moderate":0,"low":0}}}'
+
+/** capture 的成功返回 */
+const capturedOk = stdout => ({ ok: true, code: 0, stdout, stderr: '', timedOut: false })
+
+/**
+ * deps 用例的公共准备：临时项目（frontend/web/package-lock.json + backend/Demo.Admin/Demo.APIService 工程与
+ * obj/project.assets.json，均可关掉），deps 不碰实例、不写 scope.json——没有它也必须能跑。
+ */
+function makeDepsProject({ lock = true, csproj = true, restored = true } = {}) {
+  const project = makeDir('sec-orch-deps-')
+  const root = project.dir
+  if (lock) {
+    const lockFile = path.join(root, 'frontend', 'web', 'package-lock.json')
+    fs.mkdirSync(path.dirname(lockFile), { recursive: true })
+    fs.writeFileSync(lockFile, '{}')
+  }
+  if (csproj) {
+    const csprojFile = path.join(root, 'backend', 'Demo.Admin', 'Demo.APIService', 'Demo.APIService.csproj')
+    fs.mkdirSync(path.dirname(csprojFile), { recursive: true })
+    fs.writeFileSync(csprojFile, '<Project />')
+    if (restored) {
+      fs.mkdirSync(path.join(path.dirname(csprojFile), 'obj'), { recursive: true })
+      fs.writeFileSync(path.join(path.dirname(csprojFile), 'obj', 'project.assets.json'), '{}')
+    }
+  }
+  return project
+}
+
+/** deps 的假 capture：npm 全量回 npmAll、--omit=dev 回 npmProd、dotnet 回 dotnetText */
+function depsCapture({ npmAll = NPM_AUDIT_CLEAN, npmProd = NPM_AUDIT_CLEAN, dotnetText = fixtureOf('dotnet-package-list.json') } = {}) {
+  return async (command, args) => {
+    const line = args.join(' ')
+    if (command === 'npm' || (command === 'cmd.exe' && line.includes('npm'))) return capturedOk(line.includes('--omit=dev') ? npmProd : npmAll)
+    if (command === 'dotnet') return capturedOk(dotnetText)
+    return { ok: false, code: null, stdout: '', stderr: '', timedOut: false }
+  }
+}
+
+test('deps：没有 scope.json 也能跑——运行目录自建、干净结果退 0，deps.json / deps.md / coverage 的 D01 行都在', async () => {
+  const project = makeDepsProject()
+  const home = makeDir('sec-orch-deps-home-')
+  try {
+    const projectDir = project.dir
+    const r = await main(['deps', projectDir, '--run-id', 'dp1'], { home: home.dir, capture: depsCapture() })
+    assert.equal(r.code, 0, r.stdout)
+    const runDir = path.join(runDirOf(home.dir, projectDir), 'dp1')
+    assert.equal(fs.existsSync(path.join(runDir, 'scope.json')), false, 'deps 不写 scope、也不要求它存在')
+    const data = JSON.parse(fs.readFileSync(path.join(runDir, 'deps.json'), 'utf8'))
+    assert.equal(data.runId, 'dp1'); assert.deepEqual(data.findings, []); assert.deepEqual(data.notRun, [])
+    const out = JSON.parse(r.stdout)
+    assert.deepEqual(out.counts, { finding: 0, lead: 0, notRun: 0 }, '线索数在 stdout 输出里')
+    assert.equal(fs.existsSync(out.reportPath), true, 'deps.md 在')
+    const coverage = JSON.parse(fs.readFileSync(path.join(runDir, 'coverage.json'), 'utf8'))
+    assert.equal(coverage.length, 1)
+    assert.deepEqual(coverage[0].id, 'D01'); assert.equal(coverage[0].area, 'A06'); assert.equal(coverage[0].by, 'baseline')
+    assert.equal(coverage[0].status, 'done'); assert.match(coverage[0].note, /^D01：依赖漏洞/)
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+test('deps：prod 的 critical 与 dotnet 的 High → 退 1，findings.json 有 source deps 条目（形状按裁定），线索不进 findings.json', async () => {
+  const project = makeDepsProject()
+  const home = makeDir('sec-orch-deps-home-')
+  try {
+    const projectDir = project.dir
+    const capture = depsCapture({ npmAll: fixtureOf('npm-audit.json'), npmProd: NPM_AUDIT_PROD_HIT, dotnetText: fixtureOf('dotnet-package-list-vuln.json') })
+    const r = await main(['deps', projectDir, '--run-id', 'dp2'], { home: home.dir, capture })
+    assert.equal(r.code, 1, r.stdout)
+    const out = JSON.parse(r.stdout)
+    assert.equal(out.counts.finding, 2, 'npm 的 critical + dotnet 的 High 各一条')
+    assert.equal(out.counts.lead, 1, 'eslint-plugin-x（dev-only）是线索')
+    const runDir = path.join(runDirOf(home.dir, projectDir), 'dp2')
+    const findings = JSON.parse(fs.readFileSync(path.join(runDir, 'findings.json'), 'utf8'))
+    assert.equal(findings.length, 2, '线索不进 findings.json')
+    assert.deepEqual(findings.map(entry => entry.id), ['SEC-dp2-D01', 'SEC-dp2-D01-2'])
+    for (const entry of findings) {
+      assert.equal(entry.source, 'deps'); assert.equal(entry.category, 'A06')
+      assert.equal(entry.status, 'unconfirmed'); assert.equal(entry.verified, false)
+      assert.equal(entry.needsDeployRecheck, false)
+      assert.ok(entry.proposedSeverity === 'Major', '级别查 sec-severity 的映射（dep-* → Major）')
+    }
+    assert.ok(findings[0].evidence.request.includes('--omit=dev'), '发现注明来自 prod 侧')
+    assert.ok(!r.stdout.includes('workspace/SecSample'), 'stdout 不回显细节（明细在 deps.md）')
+    const md = fs.readFileSync(path.join(runDir, 'deps.md'), 'utf8')
+    assert.match(md, /## 发现（2 条）/); assert.match(md, /## 线索（1 条）/)
+    assert.ok(!JSON.stringify(findings).includes(os.tmpdir()), 'findings.json 不写本机绝对路径')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+test('deps：coverage 预置 B 行与 ai 行 → 跑 deps 后 B 行原样、ai 行原样，D01 行只有一条且 by 仍是 baseline', async () => {
+  const project = makeDepsProject()
+  const home = makeDir('sec-orch-deps-home-')
+  try {
+    const projectDir = project.dir
+    const runDir = path.join(runDirOf(home.dir, projectDir), 'dp3')
+    fs.mkdirSync(runDir, { recursive: true })
+    const b01 = { id: 'B01', area: 'A05', by: 'baseline', status: 'done', note: '计划 2 个请求，发现 0 条、加固建议 1 条' }
+    const ai = { area: 'A01', by: 'ai', status: 'done', note: '越权已做' }
+    const staleD01 = { id: 'D01', area: 'A06', by: 'baseline', status: 'not_done', note: '上一轮的旧原因' }
+    fs.writeFileSync(path.join(runDir, 'coverage.json'), JSON.stringify([b01, ai, staleD01], null, 2))
+    const r = await main(['deps', projectDir, '--run-id', 'dp3'], { home: home.dir, capture: depsCapture() })
+    assert.equal(r.code, 0, r.stdout)
+    const coverage = JSON.parse(fs.readFileSync(path.join(runDir, 'coverage.json'), 'utf8'))
+    const d01Rows = coverage.filter(row => row.id === 'D01')
+    assert.equal(d01Rows.length, 1, 'D01 行替换后只有一条（旧行不残留）')
+    assert.equal(d01Rows[0].by, 'baseline', 'by 仍是 baseline（报告矩阵的 by 只有三种）')
+    assert.equal(d01Rows[0].status, 'done')
+    assert.deepEqual(coverage.filter(row => /^B\d\d$/.test(row.id)), [b01], 'B01–B08 的行一条都不动')
+    assert.deepEqual(coverage.filter(row => row.by === 'ai'), [ai], '其它手段的行原样')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+test('deps：重跑幂等——findings 的 deps 条目不翻倍、baseline 来源的条目不动；coverage 的 D01 行不叠加', async () => {
+  const project = makeDepsProject()
+  const home = makeDir('sec-orch-deps-home-')
+  try {
+    const projectDir = project.dir
+    const runDir = path.join(runDirOf(home.dir, projectDir), 'dp4')
+    fs.mkdirSync(runDir, { recursive: true })
+    const oldFindings = [
+      { id: 'SEC-dp4-B01', source: 'baseline', type: 'missing-header', category: 'A05', title: '上一轮基线条目', endpoint: 'GET /x', evidence: { request: 'q', response: 's' }, proposedSeverity: 'Minor', verified: true, status: 'finding' },
+      { id: 'AI-1', source: 'ai', type: 'sqli', category: 'A03', title: 'AI 候选', endpoint: 'POST /x', evidence: { request: 'q', response: 's' }, proposedSeverity: 'Critical', verified: false, status: 'unconfirmed' },
+      { id: 'SEC-old-D01', source: 'deps', type: 'dep-high', category: 'A06', title: '上一轮 deps 条目', endpoint: 'old', evidence: { request: 'q', response: 's' }, proposedSeverity: 'Major', verified: false, status: 'unconfirmed' },
+    ]
+    fs.writeFileSync(path.join(runDir, 'findings.json'), JSON.stringify(oldFindings, null, 2))
+    fs.writeFileSync(path.join(runDir, 'coverage.json'), JSON.stringify([{ id: 'B01', area: 'A05', by: 'baseline', status: 'done', note: '上一轮' }], null, 2))
+    const capture = depsCapture({ npmProd: NPM_AUDIT_PROD_HIT, dotnetText: fixtureOf('dotnet-package-list-vuln.json') })
+    const args = ['deps', projectDir, '--run-id', 'dp4']
+    const r1 = await main(args, { home: home.dir, capture })
+    assert.equal(r1.code, 1, r1.stdout)
+    const after1 = JSON.parse(fs.readFileSync(path.join(runDir, 'findings.json'), 'utf8'))
+    assert.equal(after1.filter(entry => entry.source === 'deps').length, 2, '旧 deps 条目整组替换，本轮 2 条')
+    assert.ok(after1.every(entry => entry.id !== 'SEC-old-D01'), '旧的 deps 条目不残留')
+    assert.deepEqual(after1.filter(entry => entry.source === 'baseline'), [oldFindings[0]], 'baseline 来源的条目不动')
+    assert.deepEqual(after1.filter(entry => entry.source === 'ai'), [oldFindings[1]], '其它来源的条目不动')
+    const r2 = await main(args, { home: home.dir, capture })
+    assert.equal(r2.code, 1)
+    const after2 = JSON.parse(fs.readFileSync(path.join(runDir, 'findings.json'), 'utf8'))
+    assert.deepEqual(after2.filter(entry => entry.source === 'deps').map(entry => entry.id), after1.filter(entry => entry.source === 'deps').map(entry => entry.id), '重跑 findings 不翻倍')
+    const coverage = JSON.parse(fs.readFileSync(path.join(runDir, 'coverage.json'), 'utf8'))
+    assert.equal(coverage.filter(row => row.id === 'D01').length, 1, 'D01 行不叠加')
+    assert.equal(coverage.filter(row => /^B\d\d$/.test(row.id)).length, 1, 'B 行不动')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+test('deps：什么都没跑成（没锁文件、没工程）→ 退 1，coverage 的 D01 行 not_done 写原因——「未执行」不是「无漏洞」', async () => {
+  const project = makeDepsProject({ lock: false, csproj: false })
+  const home = makeDir('sec-orch-deps-home-')
+  try {
+    const projectDir = project.dir
+    let calls = 0
+    const r = await main(['deps', projectDir, '--run-id', 'dp5'], { home: home.dir, capture: async () => { calls++; return capturedOk('{}') } })
+    assert.equal(r.code, 1, r.stdout)
+    assert.equal(calls, 0, '没锁没工程就没有可跑的命令')
+    const out = JSON.parse(r.stdout)
+    assert.equal(out.counts.notRun, 2, 'npm 与 dotnet 各一条未执行')
+    const runDir = path.join(runDirOf(home.dir, projectDir), 'dp5')
+    const coverage = JSON.parse(fs.readFileSync(path.join(runDir, 'coverage.json'), 'utf8'))
+    const d01 = coverage.find(row => row.id === 'D01')
+    assert.equal(d01.status, 'not_done')
+    assert.match(d01.note, /没找到 package-lock\.json/)
+    const md = fs.readFileSync(path.join(runDir, 'deps.md'), 'utf8')
+    assert.match(md, /## 未执行（2 条）/); assert.match(md, /不代表依赖没有漏洞/)
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+test('deps：findings.json 不是合法数组 → 退 2 USAGE 点名文件且不回显内容；缺 --run-id → USAGE', async () => {
+  const project = makeDepsProject()
+  const home = makeDir('sec-orch-deps-home-')
+  try {
+    const projectDir = project.dir
+    const runDir = path.join(runDirOf(home.dir, projectDir), 'dp6')
+    fs.mkdirSync(runDir, { recursive: true })
+    const marker = 'findings 内容如下：'
+    fs.writeFileSync(path.join(runDir, 'findings.json'), `${marker}{"broken": true}`)
+    const r = await main(['deps', projectDir, '--run-id', 'dp6'], { home: home.dir, capture: depsCapture() })
+    assert.equal(r.code, 2)
+    const out = JSON.parse(r.stdout)
+    assert.equal(out.code, 'USAGE'); assert.match(out.message, /findings\.json/)
+    assert.ok(!out.message.includes(marker), '报错不回显文件内容')
+    const r2 = await main(['deps', projectDir], { home: home.dir, capture: depsCapture() })
+    assert.equal(r2.code, 2)
+    assert.equal(JSON.parse(r2.stdout).code, 'USAGE')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
