@@ -111,8 +111,10 @@
       "tool-config-export",
       "tool-svn-release",
       "tool-jenkins-release",
+      "tool-sec-test",
       "接入发布标准",
-      "发布回执"
+      "发布回执",
+      "安全结论"
     ],
     "08-下篇导读与skill总表.md": [
       "skill",
