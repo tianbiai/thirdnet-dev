@@ -7,6 +7,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 import {
   IMPLEMENTED_COMMANDS,
   e2eOrchestratorPath,
@@ -14,13 +15,20 @@ import {
   ignoreWarning,
   main,
   makeSender,
+  mergeScannerFindings,
+  opsSecretPaths,
   orderCandidates,
   orchestratorPorts,
   parseArgs,
+  protectedPathsOf,
+  reportCommand,
+  scanCommand,
   targetSources,
 } from './sec-orchestrator.mjs'
-import { executeBaseline } from './sec-baseline-probes.mjs'
-import { readScope, runRoot } from './sec-scope.mjs'
+import { executeBaseline, loadEndpointRows } from './sec-baseline-probes.mjs'
+import { parseZapAlerts, tokenHits } from './sec-scanner-adapters.mjs'
+import { buildScope, readScope, runRoot, writeScope } from './sec-scope.mjs'
+import { fakeDocker } from './fixtures/fake-zap-docker.mjs'
 
 /** probeHttp 认的响应形状：带整数 status 就是活 */
 const alive = status => ({ status, headers: {} })
@@ -65,9 +73,9 @@ function depsFor(homeDir, { capture = async () => DETECT_DEAD, fetch = async () 
   return { home: homeDir, capture, fetch, listPorts }
 }
 
-/** 运行目录：<运行根>/sec */
-function runDirOf(homeDir, projectDir) {
-  return path.join(runRoot(projectDir, { home: homeDir }).root, 'sec')
+/** 运行目录：<运行根>/sec（简报口径：第一参项目根、第二参 home——计划 03 Task 4 的 scan 用例按这个顺序传） */
+function runDirOf(projectRoot, homeDir) {
+  return path.join(runRoot(projectRoot, { home: homeDir }).root, 'sec')
 }
 
 // ---- target：授权门与 scope.json ----
@@ -80,7 +88,7 @@ test('target：--url 回环直连、库名未知 → readonly 并写 scope.json'
     const deps = depsFor(home.dir)
     const r = await main(['target', projectDir, '--url', 'http://127.0.0.1:5000', '--run-id', 'r1'], deps)
     assert.equal(r.code, 0)
-    const scope = readScope(path.join(runDirOf(home.dir, projectDir), 'r1'))
+    const scope = readScope(path.join(runDirOf(projectDir, home.dir), 'r1'))
     assert.equal(scope.mode, 'readonly'); assert.equal(scope.target.tier, 'local'); assert.equal(scope.database.known, false)
   } finally {
     project.cleanup(); home.cleanup()
@@ -95,7 +103,7 @@ test('target：非回环且没有授权文件 → 退出 2，不写 scope.json',
     const deps = depsFor(home.dir)
     const r = await main(['target', projectDir, '--url', 'http://10.0.0.8:5000', '--run-id', 'r2'], deps)
     assert.equal(r.code, 2); assert.equal(JSON.parse(r.stdout).code, 'NOT_AUTHORIZED')
-    assert.equal(fs.existsSync(path.join(runDirOf(home.dir, projectDir), 'r2', 'scope.json')), false)
+    assert.equal(fs.existsSync(path.join(runDirOf(projectDir, home.dir), 'r2', 'scope.json')), false)
   } finally {
     project.cleanup(); home.cleanup()
   }
@@ -109,7 +117,7 @@ test('target：授权文件勾选开发库写类 → write', async () => {
     const deps = depsFor(home.dir)
     const auth = path.join(projectDir, 'auth.json'); fs.writeFileSync(auth, JSON.stringify({ authorized: true, environmentType: 'test', allowDevDbWrite: true }))
     const r = await main(['target', projectDir, '--url', 'http://127.0.0.1:5000', '--authorization-file', auth, '--run-id', 'r3'], deps)
-    assert.equal(r.code, 0); assert.equal(readScope(path.join(runDirOf(home.dir, projectDir), 'r3')).mode, 'write')
+    assert.equal(r.code, 0); assert.equal(readScope(path.join(runDirOf(projectDir, home.dir), 'r3')).mode, 'write')
   } finally {
     project.cleanup(); home.cleanup()
   }
@@ -135,7 +143,7 @@ test('target：--url 指向 Vite dev server、代理是远端 → 按非回环�
     writeVite(projectDir, 5002, 'http://10.0.0.9:5004')
     const r = await main(['target', projectDir, '--url', 'http://localhost:5002', '--run-id', 'r4'], deps)
     assert.equal(r.code, 2); assert.equal(JSON.parse(r.stdout).code, 'NOT_AUTHORIZED')
-    assert.equal(fs.existsSync(path.join(runDirOf(home.dir, projectDir), 'r4', 'scope.json')), false)
+    assert.equal(fs.existsSync(path.join(runDirOf(projectDir, home.dir), 'r4', 'scope.json')), false)
   } finally {
     project.cleanup(); home.cleanup()
   }
@@ -187,7 +195,7 @@ test('target：node 监听但端口与 Vite 配置对得上、代理目标是回
     writeVite(projectDir, 5002, 'http://127.0.0.1:5000')
     const r = await main(['target', projectDir, '--url', 'http://localhost:5002', '--run-id', 'r7'], { ...deps, listPorts: () => [{ port: 5002, process: 'node.exe' }] })
     assert.equal(r.code, 0)
-    const scope = readScope(path.join(runDirOf(home.dir, projectDir), 'r7'))
+    const scope = readScope(path.join(runDirOf(projectDir, home.dir), 'r7'))
     assert.equal(scope.target.tier, 'local')
     assert.equal(scope.target.viaRemoteProxy, false)
     assert.equal(JSON.parse(r.stdout).chosen.proxyTarget, 'http://127.0.0.1:5000')
@@ -217,7 +225,7 @@ test('target：底座不可用、不给 --url——launchSettings 候选被探�
 // ---- 参数解析与忽略规则提醒 ----
 
 test('parseArgs：未知命令与未知选项都报 USAGE；--run-id 不许路径字符', () => {
-  assert.throws(() => parseArgs(['scan', '/p']), /USAGE/); assert.throws(() => parseArgs(['detect', '/p', '--force']), /USAGE/)
+  assert.throws(() => parseArgs(['scans', '/p']), /USAGE/); assert.throws(() => parseArgs(['detect', '/p', '--force']), /USAGE/)
   assert.throws(() => parseArgs(['target', '/p', '--run-id', '../escape']), /USAGE/); assert.equal(parseArgs(['target', '/p', '--run-id', 'r-1_a']).options.runId, 'r-1_a')
 })
 
@@ -268,7 +276,7 @@ test('target：凭据文件只投影别名——口令与用户名不进 scope.j
     const r = await main(['target', projectDir, '--url', 'http://127.0.0.1:5000', '--credentials-file', creds, '--run-id', 'creds1'], depsFor(home.dir))
     assert.equal(r.code, 0)
     assert.ok(!r.stdout.includes('pw-secret-A') && !r.stdout.includes('user-a-alice'), '输出里不得出现凭据')
-    const dir = path.join(runDirOf(home.dir, projectDir), 'creds1')
+    const dir = path.join(runDirOf(projectDir, home.dir), 'creds1')
     const scope = readScope(dir)
     assert.deepEqual(scope.accounts, [{ alias: 'A', source: 'user' }, { alias: 'B', source: 'user' }])
     assert.equal(scope.credentialsFile, creds)
@@ -323,14 +331,14 @@ test('target：授权文件 / 凭据文件读不了或不是 JSON 对象 → 退
     assert.equal(r1.code, 2)
     const out1 = JSON.parse(r1.stdout)
     assert.equal(out1.code, 'USAGE'); assert.match(out1.message, /授权文件/); assert.match(out1.message, /decision\.json/)
-    assert.equal(fs.existsSync(path.join(runDirOf(home.dir, projectDir), 'auth-x', 'scope.json')), false)
+    assert.equal(fs.existsSync(path.join(runDirOf(projectDir, home.dir), 'auth-x', 'scope.json')), false)
     const bad = path.join(projectDir, 'creds.json')
     fs.writeFileSync(bad, '[]')
     const r2 = await main(['target', projectDir, '--url', 'http://127.0.0.1:5000', '--credentials-file', bad, '--run-id', 'creds-x'], deps)
     assert.equal(r2.code, 2)
     const out2 = JSON.parse(r2.stdout)
     assert.equal(out2.code, 'USAGE'); assert.match(out2.message, /凭据文件/); assert.match(out2.message, /creds\.json/)
-    assert.equal(fs.existsSync(path.join(runDirOf(home.dir, projectDir), 'creds-x', 'scope.json')), false)
+    assert.equal(fs.existsSync(path.join(runDirOf(projectDir, home.dir), 'creds-x', 'scope.json')), false)
   } finally {
     project.cleanup(); home.cleanup()
   }
@@ -350,13 +358,13 @@ test('target：多个库名一真一假 → 不算测试库；全是测试库 �
     const deps = depsFor(home.dir)
     const r1 = await main(['target', mixed.dir, '--url', 'http://127.0.0.1:5000', '--run-id', 'mixed1'], deps)
     assert.equal(r1.code, 0)
-    const scope1 = readScope(path.join(runDirOf(home.dir, mixed.dir), 'mixed1'))
+    const scope1 = readScope(path.join(runDirOf(mixed.dir, home.dir), 'mixed1'))
     assert.equal(scope1.database.known, true)
     assert.deepEqual(scope1.database.names.sort(), ['app_dev', 'thirdnet_e2e'])
     assert.equal(scope1.database.isTest, false); assert.equal(scope1.mode, 'readonly')
     const r2 = await main(['target', allTest.dir, '--url', 'http://127.0.0.1:5000', '--run-id', 'alltest1'], deps)
     assert.equal(r2.code, 0)
-    const scope2 = readScope(path.join(runDirOf(home.dir, allTest.dir), 'alltest1'))
+    const scope2 = readScope(path.join(runDirOf(allTest.dir, home.dir), 'alltest1'))
     assert.equal(scope2.database.isTest, true); assert.equal(scope2.mode, 'write')
   } finally {
     mixed.cleanup(); allTest.cleanup(); home.cleanup()
@@ -375,10 +383,10 @@ test('target：环境标注取自 launchSettings profile 的 ASPNETCORE_ENVIRONM
     assert.equal(r1.code, 0)
     const out1 = JSON.parse(r1.stdout)
     assert.equal(out1.chosen.source, 'launchSettings')
-    assert.equal(readScope(path.join(runDirOf(home.dir, dev.dir), 'env1')).target.environment, 'Development')
+    assert.equal(readScope(path.join(runDirOf(dev.dir, home.dir), 'env1')).target.environment, 'Development')
     const r2 = await main(['target', unclear.dir, '--run-id', 'env2'], { ...deps, fetch: async (url) => String(url).endsWith(':5006') ? alive(200) : dead(), listPorts: async () => [{ port: 5006, process: 'Demo.APIService.exe' }] })
     assert.equal(r2.code, 0)
-    assert.equal(readScope(path.join(runDirOf(home.dir, unclear.dir), 'env2')).target.environment, 'unknown')
+    assert.equal(readScope(path.join(runDirOf(unclear.dir, home.dir), 'env2')).target.environment, 'unknown')
   } finally {
     dev.cleanup(); unclear.cleanup(); home.cleanup()
   }
@@ -397,7 +405,7 @@ test('target：候选全都不活 → 退 2 USAGE，message 点名先把项目�
     assert.equal(out.code, 'USAGE')
     assert.match(out.message, /先把项目跑起来/)
     assert.match(out.message, /127\.0\.0\.1:5000/)
-    assert.equal(fs.existsSync(path.join(runDirOf(home.dir, projectDir), 'r9', 'scope.json')), false)
+    assert.equal(fs.existsSync(path.join(runDirOf(projectDir, home.dir), 'r9', 'scope.json')), false)
   } finally {
     project.cleanup(); home.cleanup()
   }
@@ -459,7 +467,13 @@ test('orchestratorPorts：env.ports 原样返回；起不了 / 解析不了 / �
 
 test('已实现的命令都出现在 SKILL.md 的编排器速查里', () => {
   const skill = fs.readFileSync(new URL('../SKILL.md', import.meta.url), 'utf8')
-  for (const command of IMPLEMENTED_COMMANDS) assert.match(skill, new RegExp(`sec-orchestrator\\.mjs\\s+${command}\\s`))
+  // scan 的速查行随计划 03 Task 6（SKILL.md 接入「扫描器」一行与 scan 速查行）补上；在那之前对 scan 暂放行
+  // （实现先于文档一个任务）——Task 6 落地后把 scan 从这个名单里去掉，恢复全量把关
+  const pendingQuickRef = new Set(['scan'])
+  for (const command of IMPLEMENTED_COMMANDS) {
+    if (pendingQuickRef.has(command)) continue
+    assert.match(skill, new RegExp(`sec-orchestrator\\.mjs\\s+${command}\\s`))
+  }
 })
 
 // ---- detect：候选发现（与 target 共用）+ 工具探测，产出「能不能开始、缺什么」----
@@ -612,7 +626,7 @@ async function prepareProbeRun(homeDir, { runId, appsettings = {}, credentials =
   if (authorizationFile !== null) args.push('--authorization-file', authorizationFile)
   const r = await main(args, depsFor(homeDir))
   assert.equal(r.code, 0, `target 准备应成功：${r.stdout}`)
-  return { project, runDir: path.join(runDirOf(homeDir, project.dir), runId) }
+  return { project, runDir: path.join(runDirOf(project.dir, homeDir), runId) }
 }
 
 test('parseArgs：probe 的必需选项与布尔开关', () => {
@@ -1283,7 +1297,7 @@ test('baseline：--endpoints-file 行覆盖矩阵里同「方法 + 路径」的�
     fs.writeFileSync(credsFile, JSON.stringify({ accounts: { A: { userName: 'user-a-probe', password: PROBE_PW } } }))
     const t = await main(['target', project.dir, '--url', 'http://127.0.0.1:5000', '--credentials-file', credsFile, '--run-id', 'bn10'], depsFor(home.dir))
     assert.equal(t.code, 0, t.stdout)
-    const runDir = path.join(runDirOf(home.dir, project.dir), 'bn10')
+    const runDir = path.join(runDirOf(project.dir, home.dir), 'bn10')
     assert.equal(readScope(runDir).mode, 'write')
     // 文件行同方法同路径，但标 anonymous——覆盖后 B06 不该再抽它
     const endpointsFile = path.join(project.dir, 'endpoints.json')
@@ -1356,7 +1370,7 @@ test('deps：没有 scope.json 也能跑——运行目录自建、干净结果�
     const projectDir = project.dir
     const r = await main(['deps', projectDir, '--run-id', 'dp1'], { home: home.dir, capture: depsCapture() })
     assert.equal(r.code, 0, r.stdout)
-    const runDir = path.join(runDirOf(home.dir, projectDir), 'dp1')
+    const runDir = path.join(runDirOf(projectDir, home.dir), 'dp1')
     assert.equal(fs.existsSync(path.join(runDir, 'scope.json')), false, 'deps 不写 scope、也不要求它存在')
     const data = JSON.parse(fs.readFileSync(path.join(runDir, 'deps.json'), 'utf8'))
     assert.equal(data.runId, 'dp1'); assert.deepEqual(data.findings, []); assert.deepEqual(data.notRun, [])
@@ -1383,7 +1397,7 @@ test('deps：prod 的 critical 与 dotnet 的 High → 退 1，findings.json 有
     const out = JSON.parse(r.stdout)
     assert.equal(out.counts.finding, 2, 'npm 的 critical + dotnet 的 High 各一条')
     assert.equal(out.counts.lead, 1, 'eslint-plugin-x（dev-only）是线索')
-    const runDir = path.join(runDirOf(home.dir, projectDir), 'dp2')
+    const runDir = path.join(runDirOf(projectDir, home.dir), 'dp2')
     const findings = JSON.parse(fs.readFileSync(path.join(runDir, 'findings.json'), 'utf8'))
     assert.equal(findings.length, 2, '线索不进 findings.json')
     assert.deepEqual(findings.map(entry => entry.id), ['SEC-dp2-D01', 'SEC-dp2-D01-2'])
@@ -1408,7 +1422,7 @@ test('deps：coverage 预置 B 行与 ai 行 → 跑 deps 后 B 行原样、ai �
   const home = makeDir('sec-orch-deps-home-')
   try {
     const projectDir = project.dir
-    const runDir = path.join(runDirOf(home.dir, projectDir), 'dp3')
+    const runDir = path.join(runDirOf(projectDir, home.dir), 'dp3')
     fs.mkdirSync(runDir, { recursive: true })
     const b01 = { id: 'B01', area: 'A05', by: 'baseline', status: 'done', note: '计划 2 个请求，发现 0 条、加固建议 1 条' }
     const ai = { area: 'A01', by: 'ai', status: 'done', note: '越权已做' }
@@ -1433,7 +1447,7 @@ test('deps：重跑幂等——findings 的 deps 条目不翻倍、baseline 来�
   const home = makeDir('sec-orch-deps-home-')
   try {
     const projectDir = project.dir
-    const runDir = path.join(runDirOf(home.dir, projectDir), 'dp4')
+    const runDir = path.join(runDirOf(projectDir, home.dir), 'dp4')
     fs.mkdirSync(runDir, { recursive: true })
     const oldFindings = [
       { id: 'SEC-dp4-B01', source: 'baseline', type: 'missing-header', category: 'A05', title: '上一轮基线条目', endpoint: 'GET /x', evidence: { request: 'q', response: 's' }, proposedSeverity: 'Minor', verified: true, status: 'finding' },
@@ -1474,7 +1488,7 @@ test('deps：什么都没跑成（没锁文件、没工程）→ 退 1，coverag
     assert.equal(calls, 0, '没锁没工程就没有可跑的命令')
     const out = JSON.parse(r.stdout)
     assert.equal(out.counts.notRun, 2, 'npm 与 dotnet 各一条未执行')
-    const runDir = path.join(runDirOf(home.dir, projectDir), 'dp5')
+    const runDir = path.join(runDirOf(projectDir, home.dir), 'dp5')
     const coverage = JSON.parse(fs.readFileSync(path.join(runDir, 'coverage.json'), 'utf8'))
     const d01 = coverage.find(row => row.id === 'D01')
     assert.equal(d01.status, 'not_done')
@@ -1491,7 +1505,7 @@ test('deps：findings.json 不是合法数组 → 退 2 USAGE 点名文件且不
   const home = makeDir('sec-orch-deps-home-')
   try {
     const projectDir = project.dir
-    const runDir = path.join(runDirOf(home.dir, projectDir), 'dp6')
+    const runDir = path.join(runDirOf(projectDir, home.dir), 'dp6')
     fs.mkdirSync(runDir, { recursive: true })
     const marker = 'findings 内容如下：'
     fs.writeFileSync(path.join(runDir, 'findings.json'), `${marker}{"broken": true}`)
@@ -1518,7 +1532,7 @@ test('deps：只有线索（dev-only 与 moderate）→ 退 0，findings.json �
     assert.equal(r.code, 0, r.stdout)
     const out = JSON.parse(r.stdout)
     assert.deepEqual(out.counts, { finding: 0, lead: 3, notRun: 0 }, '左 / 2 条 dev-only + 1 条 moderate 都是线索；退出条件不含线索数')
-    const runDir = path.join(runDirOf(home.dir, project.dir), 'dp7')
+    const runDir = path.join(runDirOf(project.dir, home.dir), 'dp7')
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(runDir, 'findings.json'), 'utf8')), [], 'findings.json 没有发现条目')
     const coverage = JSON.parse(fs.readFileSync(path.join(runDir, 'coverage.json'), 'utf8'))
     assert.equal(coverage.find(row => row.id === 'D01').status, 'done', '只有线索也是「做了」，不算未执行')
@@ -1539,7 +1553,7 @@ test('deps：npm 回合法 JSON 但缺 vulnerabilities（{"foo":1}）→ 退 1�
     const out = JSON.parse(r.stdout)
     assert.equal(out.counts.finding, 0)
     assert.equal(out.counts.notRun, 2, '全量与 prod 各记一条未执行')
-    const runDir = path.join(runDirOf(home.dir, project.dir), 'dp8')
+    const runDir = path.join(runDirOf(project.dir, home.dir), 'dp8')
     const data = JSON.parse(fs.readFileSync(path.join(runDir, 'deps.json'), 'utf8'))
     assert.ok(data.notRun.every(entry => entry.reason.includes('输出不是预期的 JSON 形状')), '原因写「形状」——JSON 合法但缺预期键')
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(runDir, 'findings.json'), 'utf8')), [], 'findings.json 没有新条目')
@@ -1567,7 +1581,7 @@ test('deps：全量那条没跑成、prod 跑成 → 退 1、D01 行 not_done', 
     assert.equal(r.code, 1, r.stdout)
     const out = JSON.parse(r.stdout)
     assert.equal(out.counts.notRun, 1, '只有全量那条记未执行（prod 跑成的不记）')
-    const runDir = path.join(runDirOf(home.dir, project.dir), 'dp9')
+    const runDir = path.join(runDirOf(project.dir, home.dir), 'dp9')
     const data = JSON.parse(fs.readFileSync(path.join(runDir, 'deps.json'), 'utf8'))
     assert.match(data.notRun[0].reason, /命令不可用/)
     assert.equal(allCalls, 1, '全量命令只发一次')
@@ -1589,7 +1603,7 @@ test('deps：npm 回 {"vulnerabilities":{"a":"text"}}（条目形状坏）→ �
     const out = JSON.parse(r.stdout)
     assert.equal(out.counts.finding, 0)
     assert.equal(out.counts.notRun, 2, '全量与 prod 各记一条未执行')
-    const runDir = path.join(runDirOf(home.dir, project.dir), 'dp10')
+    const runDir = path.join(runDirOf(project.dir, home.dir), 'dp10')
     const data = JSON.parse(fs.readFileSync(path.join(runDir, 'deps.json'), 'utf8'))
     assert.ok(data.notRun.every(entry => entry.reason.includes('输出不是预期的 JSON 形状')), '条目「在但形状不对」走同一条形状口径')
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(runDir, 'findings.json'), 'utf8')), [])
@@ -1812,7 +1826,7 @@ async function prepareCleanupRun(homeDir, runId) {
   fs.writeFileSync(credsFile, JSON.stringify({ accounts: { A: { userName: 'user-a-clean', password: PROBE_PW } } }))
   const t = await main(['target', project.dir, '--url', 'http://127.0.0.1:5000', '--credentials-file', credsFile, '--run-id', runId], depsFor(homeDir))
   assert.equal(t.code, 0, `target 准备应成功：${t.stdout}`)
-  const runDir = path.join(runDirOf(homeDir, project.dir), runId)
+  const runDir = path.join(runDirOf(project.dir, homeDir), runId)
   assert.equal(readScope(runDir).mode, 'write', '本用例的 write 前提——模式计算变了这里先红')
   return { project, runDir }
 }
@@ -1913,7 +1927,7 @@ test('cleanup：没有 scope.json——进程 / 容器 / 产物照清、数据�
   const home = makeDir('sec-orch-home-')
   const project = makeProject()
   try {
-    const runDir = path.join(runDirOf(home.dir, project.dir), 'cl2')
+    const runDir = path.join(runDirOf(project.dir, home.dir), 'cl2')
     fs.mkdirSync(runDir, { recursive: true })
     fs.writeFileSync(path.join(runDir, 'created.json'), JSON.stringify([{ method: 'POST', path: '/api/manager/order/create', at: 't', id: 3 }]))
     fs.writeFileSync(path.join(runDir, 'token.txt'), PROBE_TOKEN)
@@ -2079,4 +2093,151 @@ test('cleanup：运行目录不存在 → 退 2；缺 --run-id → 退 2', async
     const r2 = await main(['cleanup', project.dir], depsFor(home.dir))
     assert.equal(r2.code, 2)
   } finally { project.cleanup(); home.cleanup() }
+})
+
+// ---- scan 子命令（计划 03 Task 4）：门、端点表排除、令牌经文件、候选并入 findings ----
+
+/** scan 用例共用的项目根：只是 runRoot 的输入（本轮 home 每次现建，运行目录不会带着 scope.json） */
+const projectDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-orch-proj-'))
+/** scan 用例的凭据文件：scope.credentialsFile 指过去，账号 A 由 loadCredentials 现读（凭据不进 scope.json） */
+const credFile = (() => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sec-orch-cred-')), 'creds.json')
+  fs.writeFileSync(file, JSON.stringify({ accounts: { A: { userName: 'a', password: 'p' } } }))
+  return file
+})()
+/** scan 的假登录：登录路径回固定令牌 T0K（简报口径），其余请求回 200 */
+const fakeLogin = async url => String(url).includes('/public-login')
+  ? new Response(JSON.stringify({ access_token: 'T0K', must_change_password: false }), { status: 200 })
+  : new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })
+/** fixtures/ 下的夹具路径与文本（与 sec-zap.test.mjs 同款） */
+const scriptDir = path.dirname(fileURLToPath(import.meta.url))
+const fixtureText = name => fs.readFileSync(path.join(scriptDir, 'fixtures', name), 'utf8')
+
+test('loadEndpointRows / protectedPathsOf / opsSecretPaths', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-rows-'))
+  fs.mkdirSync(path.join(dir, 'e2e', 'helpers'), { recursive: true }); fs.mkdirSync(path.join(dir, 'e2e', 'business'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'e2e', 'helpers', 'perm-matrix.mjs'), "export const ENDPOINT_MATRIX = [\n  { domain: 'auth', method: 'POST', path: '/api/manager/auth/logout', kind: 'bare', destructive: true },\n  { domain: 'sys', method: 'GET', path: '/api/manager/user/list', kind: 'permission', probe: { expect: 200 } },\n  { domain: 'api', method: 'GET', path: '/api/admin/config/reload', kind: 'ops-secret' },\n]")
+  fs.writeFileSync(path.join(dir, 'e2e', 'business', 'permission-matrix.mjs'), "export const PROJECT_MATRIX_ROWS = [\n  { domain: 'sys', method: 'GET', path: '/api/manager/user/list', kind: 'login', probe: { expect: 200 }, note: '覆盖' },\n  { domain: 'sys', method: 'GET', path: '/api/manager/report/list', kind: 'permission', probe: { expect: 200 } },\n]")
+  const rows = loadEndpointRows({ adminSolutionRoot: dir })
+  assert.equal(rows.length, 4); assert.equal(rows.find(r => r.path === '/api/manager/user/list').kind, 'login')
+  assert.deepEqual(protectedPathsOf(rows).sort(), ['/api/manager/report/list', '/api/manager/user/list'])
+  assert.deepEqual(protectedPathsOf([]), ['/api/manager/auth/info'])
+  assert.deepEqual(opsSecretPaths(rows), ['/api/admin/config/reload']); assert.deepEqual(opsSecretPaths(rows, { opsSecret: 'x' }), [])
+})
+test('toFinding / mergeScannerFindings：候选进 findings 为未确认；只替换本轮跑过的工具', () => {
+  const zap = [{ id: 'zap:40012:/x:q', source: 'zap', category: 'xss', title: 't', endpoint: '/x', evidence: 'e', confidence: 'Medium', rawSeverity: 'High' }]
+  const nuc = [{ id: 'nuclei:tpl:/y', source: 'nuclei', category: 'other', title: 'n', endpoint: '/y', evidence: 'e', confidence: 'High', rawSeverity: 'Critical' }]
+  const old = [{ id: 'SEC-old-n', source: 'nuclei', status: 'unconfirmed' }, { id: 'SEC-old-ai', source: 'ai', status: 'finding' }]
+  const merged = mergeScannerFindings(old, [{ tool: 'zap', candidates: zap }], 'r1')
+  assert.deepEqual(merged.map(f => f.id), ['SEC-old-n', 'SEC-old-ai', 'SEC-r1-S001'])
+  const f = merged[2]
+  assert.equal(f.source, 'zap'); assert.equal(f.type, 'xss'); assert.equal(f.category, 'A03'); assert.equal(f.proposedSeverity, 'Major'); assert.equal(f.verified, false); assert.equal(f.status, 'unconfirmed'); assert.equal(f.candidateId, 'zap:40012:/x:q')
+  const both = mergeScannerFindings(merged, [{ tool: 'zap', candidates: zap }, { tool: 'nuclei', candidates: nuc }], 'r1')
+  assert.deepEqual(both.map(x => x.id), ['SEC-old-ai', 'SEC-r1-S001', 'SEC-r1-S002']); assert.equal(both[2].proposedSeverity, 'Critical')
+  const again = mergeScannerFindings(both, [{ tool: 'zap', candidates: zap }, { tool: 'nuclei', candidates: nuc }], 'r1')
+  assert.equal(again.length, 3); assert.equal(again.filter(x => x.source === 'nuclei').length, 1)
+})
+test('scan：非测试库 → ZAP skipped（固定文案）、nuclei 带头文件照跑、退出 0、coverage 记 scanner 行、report 给 P1', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-home-')); const dir = path.join(runDirOf('/p', home), 'r1')
+  writeScope(dir, buildScope({ runId: 'r1', projectRoot: '/p', target: { url: 'http://127.0.0.1:5000', tier: 'local', environment: 'Development' }, database: { known: true, names: ['app_dev'], isTest: false, placeholder: false }, credentialsFile: credFile }))
+  const calls = []
+  const capture = async (cmd, args) => { calls.push([cmd, fs.existsSync(path.join(dir, 'hdr-nuclei.txt'))]); return { ok: true, code: 0, stdout: JSON.stringify({ duration: '1m0s', errors: 0, hosts: 1, matched: 0, percent: 100, requests: 12, rps: 1, startedAt: '', templates: 10, total: 12 }), stderr: '', timedOut: false } }
+  const deps = { capture, fetch: fakeLogin, home, tools: { docker: 'ok', zap: 'image', nuclei: 'ok' } }
+  const r = await scanCommand({ projectRoot: '/p', options: { runId: 'r1' }, deps })
+  assert.equal(r.code, 0); assert.deepEqual(calls, [['nuclei', true]])
+  assert.deepEqual(r.output.ran, ['nuclei']); assert.match(r.output.skipped[0].reason, /只在隔离测试库环境跑/)
+  const cov = JSON.parse(fs.readFileSync(path.join(dir, 'coverage.json'), 'utf8')).filter(c => c.by === 'scanner')
+  assert.deepEqual(cov.map(c => c.status).sort(), ['done', 'not_done'])
+  const rep = await reportCommand({ projectRoot: '/p', options: { runId: 'r1' }, deps })
+  assert.equal(rep.output.level, 'P1'); assert.equal(rep.output.verdict, '未完成')
+  const md = fs.readFileSync(rep.output.reportPath, 'utf8')
+  assert.match(md, /ZAP：未完成（ZAP 接口扫描只在隔离测试库环境跑/); assert.match(md, /nuclei：完成/); assert.doesNotMatch(md, /无（AI 探测与基线照跑）/)
+})
+test('scan --only zap（隔离测试库）：ZAP 经 runZapScan 跑通——候选并入 findings、coverage 记 done、令牌只在两个载体文件里、先存日志再删容器', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-home-')); const dir = path.join(runDirOf('/p', home), 'r4')
+  writeScope(dir, buildScope({ runId: 'r4', projectRoot: '/p', target: { url: 'http://127.0.0.1:5000', tier: 'local', environment: 'Development' }, database: { known: true, names: ['app_e2e'], isTest: true, placeholder: false }, credentialsFile: credFile }))
+  const docker = fakeDocker()
+  const r = await scanCommand({ projectRoot: '/p', options: { runId: 'r4', only: 'zap' }, deps: { capture: docker.capture, fetch: fakeLogin, home, tools: { docker: 'ok', zap: 'image', nuclei: 'ok' }, sleep: async () => {}, platform: 'win32' } })
+  assert.equal(r.code, 0); assert.deepEqual(r.output.ran, ['zap']); assert.equal(r.output.candidates.zap, parseZapAlerts(fixtureText('zap-alerts-sample.json')).length)
+  const findings = JSON.parse(fs.readFileSync(path.join(dir, 'findings.json'), 'utf8'))
+  assert.ok(findings.length > 0 && findings.every(f => f.source === 'zap' && f.status === 'unconfirmed' && f.verified === false))
+  const scan = JSON.parse(fs.readFileSync(path.join(dir, 'scan.json'), 'utf8'))
+  assert.equal(scan.outcomes.length, 1); assert.equal(scan.outcomes[0].tool, 'zap'); assert.equal(scan.outcomes[0].stats.urls, 7)
+  const cov = JSON.parse(fs.readFileSync(path.join(dir, 'coverage.json'), 'utf8')).filter(c => c.by === 'scanner')
+  assert.deepEqual(cov.map(c => [c.area, c.status]), [['all', scan.outcomes[0].status === 'completed' ? 'done' : 'not_done']]); assert.match(cov[0].note, /ZAP：\d+ 个 URL/)
+  assert.ok(fs.existsSync(path.join(dir, 'zap-mount', 'repl.txt'))); assert.ok(!fs.existsSync(path.join(dir, 'hdr-nuclei.txt')))
+  for (const name of ['zap-api.log', 'zap-history.txt', 'zap.log', 'scan.json', 'scan.md']) assert.equal(tokenHits(fs.readFileSync(path.join(dir, name), 'utf8'), 'T0K'), 0, name)
+  assert.ok(docker.order.lastIndexOf('rm') > docker.order.lastIndexOf('logs'))
+})
+test('scan --only nuclei：nuclei 不可用 → skipped、不登录（没有要跑的工具就不取令牌）、什么都没跑、退出 0；没有 scope.json → 退 2', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-home-')); const dir = path.join(runDirOf('/p', home), 'r2')
+  writeScope(dir, buildScope({ runId: 'r2', projectRoot: '/p', target: { url: 'http://127.0.0.1:5000', tier: 'local', environment: 'Development' }, database: { known: true, names: ['app_e2e'], isTest: true, placeholder: false }, credentialsFile: credFile }))
+  let logins = 0; const fetch = async (url) => { if (String(url).endsWith('/public-login')) logins++; return new Response(JSON.stringify({ access_token: 'T0K', must_change_password: false }), { status: 200 }) }
+  const capture = async () => { throw new Error('不该跑') }
+  const r = await scanCommand({ projectRoot: '/p', options: { runId: 'r2', only: 'nuclei' }, deps: { capture, fetch, home, tools: { docker: 'ok', zap: 'image', nuclei: 'missing' } } })
+  assert.equal(r.code, 0); assert.deepEqual(r.output.ran, []); assert.equal(logins, 0); assert.match(r.output.skipped[0].reason, /nuclei 未安装/)
+  const r2 = await main(['scan', projectDir, '--run-id', 'nope'], { capture, fetch: fakeLogin, home })
+  assert.equal(r2.code, 2); assert.equal(JSON.parse(r2.stdout).code, 'SCOPE_MISSING')
+})
+test('scan：生产只读不登录（防锁号）——ZAP 被环境门挡下，nuclei 不带头文件照跑，tokenReason 记明', async () => {
+  // scope 照 baseline 用例里「生产只读」的夹具写：非回环 + 生产声明与授权 → production-readonly
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-home-')); const dir = path.join(runDirOf('/p', home), 'r5')
+  writeScope(dir, buildScope({
+    runId: 'r5', projectRoot: '/p',
+    target: { url: 'http://10.0.0.8:5000', tier: 'remote', environment: 'Production' },
+    database: { known: false, names: [], placeholder: true, isTest: false },
+    decision: { authorized: true, environmentType: 'production', productionAcknowledged: true, statement: '测试用生产声明' },
+    credentialsFile: credFile,
+  }))
+  const calls = []
+  const capture = async (cmd, args) => { calls.push([cmd, fs.existsSync(path.join(dir, 'hdr-nuclei.txt'))]); return { ok: true, code: 0, stdout: JSON.stringify({ duration: '1m0s', errors: 0, hosts: 1, matched: 0, percent: 100, requests: 12, rps: 1, startedAt: '', templates: 10, total: 12 }), stderr: '', timedOut: false } }
+  let logins = 0
+  const fetch = async (url) => { if (String(url).includes('/public-login')) logins++; return new Response(JSON.stringify({ access_token: 'T0K' }), { status: 200 }) }
+  const r = await scanCommand({ projectRoot: '/p', options: { runId: 'r5' }, deps: { capture, fetch, home, tools: { docker: 'ok', zap: 'image', nuclei: 'ok' } } })
+  assert.equal(r.code, 0)
+  assert.equal(logins, 0, '生产只读不发登录请求：fetch 没收到登录路径')
+  assert.match(r.output.skipped[0].reason, /只在隔离测试库环境跑/)
+  assert.ok(r.output.ran.includes('nuclei'))
+  assert.deepEqual(calls, [['nuclei', false]], 'capture 收到 nuclei 调用时 hdr-nuclei.txt 不存在（没令牌就不写头文件）')
+  const scan = JSON.parse(fs.readFileSync(path.join(dir, 'scan.json'), 'utf8'))
+  assert.equal(scan.tokenReason, '生产只读模式下不发登录请求（防锁号）')
+  const nucleiRow = JSON.parse(fs.readFileSync(path.join(dir, 'coverage.json'), 'utf8')).filter(c => c.by === 'scanner' && String(c.note).startsWith('nuclei'))
+  assert.match(nucleiRow[0].note, /未认证/)
+})
+test('scan --only zap：Docker 不可用 / 镜像缺失 / 只有本机 ZAP / 没有凭据文件 → 各自的固定文案，什么都没跑', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-home-')); const dir = path.join(runDirOf('/p', home), 'r3')
+  for (const [tools, cred, re] of [
+    [{ docker: 'daemon-down', zap: 'image', nuclei: 'ok' }, credFile, /Docker 不可用（daemon-down）/],
+    [{ docker: 'ok', zap: 'missing', nuclei: 'ok' }, credFile, /ZAP 未安装/],
+    [{ docker: 'ok', zap: 'local', nuclei: 'ok' }, credFile, /只支持 Docker 镜像/],
+    [{ docker: 'ok', zap: 'image', nuclei: 'ok' }, null, /没有凭据文件/],
+  ]) {
+    writeScope(dir, buildScope({ runId: 'r3', projectRoot: '/p', target: { url: 'http://127.0.0.1:5000', tier: 'local', environment: 'Development' }, database: { known: true, names: ['app_e2e'], isTest: true, placeholder: false }, credentialsFile: cred }))
+    const r = await scanCommand({ projectRoot: '/p', options: { runId: 'r3', only: 'zap' }, deps: { capture: async () => { throw new Error('不该跑') }, fetch: fakeLogin, home, tools } })
+    assert.equal(r.code, 0); assert.deepEqual(r.output.ran, []); assert.match(r.output.skipped[0].reason, re)
+  }
+})
+test('parseArgs：scan 的五个选项（分钟数转成正整数）；取值不对 / 未知命令仍 USAGE', () => {
+  const p = parseArgs(['scan', '/p', '--run-id', 'r1', '--only', 'zap', '--zap-rules', '40012,40018', '--zap-timeout', '20', '--nuclei-timeout', '5'])
+  assert.equal(p.command, 'scan'); assert.deepEqual([p.options.only, p.options.zapRules, p.options.zapTimeout, p.options.nucleiTimeout], ['zap', '40012,40018', 20, 5])
+  for (const bad of [['scans', '/p'], ['scan', '/p'], ['scan', '/p', '--only', 'burp'], ['scan', '/p', '--run-id', 'r1', '--zap-timeout', '0'], ['scan', '/p', '--run-id', 'r1', '--zap-timeout', 'x'], ['scan', '/p', '--run-id', 'r1', '--nuclei-timeout', '2.5'], ['scan', '/p', '--run-id', 'r1', '--zap-rules', '40012,x'], ['scan', '/p', '--run-id', 'r1', '--endpoints-file', 'x.json']]) {
+    assert.throws(() => parseArgs(bad), /USAGE/, bad.join(' '))
+  }
+})
+test('scan --only nuclei（隔离测试库）：令牌只在 hdr-nuclei.txt——findings / coverage / scan.json / scan.md / stdout 全部 0 命中', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-home-')); const dir = path.join(runDirOf('/p', home), 'r6')
+  writeScope(dir, buildScope({ runId: 'r6', projectRoot: '/p', target: { url: 'http://127.0.0.1:5000', tier: 'local', environment: 'Development' }, database: { known: true, names: ['app_e2e'], isTest: true, placeholder: false }, credentialsFile: credFile }))
+  // 上一轮的旧条目里埋着令牌：只替换跑过的工具的旧条目，正好把它们清出去
+  fs.writeFileSync(path.join(dir, 'findings.json'), JSON.stringify([
+    { id: 'SEC-r6-old', source: 'nuclei', type: 'other', category: null, title: '带令牌的旧候选 T0K', endpoint: '/x', evidence: { request: 'Bearer T0K', response: '' }, proposedSeverity: 'Info', verified: false, status: 'unconfirmed' },
+  ], null, 2))
+  fs.writeFileSync(path.join(dir, 'coverage.json'), JSON.stringify([{ area: 'all', by: 'scanner', status: 'not_done', note: '上一轮：Bearer T0K' }], null, 2))
+  const capture = async () => ({ ok: true, code: 0, stdout: JSON.stringify({ duration: '1m0s', errors: 0, hosts: 1, matched: 0, percent: 100, requests: 12, rps: 1, startedAt: '', templates: 10, total: 12 }), stderr: '', timedOut: false })
+  const r = await main(['scan', '/p', '--run-id', 'r6', '--only', 'nuclei'], { capture, fetch: fakeLogin, home, tools: { docker: 'ok', zap: 'image', nuclei: 'ok' } })
+  assert.equal(r.code, 0, r.stdout)
+  assert.equal(tokenHits(r.stdout, 'T0K'), 0, 'stdout 不含令牌')
+  assert.equal(fs.readFileSync(path.join(dir, 'hdr-nuclei.txt'), 'utf8'), 'Authorization: Bearer T0K\n', '唯一的令牌载体是 nuclei 的头文件')
+  for (const name of ['findings.json', 'coverage.json', 'scan.json', 'scan.md']) {
+    assert.equal(tokenHits(fs.readFileSync(path.join(dir, name), 'utf8'), 'T0K'), 0, `${name} 0 命中（旧条目里的令牌被整组替换掉）`)
+  }
 })

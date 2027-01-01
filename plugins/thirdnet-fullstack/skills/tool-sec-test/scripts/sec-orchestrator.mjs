@@ -31,6 +31,14 @@
 //            docker ps 按「ID 名字」逐行核对、名字与本轮 sec-<runId> 全等的才 rm → 数据项要以 A（没有就第一个可用
 //            别名）登录一次、经 Session 发删除（令牌只进内存、审计脱敏追加）→ executeCleanup → 写
 //            cleanup.md / cleanup.json；有 failed 退 1，门拦 / 用法错退 2
+//   扫描     scanCommand——requireScope（need read）→ 工具门（不需要令牌；文案固定）→ 端点表与排除集合
+//            （loadEndpointRows + deriveExcludePaths，ops-secret 只导入不打）→ 有至少一个工具过门才登录
+//            （令牌只在内存里交给 runZapScan 写 zap-mount/repl.txt 与 writeNucleiHeader 写 hdr-nuclei.txt，
+//            判定与原因文案照 baselineCommand）→ ZAP 经 runZapScan（ZAP_API / ZAP_POLICY 在它内部转成
+//            failed，不冒泡）→ nuclei 经 runNuclei（有令牌先写头文件，ZAP 被跳过时也要写）→ findings /
+//            coverage / scan.json / scan.md 幂等并入；skipped / incomplete / failed 都不是 CLI 错误——
+//            除用法 / 门的问题退 2 外一律退 0，report 据此给 P1；report 读 scan.json 经 scannerLines 填
+//            meta.scanners（「扫描器与版本」一行，不在保持占位文案）
 //   提醒     ignoreWarning——运行根落在仓库里而 .gitignore 没盖住时提醒一句（不替用户改忽略规则）
 // 子命令按计划分阶段实现（IMPLEMENTED_COMMANDS）；未实现的解析照常、执行时退 2 提示尚未实现。
 // 退出码：0 完成；1 完成但有发现或未执行；2 用法错误或被门拦（stdout 一行 JSON { code, message, … }）。
@@ -48,6 +56,10 @@ import { CATEGORY_OF, PROBE_IDS, executeBaseline, loadEndpointRows, mergeEndpoin
 import { DEPS_CATEGORY, classifyDependencyFindings, renderDepsMarkdown, runDependencyScans } from './sec-deps.mjs'
 import { CONCLUSION_NOTE_FIELD, conclude, countFindings, notDoneFromCoverage, validateFindings, writeReport } from './sec-report.mjs'
 import { CONTAINER_ID_PATTERN, RESIDUE_KINDS, executeCleanup, planCleanup, processStartedAt, renderCleanupMarkdown } from './sec-cleanup.mjs'
+import { DEFAULT_ZAP_RULES, deriveExcludePaths, expected401For } from './sec-scanner-adapters.mjs'
+import { proposeSeverity } from './sec-severity.mjs'
+import { runNuclei } from './sec-nuclei.mjs'
+import { runZapScan, writeNucleiHeader } from './sec-zap.mjs'
 
 // ----------------------------------------------------------------------------
 // 参数解析
@@ -62,6 +74,7 @@ const COMMAND_OPTIONS = {
   probe: ['--run-id', '--as', '--method', '--path', '--body-file', '--created', '--read-only', '--max-body-chars'],
   report: ['--run-id', '--conclusion-file'],
   cleanup: ['--run-id'],
+  scan: ['--run-id', '--only', '--zap-rules', '--zap-timeout', '--nuclei-timeout'],
 }
 
 /** 布尔开关（后面不跟值）；其余选项都跟一个值 */
@@ -82,6 +95,10 @@ const FLAG_TO_OPTION = {
   '--read-only': 'readOnly',
   '--max-body-chars': 'maxBodyChars',
   '--conclusion-file': 'conclusionFile',
+  '--only': 'only',
+  '--zap-rules': 'zapRules',
+  '--zap-timeout': 'zapTimeout',
+  '--nuclei-timeout': 'nucleiTimeout',
 }
 
 /** CLI 契约里不带方括号的选项是必需的：命令 → 必需的 options 键 */
@@ -91,7 +108,11 @@ const REQUIRED_OPTIONS = {
   probe: ['runId', 'as', 'method', 'path'],
   report: ['runId'],
   cleanup: ['runId'],
+  scan: ['runId'],
 }
+
+/** --zap-rules 的取值：逗号分隔的规则号（每位 1–6 位数字）——写错在起容器之前就拦下，别等到策略验证才失败 */
+const ZAP_RULES_PATTERN = /^\d{1,6}(,\d{1,6})*$/
 
 /** 报必需选项缺失时点名的旗标 */
 const OPTION_FLAG_OF = { runId: '--run-id', as: '--as', method: '--method', path: '--path' }
@@ -131,6 +152,24 @@ export function parseArgs(argv) {
   }
   for (const key of REQUIRED_OPTIONS[command] ?? []) {
     if (options[key] === undefined) throw new SecError('USAGE', `${command} 缺少必需选项 ${OPTION_FLAG_OF[key]}`)
+  }
+  // scan 的取值校验（都抛 USAGE；分钟数转成 number 存进 options，其它选项照旧是字符串）
+  if (command === 'scan') {
+    if (options.only !== undefined && options.only !== 'zap' && options.only !== 'nuclei') {
+      throw new SecError('USAGE', `--only 只能是 zap 或 nuclei：${options.only}`)
+    }
+    for (const [key, flag] of [['zapTimeout', '--zap-timeout'], ['nucleiTimeout', '--nuclei-timeout']]) {
+      if (options[key] === undefined) continue
+      const text = String(options[key])
+      const minutes = /^\d+$/.test(text) ? Number(text) : NaN
+      if (!Number.isInteger(minutes) || minutes < 1 || minutes > 180) {
+        throw new SecError('USAGE', `${flag} 必须是 1–180 的整数（分钟）：${options[key]}`)
+      }
+      options[key] = minutes
+    }
+    if (options.zapRules !== undefined && !ZAP_RULES_PATTERN.test(options.zapRules)) {
+      throw new SecError('USAGE', `--zap-rules 只能是逗号分隔的扫描器规则号（1–6 位数字）：${options.zapRules}`)
+    }
   }
   return { command, projectRoot, options }
 }
@@ -1383,7 +1422,8 @@ function cleanupLeftoversSummary(file, readFile) {
  * AI 行整格没有登记行的十格各补一条「未登记」（report-format 第 4 节：漏做的检查必须触发 P1——coverage
  * 缺失或 AI 漏登记都不许出 P3）→ conclude → writeReport（security-report.md / .json）。deps.json 的
  * leads 单列「依赖线索」（分诊前、不计入结论）；baseline.json 的 advice / notes 分别进第 7 节与第 6 节；
- * meta.scanners 为空（计划 03 之前）→ 「无（AI 探测与基线照跑）」。退出码：P3 退 0、非 P3 退 1；门拦 /
+ * meta.scanners 按 scan.json 的 outcomes 经 scannerLines 填（文件不在 / 形状不对 → 空 →
+ * 「无（AI 探测与基线照跑）」——计划 03 之前的轮次没有 scan.json）。退出码：P3 退 0、非 P3 退 1；门拦 /
  * 用法错 / 校验不过退 2。
  * stdout：{ command: 'report', level, verdict, counts, reportPath }。同输入两次渲染结果一致（幂等）——
  * 生成时间经 deps.now 注入，报告与交接产物不写本机绝对路径（scope.projectRoot / credentialsFile 不进）。
@@ -1453,12 +1493,15 @@ export async function reportCommand({ projectRoot, options, deps = {} } = {}) {
     const notDone = notDoneFromCoverage({ checks: coverageRows })
     const baselineData = readRunObjectFile(path.join(dir, 'baseline.json'), readFile)
     const depsData = readRunObjectFile(path.join(dir, 'deps.json'), readFile)
+    // scan.json 在 → meta.scanners 经 scannerLines 填「扫描器与版本」；不在 / 形状不对 → []（渲染端保持
+    // 占位文案「无（AI 探测与基线照跑）」——计划 03 之前的轮次没有 scan.json）
+    const scanData = readRunObjectFile(path.join(dir, 'scan.json'), readFile)
     const conclusion = conclude({ findings, notDone })
     const meta = {
       runId: scope.runId,
       generatedAt: now().toISOString(),
       skillVersion: readSkillVersion(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')),
-      scanners: [],
+      scanners: scannerLines(Array.isArray(scanData.outcomes) ? scanData.outcomes : []),
     }
     // cleanup.json 在 → 第 7 节「残留清单」换成 cleanup 的摘要；不在保持占位文案（渲染端的兜底）
     const cleanupLeftovers = cleanupLeftoversSummary(path.join(dir, 'cleanup.json'), readFile)
@@ -1629,11 +1672,399 @@ export async function cleanupCommand({ projectRoot, options, deps = {} } = {}) {
 }
 
 // ----------------------------------------------------------------------------
+// scan 子命令
+// ----------------------------------------------------------------------------
+
+/** 扫描器的显示名（scannerLines 与 coverage 的 note 用）：名字只用 report-format 第 6 节的词汇 */
+const SCANNER_DISPLAY_NAMES = Object.freeze({ zap: 'ZAP', nuclei: 'nuclei' })
+
+/** 候选的 category → OWASP 类（report-format 第 1 节；没点名的记 null，类别列留空） */
+const SCANNER_OWASP_CATEGORY = Object.freeze({
+  xss: 'A03',
+  sqli: 'A03',
+  rfi: 'A03',
+  'command-injection': 'A03',
+  'code-injection': 'A03',
+  'path-traversal': 'A03',
+  'open-redirect': 'A01',
+  'server-error': 'A05',
+})
+
+/** skipped 原因里的安装类词表（scannerLines 判「未安装」用）：Docker 不可用 / 未安装 / 只支持 Docker 镜像 / 没有模板 */
+const INSTALL_REASON_PATTERN = /Docker 不可用|未安装|只支持 Docker 镜像|没有模板/
+
+/**
+ * 受保护端点清单（assessZapRun 的第 (b) 项：每个都要在历史里有 200）：端点表里 kind ∈ {login, permission,
+ * bare}、GET、expect === 200、非 destructive、路径不含 { 占位 的行路径，最多 20 条；一条都没有 →
+ * ['/api/manager/auth/info']（原型实测的受保护身份接口——没有端点表时也要能判「令牌在不在被带」）。
+ * @param {Array<object>|null|undefined} rows 端点行
+ * @returns {string[]}
+ */
+export function protectedPathsOf(rows) {
+  const paths = (Array.isArray(rows) ? rows : [])
+    .filter(row => row !== null && typeof row === 'object' && !Array.isArray(row)
+      && (row.kind === 'login' || row.kind === 'permission' || row.kind === 'bare')
+      && row.method === 'GET'
+      && row.expect === 200
+      && row.destructive !== true
+      && typeof row.path === 'string' && row.path !== '' && !row.path.includes('{'))
+    .map(row => row.path)
+    .slice(0, 20)
+  return paths.length > 0 ? paths : ['/api/manager/auth/info']
+}
+
+/**
+ * 不让扫描器打的运维端点（设计 §6.5「只导入、不打」）：没给运维密钥时 ops-secret 行的路径（只进排除集合，
+ * 扫描器不会碰它们）；给了运维密钥就空（v1 不收运维密钥，调用处固定传 null，留参数是为了不改接口）。
+ * @param {Array<object>|null|undefined} rows 端点行
+ * @param {{ opsSecret?: string|null }} [options]
+ * @returns {string[]}
+ */
+export function opsSecretPaths(rows, { opsSecret = null } = {}) {
+  if (opsSecret !== null) return []
+  return (Array.isArray(rows) ? rows : [])
+    .filter(row => row !== null && typeof row === 'object' && !Array.isArray(row)
+      && row.kind === 'ops-secret' && typeof row.path === 'string' && row.path !== '')
+    .map(row => row.path)
+}
+
+/**
+ * 扫描器候选 → findings.json 的 Finding（计划 02 的形状）：
+ *   id 'SEC-<runId>-S<三位序号>'；candidateId 是适配器的 id（去重与回溯用）；type 取候选的 category；
+ *   category 是 OWASP 类（SCANNER_OWASP_CATEGORY，认不出 null）；evidence 的 request 取候选证据原文，
+ *   空则 '<扫描器未给出证据文本>'（report 的校验要求 request / response 至少一个非空——扫描器没给证据的
+ *   候选也要能进报告）；proposedSeverity 按 report-format 第 1 节的取候选顺序交给 proposeSeverity（类型键
+ *   对得上查类型表、对不上按原始级别），不在这里自己查 SCANNER_SEVERITY；verified false、status
+ *   'unconfirmed'（扫描器输出只是线索，复现与定性交给 AI 清单探测——入口铁律 6）；scan 记来源工具与轮次。
+ * @param {object} candidate ScannerCandidate
+ * @param {string} runId
+ * @param {number} n 序号（从 1 起）
+ */
+export function toFinding(candidate, runId, n) {
+  const category = typeof candidate?.category === 'string' ? SCANNER_OWASP_CATEGORY[candidate.category] ?? null : null
+  const evidence = typeof candidate?.evidence === 'string' && candidate.evidence.trim() !== '' ? candidate.evidence : '<扫描器未给出证据文本>'
+  return {
+    id: `SEC-${String(runId ?? '')}-S${String(n).padStart(3, '0')}`,
+    candidateId: candidate?.id,
+    source: candidate?.source,
+    type: candidate?.category,
+    category,
+    title: candidate?.title,
+    endpoint: candidate?.endpoint,
+    evidence: { request: evidence, response: '' },
+    confidence: candidate?.confidence,
+    rawSeverity: candidate?.rawSeverity,
+    proposedSeverity: proposeSeverity({ type: candidate?.category, rawSeverity: candidate?.rawSeverity }),
+    verified: false,
+    status: 'unconfirmed',
+    scan: { tool: candidate?.source, runId },
+  }
+}
+
+/**
+ * findings.json 的幂等并入（裁定 R3 同款）：byTool 是 { tool, candidates } 列表，只列本轮跑过的工具——
+ * 先去掉 existing 里 source 等于这些工具的条目（本轮没跑的工具的旧条目保留），再把候选经 toFinding 追加
+ * （序号连续编）。同一输入跑两次结果一致；本轮跑过但 0 候选的工具同样整组替换（旧的陈条目清出去）。
+ * @param {Array<object>|null|undefined} existing findings.json 的现有条目
+ * @param {Array<{ tool: string, candidates: object[] }>} byTool 本轮跑过的工具与其候选
+ * @param {string} runId
+ * @returns {Array<object>}
+ */
+export function mergeScannerFindings(existing, byTool, runId) {
+  const ranTools = new Set((Array.isArray(byTool) ? byTool : []).map(entry => entry?.tool))
+  const kept = (Array.isArray(existing) ? existing : [])
+    .filter(entry => entry === null || typeof entry !== 'object' || !ranTools.has(entry.source))
+  const appended = []
+  for (const { candidates } of Array.isArray(byTool) ? byTool : []) {
+    for (const candidate of Array.isArray(candidates) ? candidates : []) {
+      appended.push(toFinding(candidate, runId, appended.length + 1))
+    }
+  }
+  return [...kept, ...appended]
+}
+
+/**
+ * coverage.json 的一条扫描器行：area 'all'（扫描器整体行——不进 30 格矩阵，report 的未执行换算按它给 P1）、
+ * by 'scanner'；completed → done，其余（skipped / incomplete / failed）→ not_done。
+ * @param {string} tool 工具名（身份只在 note 里体现——area 'all' 是整轮一行）
+ * @param {string} status ScanOutcome 的 status
+ * @param {string} note
+ * @returns {{ area: string, by: string, status: string, note: string }}
+ */
+export function coverageEntryFor(tool, status, note) {
+  return { area: 'all', by: 'scanner', status: status === 'completed' ? 'done' : 'not_done', note }
+}
+
+/**
+ * coverage.json 的幂等并入：先去掉 by 'scanner' 且 area 'all' 的旧条目再追加（基线那头整组替换时放过
+ * by !== 'baseline' 的行，扫描器行不会被冲掉；deps 的 D01 行同样不动）。
+ * @param {Array<object>|null|undefined} existing coverage.json 的现有行
+ * @param {Array<object>} entries 本轮的扫描器行
+ * @returns {Array<object>}
+ */
+export function mergeCoverage(existing, entries) {
+  const kept = (Array.isArray(existing) ? existing : [])
+    .filter(entry => !(entry !== null && typeof entry === 'object' && entry.by === 'scanner' && entry.area === 'all'))
+  return [...kept, ...(Array.isArray(entries) ? entries : [])]
+}
+
+/**
+ * 「扫描器与版本」一行（report 第 2 节与交付说明用，只用 report-format 第 6 节的词汇）：名字 ZAP / nuclei；
+ * stats.version 是非空字符串就带成 `ZAP 2.17.1`；completed → `：完成`；skipped 且原因属安装类
+ * （Docker 不可用 / 未安装 / 只支持 Docker 镜像 / 没有模板）→ `：未安装`；其余 skipped / incomplete / failed
+ * → `：未完成（<reason>）`。outcomes 来自 scan.json，文件不在保持 []（渲染端回落占位文案）。
+ * @param {Array<object>|null|undefined} outcomes
+ * @returns {string[]}
+ */
+export function scannerLines(outcomes) {
+  const lines = []
+  for (const outcome of Array.isArray(outcomes) ? outcomes : []) {
+    if (outcome === null || typeof outcome !== 'object' || Array.isArray(outcome)) continue
+    const name = SCANNER_DISPLAY_NAMES[outcome.tool] ?? String(outcome.tool ?? '?')
+    const version = typeof outcome.stats?.version === 'string' && outcome.stats.version.trim() !== '' ? ` ${outcome.stats.version.trim()}` : ''
+    const state = outcome.status === 'completed'
+      ? '：完成'
+      : outcome.status === 'skipped' && INSTALL_REASON_PATTERN.test(String(outcome.reason ?? ''))
+        ? '：未安装'
+        : `：未完成（${String(outcome.reason ?? '')}）`
+    lines.push(`${name}${version}${state}`)
+  }
+  return lines
+}
+
+/** ScanOutcome 里的关键数字（scan.md 的本轮结果表用）：ZAP 看 urls / requests / alerts / rows / covered，
+ *  nuclei 看 requests / findings / templates——其它的（redacted / logsSaved 等内部计数）不上报告 */
+const SCANNER_KEY_STATS = Object.freeze({
+  zap: ['urls', 'requests', 'alerts', 'rows', 'covered'],
+  nuclei: ['requests', 'findings', 'templates'],
+})
+
+/**
+ * scan.md（人读的一页）：一节「本轮结果」表（工具 / 状态 / 原因 / 关键数字）、一节「候选」按工具计数、
+ * 一节「下一步」。候选都是未确认线索，交给 AI 清单探测复现、定级（设计铁律 6）；未完成的工具在安全报告里
+ * 按 P1（重跑 report 看「未执行」）。
+ * @param {{ runId: string, startedAt: string, finishedAt: string, outcomes: object[], candidates: { zap: number, nuclei: number } }} data
+ * @returns {string}
+ */
+export function renderScanMarkdown({ runId, startedAt, finishedAt, outcomes, candidates }) {
+  const counts = candidates !== null && typeof candidates === 'object' ? candidates : {}
+  const lines = [`# 扫描报告（${runId ?? ''}）`, '']
+  lines.push(`- 开始：${startedAt ?? '-'}；结束：${finishedAt ?? '-'}`, '')
+  lines.push('## 本轮结果', '')
+  lines.push('| 工具 | 状态 | 原因 | 关键数字 |', '|---|---|---|---|')
+  for (const outcome of Array.isArray(outcomes) ? outcomes : []) {
+    const name = SCANNER_DISPLAY_NAMES[outcome?.tool] ?? String(outcome?.tool ?? '?')
+    const stats = outcome?.stats ?? {}
+    const keys = SCANNER_KEY_STATS[outcome?.tool] ?? []
+    const figures = keys
+      .filter(key => stats[key] !== undefined && stats[key] !== null)
+      .map(key => `${key} ${stats[key]}`)
+      .join('、')
+    lines.push(`| ${name} | ${String(outcome?.status ?? '?')} | ${String(outcome?.reason ?? '-')} | ${figures !== '' ? figures : '-'} |`)
+  }
+  lines.push('')
+  lines.push('## 候选', '')
+  lines.push(`- ZAP：${counts.zap ?? 0} 条`)
+  lines.push(`- nuclei：${counts.nuclei ?? 0} 条`, '')
+  lines.push('## 下一步', '')
+  lines.push('候选都是未确认线索：交给 AI 清单探测复现、定级（入口铁律 6），不要直接当成发现；未完成的工具在安全报告里按 P1 处理（重跑 report 看「未执行」）。', '')
+  return lines.join('\n')
+}
+
+/**
+ * scan 子命令（计划 03）：扫描器的编排入口——ZAP（守护进程 + REST、自建策略）与 nuclei（一次性子进程）。
+ * 顺序：requireScope（need read；缺 → SCOPE_MISSING 退 2）→ 工具可用性（deps.tools 直接注入避免真探测）
+ * → 端点表与排除集合 → 前置门（不需要令牌；每个工具按序第一条命中即 skipped，文案固定）→ 有至少一个工具
+ * 过了前置门才登录（都没过就不取令牌，一个登录包都不发；判定与原因文案照 baselineCommand 的现成写法；
+ * 令牌只在内存里交给 runZapScan 与 writeNucleiHeader，不进任何输出、日志、scan.json / scan.md）→ ZAP 过了
+ * 前置门而没有令牌记 skipped（固定文案），有令牌经 runZapScan（ZAP_API / ZAP_POLICY 在它内部转成该工具的
+ * failed，不冒泡）→ nuclei 过了前置门就跑（有令牌先写 hdr-nuclei.txt，ZAP 被跳过时也要写；没令牌照跑，
+ * coverage 的 note 写明未认证）→ findings.json / coverage.json / scan.json / scan.md 幂等落盘 → 退出 0。
+ * 退出码：用法 / 门的问题退 2（SecError 照 baselineCommand 的接法），其余一律 0——skipped / incomplete /
+ * failed 都不是 CLI 错误，report 据此给 P1；ran 列跑过的工具（completed / incomplete / failed 都算）。
+ * stdout：{ runId, ran, skipped, incomplete, failed, candidates: { zap, nuclei } }。
+ * deps 可注入 capture / fetch / home / tools / sleep / now / platform（tools / sleep / now / platform 直达
+ * detectTools / runZapScan / runNuclei）。
+ */
+export async function scanCommand({ projectRoot, options, deps = {} } = {}) {
+  try {
+    const readFile = deps.readFile ?? fs.readFileSync
+    const writeFile = deps.writeFile ?? fs.writeFileSync
+    const now = deps.now ?? (() => new Date())
+    const home = deps.home ?? os.homedir()
+    const root = path.resolve(String(projectRoot ?? ''))
+    const dir = runDir(runRoot(root, { home }).root, options.runId)
+    const scope = requireScope(dir, { need: 'read' })
+    const startedAt = now().toISOString()
+
+    const tools = deps.tools ?? await detectTools({ captureImpl: deps.capture, home })
+    const want = options.only !== undefined ? [options.only] : ['zap', 'nuclei']
+
+    // 端点表与排除集合（没有 Admin 解决方案根 → 空表；适配器自会带上默认排除——auth 的注销 / 刷新 / 重发）
+    const endpointRows = loadEndpointRows({ adminSolutionRoot: detectProject(root).adminSolutionRoot })
+    const excludePaths = deriveExcludePaths({ endpointRows, extra: opsSecretPaths(endpointRows) })
+    const protectedPaths = protectedPathsOf(endpointRows)
+    const expected401 = expected401For(endpointRows)
+
+    const outcomesByTool = new Map()
+    const skippedOutcome = (tool, reason) => ({
+      tool, status: 'skipped', reason, startedAt: now().toISOString(), finishedAt: now().toISOString(), stats: {},
+    })
+
+    // 前置门（不需要令牌；每个工具按序第一条命中即 skipped，文案固定——单测与 SKILL.md 都按这个写）
+    if (want.includes('zap')) {
+      let reason = null
+      if (tools.docker !== 'ok') reason = `Docker 不可用（${tools.docker}）：本轮不跑 ZAP`
+      else if (tools.zap === 'missing') reason = 'ZAP 未安装（Docker 里没有镜像）：本轮不跑 ZAP'
+      else if (tools.zap === 'local') reason = '本机 ZAP 不在当前驱动的支持范围（只支持 Docker 镜像）：本轮不跑 ZAP'
+      else if (scope.target.environment === 'Production' || scope.database.isTest !== true) {
+        reason = 'ZAP 接口扫描只在隔离测试库环境跑（含 -S：导入会对每个写端点各发一次带令牌的请求）'
+      }
+      if (reason !== null) outcomesByTool.set('zap', skippedOutcome('zap', reason))
+    }
+    if (want.includes('nuclei')) {
+      let reason = null
+      if (tools.nuclei === 'missing') reason = 'nuclei 未安装：本轮不跑 nuclei'
+      else if (tools.nuclei === 'no-templates') reason = 'nuclei 没有模板：本轮不跑 nuclei'
+      if (reason !== null) outcomesByTool.set('nuclei', skippedOutcome('nuclei', reason))
+    }
+    const zapRunnable = want.includes('zap') && !outcomesByTool.has('zap')
+    const nucleiRunnable = want.includes('nuclei') && !outcomesByTool.has('nuclei')
+
+    // 令牌：有至少一个工具过了前置门才取。判定与原因文案照 baselineCommand 的现成写法（同一句话，别改写）。
+    // 审计数组不落盘（登录请求体带口令，这里根本不需要留）。
+    let token = null
+    let tokenReason = null
+    if (zapRunnable || nucleiRunnable) {
+      const credentialsFile = typeof scope.credentialsFile === 'string' && scope.credentialsFile !== '' ? scope.credentialsFile : null
+      if (credentialsFile === null) {
+        tokenReason = '没有凭据文件'
+      } else if (scope.mode === 'production-readonly') {
+        // 生产只读不调登录（防锁号）：登录尝试本身就是锁号风险，一个登录包都不发
+        tokenReason = '生产只读模式下不发登录请求（防锁号）'
+      } else {
+        const credentials = loadCredentials(credentialsFile)
+        const account = credentials.accounts.A ?? null
+        if (account === null) {
+          tokenReason = '没有账号'
+        } else {
+          const session = new Session({
+            baseUrl: scope.target.url,
+            scope,
+            fetchImpl: deps.fetch,
+            loginPath: credentials.loginPath,
+            audit: [],
+          })
+          try {
+            await session.login('A', account)
+            token = session.tokenOf('A')
+            if (token === null) tokenReason = '登录响应里没有令牌'
+          } catch (error) {
+            // 登录失败不阻断 scan：ZAP 记 skipped，nuclei 不带头文件照跑
+            tokenReason = loginFailureReason(error)
+          }
+        }
+      }
+    }
+
+    const ranCandidates = []
+    // ZAP：过了前置门 → 没有令牌记 skipped（固定文案）；有令牌交给 runZapScan（它内部写 zap-mount/repl.txt）
+    if (zapRunnable) {
+      if (token === null) {
+        const reason = tokenReason === '没有凭据文件'
+          ? '没有凭据文件：未认证的接口扫描没有意义，本轮不跑 ZAP'
+          : `${tokenReason}：拿不到令牌，本轮不跑 ZAP`
+        outcomesByTool.set('zap', skippedOutcome('zap', reason))
+      } else {
+        const result = await runZapScan({
+          runDir: dir,
+          runId: options.runId,
+          targetUrl: scope.target.url,
+          token,
+          endpointRows,
+          excludePaths,
+          protectedPaths,
+          expected401,
+          rules: options.zapRules !== undefined ? options.zapRules.split(',') : DEFAULT_ZAP_RULES,
+          timeoutMs: (options.zapTimeout ?? 15) * 60000,
+          captureImpl: deps.capture,
+          sleep: deps.sleep,
+          now: deps.now,
+          platform: deps.platform,
+        })
+        outcomesByTool.set('zap', result.outcome)
+        ranCandidates.push({ tool: 'zap', candidates: result.candidates })
+      }
+    }
+
+    // nuclei：过了前置门 → 有令牌先写头文件（ZAP 被跳过时也要写——头文件不存在会让 nuclei 直接失败）；
+    // 没令牌照跑（runNuclei 不带 -header）。runNuclei 永不 reject，任何异常都转成该工具的 failed。
+    if (nucleiRunnable) {
+      const headerFile = token === null ? null : writeNucleiHeader(dir, { token }).headerFile
+      const result = await runNuclei({
+        runDir: dir,
+        targetUrl: scope.target.url,
+        headerFile,
+        maxMinutes: options.nucleiTimeout ?? 10,
+        captureImpl: deps.capture,
+        now: deps.now,
+      })
+      outcomesByTool.set('nuclei', result.outcome)
+      ranCandidates.push({ tool: 'nuclei', candidates: result.candidates })
+    }
+
+    const outcomes = want.map(tool => outcomesByTool.get(tool)).filter(entry => entry !== undefined)
+    const candidates = { zap: 0, nuclei: 0 }
+    for (const { tool, candidates: list } of ranCandidates) candidates[tool] = list.length
+
+    // 落盘（幂等并入：findings 只替换跑过的工具的旧条目，coverage 只替换扫描器整体行）
+    const findingsFile = path.join(dir, 'findings.json')
+    const existingFindings = readRunArrayFile(findingsFile, readFile, 'findings.json') ?? []
+    writeFile(findingsFile, `${JSON.stringify(mergeScannerFindings(existingFindings, ranCandidates, options.runId), null, 2)}\n`, 'utf8')
+
+    const coverageFile = path.join(dir, 'coverage.json')
+    const existingCoverage = readRunArrayFile(coverageFile, readFile, 'coverage.json') ?? []
+    const coverageEntries = want.map(tool => {
+      const outcome = outcomesByTool.get(tool)
+      if (outcome.status === 'completed') {
+        const stats = outcome.stats ?? {}
+        const note = tool === 'zap'
+          ? `ZAP：${stats.urls ?? 0} 个 URL、${stats.requests ?? 0} 次请求、${stats.alerts ?? 0} 条告警`
+          : `nuclei：${stats.requests ?? 0} 次请求、${stats.findings ?? 0} 条${token === null ? `；未认证（${tokenReason}）` : ''}`
+        return coverageEntryFor(tool, 'completed', note)
+      }
+      return coverageEntryFor(tool, outcome.status, `工具：${outcome.reason ?? ''}`)
+    })
+    writeFile(coverageFile, `${JSON.stringify(mergeCoverage(existingCoverage, coverageEntries), null, 2)}\n`, 'utf8')
+
+    const finishedAt = now().toISOString()
+    const scanData = { runId: scope.runId, startedAt, finishedAt, tokenReason, outcomes, candidates }
+    writeFile(path.join(dir, 'scan.json'), `${JSON.stringify(scanData, null, 2)}\n`, 'utf8')
+    writeFile(path.join(dir, 'scan.md'), renderScanMarkdown({ runId: scope.runId, startedAt, finishedAt, outcomes, candidates }), 'utf8')
+
+    return {
+      code: 0,
+      output: {
+        runId: scope.runId,
+        ran: outcomes.filter(entry => entry.status !== 'skipped').map(entry => entry.tool),
+        skipped: outcomes.filter(entry => entry.status === 'skipped').map(entry => ({ tool: entry.tool, reason: entry.reason })),
+        incomplete: outcomes.filter(entry => entry.status === 'incomplete').map(entry => ({ tool: entry.tool, reason: entry.reason })),
+        failed: outcomes.filter(entry => entry.status === 'failed').map(entry => ({ tool: entry.tool, reason: entry.reason })),
+        candidates,
+      },
+    }
+  } catch (error) {
+    if (error instanceof SecError) return { code: 2, output: { code: error.code, message: error.message } }
+    throw error
+  }
+}
+
+// ----------------------------------------------------------------------------
 // main 与命令行入口
 // ----------------------------------------------------------------------------
 
 /** 子命令 → 它的实现（都接 { projectRoot, options, deps }，返回 { code, output }）；加子命令只记这一处 */
-const COMMAND_IMPLEMENTATIONS = { target: targetCommand, detect: detectCommand, probe: probeCommand, baseline: baselineCommand, deps: depsCommand, report: reportCommand, cleanup: cleanupCommand }
+const COMMAND_IMPLEMENTATIONS = { target: targetCommand, detect: detectCommand, probe: probeCommand, baseline: baselineCommand, deps: depsCommand, report: reportCommand, cleanup: cleanupCommand, scan: scanCommand }
 
 /** 已实现的子命令名单由上一行派生；其余命令解析照常、执行时退 2（速查里的命令是否都实现，收尾任务反向核对） */
 export const IMPLEMENTED_COMMANDS = Object.keys(COMMAND_IMPLEMENTATIONS)
