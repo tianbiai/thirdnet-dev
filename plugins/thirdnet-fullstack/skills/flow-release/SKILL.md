@@ -7,18 +7,18 @@ description: >
   本技能只做编排与状态汇总，提交、触发、审批的规则以各工具技能为准，不代点审批、不在目标机上执行命令。
 license: MIT
 metadata:
-  version: "1.1.3"
+  version: "1.2.0"
   author: thirdnet
 ---
 
 # 发布（环节 8）
 
-> **定位**：全栈流程的最后一个环节，也是**发布套的协调入口**。发布动作本身（提交、建分支、导出配置、建 Job、触发构建与部署）都在六个工具技能里，本技能负责三件事：看懂当前状态、按场景决定调用哪个工具、把结果汇成发布回执。**不做**的事：不替用户点审批、不在目标机上执行命令、不持有审批人或管理员凭据。各工具共用的凭据、确认、四眼、密钥规则只在 [shared-rules](references/shared-rules.md) 写全，这里不复述。
+> **定位**：全栈流程的最后一个环节，也是**发布套的协调入口**。发布动作本身（提交、建分支、导出配置、建 Job、触发构建与部署）都在六个工具技能里，本技能负责三件事：看懂当前状态、按场景决定调用哪个工具、把结果汇成发布回执。**不做**的事：不替用户点审批、不在目标机上执行命令。各工具共用的凭据、确认、四眼、密钥规则只在 [shared-rules](references/shared-rules.md) 写全，这里不复述。
 
 ## 何时进入
 
 - **流程内**：⑦ 文档与交付完成，交付说明里「发布就绪」一项指向本环节，用户确认要提交或发布时。
-- **单独使用**（不必先走 ①–⑦）：把改动提交进 SVN；上线前导出配置交接单；把某个修订号发到测试或正式环境；上传微信小程序；线上热修要切发布分支；发布出问题要回滚；新项目第一次接入发布标准。
+- **单独使用**（不必先走 ①–⑦）：「场景编排」表里的任一场景。
 - **不在本环节**：日常巡检、审计、备份演练、框架升级 → `tool-release-maintain`（本技能只在发布失败时给出排障入口）；原型分支 `.Proto` / `.Proto.{Feature}` → `tool-prototype`。
 
 ## 场景编排
@@ -31,12 +31,13 @@ metadata:
 | 线上热修或多版本并行：切发布分支、合回主干、打标签 | `svn-release` | 分支命名、合并、标签的做法只在 `tool-svn-release` 的 svn-conventions |
 | 上线前准备配置：生成填写件、查未填项、导出配置交接单 | `deploy-config` | 键清单由 `tool-env-config-extract` 生成，填写件与交接单由 `tool-config-export` 出 |
 | 把改动发到测试环境 | `svn-release`、`deploy-config`、`release` | 提交 → 配置就绪 → 构建钉住修订号 → 部署 test；成功的 test 部署留下测试门槛证据 |
+| 上线前对已部署的测试环境做安全测试（可选，审批之前） | `sec-test` | 用 `tool-sec-test`：非回环目标先过授权确认，默认不跑主动扫描；报告的 Critical / Major 修完再点审批 |
 | 测试验收后发正式环境 | `release` | 构建 →（构建时配置前端先按 prod 重建）→ 部署 prod → 审批人在 Jenkins 页面点击 → 回执 |
 | 发布微信小程序（`appType=miniapp-wechat`） | `release` | 构建 → `upload test` → 项目负责人在小程序后台验证 → `upload prod`；没有部署、没有审批，提审与发布在小程序后台人工完成 |
 | 正式发布出问题，要回到上一个版本 | `release-rollback` | Jenkins 回滚 Job；Jenkins 或 Agent 不可用时给目标机应急回滚的命令清单 |
 | 新项目第一次接入发布标准 | `deploy-onboard`、`jenkins-admin` | 项目侧脚手架与校验 → Jenkins 侧供给 → 验收 |
 | Jenkins 侧供给：插件、凭据、角色、节点、Job、框架版本、环境清单 | `jenkins-admin` | 管理员凭据；写操作先展示计划与差异，确认后执行 |
-| 平时的巡检、审计、备份恢复演练、框架升级、排障 | `release-maintain` | 不是发布动作；审计只看 Jenkins 构建记录，目标机只出清单 |
+| 平时的巡检、审计、备份恢复演练、框架升级、排障 | `release-maintain` | 不是发布动作；审计与目标机的做法见该技能与 shared-rules |
 
 一次完整的发布按「步骤」的 Step 0–8 走（小程序组件走 Step 0–4、4b、8）；只做其中一段（只提交、只导出交接单、只回滚）时，从对应的那一步开始，回执里没做的项如实写「未做」。逐场景的完整做法与排障速查见 [scenarios](references/scenarios.md)。
 
@@ -67,7 +68,7 @@ metadata:
 
 ### Step 3　配置交接
 
-用 Skill 工具加载 `tool-config-export`：键清单（`deploy/.env.example`）有变化或首次发布时 `gen --env <env>` → **用户在编辑器里填写**填写件 → `check --env <env>`（必填未填退出码 1，不进入部署）→ `handover --env <env>` 导出交接单交给运维。目标机的 `config/app.env` 由运维按交接单落盘；技能只出清单，配置值不在对话里出现。键清单里没有键（纯静态站这类零配置项目）时 `check` 写明「没有配置键」、算配置就绪，不需要填写件与交接单，回执里照实写。
+用 Skill 工具加载 `tool-config-export`：键清单（`deploy/.env.example`）有变化或首次发布时 `gen --env <env>` → **用户在编辑器里填写**填写件 → `check --env <env>`（必填未填退出码 1，不进入部署）→ `handover --env <env>` 导出交接单交给运维。目标机的 `config/app.env` 由运维按交接单落盘。键清单里没有键（纯静态站这类零配置项目）时 `check` 写明「没有配置键」、算配置就绪，不需要填写件与交接单，回执里照实写。
 
 ### Step 4　构建
 
@@ -89,11 +90,11 @@ metadata:
 
 - 构建时配置前端（`frontendConfigMode=build-time`）：先在同分支、同修订号上以 `BUILD_ENV=prod` 重建得 N′，门槛按「分支 + 修订号」认 Step 5 留下的证据；其它组件沿用 N。
 - `trigger … --param ENV=prod --param BUILD_NUMBER=N …`（先预览，用户确认后 `--yes`）→ `wait --queue <队列号>`：
-  - 返回 **10**：Job 挂起在审批。把 `pending-input=<地址>` 告诉用户，**提醒审批人在 Jenkins 页面点击**（技能不代点、不持有审批人凭据；只有名单 `RELEASE_APPROVERS` 里的账号能批，且不能是本次的触发人），再 `wait --job <p>-<c>-deploy --build <n>` 继续等。带 `SKIP_TEST_GATE=true` 时会挂起两次（先由审批人填跳过原因，再主审批），每次返回 10 都提醒一次。审批等待有上限：主审批 2 小时、跳过确认 30 分钟，超时按拒绝处理，Job 以中止结束，要发就重新触发。
+  - 返回 **10**：Job 挂起在审批。把 `pending-input=<地址>` 告诉用户，**提醒审批人在 Jenkins 页面点击**，再 `wait --job <p>-<c>-deploy --build <n>` 继续等。带 `SKIP_TEST_GATE=true` 时会挂起两次（先由审批人填跳过原因，再主审批），每次返回 10 都提醒一次。审批等待有上限：主审批 2 小时、跳过确认 30 分钟，超时按拒绝处理，Job 以中止结束，要发就重新触发。
   - 返回 `0`：部署完成。用 `status` 读构建描述里的 `approvedBy`，写进发布回执。
   - 返回 `2`：读 `console`；健康检查失败时目标机已自动回到上一版，按回滚路径或排障表处理。
   - 返回 `11`：等待超时，Job 可能还在跑；用 `status` 看现状，再决定继续等还是处理。
-- 只发部分目标时加 `TARGETS=<目标名,…>`（名字须与环境清单一致）。`SKIP_TEST_GATE=true` 只在紧急情况下由用户明确提出：审批消息与目标机历史都会留痕，事后补测。
+- 只发部分目标时加 `TARGETS=<目标名,…>`（名字须与环境清单一致）。`SKIP_TEST_GATE=true` 只在紧急情况下由用户明确提出。
 
 ### Step 8　发布回执
 
@@ -129,7 +130,7 @@ metadata:
 ## 完成判据
 
 - [ ] 发布前跑过 `release-status`，阻断项已处理或如实告知用户
-- [ ] 每个写操作（提交、建分支、触发构建 / 部署 / 回滚）执行前给用户看过计划或预览并得到确认
+- [ ] 每个写操作执行前给用户看过计划或预览并得到确认
 - [ ] 构建的 `REVISION` 等于要发的修订号，`release-N.json` 的 `svnRevision` 核对一致；触发时带齐了必填参数
 - [ ] 发正式前有测试门槛证据（或用户明确选择的 `SKIP_TEST_GATE`，回执里写明）
 - [ ] 审批只提醒、没有代点；输出与日志里没有任何令牌、口令、配置值
@@ -143,6 +144,7 @@ metadata:
 | `thirdnet-fullstack:tool-config-export` | 按环境的配置填写件、未填检查、配置交接单（Step 3） |
 | `thirdnet-fullstack:tool-env-config-extract` | 键清单 `deploy/.env.example` 的生成者；配置项有变化时先刷新它 |
 | `thirdnet-fullstack:tool-jenkins-release` | 触发、等待、状态、日志、待审批查询（Step 4–8 与回滚路径） |
+| `thirdnet-fullstack:tool-sec-test` | 上线前可选安全测试：Step 5 部署测试之后、Step 7 正式发布之前做（用 Skill 工具加载） |
 | `thirdnet-fullstack:tool-deploy-standard` | 新项目接入：脚手架、校验、运维清单（场景「新项目第一次接入发布标准」） |
 | `thirdnet-fullstack:tool-jenkins-admin` | Jenkins 侧供给与配置快照（管理员场景） |
 | `thirdnet-fullstack:tool-release-maintain` | 发布之外的巡检、审计、备份演练、框架升级；发布失败时的排障参考 |
@@ -158,4 +160,3 @@ metadata:
 
 - 发布成功：回执交给用户，流程到此走完；代码之后又有变更，从对应环节重新进入（轻量改动走 `flow-frontend` / `flow-backend` → `flow-test` → `flow-review` → `flow-deliver` → 本环节）。
 - 发布失败或仍挂起审批：按 [scenarios](references/scenarios.md) 的排障表给出下一步；需要回滚走「回滚路径」。
-- 发布之外的日常运维（巡检、审计、备份、框架升级）→ `tool-release-maintain`。

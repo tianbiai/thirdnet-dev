@@ -730,7 +730,7 @@ const SKILL_SIZE_BUDGET = {
   'flow-deliver': { entry: 16062, refs: 29991 },
   'flow-frontend': { entry: 14252, refs: 14780 },
   'flow-plan': { entry: 4836, refs: 19812 },
-  'flow-release': { entry: 9217, refs: 15081 },
+  'flow-release': { entry: 9175, refs: 15081 },
   'flow-review': { entry: 14334, refs: 44379 },
   'flow-scaffold': { entry: 7767, refs: 32453 },
   'flow-test': { entry: 21911, refs: 101165 },
