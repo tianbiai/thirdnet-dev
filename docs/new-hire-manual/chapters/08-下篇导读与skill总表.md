@@ -23,7 +23,7 @@
 | 审查与交付 | flow-review、flow-deliver | tool-md-to-word（要 Word 时）；tool-env-config-extract（本次改了配置项时，交付前刷新部署配置清单）；收尾检查（四道门） | 第 13 章 |
 | 发布（可选，通常由运维操作） | flow-release | tool-svn-release（提交与发布分支）、tool-config-export（配置交接单）、tool-jenkins-release（构建、部署、小程序上传）；审批由人在 Jenkins 页面点 | 7.3、7.5、13.5 |
 | 接入发布标准、Jenkins 配置、发布运维 | tool-deploy-standard、tool-jenkins-admin、tool-release-maintain | tool-env-config-extract、tool-config-export（接入时出配置清单与交接单）；tool-jenkins-admin（巡检、排障时查 Jenkins） | 7.5、14.6 |
-| 进阶与专项 | tool-prototype、tool-upgrade、tool-token-usage、tool-digital-twin、tool-env-config-extract | — | 第 14 章 |
+| 进阶与专项 | tool-prototype、tool-upgrade、tool-token-usage、tool-digital-twin、tool-sec-test、tool-env-config-extract | — | 第 14 章 |
 
 **35 个 skill 总表**
 
