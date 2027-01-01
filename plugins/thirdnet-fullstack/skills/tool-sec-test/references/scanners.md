@@ -56,7 +56,7 @@ docker run -d --name sec-<runId> [--network host] -v <运行目录>/zap-mount:/z
 
 除两个令牌载体（第 11 节）外，每个产物写前过令牌自查：命中就替换成 `<REDACTED>` 再脱敏一遍，次数记 `stats.redacted`。
 
-真机实测（Task 7，守护进程 + REST、隔离测试库）：整轮（起容器到 rm）22 条档 2m16s、19 条档 1m56s，扫描本体 78s / 70s；导入 235 个 URL，历史 18,582 / 17,879 个请求，覆盖率 157/175 = 89.7%；两轮都把后端打出约 23 秒拒连（取不到响应 11,428 → 6,283 次，后端进程未重启、扫后自愈，`auth/info` 仍 200）——拒连窗口见第 6 节。
+真机实测（Task 7，守护进程 + REST、隔离测试库）：ZAP 起容器到 rm 22 条档 2m16s（扫描本体 78 s）、19 条档 1m56s（70 s）；导入 235 个 URL，历史 18,582 / 17,879 个请求（5xx 按状态列 91 / 94，全落在注入类目标），覆盖率 157/175 = 89.7%；两轮都把后端打出拒连窗口（约 22 s / 15 s，`Connection refused` 6,434 → 6,283 次，后端进程未重启、扫后自愈，`auth/info` 仍 200）——降级预案实测无效，见第 6 节。
 
 来源：设计 §4（原型实测）、§6.5；步骤落地在 `runZapScan`。
 
@@ -91,12 +91,12 @@ docker run -d --name sec-<runId> [--network host] -v <运行目录>/zap-mount:/z
 
 ## 6. 规则集
 
-默认 19 条 = `API-Minimal` 启用的 21 条 − OAST 三条 + `40012`（反射型 XSS，打包脚本默认策略报不出它）。名称 + id：`40018` SQL 注入、`40009` SSI 注入、`90019` 代码注入、`90020` 命令注入、`90021` XPath 注入、`90023` XXE、`90034` Cloud Metadata、`90035` SSTI、`0` 目录浏览、`40003` CRLF 注入、`40008` 参数篡改、`40042` Spring Actuator、`40044` Billion Laughs、`90017` XSLT 注入、`30001` Buffer Overflow、`30002` Format String Error、`90026` SOAP Action Spoofing、`90029` SOAP XML Injection（四条名称为 Task 7 真机 `ascan/view/scanners/` 原样返回）。
+默认 22 条 = `API-Minimal` 启用的 21 条 + `40012`（反射型 XSS，打包脚本默认策略报不出它）。名称 + id：`40018` SQL 注入、`7` RFI、`20019` External Redirect、`40009` SSI 注入、`90019` 代码注入、`90020` 命令注入、`90021` XPath 注入、`90023` XXE、`90034` Cloud Metadata、`90035` SSTI、`90036` SSTI（盲）、`0` 目录浏览、`40003` CRLF 注入、`40008` 参数篡改、`40042` Spring Actuator、`40044` Billion Laughs、`90017` XSLT 注入、`30001` Buffer Overflow、`30002` Format String Error、`90026` SOAP Action Spoofing、`90029` SOAP XML Injection（后四条名称为 Task 7 真机 `ascan/view/scanners/` 原样返回）。
 
-- **OAST 三条已按降级预案移出默认集（Task 7 真机）**：`7`（RFI）、`20019`（External Redirect）、`90036`（SSTI 盲）会向公网 OAST 服务发探测载荷；22 条档整轮把后端打出约 23 秒拒连（11,428 次取不到响应），去掉后拒连降到 6,283 次——主力载荷是 40018 SQL 注入（阳性对照必需，不能去），拒连窗口未消失、扫后自愈。要跑全 22 条经 `--zap-rules` 显式给（仅限隔离测试库，OAST 载荷出公网）。
+- **降级预案实测无效（Task 7 真机，默认集保持 22 条）**：OAST 三条（`7` RFI / `20019` External Redirect / `90036` SSTI 盲）会向公网 OAST 服务发探测载荷（仅打隔离测试库，可接受，设计 §6.5）；实测去掉它们对拒连几乎无效（`Connection refused` 6,434 → 6,283 次，−2.3%，窗口约 22 s → 15 s）却丢 20019 的开放重定向覆盖——默认集不动；降负载时可经 `--zap-rules` 显式去掉这三条（仅限隔离测试库）。
 - **全规则（52 条）不默认**：约 14 分钟、DOM XSS 逐节点起浏览器、把后端打出拒连（原型实测）。
 - `--zap-rules <id,id,…>`：阳性对照只开 `40012` / `40018`；写错在起容器前就被取值校验拦下（只认数字列表）。
-- 「21 + 1」的守护进程组合已实测（Task 7）：22 条档扫描本体 78s / 18,582 请求、19 条档 70s / 17,879 请求——耗时与「只开两条」的原型档相当，完成判定四项与 XSS 对照在两档都过。
+- 「21 + 1」的守护进程组合已实测（Task 7）：22 条档扫描本体 78 s / 18,582 请求、19 条档 70 s / 17,879 请求——完成判定四项与 XSS 对照在两档都过。
 
 来源：设计 §4、§6.5；落地在 `DEFAULT_ZAP_RULES` / `OAST_ZAP_RULES` / `planZapPolicy`。
 
