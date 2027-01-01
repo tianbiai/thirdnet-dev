@@ -8,7 +8,7 @@ description: >
   只编排不改产品代码（修复回 flow-backend / flow-frontend），不做代码审查与交付用测试文档（flow-review / flow-deliver）。
 license: MIT
 metadata:
-  version: "1.10.0"
+  version: "1.11.0"
   author: thirdnet
 ---
 
@@ -55,8 +55,7 @@ metadata:
    要测多个模块，同一项目仍合并成一轮、用多个 `--grep`；同机并行的项目多、机器吃紧时酌情缩范围（子集、`--grep`）或
    错开跑。一轮在跑时，本机也不要跑 `dotnet build` / 单测 / `npm run build` / lint / type-check（含 `flow-review` 的运行校验），
    也不要起别的重负载——环境整体变慢的几秒里，界面用例会因等待超时而假失败；临时负载与探针的收尾见铁律 11。
-   注意端口变了：编排器接管的项目从槽位 1 起跑，应用端口 = 底座默认值 + 槽位 × 10（后端 5110、管理后台 3110 …），
-   与升级前手跑 `npm run env:up` 的 5100 / 3100 不同——`detect` 输出的 `env.ports` 与 `start` 的 `hints` 里有本轮实际端口。
+   注意端口变了：编排器接管的项目用槽位端口（公式与错开口径见 `references/environment.md`）——`detect` 输出的 `env.ports` 与 `start` 的 `hints` 里有本轮实际端口。
 4. **被测项目零改动**（两通道）。不改项目源码、配置、依赖；TS 底座会在 `Admin/**/` 下写 `bin/`、`obj/`（正常
    构建产物），发布物、日志、报告都落 `e2e/` 下的运行产物目录。TS 测试库只能是 `thirdnet_e2e` 或受控后缀的
    项目测试库 `thirdnet_e2e_<后缀>`（多项目并行时每个项目一个），任何模式下不碰开发库；Python 套件只写带
@@ -218,7 +217,8 @@ node <技能目录>/scripts/e2e-orchestrator.mjs detect <项目根>    # <技能
 
 - **TS**：输入是前端、后端两个环节带回的「可测清单」（端点 + 权限串 + 有校验的字段）、项目的 `spec.md` /
   `specs/{页面}.md`、Controller 权限标注与 Service 分支。新增 / 变更功能写进 `e2e/business/`：每端点至少
-  一条正向，带权限串的加「不授该权限」，有校验的字段加负向；**新增 / 变更的端点同时登记进 `e2e/business/permission-matrix.mjs`**
+  一条正向，带权限串的加「不授该权限」，有校验的字段加负向，带对象 ID 的加越权负向、自由文本加载荷用例（推导见
+  case-design「安全用例推导」；首次顺手把 `assets/ts/` 三个对账资产拷进 `e2e/business/`）；**新增 / 变更的端点同时登记进 `e2e/business/permission-matrix.mjs`**
   （`PROJECT_MATRIX_ROWS`，Admin 模板 0.0.81 起的对账用例 `PERM-LEDGER-002` 对没登记的项目端点会红）。推导方法、编号、登记行的写法、骨架、
   写法约定见 `references/case-design.md`。写完先过静态检查：`cd e2e && npx tsc --noEmit -p tsconfig.json`（0 错误）与
   `node --test env/test-id-uniqueness.test.mjs`（编号唯一性；用例平铺在 `business/` 与 `business/minigram/`，
@@ -255,12 +255,10 @@ node $ORCH start <项目根> --compose [--compose-service db,redis]
   `--run-id` 时取最近一轮）。
 - `wait` 退出码：0 全绿；1 没全绿（接着 `report`）；3 还在跑（执行环境没有后台任务时用前台
   `wait --timeout 540` 反复轮询，见到 3 就再执行一次，**不要重复 `start`**）；2 用法或环境错误。
-- **底座自带的跳过**（没带 `--with-service` 或用 H5 的全量）会让整轮显示「有跳过」、退出码 1：只要跳过的全是底座自带的，`report`
-  的「下一步」会写明「按本轮范围算全绿，不进修复闭环」——照它走；怎么辨认、报告里怎么交代见 `references/fix-loop.md` 第 0 节。
+- **底座自带的跳过**（没带 `--with-service` 或用 H5 的全量）会让整轮退出码 1：`report` 的「下一步」会写明「按本轮范围算全绿」——照它走；怎么辨认、报告里怎么交代见 `references/fix-loop.md` 第 0 节。
 - **整轮累计失败 10 条就提前中止**（底座的 `E2E_MAX_FAILURES`，默认 10）：附录里有一批未执行，环境脚本的输出会补一行说明（怎么调大
   或关掉上限）——没跑的不算失败，也不代表通过；要看全就在 `--` 之后带 `--max-failures=0` 再跑一轮。
-- **并发数不用自己定**：TS 轮次由编排器补 `--workers`（默认 4，其他项目有 E2E 在跑时按总预算 4 自动分摊，`--workers` 覆盖，
-  `hints` 里写本轮按几个跑）。不要为了提速调高：开发服务器现场编译页面模块会成瓶颈，界面用例成片超时（实测见 `references/fix-loop.md`
+- **并发数不用自己定**：TS 的 worker 数由编排器定（并发预算见 `references/environment.md`，本轮按几个跑看 `hints`）。不要为了提速调高：开发服务器现场编译页面模块会成瓶颈，界面用例成片超时（实测见 `references/fix-loop.md`
   「环境与负载」）。微信运行时下的小程序、`admin-config` 与 `minigram-config` 按底座配置仍是单 worker，不受影响。
 - **微信运行时是单实例的**：别的项目有轮次在跑、本轮又要走微信时 `start` 会提醒——错开运行，或改用 `--mp-runtime h5` / 只跑 `--project=admin`。
 - 多项目并行的一轮，`start` 的 `hints` 里有「本轮隔离身份」与共享实例的拉起 / 复用情况；出报告时直接引用结果附录环境表的「测试环境隔离」一行。
