@@ -49,7 +49,7 @@
 
 > 默认值的事实源是 `ConfigSync.Defaults`（Admin 模板 `Data/ConfigSync.cs`）：启动时缺则插、不覆盖已有值、从不删除。布尔键种子为 `"true"` / `"false"` 字面量、`config_type=2`，经 `ConfigCache.GetConfigBool(key, defaultValue)` 读取——仅值为 null 才回退默认值，其余只有 `"true"` 为真（服务端不做写入校验，配置页开关只产生这两个值）。
 >
-> **键名不得以敏感后缀结尾**：`OperLogRedactor.IsSensitiveKey` 把键名去 `_` / `-` 转小写后按后缀匹配 `token` / `password` / `passwd` / `secret` / `privatekey` / `salt` / `credential` / `pepper` / `key`（`key` 有白名单 `configkey` / `rolekey` / `dictkey` / `appkey` / `haskey` / `hasadminkey` / `cachekey`；复数形式同样命中，`phone` / `configvalue` 为精确匹配的敏感键）。命中的键在系统配置页会被后端掩码成 `******`（`is_sensitive=true`，敏感行优先渲染为掩码串），布尔开关随之失效——所以同密码口径的两个键刻意命名为 `password_allow_reuse` / `app_password_allow_reuse`，而不是以 `password` 结尾。
+> **键名不得以敏感后缀结尾**：`OperLogRedactor.IsSensitiveKey` 把键名去 `_` / `-` 转小写后按后缀匹配 `token` / `password` / `passwd` / `secret` / `privatekey` / `salt` / `credential` / `pepper` / `key`（`key` 有白名单 `configkey` / `rolekey` / `dictkey` / `appkey` / `haskey` / `hasadminkey` / `cachekey`；复数形式同样命中；Admin 模板 0.0.86 起 `contact_phone` / `user_mobile` / `id_card` 这类 PII 后缀键同样命中，`phone` / `configvalue` 本身是精确匹配的敏感键）。命中的键在系统配置页会被后端掩码成 `******`（`is_sensitive=true`，敏感行优先渲染为掩码串），布尔开关随之失效——所以同密码口径的两个键刻意命名为 `password_allow_reuse` / `app_password_allow_reuse`，而不是以 `password` 结尾。
 
 ### 操作日志（OperLog/）
 
@@ -96,6 +96,7 @@
   ```
 
   需要新目录时再加一行 `new("dir:biz", null, "业务管理", MenuTypeEnum.Directory, "", "biz", "", "", "tools", 5, VisibleEnum.Show, StatusEnum.Normal, false, "")`（图标名取前端 `utils/iconMap.ts` 里已有的，如 `tools` / `list` / `bell`），随后页面的首参改填 `biz`、权限前缀换成 `biz:notice`。
+- **路由别落在接口前缀下**：`Page(...)` 的最终路由 = 目录 `path` + 页面 `path`（目录 `path` 为空时前端取页面组件路径的首段），首段不要用 `api` / `uploads` / `health`，否则整页加载 404。内置的 `dir:api`（「API 管理」）路由前缀是 `open`（Admin 模板 0.0.88 起）、`permission_prefix` 仍是 `api`——既有目录的 `permission_prefix` 不要改（参与对账合成键）。规则全文与代理键写法见 [web-template.md](web-template.md)「本地启动」。
 - **目录的 `permission_prefix` 不只是 Key 的一部分**：角色管理里把整个目录勾满时，后端（`SysRoleService`）会把这条关联压缩成一条 `{目录前缀}:*` 的通配权限（如 `sys:*`），前缀对不上的后代按钮另由兜底逻辑逐条补记。所以页面的权限前缀首段要跟所在目录的前缀一致（`dir:sys` 下用 `sys:notice`，新目录 `dir:biz` 下用 `biz:notice`），整目录授权才干净。存量有例外——「系统运维」`dir:maint` 下的页面用的是 `sys:*`，靠兜底逻辑覆盖，新模块不要照这个例外写。
 - **权限标识的三条规则**（Admin 模板 0.0.81 起，`SysMenuService.Update`）：① **内置按钮的标识不允许修改**——当前标识在 `MenuSync.BuiltInButtonPermissions` 里（定义里非通配、非空标识的按钮，清单以生成项目的 `MenuSync.cs` 实际内容为准）而新标识不同时 400「内置按钮的权限标识与接口授权绑定，不允许修改」，客户自建按钮不受影响（改掉内置按钮的标识，下次启动对账会按代码定义补插一条原标识的新按钮，改过的那条没有任何角色关联）；② **目录 / 页面的标识由管理员维护**，启动同步不再改回代码里的值（即上面 `MenuSyncHelper` 的「`permission` 永不覆盖」）；③ **改了菜单的标识，角色里的权限码快照跟着改**——库中该菜单「快照等于旧标识」的角色菜单记录（`t_sys_role_menu.permission_string`）在同一次保存里改成新标识：授权与 `auth/info` 的 `permissions` 读的是这份快照，不回写的话已分配该菜单的角色重新登录拿到的还是旧码；通配快照（`*`、`sys:*`）表达的是一组权限，不回写。
 - `PermissionCatalog` 同步的是**权限目录**（只读的「权限查看」页），与菜单对账是两件事；操作步骤见 `be-auth`「新增权限保护模块的步骤」。
@@ -147,7 +148,7 @@
 
 ### DI 扩展（{ProjectName}.Common 与 .Cache）
 
-`AdminServiceCollectionExtensions`（`Extensions/AdminServiceCollectionExtensions.cs`）：`AddAdminCommonInfrastructure(config, assemblyName)`（框架 DB+JWT+Redis+限流+加密+MVC）、`AddAdminCommonHelpPage(config)`、`AddAdminCommonControllers(...)`。缓存域的注册在 Cache 工程：`CacheServiceExtensions`（`Tools/{ProjectName}.Cache/Extensions/CacheServiceExtensions.cs`）的 `AddAdminCacheServices()`（所有缓存域 Singleton）。`AdminApplicationBuilderExtensions`（`Extensions/AdminApplicationBuilderExtensions.cs`）：`UseAdminCommonMiddleware(IApplicationBuilder, ILoggerFactory, IApiVersionDescriptionProvider, HelpPageOptions)` —— 依次 `UseResponseCompression` → `UseThirdNetVersioningHelpPage` → `UseThirdNetMvc`（最内层即框架层 `UseThirdNetMvc()` 的管线顺序；不存在 `UseAdminCommonMvc()` 方法）。`AdminHostBuilder`（`Hosting/AdminHostBuilder.cs`，命名空间 `{ProjectName}.Common.Hosting`）：`BuildAdminWebHost<TStartup>(args) → IHost`（名字含"Admin"但为通用构建方法）。
+`AdminServiceCollectionExtensions`（`Extensions/AdminServiceCollectionExtensions.cs`）：`AddAdminCommonInfrastructure(config, assemblyName)`（框架 DB+JWT+Redis+限流+加密+MVC）、`AddAdminCommonHelpPage(config)`、`AddAdminCommonControllers(...)`。缓存域的注册在 Cache 工程：`CacheServiceExtensions`（`Tools/{ProjectName}.Cache/Extensions/CacheServiceExtensions.cs`）的 `AddAdminCacheServices()`（所有缓存域 Singleton）。`AdminApplicationBuilderExtensions`（`Extensions/AdminApplicationBuilderExtensions.cs`）：`UseAdminCommonMiddleware(IApplicationBuilder, ILoggerFactory, IApiVersionDescriptionProvider, HelpPageOptions)` —— 依次 `UseResponseCompression` → `UseThirdNetMvc`（框架层 `UseThirdNetMvc()` 的管线顺序）→ `UseThirdNetVersioningHelpPage`（Admin 模板 0.0.85 起帮助页排在 `UseThirdNetMvc` 之后、经整条安全管道；不存在 `UseAdminCommonMvc()` 方法）。`AdminHostBuilder`（`Hosting/AdminHostBuilder.cs`，命名空间 `{ProjectName}.Common.Hosting`）：`BuildAdminWebHost<TStartup>(args) → IHost`（名字含"Admin"但为通用构建方法）。
 
 ## 命名约定与生成项目结构
 

@@ -6,7 +6,7 @@ description: >
   只管后端 C# 侧：按钮级权限与登录页按 fe-admin/fe-miniapp，类清单在 framework-guide。
 license: MIT
 metadata:
-  version: "1.7.0"
+  version: "1.7.1"
   author: thirdnet
 ---
 
@@ -15,13 +15,12 @@ metadata:
 ## 适用范围
 
 - 仅适用于 ThirdNet 模板生成的项目（Admin 解决方案根有 .template-version.json）或使用 ThirdNet.Vibe 框架的后端。
-- 只管后端 C# 侧的安全域：认证（三层认证、`AddCrypto` 加密、Token 端点与失效、App 用户认证体系、需改密令牌与全局守卫）与授权（RBAC 数据模型、权限字符串、三层授权、`PermissionCatalog`、`OperatorContext`、新增权限保护模块的步骤）。
-- 只管后端 C# 侧（校验器 / 过滤器 / 策略 / 权限表）；前端按钮级 `v-permission`、路由与登录页写法按 `fe-admin` / `fe-miniapp` 的模板约定。
+- 只管后端 C# 侧的安全域（校验器 / 过滤器 / 策略 / 权限表）：认证（三层认证、`AddCrypto` 加密、Token 端点与失效、App 用户认证体系、需改密令牌与全局守卫）与授权（RBAC 数据模型、权限字符串、三层授权、`PermissionCatalog`、`OperatorContext`、新增权限保护模块的步骤）；前端按钮级 `v-permission`、路由与登录页写法按 `fe-admin` / `fe-miniapp` 的模板约定。
 - 不在这里：带权限标注的端点怎么写在 `be-api`；权限与用户信息缓存域的实现在 `be-cache`；用户 / 角色 / 菜单表的实体在 `be-data`；类在框架库还是模板生成层——在 `framework-guide` 手册。
 
 认证（你是谁）与授权（你能做什么）本就是一个安全域，合并为一份技能。
 
-> 授权口径按框架仓 `main` 源码校准（校准基线的版本号统一记在 framework-guide「校准基线」，2026-12-24 复核）。涉及行为差异的地方写明「X 起」与「及更早」各自的行为；类清单、范例接口与未验证项见 framework-guide 手册。
+> 授权口径按框架仓 `main` 源码校准（版本号统一记在 framework-guide「校准基线」）。涉及行为差异的地方写明「X 起」与「及更早」各自的行为；类清单、范例接口与未验证项见 framework-guide 手册。
 
 > 类的归属：授权相关类（`[PermissionAuthorize]`/`[ProviderAuthorize]`/`PermissionMatcher`/`IPermissionProvider`）命名空间在框架库 `ThirdNet.Vibe.WebAPI`；`OperatorContext`/`CachePermissionProvider` 在模板生成层 `{ProjectName}.Cache.*`（即 `Tools/{ProjectName}.Cache`，命名空间**无 `.Admin.` 中缀**）。完整可复用类清单见 framework-guide 手册的 [backend-framework.md](../framework-guide/references/backend-framework.md)（框架库）与 [admin-template.md](../framework-guide/references/admin-template.md)（模板生成层）。
 
@@ -51,7 +50,7 @@ Authorization: Basic base64(application:)
 Authorization: Basic base64(application:base64(HMacSM3(url,key)))
 ```
 
-- `url` 为当前请求的相对路径（含查询参数）；`key` 为应用密钥（框架应用配置的 `Key`）本身，直接用于 HMAC 签名，**不拼接 prekey**；`timestamp` 仅在启用时间戳校验（`DefaultOptions.Timestamp.Check`，默认 `false`）时必须携带，启用后须在 `ValidSeconds`（默认 300 秒，即 5 分钟）内有效。
+- `url` 为当前请求的相对路径（含查询参数）；`key` 为应用密钥（框架应用配置的 `Key`）本身，直接用于 HMAC 签名，**不拼接 prekey**；`timestamp` 必须携带（时间戳校验 `DefaultOptions.Timestamp.Check`，WebAPI 0.0.42 起默认 `true`；显式关闭时启动告警一次），须在 `ValidSeconds`（默认 300 秒）内有效。
 
 #### Bearer 认证
 
@@ -88,7 +87,7 @@ Authorization: Bearer {api_key}
 
 老项目要让某个业务接口继续接受 API Key，把它放到不继承 `AdminControllerBase` 的控制器上、按上面的规则标注（0.0.39 及更早默认策略收 API Key，无需标注）。
 
-Service 微服务的 Startup **没有**注册 `IApiKeyValidator`（只注册了 `IPermissionProvider`、`OperatorContext` 等），沿用框架默认的 `DefaultApiKeyValidator`（no-op），API Key 认证一律失败。因此接受 API Key 的微服务**必须像 Admin 一样自行注册** `IApiKeyValidator`（注册写法见 auth-endpoints「API Key 认证」），并让目标端点按上面的规则标注；不开放 API Key 的微服务无需注册。
+`IApiKeyValidator` → `CachedApiKeyValidator` 的覆盖在 `AddAdminCacheServices` 里（Admin 模板 0.0.85 / Service 模板 0.0.69 起），两个宿主同样生效，微服务不必再自行注册；目标端点同样按上面的规则标注。更早的 Service 模板（0.0.68 及更早）须自行注册（写法见 auth-endpoints「API Key 认证」）。
 
 > 与 `IApiKeyValidator` 不同，全局守卫（`PasswordChangeRequiredAttribute`）由框架 `AddThirdNetDefaultMvc` 随 `AddMvc` **默认注册**，Service 宿主自动获得同一份守卫——无需、也不能在 Startup 重复添加。终端隔离不走守卫：微服务自己的管理端业务控制器继承自带 Common 副本里的 `AdminControllerBase`（`ManagerUser` 策略）即可。
 
@@ -372,7 +371,7 @@ var visibleDeptIds = await _operatorContext.GetVisibleDeptIds();
 
 > **操作别的账号的写路径要过两道护栏**（都在模板自带的 `BuiltInAdminGuard`）：`ValidateWritableAsync`——非通配符操作者不得改动内置 admin 账号（403「无权操作超级管理员账户」）；`ValidatePrivilegeLevelAsync(_operatorContext, targetPermissions)`——权限层级护栏，目标用户拥有操作者不具备的权限时 403「不能操作权限高于自己的用户」，通配符操作者跳过（`targetPermissions` 传 null）。修改 / 删除 / 重置密码 / 解锁 / 分配角色（`SysUserService`）与强制下线（`OnlineUserService.KickUser`，Admin 模板 0.0.81 起补上）六条写路径都调它；新增「改动别的账号状态」的写路径照这六条调用，不要自己写一份权限比较。类清单见 framework-guide 手册的 [admin-template.md](../framework-guide/references/admin-template.md)「业务层失效助手与模板扩展」。
 
-> **数据范围过滤列必须建索引**：`GetVisibleDeptIds()` 返回的部门集合最终会拼成 `Where(x => visibleDeptIds.Contains(x.dept_id))`，对应的 `dept_id` 等过滤列**必须建索引**（`HasIndex(x => x.dept_id)`），否则每次权限过滤触发 Seq Scan。框架不做 RLS、数据权限走应用层（设计取舍理由见 `thirdnet-fullstack:be-data`「设计取舍说明」，用 Skill 工具加载），所以应用层过滤列的索引是性能关键。
+> **数据范围过滤列必须建索引**：`GetVisibleDeptIds()` 返回的部门集合最终会拼成 `Where(x => visibleDeptIds.Contains(x.dept_id))`，对应的 `dept_id` 等过滤列**必须建索引**（`HasIndex(x => x.dept_id)`），否则每次权限过滤触发 Seq Scan。框架不做 RLS、数据权限走应用层（取舍理由见 `be-data`「设计取舍说明」），所以应用层过滤列的索引是性能关键。
 
 ### 新增权限保护模块的步骤
 
@@ -433,11 +432,11 @@ var visibleDeptIds = await _operatorContext.GetVisibleDeptIds();
 - [ ] 改动别的账号状态的写路径调了 `BuiltInAdminGuard` 的两道护栏；新模块的按钮权限标识没有上线后再改（内置按钮禁改 400）
 - [ ] `[ProviderAuthorize]` 声明的 scope 名合法（ASCII 字母、数字与 `: _ - .`，不是 `offline_access`）；scope 的取法走 `ScopeResolver`，没有自己写交集
 - [ ] 没有在 Startup 重复注册全局守卫（`PasswordChangeRequiredAttribute` 由框架默认注册）；要在强制改密期间可用的端点标 `[AllowDuringPasswordChange]`，没有用 `[AllowAnonymous]` 规避守卫
-- [ ] Admin 注册了 `IAccountValidator`；接受 API Key 的微服务自行注册了 `IApiKeyValidator`（不开放的无需注册），调用方用 `Authorization: Bearer sk-…` 而不是已停收的 `X-API-Key`
+- [ ] Admin 注册了 `IAccountValidator`；`IApiKeyValidator` 的覆盖随 `AddAdminCacheServices` 生效（Admin 模板 0.0.85 / Service 模板 0.0.69 起，两个宿主同样），调用方用 `Authorization: Bearer sk-…` 而不是已停收的 `X-API-Key`
 - [ ] 加密走 `AddCrypto(...)` 注册的算法接口，没有手写加密算法；密码哈希用 `IPasswordHasher`
 - [ ] 登录类端点标 `[OperLog(RecordResponse = false, RecordFailure = true)]`；签发令牌 / 密钥或返回敏感信息的端点 `RecordResponse = false`
 - [ ] 用户 / 角色权限变更后调用统一助手 `UserCacheInvalidation.InvalidateUserAuthAsync(...)`，没有直接调 `_tokenCache.SetTokenInvalidationTime`
-- [ ] 新模块的菜单与按钮写进 `MenuSync.BuildDefinitions()`（微服务写 `ServiceMenuSync.BuildDefinitions()`，用服务专属权限前缀），没有手工往 `t_sys_menu` 插行；页面权限前缀的首段与所在目录一致
+- [ ] 新模块的菜单与按钮写进 `MenuSync.BuildDefinitions()`（微服务写 `ServiceMenuSync.BuildDefinitions()`，用服务专属权限前缀），没有手工往 `t_sys_menu` 插行；页面权限前缀的首段与所在目录一致，路由首段不是 `api` / `uploads` / `health`（手册 web-template.md）
 - [ ] Service 里做数据范围校验时用 `OperatorContext`（`Initialize` 幂等，`AdminControllerBase` 已自动初始化）；被过滤的列建了索引
 
 ## 相关规则

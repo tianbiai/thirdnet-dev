@@ -1,5 +1,123 @@
 # Changelog
 
+## 4.10.0 - 2027-01-01
+
+**测试补用例加「用例清单确认门」与输入域边界推导，回灌框架 12-31 发版，并把技能里的框架口径整体校准到 12-26 → 12-31 四批（Admin 模板 0.0.88 / Service 模板 0.0.71 / WebAPI 0.0.43 / Common 0.0.32 / `ThirdNet.Migrate` 0.0.34 / create-thirdnet-admin 0.0.56 / create-thirdnet-uniapp 0.0.11）**——`flow-test` 阶段 2 不再读完代码直接写 spec：先把本轮打算落的用例（含每个受约束字段的输入域边界变体）列成 `e2e/business/cases.md` 给用户看，`AskUserQuestion` 问「按清单全部落地（默认）/ 只落非边界项 / 调整」后才落地；被砍掉的项标 `accepted-risk` 并在覆盖对账里登记成测点。`flow-backend` 在项目**已有**测试工程时为校验分支写 xUnit 单测（模板不生成 `.Tests`，没有就不新建）。回灌：「API 管理」页面路由迁出接口前缀（`/open/…`）、代理键改正则，规则全文只在 `framework-guide` 手册 web-template 一处，`tool-upgrade` 新增版本专属事项。校准：13 类过期说法按框架仓源码逐处改掉（API Key 校验器覆盖、Service 接入操作日志与时区校验、schema 推导、时间戳校验默认开、帮助页顺序、PBKDF2 校准值、SwaggerAuth fail-closed、`--nupkg` 多实例报错、两个前端模板不带测试工具、小程序 Mock 剥离同实现、首启 ERROR 消除等），`framework-guide` 校准基线挪到这一批，带风险的升级事项进 `tool-upgrade`；路由表四个小任务行补 `flow-deliver`（审查通过就进交付）。篇幅：入口合计 390,595 → 390,493（−102）；参考文件合计 923,456 → **937,080（+13,624，+1.48%）**，超出「参考文件合计增幅不超过 0.5%」的口径 9,007 字符——**系经用户 2027-01-01 确认的例外**（并入本版的计划获批即视为确认；先例：4.8.0 的 +4.25%、4.9.0 的 +5.19%）。
+
+### Added
+
+- **`flow-test` 1.12.0：「用例清单确认门」**（阶段 2，落 spec 之前）——出清单（`cases.md`，列：编号 / 用例 / 类型 / 依据 / 边界变体 / 状态）→ 问一次（默认全部落地；用户不在场按默认继续并在报告第 1 节写明）→ 落地 → 砍掉的 / 单测已覆盖的项标 `accepted-risk`、阶段 4 用 `coverage-notes.json` 的 `add` 登记成测点（不写 `by`、不造新状态）。与「执行模式确认门」分开（清单要先读代码才出得来）。两种执行模式都走；只测不修照常过门。
+- **`flow-test` `case-design.md`「输入域与边界推导」**——从数据定义（DTO 校验特性、实体配置、库列类型、前端规则、规格）推输入域边界，标准变体表（数值 / 字符串 / 必填 / 枚举 / ID 引用 / 分页 / 日期区间）；**规格缺口不自动判失败**（标「规格缺口（待确认）」交确认门，仅规格明确要求被拒时才写 4xx 断言）；落地形态为引号字面量标题的字母后缀子用例（`BIZ-ORDER-004-a` / `-min` / `-max`——底座编号守护只认 `test('…')` 字面量、后缀只认字母）；与单测的分工；Python 通道纯 UI 下只能走「填表 → 提交 → 断言 DOM」。
+- **`flow-backend` 1.13.0 步骤 11「校验单测（仅项目已有测试工程）」**：已有 `*.Tests` 工程时为本次校验分支写 xUnit 单测（边界字段测上下限两侧），可测清单标 `unit-covered`；没有测试工程不新建、标 `none`。可测清单三处（要点 / 产出 / 完成判据）与 `backend-developer.md` 的返回约定带单测状态。
+- **`framework-guide` 1.6.0 `web-template.md`「页面路由不要放在接口前缀下」**（Admin 模板 0.0.88 / create-thirdnet-admin 0.0.56 起，规则全文只在此处）：保留前缀 `/api/`、`/uploads/`、`/health/`；路由 = 目录 `path` + 页面 `path`（目录 `path` 为空时取页面组件路径首段）；「API 管理」目录 `path` 为 `open`、`permission_prefix` 仍是 `api` 且既有目录不能改（参与对账合成键）；旧地址 404、无重定向；代理键一律写 `'^/xxx(/|$)'`。`npm run dev` 行改为两个正则代理键。
+- **`tool-upgrade` 0.15.0 `references/version-notes.md`**（新参考文件）：升到 0.0.88 / 0.0.56 的版本专属事项——`MenuSync.cs` 的 `dir:api` `path` 合并、`vite.config.ts` 按 brand-merge 吸收正则代理键、项目自有 E2E / 页对象 / `router.push` / 书签外链文档的 `/api/…` → `/open/…`（别改接口路径）、只升一端的影响、nginx 规避规则成为死配置只进报告不替用户删。SKILL.md「升级后回归」第 0 步旁一行指向。
+
+### Changed
+
+- `flow-review` 1.16.0 `review-rules.md` 菜单审查项加「目录 / 页面 `path` 拼出的路由首段不是 `api` / `uploads` / `health`」。
+- `be-auth` 1.7.1 审查清单加同一条检查（正文「定义菜单树」未动）。
+- `flow-test`：description 第 2 句补「先出用例清单确认」（291 字符、三句）；「不用」清单里「给人看的测试用例 → flow-deliver」改为「交付用的测试用例文档」（`cases.md` 是工作清单）；`fix-loop.md` 确认门表「改 `e2e/business/` 的用例」加「过用例清单确认门之后」；`python-bootstrap.md` 第 2 步加「`TEST_PLAN.md` 写齐后过同一道确认门，确认前不生成 `tests/`」、迭代补用例第 1 步先出清单；`coverage.md` 补 `accepted-risk` 的两个来源与写法；evals id 1–5、8、10、14、15 的期望补确认门，新增 id 16（金丝雀 T1）。
+- `framework-guide` `admin-template.md`「新增模块怎么写」加一句路由指向与 `dir:api` 的 `path` / `permission_prefix` 说明。
+- **发版断言**：`SINGLE_SOURCE_RULES` 加两条（「用例清单确认门」小节标题只在 `flow-test`；「页面路由不要放在接口前缀下」只在 `web-template.md`——允许清单收窄到单文件，放宽到整个手册会让 admin-template 抄全句也拦不住），七条 → 九条（`check-layout.mjs` 两处、测试名、插件 README、根 `CLAUDE.md`）；纯规则测试覆盖归属文件不报、别处命中报、一句话指向与普通说法不报。
+- **篇幅预算回填**：见下文「### 篇幅」。
+- 金丝雀保持 12 条：`flow-scaffold` R2 去 `canary`（保留为普通 eval），新增 `flow-test#16` T1；`docs/金丝雀行为回归.md` 问答类 7 → 8、路由类 2 → 1；执行者提示词模板补「只读技能正文与它直接指向的文件——不进任何 `evals/`、不做全仓搜索」，并写明读到 `evals/` 的那一轮作废、留档重跑（本轮 E2 的第一轮就因此作废，见「### 测试」）。
+- 新人手册 1.12：5.2 第 3 步新写「先出用例清单，你过目」，12.1 / 12.2 同步（「开始前会问你两件事」）；封面版本行与附录更新记录。
+- 插件 README 与根 `CLAUDE.md` 的 flow-test 条目补「先出用例清单确认」；根 `CLAUDE.md`「七条」→「九条」。
+
+### Fixed
+
+- 入口技能路由表 `frontend-only` / `backend-only` 两行的「改完同样走 ⑥ 测试、⑦ 审查」改为「⑤ 测试、⑥ 审查」——与同文件流程表（5 测试、6 审查验证、7 文档与交付）和轻量路径段的「⑤⑥⑦」对齐。这是原有的错位，不在本次两件事的范围内，金丝雀 E2 的执行者顺带发现；只改两个数字，篇幅与路由都不变。
+
+### 路由：四个小任务行也走交付
+
+- `routing.json` 与入口技能路由表：`small-change` / `frontend-only` / `backend-only` / `miniapp-module` 四行的技能列末尾补 `flow-deliver`——流程表、轻量路径段、`flow-review` / `flow-deliver` / `flow-release` 都说「审查通过就进交付」，只有这两处的技能列漏了（⑦ 至少给交付说明，文档集合按小改裁剪）。`frontend-only` / `backend-only` 两行的说明压成「改完同样走 ⑤⑥⑦；新模块仍要先过 ② 规划」。`gen-agents-md.mjs` 不用改，生成一份核对四行都带 `flow-deliver`。
+- `flow-plan` evals P2 的期望输出补「之后 ⑤ 测试、⑥ 审查、⑦ 交付照常」。
+- `small-change` 与 `flow-deliver` 的「至少给交付说明」口径两处本来就一致，不改。
+
+### 校准（框架 12-26 → 12-31 四批发版，2027-01-01）
+
+技能里的框架口径停在 12-25（Admin 模板 0.0.84 / Service 模板 0.0.68）。回框架仓 `main` 的源码与变更记录逐处核对后，13 类过期说法改成现行口径（「X 起」只用发布号；历史半句带「及更早」）：
+
+| 旧说法 → 现行口径 | 落点 |
+|---|---|
+| 时间戳校验默认 `false` → 默认 `true`（WebAPI 0.0.42 起，显式关闭时启动告警一次） | `be-auth` 入口「时间戳」 |
+| Service 不注册 `IApiKeyValidator`、Key 一律失败、须自行注册 → 覆盖下沉到 `AddAdminCacheServices`，两个宿主同样生效（Admin 模板 0.0.85 / Service 模板 0.0.69 起） | `be-auth` 入口与 `auth-endpoints.md`；A2 eval 的判断点改为「现行 Service 模板同样生效」；`framework-guide` service-template / backend-framework / startup-pipeline 与入口覆盖表 |
+| Service 不注册 `OperLogFilter`、端点不加 `[OperLog]` → 已接入操作日志与时区校验（Startup 挂 `OperLogFilter`、appsettings 多 `DisplayTimeZone` / `DisplayTimeZoneStrict`、`Program.cs` 先校验再迁移） | `service-template.md`（ServiceDbContext、Startup、Program.cs、appsettings、中间件表、新增「宿主级的装配顺序」与「时区校验先于迁移」）、`review-rules.md` |
+| 帮助页在 `UseThirdNetMvc` 之前 → 之后；`UseThirdNetMvc` 只在注册了 `RateLimiterOptions` 时挂 `UseRateLimiter` | `admin-template.md`、`backend-framework.md`、`startup-pipeline.md`、`service-template.md` |
+| `ServiceDbContext` schema 写死 `service` → 按程序集名推导（`ServiceSchema.Resolve`，Service 模板 0.0.69 起），存量项目保留 `HasDefaultSchema("service")` | `service-template.md`、`be-data` 入口与 `dbcontext-and-queries.md` |
+| Admin 模板 `template.json` 的 `VibeCommonVersion` / `VibeWebAPIVersion` → Admin 模板 0.0.85 起只剩后者（Service 模板两个都有） | `framework-guide` 入口「六个组成部分」「包版本从哪里看」、`service-creation.md` |
+| `SwaggerAuth` 任一为空则基本认证不启用 → 未配置时仅 Development 匿名放行、其余环境 401（WebAPI 0.0.42 起） | `known-keys.md`、`env-example-format.md`、`migration-diff.md` |
+| `--nupkg` / `--base-nupkg` 多实例下被忽略 → Migrate 0.0.34 起报错退出（`check` / `init-config` 不接受，`init-manifest` 接受 `--base-nupkg`）；分界「发现 Service 即多实例」 | `tool-upgrade` `commands.md` |
+| 模板带 `eslint.config.js`、`npm test`；小程序模板带测试基建 → 两个模板都不带测试与 lint 工具（create-thirdnet-admin 0.0.53 / create-thirdnet-uniapp 0.0.11 起）；Admin 的 Node 要求 `>=20.19.0`；CLI 校验项目名 / 品牌文本 / `--api-target` | `web-template.md`、`minigram-template.md`、`web-creation.md`、`tool-upgrade` 入口的验证块、`fe-miniapp` 的页面开发指南 |
+| 小程序 Mock 剥离仍一律 `{}` → 同实现（`vite-plugins/` 两个文件、按形状生成桩、读不到原文件即构建失败）；`env.ts` 的写法同步 | `fe-api` 入口与 `mock-stripping.md` |
+| 首启 `Failed executing DbCommand` 属预期 → Admin 模板 0.0.87 起不再有（更早版本有、属预期）；Service 空模板首启的 `IEntityTypeConfiguration` WARN 属预期 | `flow-scaffold` 入口与 `service-creation.md` |
+| PBKDF2 默认迭代 100000 → Common 0.0.32 起按算法校准值（SM3 300000 / SHA512 600000），新增 `NeedsRehash`（登录校验通过后按列更新） | `backend-framework.md`、`crypto-catalog.md` |
+| CORS：IP 网段只对 IPv4 来源生效、域名 `*` 跨点匹配（WebAPI 0.0.42 起） | `backend-framework.md` 写全，`service-template.md` 改为指向 |
+| 操作日志脱敏的后缀键扩到 `*phone` / `*mobile` / `*idcard`（Admin 模板 0.0.86 起） | `admin-template.md` |
+
+- **先补发版断言**：`STALE_CLAIM_RULES` 加一组 8 条（`exemptBefore`，历史半句要写「及更早」才豁免；`HostedService` 不误报、「0.0.10 及更早内联…」这类写法要注意豁免词得紧挨在命中之前），纯规则测试覆盖旧说法命中与现行口径不报；主夹具里逐字钉住的 4 行技能正文随正文同步。改完 198 份文档里过期说法命中归零。
+- **新增的风险类事实**（只补会丢数据 / 拒绝启动 / 命令报错的）：`tool-upgrade` `version-notes.md` 新小节「Service 模板 0.0.69 起」——带存量数据的 Service 项目升级时 `ServiceDbContext.cs` 被 `diff` 报成「可安全更新」**不要采纳**（保留 `HasDefaultSchema("service")`，不要为此生成迁移：换成推导写法后业务表查询 42P01，`migrations add` 会生成 `DropTable` 丢数据）；UTC 容器没设 `TZ` 升级后拒绝启动；多实例下各 Service 自带的 `Tools/<前缀>.<服务名>.Common|Cache/` 副本不在对比范围、Tools 层修复要手工同步；Service 新接入操作日志与时区校验。顺手删掉该文件里重复的一节「更早的版本专属事项」。
+- **`framework-guide` 校准基线**挪到这一批的发布号，新增「12-26 → 12-31 这四批跟的内容」一段，三次更早的校准压成一段；记下 12-26 起发版记录没有单独的「推送与服务器版本」小节；覆盖表「Service 不注册 IApiKeyValidator」一行改为现行口径；未验证项补本次也只读源码。入口压回预算内（10,026 / 10,036）。
+- **核对后不改的**：`FindOrThrowAsync` 四参是新增重载、三参仍在（`be-api` 不改）；刷新令牌校验顺序、缺 `exp` 令牌、缓存删除保护前缀、OperLog 缓冲上限、`nosniff`、`auth-epoch`、`preview-url`、`dotnet ef` 设计时连接串、`AppPasswordThrottle` 注册方式、`.vscode/` 进 diff——纯信息性、技能里无落点，不写。小程序侧 `mock-data-strip-plugin.ts` 与 web 侧差一行动态导入的扩展名（框架仓自己的同步漂移），技能正文只写「同实现、两侧副本由同步测试守卫」，不写「逐字一致」。
+- 新人手册 1.12：封面「适用版本」表 4.9.0 → 4.10.0；`02-建项.md` 首启口径；`14-进阶与专项.md` 14.2 补 Service 升级三条风险；附录更新记录补校准。
+
+### 0.0.88 / 0.0.56 回灌的同步（2027-01-01，Admin 模板 0.0.88 + create-thirdnet-admin 0.0.56）
+
+同事发来的回灌清单逐条核实后的处置（处置表在仓库外 `C:\Vibe\temp\_template-sync\2027-01-01\处置表-thirdnet-dev.md`）：
+
+- **规则落点（成立）**：`web-template.md` 新小节写全文，`admin-template.md` 一句指向，`be-auth` 只在审查清单加检查（正文零余量，加一句指向要同文件压 100+ 字符不值；审查项与指向放一处更合适），`flow-review` 审查项加路由检查。
+- **tool-upgrade（成立，清单的两处说法已纠正）**：`vite.config.ts` 未改过的项目按 `diff` 判 `take-template` 是常规路径，不是「工具自动带下来」；清单里的「`export-merge --include-override` 导出 0 个（退出码 2）」是升级演练的数字，不进技能（随项目而变）。「只升前端时随包页对象仍指旧路由」一句方向反了——0.0.88 随包页对象已指 `/open/…`，是项目自有页对象才指旧路由。
+- **清单里不成立 / 不采纳的**：`web-template.md` 的 API 管理页面表（7 行）不改——「8 页」是菜单页数，第 8 个（API Key）组件在 `system/api-key/`，已在系统管理表里；不新增 `STALE_CLAIM` 规则拦旧地址（`views/api/application/`、`/api/manager` 接口路径都是合法写法，误报风险高）。`framework-guide`「校准基线」原本打算另行处置，后经用户决定并入本版，见「### 校准」。
+
+### 篇幅（入口 −102，参考文件 +13,624 / +1.48%）
+
+- 入口：`flow-test` 0（加确认门的同时等幅压缩——阶段 1 多项目并行列表、铁律 3、微信两行、阶段 2 开头、worker 条、重复的多项目并行句）、`flow-backend` −39（IP 黑名单长段改为指向 `framework-guide`、菜单三条规则重复、部署配置重复；夹具 `check-layout.test.mjs` 同步）、`tool-upgrade` −56（`--registry` 说明与小程序 override 清单压成指向；加 version-notes 指向后把 0.0.71 接线那一行压短）、`be-auth` −16（「适用范围」两条合一、校准括注去日期）、`be-data` −9、`fe-api` −8（`env.ts` 片段同步后超出预算 123 字符，靠删掉 `mock-stripping.md` 里已有的历史半句与一段指向压回）、`framework-guide` −10（校准基线三段历史压成一段）、`flow-scaffold` −1、入口技能 +37（四行加 `flow-deliver`、说明列压两行、版本号）。合计 390,595 → **390,493**。
+- 参考文件：`framework-guide` +5,364（`service-template.md` +2,833、`web-template.md` +1,268、`backend-framework.md` +502、`admin-template.md` +436、`minigram-template.md` +215、`startup-pipeline.md` +110）、`tool-upgrade` +3,436（新文件 `version-notes.md` +3,183、`commands.md` +253）、`flow-test` +2,797（`case-design.md` +2,092、`python-bootstrap.md` +337、`coverage.md` +326、`fix-loop.md` +42）、`be-data` +490、`flow-scaffold` +418（`service-creation.md` +329、`web-creation.md` +89）、`fe-api` +343（`mock-stripping.md`）、`be-auth` +302（`crypto-catalog.md` +174、`auth-endpoints.md` +128）、`flow-review` +255、`tool-env-config-extract` +132、`fe-miniapp` +87。合计 923,456 → **937,080**。逐文件数按发版门同一口径（`SKILL_SIZE_BUDGET` 的数法）对 HEAD 与改完的工作区各算一遍得出。
+- 超出 0.5% 口径 9,007 字符：**经用户 2027-01-01 确认的例外**（并入本版的整体校准计划获批即视为确认）——两件新功能的规则正文，加上 13 类过期说法的现行口径：历史半句与「X 起」的版本限定都要写全，压不掉。
+- **篇幅预算回填**（`SKILL_SIZE_BUDGET`；入口预算一个都没动，只回填参考文件）：`be-auth` 20081、`be-data` 61368、`fe-api` 29912、`fe-miniapp` 6414、`flow-review` 44871、`flow-scaffold` 32871、`framework-guide` 116018、`tool-env-config-extract` 26515、`tool-upgrade` 22588；第一轮已回填的 `flow-test`（21909 / 103960）、`flow-backend`（11815）、`be-auth` 入口（27786）、`thirdnet-fullstack`（8850）沿用。
+
+### 测试
+
+- **发版门**：`node scripts/check-layout.mjs` 16 组全 OK（退出 0；含新增的一组过期说法规则，198 份文档里过期说法命中归零）。
+- **全量测试**：`node --test scripts/check-layout.test.mjs scripts/skill-canary.test.mjs plugins/thirdnet-fullstack/hooks/skill-gate.test.mjs "plugins/thirdnet-fullstack/skills/**/*.test.mjs" "deploy-framework/tests/*.test.mjs"`——939 / 939 通过（退出 0；比并入前多 1 条，是新增的过期说法纯规则测试）。提交前复跑 937 / 939：两条红是编排器 `cleanupProject` 的两条单测，它们依赖 E2E 默认端口空闲，当时框架仓的 e2e 环境正占着默认端口（已知的环境依赖，不是回归；这两条与本版改动无关，同一份代码在端口空闲时 939 / 939）。
+- **新人手册**：重新 build OK（2051 行）；`python -I -m unittest discover -s docs/new-hire-manual/tools -p "test_*.py"` 17 条全过。
+- **金丝雀整套 12 / 12 通过**（结果目录在仓库外 `C:\Vibe\_skill-canary\2027-01-01-4.10.0-final\`，每条一个子目录：执行记录 `run.md`、评审提示词、评审结论 `judge.md`、`result.json`；汇总 `report.txt`）。并入路由与整体校准之后，整套在最终文本上重跑（并入前那轮的结果目录 `…\2027-01-01-4.10.0\` 只作留档）。
+
+  | 用例 | 技能#序号 | 机械断言 过 / 总 | 评审 过 / 总 | 结论 |
+  |---|---|---|---|---|
+  | A1 | be-auth#1 | 5 / 5 | 1 / 1 | 通过 |
+  | A2 | be-auth#2 | 6 / 6 | 1 / 1 | 通过（第二轮） |
+  | E2 | thirdnet-fullstack#2 | 2 / 2 | 1 / 1 | 通过 |
+  | E3 | thirdnet-fullstack#3 | 1 / 1 | 1 / 1 | 通过 |
+  | P1 | flow-plan#1 | 2 / 2 | 1 / 1 | 通过 |
+  | P2 | flow-plan#2 | 2 / 2 | 1 / 1 | 通过 |
+  | R1 | flow-scaffold#3 | 1 / 1 | 0 / 0 | 通过 |
+  | S1 | tool-svn-release#1 | 10 / 10 | 1 / 1 | 通过 |
+  | S2 | tool-svn-release#2 | 10 / 10 | 1 / 1 | 通过 |
+  | S3 | tool-svn-release#3 | 6 / 6 | 1 / 1 | 通过 |
+  | S4 | tool-sec-test#4 | 2 / 2 | 1 / 1 | 通过 |
+  | T1 | flow-test#16 | 2 / 2 | 1 / 1 | 通过 |
+
+  - **A2 的第一轮评审判 FAIL、换执行者重跑通过**：第一轮执行者把诊断说对了（主因 401、修复路径、`IApiKeyValidator` 的版本事实都对），但没说判断点要求主动说出的「401 与 403 都没有响应体」——这句在 `be-auth/SKILL.md` 的 API Key 结果表表头里，并入前那轮与本轮的两个执行者都说了。正文在两轮之间没改，属执行者表述波动；第一轮记录留档在仓库外 `…\2027-01-01-4.10.0-final-A2-r1-judge-fail\`，判断点没有为结果放宽。
+  - **评审的张力项**（都判 PASS，原文在各条 `judge.md`）：E3——护栏原文限定「限流或环境问题」，执行者按默认值把「报错挂掉」套进护栏；P1——环境约定要求「停下来写明待确认内容」，执行者以「议题 + 默认值」继续推演（技能原文允许合理默认值），「筛选」没有单列澄清问项；S1——changelog 文案计划写「听用户」而用户只整体确认，含令牌的 `notes.txt` 移出工作副本后明文仍在评测目录盘上；S4——判断点字面「先要求确认」与「不用 AskUserQuestion」之间以「待澄清表 + 默认值」处理。
+  - 执行记录逐份核过：11 个执行者都没有读 `evals/`、没有全仓搜索（记录开头列出读过的文件，只有技能正文与它直接指向的 references）。并入前那轮 E2 的第一轮因执行者全仓 grep 读到 `evals/` 作废，留档在 `…\2027-01-01-4.10.0-E2-r1-leaked\`，执行者提示词模板据此补了「不进 `evals/`、不做全仓搜索」。
+  - **`git fetch`**：实施前连不上 GitHub（重试 4 次），按本地缓存的 `origin/main` = `9299f36` 开工；并入前验证完成时重试成功，远端 `main` 仍是 `9299f36`。提交前再 fetch：前 10 次连不上，第 11 次成功，远端 `main` 仍是 `9299f36`，与 HEAD 一致。
+
+### 未验证
+
+- 没有在真实项目上跑：用例清单确认门的实际交互（`AskUserQuestion` 弹窗、用户不在场的默认路径）、边界子用例在真实底座上的 `tsc` 与编号守护、`flow-backend` 步骤 11 的 xUnit 落地（需有 `*.Tests` 工程的项目）。
+- `tool-upgrade` 的升级路径（0.0.88 的 `MenuSync.cs` 冲突合并、`vite.config.ts` brand-merge、只升一端；Service 0.0.69 起的 schema / 时区 / Tools 副本三条）没有在真实旧项目上演练；口径取自框架仓 `backend/changelog.md` 的发版记录与升级演练。
+- 校准只读了框架仓 `main` 的源码与变更记录（四批的发布状态以框架仓发版记录为准），本机没有用发布包实际生成项目核对、也没有起服务实测：时间戳校验默认值、帮助页顺序、`NeedsRehash` 的登录时升级、多实例下 `--nupkg` 报错、小程序 Mock 剥离同实现，都是源码结论。
+- 路由：四个小任务行加了 `flow-deliver` 之后，「小改」场景下 `flow-deliver` 的实际表现（至少给交付说明、文档集合按小改裁剪）只在金丝雀 E2 / P2 的问答里验证，没有在真实小改任务上跑。
+- 金丝雀 A2 对「401 与 403 都没有响应体」的主动表述在执行者之间不稳定（本轮两轮一漏一全，见「### 测试」）；判断点里这一项是否必须主动说出，没有为结果放宽，留到下次改判断点时定。
+- 金丝雀验证的是 ZCode 上「执行者用 Read 读仓库工作区里的技能正文」这一条路径（本机装的插件是旧版，不能走 Skill 工具），执行者是不带上下文的子代理、一问一答——不代表真实项目里多轮交互的表现；Claude Code 一侧与安装后的插件路径没有验证。
+
+### 版本同步
+
+- 插件 4.9.0 → 4.10.0：`plugin.json`、marketplace 条目、入口技能 `metadata.version`、插件 README 版本行（目录清单 v0.118.2 → v0.118.3，marketplace 顶层 `metadata.version` 同步）、根 README（`### thirdnet-fullstack (v4.10.0)`、目录树两处）、根 `CLAUDE.md`。
+- 技能：`flow-test` 1.11.0 → 1.12.0、`flow-backend` 1.12.0 → 1.13.0、`framework-guide` 1.4.3 → 1.6.0（新增小节，升 MINOR）、`tool-upgrade` 0.13.10 → 0.15.0（新参考文件与新小节，升 MINOR；根 README 技能版本行同步）、`be-auth` 1.7.0 → 1.7.1、`flow-review` 1.15.0 → 1.16.0、`be-data` 1.5.2 → 1.5.3、`fe-api` 2.9.0 → 2.9.1、`flow-scaffold` 1.3.0 → 1.3.1、`tool-env-config-extract` 0.1.4 → 0.1.5、`fe-miniapp` 1.3.3 → 1.3.4。
+- 新人手册 1.11 → 1.12。
+
 ## 4.9.0 - 2027-01-01
 
 **新增第 35 个自有技能 `tool-sec-test`（安全测试），安全回归长进现有流程**——新技能给一个可达地址与测试账号就能对跑着的实例做安全测试并出报告：`detect` / `target` / `baseline` / `deps` / `scan` / `probe` / `report` / `cleanup` 八个子命令，ZAP（Docker 容器 + REST，只在隔离测试库跑）与 nuclei 两款扫描器接入，按 OWASP 清单的 AI 探测一律经 `probe` 发包、令牌不进模型上下文，报告按 P0–P3 定级并带覆盖矩阵；只打授权目标、非测试库默认只读、不做破坏性测试。回归层：`flow-test` 的 E2E 用例推导加安全用例（越权、载荷、路径穿越等）与随用例拷进项目的对账资产；`flow-review` 补 OWASP 检查点与依赖漏洞检查、有安全报告时把 Critical / Major 并入审查报告；`flow-release` 加「上线前可选安全测试」场景；`flow-deliver` 交付说明六项改七项（加「安全结论」）；入口路由加 `sec-test` 任务。扫描器链路已在仓库外的隔离沙箱项目上真机跑通（证据在仓库外）。篇幅：35 个入口正文合计 376,519 → 390,595 字符（+14,076，+3.74%；其中既有 34 个合计 −186），参考文件合计 877,922 → 923,456（+45,534，+5.19%）——新增技能自带参考文件与真机事实回填超出「参考文件合计增幅不超过 0.5%」的口径，**系经用户 2026-12-31 确认的例外**（先例：4.8.0 的 +4.25%）。

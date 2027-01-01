@@ -3,7 +3,7 @@ name: tool-upgrade
 description: 把用 ThirdNet 模板生成的旧项目（.NET Admin/Service 后端、Vue 前端、uni-app 小程序）升级到模板最新版本：工具只做 diff 对比，由 AI 逐文件判定并直接改文件（Edit/Write），默认前后端齐升、内网优先，不就范围与网络询问用户。当用户说升级 / 更新 / 同步模板、模板出新版了、迁移模板项目、thirdnet-migrate、老项目跟随新包，或要调和自己的改动与模板变更时使用。只用于 ThirdNet 模板生成的已有项目：首次建项走 flow-scaffold，业务开发走 flow-* 各环节。
 license: MIT
 metadata:
-  version: "0.13.10"
+  version: "0.15.0"
   author: thirdnet
 ---
 
@@ -62,7 +62,7 @@ dotnet tool list -g | grep -i migrate
 
 更轻的等价做法：`dotnet tool update -g ThirdNet.Migrate --add-source <NuGet源>`。
 
-**前端（npx，无持久安装）**——`npx create-thirdnet-admin@latest <cmd> --registry <npm源>`（管理后台）与 `npx create-thirdnet-uniapp@latest <cmd> --registry <npm源>`（小程序）每次从 registry 拉最新（`<npm源>` 取自 [registries](../framework-guide/references/registries.md)，内网先、失败换外网）。**`--registry` 必须写在子命令之后**——CLI 只解析子命令之后的参数，写在包名**之前**的 `--registry` 只告诉 npx 去哪拉 CLI 本身，不会传给 CLI。因此内网不通换外网时，换的是子命令之后的 `--registry`；只改包名之前的地址（`npx --registry <外网地址> create-thirdnet-admin@latest <cmd>`）时，CLI 下载模板仍走包内默认的内网地址，重试照样失败。若 npx 这一步就拉不到 CLI（本机 npm 配置指向的源不通），再在包名前补一个 `--registry <外网地址>`。
+**前端（npx，无持久安装）**——`npx create-thirdnet-admin@latest <cmd> --registry <npm源>`（管理后台）与 `npx create-thirdnet-uniapp@latest <cmd> --registry <npm源>`（小程序）每次从 registry 拉最新（`<npm源>` 取自 [registries](../framework-guide/references/registries.md)，内网先、失败换外网）。**`--registry` 必须写在子命令之后**——写在包名之前的只告诉 npx 去哪拉 CLI 本身，不会传给 CLI，重试换外网时换的也只是子命令之后那个（细节见 Phase 1 的命令块与 `references/commands.md`）。
 - 若曾 `npm i -g create-thirdnet-admin` / `create-thirdnet-uniapp`，先 `npm uninstall -g` 清掉全局旧版，避免 npx 命中缓存。
 - 前端命令**必须在对应前端项目目录内**运行（`frontend/web/` 或 `frontend/minigram/`）。生成的项目**不带 `.npmrc`**，不会自动指向私有源——所以子命令之后显式带 `--registry`（CLI 不读本机 npm 配置，省略时用包内默认的内网地址）。
 
@@ -94,7 +94,7 @@ npx create-thirdnet-uniapp@latest export-merge -o ./.tw --include-override --reg
 
 `export-merge` 也属于"出对比素材"——它把 base/mine/theirs 落成可读文件供 AI 读，但 **AI 不写它的 `merged`/`declined`，也不跑 `import-merge`**（AI 直接改项目文件，见 Phase 3）。
 
-**小程序的 override 文件**是 `package.json`、`src/pages.json`、`src/manifest.json`、`src/config/brand.ts`（`pages.json` 每个项目都会改，按 override 处理最安全）；不带 `--include-override` 时它们的差异不会导出，所以小程序的 `export-merge` 必须带该参数。
+**小程序的 `export-merge` 必须带 `--include-override`**（四个 override 文件清单见 `references/commands.md`；`pages.json` 每个项目都会改，不带就不导出它的差异）。
 
 **边缘情况**：后端若报缺 `.template-manifest.json`（项目早于清单机制；此时 `check` / `diff` 会提示"运行 init-manifest"），**不要跑 `init-manifest`，直接继续 `diff`**——无清单时 `diff` 会按 `.template-version.json` 记录的当前版本下载旧模板 nupkg 作基线，分类依然准确。`init-manifest` 是把目标模板（默认最新版）的内容哈希写成新基线：此刻跑它等于宣称"项目已在最新版"，待升级的模板变更会全部判成 `UserOnly`（你的定制、保留不动），升级变成空转，也不再有 Conflict 触发下面的强制门。若确实要给项目建清单，用 `thirdnet-migrate init-manifest -v <项目当前所处的模板版本>`（即 `.template-version.json` 的 `templateVersion`）作基线，且**绝不在一次升级的 `diff` 与合并之间跑**；升级收尾的重算见 Phase 3 第 4 步。
 
@@ -176,13 +176,12 @@ AI 已把改动前的文件备份到 `.thirdnet-backup/<时间戳>/`，可整目
 # 后端
 thirdnet-migrate check                 # 应显示已是最新 / 无冲突
 dotnet build                           # 编译通过
-dotnet test                            # 测试通过
+dotnet test                            # 解决方案里有 *.Tests 工程才跑（模板不生成）
 
 # 前端·管理后台（frontend/web/）
 npx create-thirdnet-admin@latest check --registry <npm源>
 npm run type-check                     # vue-tsc -b，0 错误（Web 工程的 tsconfig 是方案式，直接跑 vue-tsc --noEmit 是空跑）
-npm run build                          # vite build 通过
-npm test                               # Vitest 通过
+npm run build                          # vite build 通过（生成项目不带 npm test / lint，别跑）
 
 # 前端·小程序（frontend/minigram/）
 npx create-thirdnet-uniapp@latest check --registry <npm源>
@@ -194,7 +193,8 @@ npm run build:h5:proto && npm run build:mp-weixin:proto   # 双端编译验证�
 
 Admin 解决方案根（`backend/{ProjectName}.Admin/`，`.slnx` 所在目录）带测试底座 `e2e/`（ThirdNet Admin 模板下发）时，编译通过不等于升级兼容——按「两轮协议」跑项目内自己的用例。**两轮都经 `thirdnet-fullstack:flow-test` 的编排器执行**（`start` → `wait` → `report` → `cleanup`），不在本技能里手跑 `npm run test:isolated`——手跑没有编排器报告，Claude Code 的 Stop 测试门认不出这一轮：
 
-0. **先接线（仅升到 Admin 模板 0.0.71 时）**：`e2e/` 第一次随升级进项目、且本次升到的 Admin 模板版本是 0.0.71 及更早（`e2e/` 自 0.0.71 起随包下发，所以实际只有 0.0.71）时，项目若是入口技能建的嵌套布局（前端在 Admin 解决方案根外面两层），先在 `e2e/target.json` 写 `{ "webDir": "../../frontend/web" }`（有小程序且 `frontend/minigram/` 存在时加 `"minigramDir": "../../frontend/minigram"`），否则旧底座只扫两层内、找不到前端工程；升到 0.0.72 起底座自动识别嵌套布局，跳过这一步。`target.json` 归项目所有，升级不覆盖；已经写过的跳过。
+0. **先接线（仅升到 Admin 模板 0.0.71 时）**：`e2e/` 自 0.0.71 起随包下发，只有刚好升到 0.0.71 时才要做；项目若是入口技能建的嵌套布局（前端在 Admin 解决方案根外面两层），先在 `e2e/target.json` 写 `{ "webDir": "../../frontend/web" }`（有小程序且 `frontend/minigram/` 存在时加 `"minigramDir": "../../frontend/minigram"`），否则旧底座只扫两层内、找不到前端工程；0.0.72 起底座自动识别嵌套布局，跳过这一步。`target.json` 归项目所有，升级不覆盖；已经写过的跳过。
+   **版本专属事项**：升到 Admin 模板 0.0.88 / create-thirdnet-admin 0.0.56（「API 管理」路由迁到 `/open/…`），或带存量数据的项目升到 Service 模板 0.0.69 起（schema、时区、Tools 副本），Phase 2 / 3 要做的合并与项目自有地址的迁移、只升一端的影响，见 [version-notes](references/version-notes.md)——第一轮回归前先做完。
 1. **第一轮（`e2e/` 模板文件未更新时，其余升级已落地）**：委派 `flow-test` 跑全量——此时跑的是旧版套件对升级后的项目，**红 = 升级不兼容**，逐条归因后写进升级报告。
 2. **更新模板文件**：落地 Phase 3 跳过的那组 `e2e/` 模板文件，按 Phase 2 的判定执行——`e2e/` 下除 `business/` 与 `target.json` 外归模板所有，没改的按模板整体覆盖，改了的按 Conflict 流程合并。`e2e/package.json` / `package-lock.json` 默认按模板版采纳，但**项目为业务用例追加的 devDependency 要保留**（合并后在报告里列出保留了哪些）。
 3. **第二轮（模板文件更新后）**：再委派 `flow-test` 跑一次全量——**红 = 本地适配与新版框架行为冲突**。把失败用例与 `thirdnet-migrate diff` 的 userModified 清单交叉引用：失败用例涉及的文件恰好在 userModified 里，就是本地改动与新行为冲突；不在，则多半是用例或框架行为本身变了。

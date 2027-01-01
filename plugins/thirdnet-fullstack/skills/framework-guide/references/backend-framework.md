@@ -31,7 +31,7 @@
 
 #### 加密算法（algorithm/）—— 国密 + 国际双标准
 
-通过 DI 一次性注册整套算法：`CryptoServiceExtensions.AddCrypto(CryptoStandard standard, int bcryptWorkFactor=11, bool usePbkdf2=false, int pbkdf2Iterations=100000)`，或自定义 `AddCrypto(Action<CryptoBuilder> configure)`。`CryptoBuilder` 提供 `UseHash/UseHmac/UseSymmetric/UseAsymmetric/UsePasswordHasher<TImpl>()`。
+通过 DI 一次性注册整套算法：`CryptoServiceExtensions.AddCrypto(CryptoStandard standard, int bcryptWorkFactor=11, bool usePbkdf2=false, int pbkdf2Iterations=0)`（Common 0.0.32 起默认 0 = 按算法校准值：国密 PBKDF2-SM3 300000 次、国际 PBKDF2-SHA512 600000 次；存量哈希按自带的迭代次数校验，登录成功时经 `IPasswordHasher.NeedsRehash` 自动升级，不需要批量重算），或自定义 `AddCrypto(Action<CryptoBuilder> configure)`。`CryptoBuilder` 提供 `UseHash/UseHmac/UseSymmetric/UseAsymmetric/UsePasswordHasher<TImpl>()`。
 
 | 抽象 | 文件（algorithm/abstractions/） | 国际实现（international/） | 国密实现（national/） |
 |------|------|------|------|
@@ -141,7 +141,7 @@
 | `IAccountValidator` | Bearer/Validation/IAccountValidator.cs | `Task<List<Claim>> Validate(account, password)`，校验账密并产出 JWT claims（无 scope）；`Task<List<Claim>> BuildClaimsAsync(long userId)`，不校验密码、按 userId 重建 claims（无密码重签 token 用；默认实现抛 `NotSupportedException`，Admin 的 `AdminAccountValidator` 已覆写）。 |
 | `ICheckClient` / `DefaultCheckClient` | Basic/ | 应用（HMAC）认证：`Check(name, password, request)`；默认实现查应用缓存、校验 IP 白名单或 HMAC 签名。 |
 | `IRolesProvider` / `DefaultRolesProvider` | Basic/ | `GetRolesAsync(name)`，默认读 `ApplicationAuthorityCache`。 |
-| `IApiKeyValidator` / `ApiKeyValidationResult` | ApiKey/ | `ValidateAsync(apiKeyPlain)`；框架默认注册 `DefaultApiKeyValidator`（no-op，Key 认证一律失败），Admin 项目用 `CachedApiKeyValidator` 覆盖，Service 模板不覆盖。 |
+| `IApiKeyValidator` / `ApiKeyValidationResult` | ApiKey/ | `ValidateAsync(apiKeyPlain)`；框架默认注册 `DefaultApiKeyValidator`（no-op，Key 认证一律失败），`AddAdminCacheServices` 里覆盖为 `CachedApiKeyValidator`（Admin 模板 0.0.85 / Service 模板 0.0.69 起两个宿主同样生效）。 |
 | `BasicAuthenticationHandler` / `ApiKeyAuthenticationHandler` | Basic/、ApiKey/ | "Basic"/"ApiKey" scheme 处理器，写 `client_id`/`scope` claims。API Key 从 WebAPI 0.0.41 起走 `Authorization: Bearer sk-…`（JWT 的 `OnMessageReceived` 遇到 `sk-` 前缀就跳过，由 `ApiKeyAuthenticationHandler.TryExtractBearerApiKey` 取 Key），`X-API-Key` 请求头已停收——令牌、Key、应用签名都走 `Authorization` 头，一个请求只能带一种凭据。 |
 | `ScopeResolver` | Authentication/ScopeResolver.cs | scope 的解析、校验与取交集，管理端与小程序的登录、重签共用：`ParseRequested` / `ParseWhitelist`（按逗号拆、去首尾空白、丢空项）、`ResolveStrict`（登录用：请求的每一项都须在应用白名单内，否则 400 `invalid_scope`）、`ResolveLenient`（重签用：按白名单取交集、静默丢弃）。请求为空默认 `offline_access`（`DefaultScope`）；白名单含 `*` 时全部允许；比较区分大小写。 |
 
@@ -205,11 +205,11 @@
 | 类 | 文件 | 用途 |
 |----|------|------|
 | `ThirdNetServiceCollectionExtensions` | `.../ThirdNetServiceCollectionExtensions.cs` | `AddThirdNetMvcWithPostgresql()`（MVC+认证+缓存 runner+过滤器+批量等一站式注册）、`AddThirdNetDefaultDatabaseAndCache()`、`AddThirdNetDefaultMvc()`。 |
-| `ThirdNetApplicationBuilderExtensions` | `.../ThirdNetApplicationBuilderExtensions.cs` | `UseThirdNetMvc()` 管线顺序：ForwardedHeaders → IpBlackList（`UseThirdNetIpBlackList` / `BlackIpMiddleware`，WebAPI 0.0.41 起；`IpBlackList:Enabled` 为 `false` 时不注册）→ RateLimiter → ExceptionHandler → Routing → RequestLogger → Authentication → Authorization → AccountTokenCheck → MapControllers。 |
+| `ThirdNetApplicationBuilderExtensions` | `.../ThirdNetApplicationBuilderExtensions.cs` | `UseThirdNetMvc()` 管线顺序：ForwardedHeaders → IpBlackList（`UseThirdNetIpBlackList` / `BlackIpMiddleware`，WebAPI 0.0.41 起；`IpBlackList:Enabled` 为 `false` 时不注册）→ RateLimiter（只在宿主注册了 `RateLimiterOptions` 时才挂，WebAPI 0.0.42 起）→ ExceptionHandler → Routing → RequestLogger → Authentication → Authorization → AccountTokenCheck → MapControllers；帮助页由宿主的 `UseAdminCommonMiddleware` 排在 `UseThirdNetMvc` 之后（Admin 模板 0.0.85 / Service 模板 0.0.69 起，见 [service-template.md](service-template.md)「中间件执行顺序」）。 |
 | `HttpContextHelper` | `.../HttpContextHelper.cs` | `GetRemoteIp()`/`GetCurrentClientId()`/`GetCurrentUserName()`/`GetCurrentRoles()`/`GetCurrentIdentityProvider()`/`GetCurrentNameIdentifier()`。 |
 | `DatabaseMigrationExtensions` | Data/DatabaseMigrationExtensions.cs | EF Core 迁移辅助。 |
 | `CidrMatcher` | `.../CidrMatcher.cs` | CIDR 表示法 IP 匹配。 |
-| `CorsOptions` / `ThirdNetCorsExtensions` | 根 | CORS 配置与辅助（`AddThirdNetCors`：`Cors` 节的 `AllowedOrigins` 支持 `*` 通配符，空数组不匹配任何来源，没有 `Cors` 节不注册）。 |
+| `CorsOptions` / `ThirdNetCorsExtensions` | 根 | CORS 配置与辅助（`AddThirdNetCors`：`Cors` 节的 `AllowedOrigins` 支持 `*` 通配符——域名写法 `*.example.com` 跨点匹配多级子域、不含本身，IP 网段写法只对 IPv4 形态的来源 host 生效、不足四段时按前缀匹配（WebAPI 0.0.42 起）；空数组不匹配任何来源，没有 `Cors` 节不注册）。 |
 | `ThirdNetDatabaseHelper` | `.../ThirdNetDatabaseHelper.cs` | 启动同步的三个 `IHost` 扩展：`InitializeFunctionTableAsync()`（端点功能表 `ActionList`）、`InitializePermissionCatalogTableAsync()`（权限目录 `PermissionCatalog`）、`InitializeScopeCatalogTableAsync()`（scope 目录，WebAPI 0.0.41 起）。三项都按服务域（进程名小写）分区、只增删本域的行；另有 `SeedThirdNetDbAsync(ThirdNetDbContext)`（框架库种子，Admin 的 `MigrateHelper` 调）、`AddInitDbWithPostgresql(...)`、`GetConnectionStringWithAppName(...)`。 |
 
 #### 可复用扩展点（集中清单）
@@ -219,7 +219,7 @@
 | 接口 | 定义位置 | 框架默认 | 模板里谁替换 | 用途 |
 |----|---------|--------|------------|------|
 | `IAccountValidator` | WebAPI `Authentication/Bearer/Validation/` | 无（框架不注册） | Admin：`AdminAccountValidator`（`Auth/`，Scoped）；Service 不登录、不注册 | 校验账密、产出 JWT claims；无密码重签时按 userId 重建 claims |
-| `IApiKeyValidator` | WebAPI `Authentication/ApiKey/` | `DefaultApiKeyValidator`（Transient，no-op） | Admin：`CachedApiKeyValidator`（`Tools/{ProjectName}.Cache/Auth/`，Singleton）；Service 不替换 | API Key 校验。不替换时 Key 认证一律失败 |
+| `IApiKeyValidator` | WebAPI `Authentication/ApiKey/` | `DefaultApiKeyValidator`（Transient，no-op） | Admin 与 Service：`AddAdminCacheServices` 里替换为 `CachedApiKeyValidator`（Admin 模板 0.0.85 / Service 模板 0.0.69 起） | API Key 校验。不替换时 Key 认证一律失败 |
 | `IPermissionProvider` | WebAPI `Authorization/Permission/` | 无（框架只注册处理器 `PermissionAuthorizationHandler`） | Admin 与 Service 都注册 `CachePermissionProvider`（`Tools/{ProjectName}.Cache/Auth/`，Scoped） | 按角色解析权限串，供 `[PermissionAuthorize]` |
 | `ICheckClient` / `IRolesProvider` | WebAPI `Authentication/Basic/` | `DefaultCheckClient` / `DefaultRolesProvider`（Transient） | 模板不替换 | 应用签名认证（查应用缓存、校验 IP 白名单或 HMAC 签名）与取应用角色 |
 | `IGetAccountTokenKey` | WebAPI `Middleware/` | `DefaultGetAccountTokenKey`（Singleton） | Admin 与 Service 都注册 `AccountTokenKeyProvider`（`{ProjectName}.Common.Auth`） | 强退 / 改密后令牌失效检查的取键；不替换则与 Admin 写入的 `token.time.{userType}.{userId}` 对不上，强退对 Service 不生效 |

@@ -10,7 +10,7 @@
 | 视图 / 状态 | Vue `^3.4.21`、Pinia `^2.1.7` |
 | 构建 / 语言 | Vite `5.2.8`、TypeScript `^4.9.4`、`vue-tsc` |
 | 样式 | Sass `^1.99.0`（`uni.scss` + `styles/themes.scss`） |
-| 测试 | Vitest `^4.1.7` + happy-dom + `@vue/test-utils`（`src/__tests__/`，不随模板包分发） |
+| 测试 | 不带：`create-thirdnet-uniapp` 0.0.11 起 `package.json` 只有 dev / build / `:proto` / type-check，没有 vitest 与 `npm test`；守护测试只在框架仓参考工程 `frontend/minigram` 的 `src/__tests__/` |
 | 加密 | `sm-crypto`（AppBasic 的 HMAC-SM3 签名） |
 
 模板锁定 Vue 3.4 / Pinia 2：不要用 3.5 专属 API（`useTemplateRef`、`useId`、响应式 props 解构）与 Pinia 3 专属用法。
@@ -80,7 +80,8 @@ frontend/minigram/
 │   │   └── pages/                      # 页面级样式
 │   └── static/                         # changelog.md、viewer.html、marked.min.js（文档页渲染三件套）+ logo.png
 ├── spec.md  specs/                     # 模板规格与页面级规格（index / login / password / apps / mine / webview / announcement / doc）
-├── vite.config.ts  vitest.config.ts  tsconfig.json
+├── vite.config.ts  vite.plugins.ts  build-guards.ts  tsconfig.json
+├── vite-plugins/                       # Mock 数据剥离插件的实现（0.0.11 起与管理后台同实现，写法见 fe-api 的 mock-stripping.md）
 ```
 
 契约层布局是扁平目录 + `Api` 后缀：契约与实现层用 `{entity}Api.ts`，types 与 mock-data 层用 `{entity}.ts`（如 `api/types/home.ts` ↔ `api/interfaces/homeApi.ts`）。新模块照此落点（详见 `fe-api`「前端按工程分端」）。

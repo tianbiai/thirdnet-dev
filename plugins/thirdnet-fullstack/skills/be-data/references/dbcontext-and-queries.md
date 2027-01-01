@@ -49,7 +49,7 @@ namespace {ProjectName}.Admin.Database.DbContext
 
 ## ServiceDbContext 模板
 
-微服务模板自带的 `ServiceDbContext` 与 Admin 的差别有两点：默认 schema 是 `service`（`HasDefaultSchema` 自动作用于所有 `ToTable("t_xxx")`，各 EntityConfiguration 无需逐个重复写 schema），且**没有** AdminDbContext 那段对全部实体自动注册 `xmin` 并发令牌的循环：
+微服务模板自带的 `ServiceDbContext` 与 Admin 的差别有两点：默认 schema 按程序集名推导（Service 模板 0.0.69 起 `ServiceSchema.Resolve`；更早的模板默认 schema 是 `service`。推导规则、存量项目保留 `HasDefaultSchema("service")` 的警示见 `framework-guide` 手册的 [service-template.md](../../framework-guide/references/service-template.md)「ServiceDbContext」。`HasDefaultSchema` 自动作用于所有 `ToTable("t_xxx")`，各 EntityConfiguration 无需逐个重复写 schema），且**没有** AdminDbContext 那段对全部实体自动注册 `xmin` 并发令牌的循环：
 
 ```csharp
 using Microsoft.EntityFrameworkCore;
@@ -65,7 +65,8 @@ namespace {ServiceName}.Database.Context
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
-            modelBuilder.HasDefaultSchema("service");
+            // 由程序集名推导 schema；已有存量数据的项目（表在 service 里）升级时保留原来的 HasDefaultSchema("service")，见 framework-guide service-template
+            modelBuilder.HasDefaultSchema(ServiceSchema.Resolve(typeof(ServiceDbContext).Assembly.GetName().Name));
             modelBuilder.ApplyConfigurationsFromAssembly(Assembly.GetExecutingAssembly());
             base.OnModelCreating(modelBuilder);
         }
@@ -75,7 +76,7 @@ namespace {ServiceName}.Database.Context
 
 > 需要乐观并发的实体，在自己的 `EntityConfiguration` 里写 `builder.Property<uint>("xmin").IsRowVersion().ValueGeneratedOnAddOrUpdate();`（或把 Admin 的那段循环原样抄进 `OnModelCreating`）。
 
-> **Admin vs Service 的 schema 区别**：Admin 项目使用 `HasDefaultSchema("admin")` 后，EntityConfiguration 的 `ToTable("t_xxx")` 无需再写 schema 名称；Service 项目同理（模板值 `service`）。仅在需要跨 schema 访问时才在 `ToTable` 中显式指定第二个参数。
+> **Admin vs Service 的 schema 区别**：Admin 项目使用 `HasDefaultSchema("admin")` 后，EntityConfiguration 的 `ToTable("t_xxx")` 无需再写 schema 名称；Service 项目同理（默认 schema 由 `ServiceDbContext.OnModelCreating` 的 `HasDefaultSchema` 决定，0.0.69 起按程序集名推导）。仅在需要跨 schema 访问时才在 `ToTable` 中显式指定第二个参数。
 
 ## DbContext 注册
 

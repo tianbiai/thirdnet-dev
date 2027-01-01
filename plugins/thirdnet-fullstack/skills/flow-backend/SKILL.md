@@ -7,7 +7,7 @@ description: >
   接口 / 实体 / 权限 / 缓存 / 任务 / 字典的写法规则在 be-* 模块技能里，建项在 flow-scaffold，类清单与启动管道在 framework-guide。
 license: MIT
 metadata:
-  version: "1.12.0"
+  version: "1.13.0"
   author: thirdnet
 ---
 
@@ -76,20 +76,19 @@ metadata:
 9. 菜单定义 — be-auth
    └── 在 Admin/{ProjectName}.Admin.APIService/Data/MenuSync.cs 的 BuildDefinitions() 里追加
        页面 Page(...) + 按钮 Buttons(...)（按钮权限串与第 7 步一致）；启动时自动对账入库，
-       不要往 t_sys_menu 手插数据（写法与对账策略见 framework-guide 手册 admin-template.md「菜单对账（Data/）」）。
-       内置按钮的权限标识在定义里定下后不要再改：菜单管理页对内置按钮的标识禁改，改了返回
-       400「内置按钮的权限标识与接口授权绑定，不允许修改」；目录 / 页面的标识归管理员在界面上维护、启动同步不覆盖
-       （三条规则的全文见同节「权限标识的三条规则」）
+       不要往 t_sys_menu 手插数据（写法、对账策略与权限标识的三条规则见 framework-guide 手册 admin-template.md「菜单对账（Data/）」）
 ```
 
 **10. 编译与 Swagger 自查**：`dotnet build` 零警告；启动后**直连后端**的帮助页（`/help`，分组地址见 framework-guide 手册 admin-template.md 的 `HelpPage` 配置节）逐个调用本次端点（列表 / 详情 / 新增 / 修改 / 删除），状态码与错误文案和可测清单一致，无权限的请求返回 403。别经 Vite dev server 访问帮助页——它只代理 `/api/manager` 与 `/uploads`，其它路径回 SPA 页、200 看着像通了；`/swagger` 开头的旧地址 404 属正常。
+
+**11. 校验单测（仅项目已有测试工程）**：Admin 解决方案根下已有 `*.Tests` 工程时，本次新增 / 变更的 Service 校验分支各写一条 xUnit 单测，边界字段把上下限两侧都测到，`dotnet test` 通过；可测清单里对应项标 `unit-covered`（测试名）。**没有测试工程不新建**（模板不生成 `.Tests`），每个校验标 `none`——E2E 侧按 `flow-test` 的用例清单确认门决定落多少。
 
 要点：
 
 - **契约是依据**：全栈流程里前端先定义的接口契约（`I{Entity}Api`）和数据类型是后端实现依据，DTO 字段须与前端类型一一对应——前端定义了"需要什么"，后端负责"如何提供"；单侧后端任务以 `spec.md` 的接口设计为依据。类型映射对照 [cross-side-contracts](../thirdnet-fullstack/references/cross-side-contracts.md)。
 - **权限字符串**格式 `{module}:{entity}:{action}`（如 `sys:notice:list/add/edit/remove`）。`PermissionCatalog` 同步的是权限目录（只读的「权限查看」页），与菜单对账是两件事。
 - **菜单是代码定义**，不是手插的数据：目录 / 页面 / 按钮三级写在 `Data/MenuSync.cs` 的 `BuildDefinitions()` 里，启动时自动对账入库，管理后台路由由菜单树生成。
-- **带回可测清单**：每个端点的「方法 + 路径 + 权限串」与有校验的字段（失败的状态码与文案），标出与前端草案的差异，交给 ⑤ 测试。
+- **带回可测清单**：每个端点的「方法 + 路径 + 权限串」与有校验的字段（失败的状态码与文案、单测状态 `unit-covered` / `none`），标出与前端草案的差异，交给 ⑤ 测试。
 - **DI 注册的位置**：新模块的 Service 加在 `Startup.cs`「业务服务层」注释块里；10 步注册顺序与框架级注册见 `framework-guide` 手册的 [startup-pipeline.md](../framework-guide/references/startup-pipeline.md)。
 - **Service 微服务里的模块开发**同样走本环节，区别只有三处：数据上下文换成 `ServiceDbContext`（独立 schema）；菜单写进 `{ServiceName}.API/Data/ServiceMenuSync.cs` 的 `BuildDefinitions()`，用服务专属权限前缀；`dotnet ef` 迁移命令的工程路径不同。迁移命令、Startup 差异、连接字符串见 `framework-guide` 手册的 [service-template.md](../framework-guide/references/service-template.md)「添加业务模块」「迁移命令」。
 - **动了配置就刷新部署清单**：本模块新增了配置项、改了默认值，或新增了一个宿主工程时，环节完成前用 `tool-env-config-extract` 生成 / 刷新 `deploy/.env.example` 与 `docs/deployment-config.md`——运维只看这两个文件，漏了新键上线就会少配。上线前按环境出配置填写件与配置交接单是 ⑧ `flow-release` 里的事（`tool-config-export`），以这份清单为键清单。
@@ -101,7 +100,8 @@ metadata:
 | 后端八件套 | 实体 Model、实体配置 EntityConfiguration、迁移文件、DTO、Service、Controller，加上对既有文件的两处修改：`Startup.cs` 的 DI 注册、`MenuSync.cs` 的菜单定义。缓存域按 `be-cache`「缓存决策」可有可无，不计入 |
 | `changelog.md` | Admin 解决方案根：版本条目 + API 变更记录表 + 数据库变更记录表 |
 | `spec.md` | 同步项目级规格：API 端点、数据模型 |
-| 可测清单 | 不落文档，交给 ⑤ 测试 |
+| 可测清单 | 不落文档，交给 ⑤ 测试（有校验的字段带单测状态） |
+| 校验单测 | 仅项目已有 `*.Tests` 工程时写；没有不新建 |
 
 ## 完成判据
 
@@ -115,7 +115,8 @@ metadata:
 - [ ] 涉及配置文件时按「配置文件约定」维护（开发配置不入库、配置节与模板一致、新增配置项在两侧同步，并把新键登记进 `deploy/.env.example`）
 - [ ] 编码前已调用所有相关技能
 - [ ] 新模块的菜单（目录 / 页面 / 按钮）已在 `Data/MenuSync.cs` 的 `BuildDefinitions()` 里定义，未手工往 `t_sys_menu` 插数据（见 framework-guide 手册 admin-template.md「菜单对账（Data/）」）
-- [ ] 带回可测清单（端点 + 权限串 + 有校验的字段，标出与前端的差异）
+- [ ] 带回可测清单（端点 + 权限串 + 有校验的字段及单测状态，标出与前端的差异）
+- [ ] 项目有测试工程时，本次校验分支的 xUnit 单测已写并通过；没有测试工程时清单里标了 `none`，没有新建工程
 - [ ] 新建了缓存域的，TTL 对照 be-cache 的 admin-cache-domains.md 写明档位（引用数据是 24 小时档，别凭感觉写几分钟），并在 spec「性能优化 → 缓存决策」留一句
 
 **编译与运行**
@@ -147,7 +148,7 @@ metadata:
 | 新增下拉选项枚举、`[SystemDict]` 字典 | `be-dict` |
 | 查类清单、命名空间、启动管道、微服务模板差异 | `framework-guide` |
 
-**部署配置**：本次新增 / 改动了配置项，或部署方式有变化（新增宿主、换 compose、加网关）时，环节完成前用 `tool-env-config-extract` 刷新 `deploy/.env.example` 与配置说明；没动配置就跳过。上线前的配置交接单由 `tool-config-export` 在 ⑧ `flow-release` 里生成。
+**部署配置**：同「要点」末条——动了配置项或部署方式，环节完成前刷新 `deploy/.env.example`；上线前的配置交接单由 `tool-config-export` 在 ⑧ 生成。
 
 **环节技能**：上游 `flow-plan`（规划、文档模板）、`flow-frontend`（契约）、`flow-scaffold`（建项）；下游 `flow-test`、`flow-review`、`flow-deliver`。前端消费 API 的契约写法在 `fe-api`。
 
@@ -158,7 +159,7 @@ metadata:
 
 ## 技术栈版本锚点
 
-> **技术栈版本锚点**：所有 ThirdNet 后端项目目标 **.NET 10（`net10.0`）**，数据访问用 **EF Core 10.x** + **Npgsql 10.x**（`Npgsql.EntityFrameworkCore.PostgreSQL` 10.x）。新建 `.csproj` 的 `TargetFramework` 一律写 `net10.0`，NuGet 包版本以生成项目各 `.csproj` 的 `PackageReference` 为准（框架类库的默认版本随模板包；从哪里看版本见 framework-guide 手册「包版本从哪里看」）——不要自行降级或混用 8.x/9.x，否则会与框架库 `ThirdNet.Vibe.Common`/`ThirdNet.Vibe.WebAPI` 的依赖不兼容。
+> 所有 ThirdNet 后端项目目标 **.NET 10（`net10.0`）**，数据访问用 **EF Core 10.x** + **Npgsql 10.x**（`Npgsql.EntityFrameworkCore.PostgreSQL` 10.x）。新建 `.csproj` 的 `TargetFramework` 一律写 `net10.0`，NuGet 包版本以生成项目各 `.csproj` 的 `PackageReference` 为准（框架类库的默认版本随模板包；从哪里看版本见 framework-guide 手册「包版本从哪里看」）——不要自行降级或混用 8.x/9.x，否则会与框架库 `ThirdNet.Vibe.Common`/`ThirdNet.Vibe.WebAPI` 的依赖不兼容。
 
 ## 架构三层
 
@@ -174,7 +175,7 @@ metadata:
 
 > 命名校准：生成项目中类命名空间以 `{ProjectName}` 前缀（由模板 `sourceName` 替换而来）；描述文件位置时一律用生成路径 `Admin/{ProjectName}.Admin.APIService/...`、`Tools/{ProjectName}.Common/...`。
 
-分页（`ToPageListAsync`）、文件上传（`MultipartData`）、访问日志（`RequestLoggerMiddleware`）、分布式锁（`RedisLock`）等框架已内置，遇到对应需求直接用，不要自己实现；模板升级用 `thirdnet-migrate`（**非数据库迁移工具**，流程在 `tool-upgrade`）。限流（`RateLimiting:Enabled` 默认 `false`）要显式开启；IP 黑名单相反——WebAPI 0.0.41 起由 `UseThirdNetMvc` 自动注册、`IpBlackList:Enabled` 默认启用：来源 IP 命中未过期封禁记录的请求直接 403、无响应体，`/health*` 不豁免，置 `false` 才只保留管理功能；项目里不要再手动 `UseMiddleware<BlackIpMiddleware>`（框架已挂，再挂是重复注册）；WebAPI 0.0.39 及更早黑名单只有管理功能、不拦截任何请求。**不要把限流当成默认已生效的防护**；从 Admin 模板 0.0.78 及更早升上来的项目，上线前核对黑名单表里有没有并不想拦的地址（管理端「IP 黑名单」，`api/manager/api-blacklist`）。各项的命名空间、签名与开关见 `framework-guide` 手册的 [backend-framework.md](../framework-guide/references/backend-framework.md)。
+分页（`ToPageListAsync`）、文件上传（`MultipartData`）、访问日志（`RequestLoggerMiddleware`）、分布式锁（`RedisLock`）等框架已内置，遇到对应需求直接用，不要自己实现；模板升级用 `thirdnet-migrate`（**非数据库迁移工具**，流程在 `tool-upgrade`）。限流（`RateLimiting:Enabled`）默认关闭、要用就显式开启；IP 黑名单相反，由 `UseThirdNetMvc` 自动挂载、默认启用，**不要把限流当成默认已生效的防护**，也不要再手动挂 `BlackIpMiddleware`。各项开关、管线顺序与升级提醒见 `framework-guide` 手册的 [backend-framework.md](../framework-guide/references/backend-framework.md) 与 [admin-template.md](../framework-guide/references/admin-template.md)。
 
 Admin 使用框架数据库（`ThirdNetDbContext`，public schema）+ 业务数据库（`AdminDbContext`，admin schema）双库；Service 用 `ServiceDbContext` 替代 `AdminDbContext` 并自定义 schema。完整对照见 be-data「双数据库上下文区别」。
 

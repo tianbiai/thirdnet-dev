@@ -42,7 +42,7 @@
 
 7. **按钮**：API 调用按钮 Loading + disabled 绑**同一个**变量，`try/finally` 恢复（参考页的 `loading`：加载中早退，空态与加载态分离）。
 
-8. **测试**：测试基建（`vitest.config.ts`、Vitest + happy-dom + `@vue/test-utils`、`npm test`）随模板分发，但模板自身的 `src/__tests__/` 不随包分发——新页面的测试新建 `src/__tests__/{页面名}.test.ts`；`uni` 全局在测试内按需 mock，不引全局 polyfill。
+8. **测试**：生成的项目不带测试基建（`create-thirdnet-uniapp` 0.0.11 起 `package.json` 只有 dev / build / `:proto` / type-check；守护测试只在框架仓参考工程）。要给新页面写单测，先在项目里自行接入 Vitest + happy-dom + `@vue/test-utils`（参考工程的 `vitest.config.ts` 可照抄），测试放 `src/__tests__/{页面名}.test.ts`；`uni` 全局在测试内按需 mock，不引全局 polyfill。
 
 9. **发布检查**：构建命令不带 `:proto`；生产凭据由构建环境注入；`.env` 与 `.env.production` 保持凭据留空。
 

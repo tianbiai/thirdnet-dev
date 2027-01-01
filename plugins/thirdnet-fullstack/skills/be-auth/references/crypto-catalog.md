@@ -25,7 +25,7 @@ services.AddCrypto(CryptoStandard.International);      // 国际：SHA512/AES/RS
 | `IAsymmetricAlgorithm` | RSA | SM2 |
 | `IPasswordHasher` | BCrypt / PBKDF2(HMAC-SHA512) | PBKDF2(HMAC-SM3) |
 
-> `IPasswordHasher` 命名空间 `ThirdNet.Vibe.Common.Algorithm.Abstractions`，方法 `Hash(plain)` / `Verify(plain, hash)`。`AdminAccountValidator` 即注入它来校验密码。
+> `IPasswordHasher` 命名空间 `ThirdNet.Vibe.Common.Algorithm.Abstractions`，方法 `Hash(plain)` / `Verify(plain, hash)` / `NeedsRehash(hash)`（Common 0.0.32 起：存量哈希的迭代次数低于当前配置时为 true；`AdminAccountValidator` 与应用端 `PasswordHandler` 在密码校验通过后按列更新 `password_hash` 升级，旧账号登录不受影响、不需要批量重算，升级失败只记 Warning）。`AdminAccountValidator` 即注入它来校验密码。
 
 ## JWT 签名
 

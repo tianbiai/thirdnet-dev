@@ -67,8 +67,7 @@ public void ConfigureServices(IServiceCollection services)
 
     // 第 6 步：认证授权层
     services.AddScoped<IAccountValidator, AdminAccountValidator>();
-    services.AddAdminCacheServices();                              // 所有缓存域（Singleton）
-    services.AddSingleton<IApiKeyValidator>(sp => sp.GetRequiredService<CachedApiKeyValidator>());
+    services.AddAdminCacheServices();                              // 所有缓存域（Singleton）；IApiKeyValidator → CachedApiKeyValidator 的覆盖也在它里面（Admin 模板 0.0.85 起，Service 宿主同样生效），不要再单独 AddSingleton
     services.AddScoped<IPermissionProvider, CachePermissionProvider>();
     services.AddSingleton<IGetAccountTokenKey, AccountTokenKeyProvider>();
     services.AddScoped<OperatorContext>();
@@ -99,4 +98,4 @@ public void ConfigureServices(IServiceCollection services)
 
 > 上面的 10 步是本文档的编号约定，模板的 `Startup.cs` 里没有步骤号。现行模板在「在线用户心跳」与业务服务之间还有三组内置后台任务的注册（`AppTrackWriter`、`AppUserHeartbeatLogger`、`AppTrackAggregateJob`），业务服务之后还有 App 认证相关的一批注册（微信出口、登录方法处理器、刷新与手机号绑定服务等）——都是模板内置功能，照原样保留、不要重复注册。新模块的 Service 加在 `// 业务服务层` 注释块里。
 
-> 第 2 步的 `AddAdminCommonInfrastructure`（`ConfigureServices` 阶段）内部会调用框架的 `AddThirdNetMvcWithPostgresql`（一次注册 MVC/认证/授权/缓存/日志/批量等组件）；`UseThirdNetMvc`（管线中间件的执行顺序，WebAPI 0.0.41 起含 IP 黑名单拦截）是 `Configure` 阶段经 `UseAdminCommonMiddleware` 装配的，不是 DI 注册方法内部调用。这些**框架级**注册清单与中间件顺序见 [service-template.md](service-template.md)「框架管道与中间件」（Service 与 Admin 共用同一套框架管道）——本文档只管「你在 Startup.cs 里要写的项目级 10 步」，框架内部细节不在本文重复。
+> 第 2 步的 `AddAdminCommonInfrastructure`（`ConfigureServices` 阶段）内部会调用框架的 `AddThirdNetMvcWithPostgresql`（一次注册 MVC/认证/授权/缓存/日志/批量等组件）；`UseThirdNetMvc`（管线中间件的执行顺序，WebAPI 0.0.41 起含 IP 黑名单拦截）是 `Configure` 阶段经 `UseAdminCommonMiddleware` 装配的（依次 `UseResponseCompression` → `UseThirdNetMvc` → `UseThirdNetVersioningHelpPage`，Admin 模板 0.0.85 起帮助页排在后），不是 DI 注册方法内部调用。这些**框架级**注册清单与中间件顺序见 [service-template.md](service-template.md)「框架管道与中间件」（Service 与 Admin 共用同一套框架管道）——本文档只管「你在 Startup.cs 里要写的项目级 10 步」，框架内部细节不在本文重复。

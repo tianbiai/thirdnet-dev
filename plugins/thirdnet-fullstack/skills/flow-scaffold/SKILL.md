@@ -7,7 +7,7 @@ description: >
   只管建项，规划在 flow-plan，各工程的结构说明在 framework-guide，已有工程跟模板新版走 tool-upgrade。
 license: MIT
 metadata:
-  version: "1.3.0"
+  version: "1.3.1"
   author: thirdnet
 ---
 
@@ -67,7 +67,7 @@ metadata:
 
 **9. 验证**: 逐端过安装后验证清单（在对应参考文件里）。硬门槛：
 
-- 后端：`GET http://localhost:5000/health/ready` 返回 200（后端是纯 API，根地址 404 属正常）；`dotnet sln {ProjectName}.slnx list` 看到 4 个工程。种子账号 admin（初始密码写在项目 `Admin/{ProjectName}.Admin.Database/SeedData.cs` 的播种代码里），首次登录强制改密。启动即崩、日志停在创建上传目录那一步的，按第 2 步的例外处理。全新库首次启动的日志里有一条 ERROR 级 `Failed executing DbCommand`（EF 探测迁移历史表 `__EFMigrationsHistory`，表尚不存在），属预期，随后正常建表。
+- 后端：`GET http://localhost:5000/health/ready` 返回 200（后端是纯 API，根地址 404 属正常）；`dotnet sln {ProjectName}.slnx list` 看到 4 个工程。种子账号 admin（初始密码写在项目 `Admin/{ProjectName}.Admin.Database/SeedData.cs` 的播种代码里），首次登录强制改密。启动即崩、日志停在创建上传目录那一步的，按第 2 步的例外处理。全新库首启日志里的 ERROR 级 `Failed executing DbCommand`（EF 探测迁移历史表）只在 Admin 模板 0.0.86 及更早出现、属预期；0.0.87 起没有，有即真错误。
 - 管理后台前端：`npm run dev` 后访问 `http://localhost:3000` 登录页正常；Mock 模式（`VITE_MOCK_ENABLED=true`）可无后端独立运行。
 - 小程序：`npm run dev:h5` 可用 Mock 登录；`npm run type-check` 0 错误。
 - 微服务：在 Admin 解决方案根 `dotnet build` 通过，`dotnet sln {ProjectName}.slnx list` 有 8 个工程。

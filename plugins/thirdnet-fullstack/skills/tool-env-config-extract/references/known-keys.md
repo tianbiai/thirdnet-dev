@@ -81,7 +81,7 @@
 | `VisitLog:CleanupStrategy` / `CleanupEnabled` / `CleanupRetentionDays` | `Archive` / `true` / `30` | — |
 | `HelpPage:CompanyName` / `Title` / `Description` / `ConfigFiles` / `Versions` | 模板值 | 只影响 Swagger 文档页 |
 | `ThirdNetGuard:EnablePasswordChangeGuard` 等 | `true` / `password_change_required` / 默认提示文案 | 模板文件里没写这个节，代码读；见 `be-auth` |
-| `SwaggerAuth:Username` / `Password` | 都为空 | **模板文件里没写这个节，代码读**：任一为空则 Swagger 的基本认证**不启用**。生产上不想把 Swagger 裸露就两个都设 |
+| `SwaggerAuth:Username` / `Password` | 都为空 | **模板文件里没写这个节，代码读**：WebAPI 0.0.42 起未配置时只有 Development 匿名放行，其余环境一律 401（更早的版本是任一为空则基本认证不启用、Swagger 裸露）。非开发环境要用帮助页就两个都设 |
 | `Storage:Provider` | `local` | `ftp` 时 `Storage:Ftp:Host` 为空会抛 `InvalidOperationException` |
 
 ## 5　交叉校验清单

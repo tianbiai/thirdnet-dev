@@ -39,7 +39,7 @@ node <技能目录>/scripts/scan-config-usage.mjs diff <项目根> --old <旧配
 | RedisExtension:Connection | 已设置 | 占位 | 建议沿用 |
 | Storage:Local:RootPath | 已设置 | 空 | 确认旧路径在服务器上的实际位置并挂载进容器 |
 | AdminSecret | 已设置 | 注释说明用默认值 | 建议沿用：调用方配了旧值；新清单里要加一行 |
-| SwaggerAuth:Username / Password | 旧配置没有 | 注释说明 | 新增项：旧服务器 Swagger 是裸露的，这次建议设上 |
+| SwaggerAuth:Username / Password | 旧配置没有 | 注释说明 | 新增项：旧服务器（WebAPI 0.0.41 及更早）Swagger 是裸露的；升级到 0.0.42 后不配则非开发环境 401，要用帮助页就设上 |
 | LegacyRemovedKey | 已设置 | 清单没有 | 已废弃（代码无读取点），不迁移 |
 ```
 

@@ -7,7 +7,7 @@ description: >
   编码规则（必须怎么用）在 be-* / fe-* 模块技能与 flow-* 阶段技能的通用约定里，建项步骤在 flow-scaffold，本手册不复述。
 license: MIT
 metadata:
-  version: "1.4.3"
+  version: "1.6.0"
   author: thirdnet
 ---
 
@@ -21,7 +21,7 @@ metadata:
 |---|---|---|---|
 | Admin 模板 | `ThirdNet.Admin.Template`（短名 `thirdnet-admin`） | `dotnet new thirdnet-admin -n {ProjectName} -o {ProjectName}.Admin` | [admin-template.md](references/admin-template.md)：模板生成层、项目结构、内置模块对照；[startup-pipeline.md](references/startup-pipeline.md)：Program.cs 与 Startup.cs 的 DI 管道 |
 | Service 模板 | `ThirdNet.Service.Template`（短名 `thirdnet-service`） | 在 Admin 解决方案根 `dotnet new thirdnet-service -n {ServiceName}` | [service-template.md](references/service-template.md)：ServiceDbContext、Startup.cs、框架管道与中间件、Redis、appsettings、Program.cs |
-| 框架类库 | `ThirdNet.Vibe.Common`、`ThirdNet.Vibe.WebAPI` | 以 NuGet 引用；版本写在生成项目各 `.csproj` 的 `PackageReference`，默认值取自模板 `template.json` 的 `VibeCommonVersion` / `VibeWebAPIVersion` 参数 | [backend-framework.md](references/backend-framework.md)：可复用能力目录（有什么类、在哪个命名空间） |
+| 框架类库 | `ThirdNet.Vibe.Common`、`ThirdNet.Vibe.WebAPI` | 以 NuGet 引用；版本写在生成项目各 `.csproj` 的 `PackageReference`，默认值取自模板 `template.json` 的版本参数（见下文「包版本从哪里看」） | [backend-framework.md](references/backend-framework.md)：可复用能力目录（有什么类、在哪个命名空间） |
 | 管理后台前端脚手架 | `create-thirdnet-admin`（npm） | `npm exec --registry <NPM_REGISTRY> -- create-thirdnet-admin` | [web-template.md](references/web-template.md)：目录结构、页面 / API 模块 / Composable / Store 清单、本地启动、override 机制 |
 | 小程序脚手架 | `create-thirdnet-uniapp`（npm） | `npm exec --registry <NPM_REGISTRY> -- create-thirdnet-uniapp` | [minigram-template.md](references/minigram-template.md)：目录、内置模块职责、导出清单、构建模式与 env 矩阵 |
 | 升级工具 | `ThirdNet.Migrate`（dotnet 全局工具，CLI `thirdnet-migrate`） | 后端 `thirdnet-migrate <子命令>`；前端 `npx create-thirdnet-admin@latest <子命令>` / `create-thirdnet-uniapp@latest <子命令>` | 命令速查在 [admin-template.md](references/admin-template.md)「`ThirdNet.Migrate`」；完整升级流程用 Skill 工具加载 `tool-upgrade` |
@@ -37,7 +37,7 @@ metadata:
 | 想知道的版本 | 看哪里 | 说明 |
 |---|---|---|
 | 项目由哪一版模板生成 | Admin 在解决方案根、Service 在微服务实例根（`{ServiceName}/`）、前端在工程根的 `.template-version.json` | `templateIdentity` 区分是哪个模板（`ThirdNet.Admin.Template` / `ThirdNet.Service.Template` / `ThirdNet.Admin.Frontend` / `ThirdNet.Uniapp.Minigram`），`templateVersion` 是生成时的模板版本；前端两个脚手架写出的标记里另带 `tokens`（创建参数）与 `overrideFiles`。`thirdnet-migrate` 与测试底座的 detect 读它 |
-| 项目锁定的框架类库版本 | 生成项目各 `.csproj` 的 `PackageReference` | `ThirdNet.Vibe.Common` / `ThirdNet.Vibe.WebAPI` 各自的 `Version`。默认值取自模板 `template.json` 的 `VibeCommonVersion` / `VibeWebAPIVersion` 参数，要锁定别的版本在生成时传同名模板参数 |
+| 项目锁定的框架类库版本 | 生成项目各 `.csproj` 的 `PackageReference` | `ThirdNet.Vibe.Common` / `ThirdNet.Vibe.WebAPI` 各自的 `Version`。默认值取自模板 `template.json` 的 `VibeWebAPIVersion`（Service 模板另有 `VibeCommonVersion`；Admin 模板 0.0.85 起只剩 `VibeWebAPIVersion`），要锁定别的版本在生成时传同名模板参数 |
 | 本机装了哪版 `dotnet new` 模板 | 不带参数的 `dotnet new uninstall` | 只列出已安装模板包与各自的版本，不卸载任何东西；`dotnet new list` 只列模板名、短名、语言与标记，不带版本 |
 | 升级工具 `ThirdNet.Migrate` 的版本 | `thirdnet-migrate --version`；全局工具清单看 `dotnet tool list -g` | |
 | 前端脚手架的版本 | 已生成项目看 `.template-version.json` 的 `templateVersion`；源上最新版用 `npm view <包名> version --registry <NPM_REGISTRY>` | 脚手架经 `npx` / `npm exec` 运行、不常驻安装，本机没有「已安装版本」可查 |
@@ -87,13 +87,11 @@ metadata:
 
 ## 校准基线
 
-本手册搬迁自原各技能文档；2026-12-15 做过一次对照框架源码的整体校准（插件 3.7.3）。**2026-12-20 按框架仓当时的开发分支源码做了第二次整体校准；2026-12-21 该分支合入 `main` 后按 `main` 复核了一遍；2026-12-23 框架发版后又按发版后的 `main` 订正了一遍；2026-12-24 框架再发两版后又对照 `main` 校准了一遍（插件 4.3.0），基线挪到新发布的号**：WebAPI 0.0.41 / Admin 模板 0.0.83 / Service 模板 0.0.67 / Common 0.0.31 / `ThirdNet.Migrate` 0.0.33 / `create-thirdnet-admin` 0.0.52 / `create-thirdnet-uniapp` 0.0.10。发布状态（2026-12-24）：这一批已推送到 NuGet 与 npm，框架仓做过发布后验证（12-23 的两版与 12-24 这一版，发版记录里都写了推送、服务器版本核对与发布后验证）；各项「X 起」按它实际下发的版本写：授权模型那一批随 WebAPI 0.0.41 / Admin 模板 0.0.81 / Service 模板 0.0.67；Admin 模板 0.0.82 只带一处编译警告修复与 E2E 底座的机器卫生预检；应用列表接口对库里 NULL 的 `scopes` / `remark` 回空串随 Admin 模板 0.0.83；`parseScopes` 容忍 null 与 Mock 剥离插件读不到原文件即构建失败随 `create-thirdnet-admin` 0.0.52。12-23 发版之前的上一批停在 WebAPI 0.0.39 / Admin 模板 0.0.78 / Service 模板 0.0.65 / `create-thirdnet-admin` 0.0.49，中间准备过的 0.0.40 / 0.0.79 / 0.0.80 / 0.0.66 / 0.0.50 从未推送，是空号——写「X 起」一律用发布号。2026-12-26 按 12-25 发版（Admin 模板 0.0.84 / Service 模板 0.0.68）后的 `main` 复核（插件 4.4.0），基线挪到这两个号。
+本手册搬迁自原各技能文档；此后每逢框架发版就对照框架仓源码做一次整体校准（12-20 ~ 12-24 插件 4.3.0，12-26 插件 4.4.0）。**2027-01-01 按框架仓 12-26 → 12-31 四批发版后的 `main` 校准（插件 4.10.0），基线挪到这一批的发布号**：WebAPI 0.0.43 / Admin 模板 0.0.88 / Service 模板 0.0.71 / Common 0.0.32 / `ThirdNet.Migrate` 0.0.34 / `create-thirdnet-admin` 0.0.56 / `create-thirdnet-uniapp` 0.0.11。四批均已推送到 NuGet 与 npm、发版记录里有发布后验证（12-26 起记录里没有单独的「推送与服务器版本」小节，发布状态看每条开头的「提交与推送」）。各项「X 起」按它实际下发的版本写；从未推送的版本号是空号（如 WebAPI 0.0.40 / Admin 模板 0.0.79 / 0.0.80 / Service 模板 0.0.66 / `create-thirdnet-admin` 0.0.50），不要拿来写「X 起」。
 
-**12-23 那次订正跟的是发版前后框架仓合入的几批修复**（框架仓 `backend/changelog.md` 2026-12-21 ~ 12-23 的条目）：只认应用签名的端点策略 `ApplicationSignature`（`AuthManagerController` 逐端点标注）、IP 黑名单开始真正拦截（`UseThirdNetMvc` 自动注册、`IpBlackList:Enabled` 默认启用）、需改密守卫先于模型校验、强退补上权限层级护栏、菜单权限标识的三条规则（内置按钮禁改 / 目录页面的标识归管理员 / 改自建按钮标识回写角色快照）、埋点上报前复查应用；事实分别落在 [backend-framework.md](references/backend-framework.md)、[admin-template.md](references/admin-template.md) 与 [service-template.md](references/service-template.md)。
+**12-26 → 12-31 这四批跟的内容**（框架仓 `backend/changelog.md` 2026-12-26 ~ 12-31 的条目；带风险的升级事项在 `tool-upgrade` 的 version-notes.md）：API Key 校验器的覆盖下沉到 `AddAdminCacheServices`、Service 宿主同样生效（Admin 模板 0.0.85 / Service 模板 0.0.69 起），Service 模板接入操作日志与时区校验、`ServiceDbContext` 的 schema 按程序集名推导（Service 模板 0.0.69 起），时间戳校验默认开、帮助页挂到 `UseThirdNetMvc` 之后、CORS 的网段与域名匹配口径（WebAPI 0.0.42 起），PBKDF2 迭代按算法校准并新增 `NeedsRehash`（Common 0.0.32 起），`--nupkg` 在多实例下报错退出（`ThirdNet.Migrate` 0.0.34 起），两个前端模板都不带测试与 lint 工具、小程序 Mock 剥离改为与管理后台同实现（`create-thirdnet-admin` 0.0.53 / `create-thirdnet-uniapp` 0.0.11 起），操作日志脱敏的后缀键扩到 `*phone` / `*mobile` / `*idcard`（Admin 模板 0.0.86 起）、空库首启不再记 ERROR（0.0.87 起，`flow-scaffold`）、页面路由迁出接口前缀（0.0.88 起，规则全文在 [web-template.md](references/web-template.md)）；事实分别落在 [backend-framework.md](references/backend-framework.md)、[admin-template.md](references/admin-template.md)、[service-template.md](references/service-template.md)、[startup-pipeline.md](references/startup-pipeline.md) 与 web-template.md。
 
-**12-24 这次跟的是此后到 12-24 的两批发版**（框架仓变更记录 2026-12-23 ~ 12-24 的条目）：E2E 底座的「机器卫生」预检与逐步耗时（随 Admin 模板 0.0.82，规矩在 `flow-test` 技能）、应用列表接口对库里 NULL 的 `scopes` / `remark` 回空串与前端 `parseScopes` 容忍 null（[admin-template.md](references/admin-template.md) 的范例接口一节与 `be-auth`「范围授权」）、Mock 剥离插件读不到原文件即构建失败（随 `create-thirdnet-admin` 0.0.52，说明在 `fe-api` 技能与 [web-template.md](references/web-template.md)）；基线随之挪到新发布的 Admin 模板 0.0.83 / `create-thirdnet-admin` 0.0.52，各项「X 起」仍按它实际下发的版本写；测试底座的快照按 0.0.83 订正（数字只在 `flow-test` 的 ts-test-index.md）。
-
-**12-25 这次跟的是 2026-12-25 的一批发版**：Admin 模板 0.0.84 修了 `Storage:Local:RootPath`（改为空串）与两个模板的盘符路径校验（Linux 上生效）；见 [admin-template.md](references/admin-template.md) 的 `Storage` 行。
+**更早几次校准跟的内容**（版本号以各参考文件里的「X 起」为准）：12-23 订正跟的是发版前后合入的几批修复——只认应用签名的端点策略 `ApplicationSignature`、IP 黑名单开始真正拦截（`UseThirdNetMvc` 自动注册、`IpBlackList:Enabled` 默认启用）、需改密守卫先于模型校验、强退补上权限层级护栏、菜单权限标识的三条规则（内置按钮禁改 / 目录页面的标识归管理员 / 改自建按钮标识回写角色快照）、埋点上报前复查应用；12-24 跟的是 E2E 底座的「机器卫生」预检（规矩在 `flow-test`）、应用列表接口对库里 NULL 的 `scopes` / `remark` 回空串与前端 `parseScopes` 容忍 null（`be-auth`「范围授权」）、Mock 剥离插件读不到原文件即构建失败（`fe-api`）；12-25 跟的是 Admin 模板 0.0.84 修 `Storage:Local:RootPath`（改为空串）与两个模板的盘符路径校验（Linux 上生效），见 admin-template.md 的 `Storage` 行。测试底座的快照数字只在 `flow-test` 的 ts-test-index.md。
 
 **这次校准覆盖的八项**（原「待校准清单」的处置结果）：
 
@@ -106,11 +104,11 @@ metadata:
 | 管理后台前端的启动方式 | [web-template.md](references/web-template.md)「本地启动」 |
 | 可复用的扩展点散在各节 | [backend-framework.md](references/backend-framework.md)「可复用扩展点（集中清单）」 |
 | 「以模板实际为准」的计数未对照最新模板复核 | 已对照源码逐项复核：控制器、API 模块、Composable 的清单以各篇表格为准（不写总数，模板升级后以生成代码实际为准） |
-| Service 不注册 `IApiKeyValidator` 的说明与全局守卫口径 | [service-template.md](references/service-template.md)「Startup.cs 配置」「框架管道与中间件」 |
+| Service 宿主的 `IApiKeyValidator` 覆盖与全局守卫口径（Service 模板 0.0.69 起与 Admin 同样生效） | [service-template.md](references/service-template.md)「Startup.cs 配置」「框架管道与中间件」 |
 
 **未验证项**（读了源码，没有实际运行确认）：
 
-- 没有在本机用发布包实际生成项目核对目录树与配置文件：目录树、配置节与计数都是对照框架仓源码得出的（2026-12-24 与 12-26 的校准只读了框架仓 `main` 的源码与变更记录，服务器上的版本号以框架仓发版记录为准，本机没有再查 NuGet 与 npm）；框架仓发版记录里的发布后验证没有重做；已发布模板的实际生成结果以 `flow-scaffold` 记录的为准。
+- 没有在本机用发布包实际生成项目核对目录树与配置文件：目录树、配置节与计数都是对照框架仓源码得出的（2026-12-24 起的几次校准、含 2027-01-01 这次，都只读了框架仓 `main` 的源码与变更记录，服务器上的版本号以框架仓发版记录为准，本机没有再查 NuGet 与 npm）；框架仓发版记录里的发布后验证没有重做；已发布模板的实际生成结果以 `flow-scaffold` 记录的为准。
 - 手册只描述授权模型，不含测试结论；测试底座（Admin 模板随包下发的 `e2e/`）的说明在 `flow-test` 技能里。
 - 状态码（401 / 403）、启动校验与升级顺序取自源码注释和框架仓变更记录，没有在本机起服务实测。
 - `Cors` 节整个缺失时的运行时表现没有实测（两个模板的 `Startup.Configure` 都调了 `app.UseCors()`）。

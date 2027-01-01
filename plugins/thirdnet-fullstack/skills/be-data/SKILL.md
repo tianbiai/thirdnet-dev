@@ -6,7 +6,7 @@ description: >
   只管后端数据访问：接口层在 be-api，缓存域在 be-cache，批量落库任务在 be-job，框架类清单在 framework-guide。
 license: MIT
 metadata:
-  version: "1.5.2"
+  version: "1.5.3"
   author: thirdnet
 ---
 
@@ -159,7 +159,7 @@ await using var db = await _dbFactory.CreateDbContextAsync();
 
 ### ServiceDbContext
 
-微服务模板自带 `ServiceDbContext`（`{ServiceName}.Database/DbContext/ServiceDbContext.cs`）：和 AdminDbContext 一样靠 `ApplyConfigurationsFromAssembly` 收配置、靠 `HasDefaultSchema` 定 schema（模板值 `service`），但**没有** AdminDbContext 那段给全部实体自动注册 `xmin` 并发令牌的循环——微服务里需要乐观并发的实体，在自己的配置里写 `builder.Property<uint>("xmin").IsRowVersion().ValueGeneratedOnAddOrUpdate();`。示例见 [dbcontext-and-queries.md](references/dbcontext-and-queries.md)「ServiceDbContext 模板」，工程结构与配置见 `framework-guide` 手册的 [service-template.md](../framework-guide/references/service-template.md)。
+微服务模板自带 `ServiceDbContext`（`{ServiceName}.Database/DbContext/ServiceDbContext.cs`）：和 AdminDbContext 一样靠 `ApplyConfigurationsFromAssembly` 收配置、靠 `HasDefaultSchema` 定 schema（0.0.69 起按程序集名推导），但**没有** AdminDbContext 那段给全部实体自动注册 `xmin` 并发令牌的循环——需要乐观并发的实体在自己的配置里写 `builder.Property<uint>("xmin").IsRowVersion().ValueGeneratedOnAddOrUpdate();`。示例见 [dbcontext-and-queries.md](references/dbcontext-and-queries.md)「ServiceDbContext 模板」，另见 `framework-guide` 手册的 [service-template.md](../framework-guide/references/service-template.md)。
 
 ## 保存变更 / 唯一冲突兜底
 

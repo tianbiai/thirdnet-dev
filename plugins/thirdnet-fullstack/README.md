@@ -4,7 +4,7 @@ ThirdNet 全栈 Admin 开发插件—— Claude Code / ZCode 插件，为后端 
 
 是 ThirdNet 自有前后端开发技能的**唯一来源**：后端 .NET 微服务与 ThirdNet 前端工程规范收录于此，统一 `thirdnet-fullstack:` 命名空间；通用 Vue 规范与设计方向技能不内置，经插件市场引用 6 个外部技能（见下「外部技能（引用，6 个）」），安装本插件后需另行安装。
 
-- **版本**：4.9.0（目录清单 `thirdnet-plugins` v0.118.2）
+- **版本**：4.10.0（目录清单 `thirdnet-plugins` v0.118.3）
 - **许可**：MIT（仅指 ThirdNet 自有技能；外部技能沿用各自上游许可）
 
 ## 技术栈
@@ -29,7 +29,7 @@ ThirdNet 全栈 Admin 开发插件—— Claude Code / ZCode 插件，为后端 
 | `flow-plan` | 规划：需求澄清（最多 3 轮）、写后端 `spec.md` / 前端 `spec.md` 与页面规格、把需求分解成任务清单写进 `plan.md`；各类文档模板在这里 |
 | `flow-frontend` | 前端开发：契约五件套并冻结 → 页面 → Mock 下验证 → 记 changelog，带回可测清单；另有前端工程的通用约定（接口调用与加载、按钮防重复点击、SFC 行数上限、外部技能依赖） |
 | `flow-backend` | 后端开发：按契约实现——实体 → 数据 → 接口 → 权限 → DI → 菜单 → 编译与 Swagger 自查，带回可测清单；另有后端工程的通用约定（架构三层、技术栈版本锚点、配置文件约定、代码注释） |
-| `flow-test` | 测试：跑一轮 E2E 并出报告。ThirdNet 项目的 Admin 解决方案根带测试底座 `e2e/` 时只编排——补用例 → 起隔离环境（Docker 优先）→ 后台执行（先子集后全量）→ 报告与风险分级 → 覆盖对账（功能覆盖率与未覆盖清单）→ 修复闭环；非 ThirdNet 项目生成纯 UI 驱动的 Playwright（Python）套件 `testing/`。**执行前先问执行模式**：自动修复（默认）或只测不修 |
+| `flow-test` | 测试：跑一轮 E2E 并出报告。ThirdNet 项目的 Admin 解决方案根带测试底座 `e2e/` 时只编排——补用例（先出用例清单给用户确认，再落 spec）→ 起隔离环境（Docker 优先）→ 后台执行（先子集后全量）→ 报告与风险分级 → 覆盖对账（功能覆盖率与未覆盖清单）→ 修复闭环；非 ThirdNet 项目生成纯 UI 驱动的 Playwright（Python）套件 `testing/`。**执行前先问执行模式**：自动修复（默认）或只测不修 |
 | `flow-review` | 审查验证：功能开发完成后的全栈代码审查（七个维度：前后端规范、跨端契约、业务正确性、性能、安全、文档与流程），产出 `review-report.md` |
 | `flow-deliver` | 文档与交付：基于代码库生成交付套件（需求规格 / 系统设计 / 用户手册 / 测试用例，可选数据库表结构文档），输出 Markdown 可转 Word，最后给出交付说明 |
 | `flow-release` | 发布（发布套的协调入口）：先定位状态（是否已接入、SVN 待提交、配置是否就绪、最近构建），再按场景编排 SVN 提交与发布分支、按环境配置交接单、Jenkins 构建与部署（测试 → 审批提醒 → 正式）、小程序上传到微信、回滚，最后给出发布回执；不代点审批、不在目标机上执行命令 |
@@ -173,6 +173,6 @@ claude --plugin-dir /path/to/thirdnet-dev/plugins/thirdnet-fullstack
 ## 开发约定
 
 - 所有文档与 commit message 使用中文。
-- 修改插件内容后，**同步更新版本号于五处**并保持一致：`plugin.json`、入口技能 `SKILL.md` 的 `metadata.version`、`marketplace.json` 中 `thirdnet-fullstack` 条目 `version`、本 `README.md` 版本行、仓库根 `CLAUDE.md` 的版本引用；每次改动在 `CHANGELOG.md` 记录条目，marketplace 顶层 `metadata.version` 与之锁步。发版前在仓库根运行 `node scripts/check-layout.mjs`，断言钩子位置、版本号五处一致（插件 README 版本行按格式断言，含目录清单版本；CHANGELOG 首个版本标题须等于 plugin.json 的版本，首个版本条目须含「### 测试」「### 未验证」两节）、自有技能计数、外部技能条目与「过期说法」——框架 / 模板侧已改掉、技能里却照旧口径写回去的说法（菜单对账方式、日期时间格式、类型检查命令、代理占位符位置、Service 目录组织、`e2e/` 所在目录、小程序 web-view 取址、Mock 开关常量、e2e 请求写法等）会直接 FAIL；扫描范围是技能目录下的 `.md`、子代理、仓库级文档、插件 README、清单与钩子的 description、prompt 型钩子的提示词，命中式、豁免词与现行口径逐条列在 `scripts/check-layout-rules.mjs` 的 `STALE_CLAIM_RULES`。同一扫描另有「不写死」一组（`VOLATILE_FACT_RULES`）：随发版变化的事实不写死——测试底座的规模与耗时只在 flow-test 的 ts-test-index.md（快照），「现行基线」说法只在 framework-guide「校准基线」，手册里的清单计数不写。4.0.0 起还断言技能体系结构：`routing.json` 合法、入口技能三张表与清单一致、发布编排（4.2.0：`flow-release` 场景编排表里的任务 id 都在清单的 `tasks` 里）、技能写作约定（描述三句、≤ 300 字符）、执行规则一致（flow-backend / flow-frontend 逐字相同）、插件 README 五层技能清单与 `layers` 一致，以及规则的单一出处（七条内容只许出现在归属文件，见 `SINGLE_SOURCE_RULES`）与参考文件孤儿（每个技能 `references/` 下的文件须被本技能引用）；23 个旧技能名按过期说法处理（迁移对照表与带日期的历史行除外）。4.4.0 再加两组：「宿主中立」（`HOST_NEUTRAL_RULES`——派子代理的工具名两种宿主各写一个、命令用 `<技能目录>` 而不用 `${CLAUDE_PLUGIN_ROOT}`、技能不自己写 `svn commit -m` 步骤）与「篇幅」（`SKILL_SIZE_BUDGET`——逐技能记入口正文与 `references/` 的字符数预算，超出即 FAIL）。「环境信息」的项目名单同批扩到框架仓库名与个人机器路径。4.5.1 另断言「金丝雀用例」的结构：各技能 `evals/evals.json` 里 `canary: true` 的用例（每次发版前全量跑的行为回归）字段齐、断言类型认识、沙箱夹具在位、总数 8–12 条；做法见仓库 `docs/金丝雀行为回归.md`。
+- 修改插件内容后，**同步更新版本号于五处**并保持一致：`plugin.json`、入口技能 `SKILL.md` 的 `metadata.version`、`marketplace.json` 中 `thirdnet-fullstack` 条目 `version`、本 `README.md` 版本行、仓库根 `CLAUDE.md` 的版本引用；每次改动在 `CHANGELOG.md` 记录条目，marketplace 顶层 `metadata.version` 与之锁步。发版前在仓库根运行 `node scripts/check-layout.mjs`，断言钩子位置、版本号五处一致（插件 README 版本行按格式断言，含目录清单版本；CHANGELOG 首个版本标题须等于 plugin.json 的版本，首个版本条目须含「### 测试」「### 未验证」两节）、自有技能计数、外部技能条目与「过期说法」——框架 / 模板侧已改掉、技能里却照旧口径写回去的说法（菜单对账方式、日期时间格式、类型检查命令、代理占位符位置、Service 目录组织、`e2e/` 所在目录、小程序 web-view 取址、Mock 开关常量、e2e 请求写法等）会直接 FAIL；扫描范围是技能目录下的 `.md`、子代理、仓库级文档、插件 README、清单与钩子的 description、prompt 型钩子的提示词，命中式、豁免词与现行口径逐条列在 `scripts/check-layout-rules.mjs` 的 `STALE_CLAIM_RULES`。同一扫描另有「不写死」一组（`VOLATILE_FACT_RULES`）：随发版变化的事实不写死——测试底座的规模与耗时只在 flow-test 的 ts-test-index.md（快照），「现行基线」说法只在 framework-guide「校准基线」，手册里的清单计数不写。4.0.0 起还断言技能体系结构：`routing.json` 合法、入口技能三张表与清单一致、发布编排（4.2.0：`flow-release` 场景编排表里的任务 id 都在清单的 `tasks` 里）、技能写作约定（描述三句、≤ 300 字符）、执行规则一致（flow-backend / flow-frontend 逐字相同）、插件 README 五层技能清单与 `layers` 一致，以及规则的单一出处（九条内容只许出现在归属文件，见 `SINGLE_SOURCE_RULES`）与参考文件孤儿（每个技能 `references/` 下的文件须被本技能引用）；23 个旧技能名按过期说法处理（迁移对照表与带日期的历史行除外）。4.4.0 再加两组：「宿主中立」（`HOST_NEUTRAL_RULES`——派子代理的工具名两种宿主各写一个、命令用 `<技能目录>` 而不用 `${CLAUDE_PLUGIN_ROOT}`、技能不自己写 `svn commit -m` 步骤）与「篇幅」（`SKILL_SIZE_BUDGET`——逐技能记入口正文与 `references/` 的字符数预算，超出即 FAIL）。「环境信息」的项目名单同批扩到框架仓库名与个人机器路径。4.5.1 另断言「金丝雀用例」的结构：各技能 `evals/evals.json` 里 `canary: true` 的用例（每次发版前全量跑的行为回归）字段齐、断言类型认识、沙箱夹具在位、总数 8–12 条；做法见仓库 `docs/金丝雀行为回归.md`。
 - 新增或改名技能时要动哪些地方、技能骨架与描述怎么写，见仓库根 `CLAUDE.md` 的「技能编写约定」。
 - 变更历史见 [`.claude-plugin/CHANGELOG.md`](.claude-plugin/CHANGELOG.md)。

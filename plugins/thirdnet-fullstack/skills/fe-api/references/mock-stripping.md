@@ -4,7 +4,7 @@
 
 生产构建（`vite build`）**且 Mock 关闭**时，通过自定义 Vite 插件 `mockDataStripPlugin()`（`vite.config.ts`）剥离 Mock 数据，配合 `MOCK_ENABLED` 静态为 `false` 让 Mock 分支成为死代码被 tree-shaking 移除。Mock 开启的生产构建（原型/演示）不剥离。
 
-**桩必须保持原导出的形状。** 管理后台工程（参考工程与脚手架模板）按原导出逐个生成同形状的空值——数组 → `[]`、对象 → `{}`、函数 / 类 → 空壳、`Map` / `Set` → 空容器（脚手架模板自 `create-thirdnet-admin` 0.0.49 起；0.0.44 ~ 0.0.48 一律 `{}`，0.0.43 及更早一律 `[]`）。小程序工程目前仍是一律 `{}`，靠「Mock 数据只在方法里读」不出事（见「桩的形状为什么重要」）。
+**桩必须保持原导出的形状。** 管理后台工程（参考工程与脚手架模板）按原导出逐个生成同形状的空值——数组 → `[]`、对象 → `{}`、函数 / 类 → 空壳、`Map` / `Set` → 空容器（脚手架模板自 `create-thirdnet-admin` 0.0.49 起；0.0.44 ~ 0.0.48 一律 `{}`，0.0.43 及更早一律 `[]`）。小程序工程自 `create-thirdnet-uniapp` 0.0.11 起同实现（`vite-plugins/` 下同样两个文件；0.0.10 及更早一律 `{}`，靠「Mock 数据只在方法里读」不出事，见「桩的形状为什么重要」）。
 
 ## 插件在哪、怎么挂载
 
@@ -184,13 +184,13 @@ export function mockDataStripPlugin(srcDir: string): Plugin {
 2026-12-19 的回归（影响 `create-thirdnet-admin` 0.0.44 ~ 0.0.48）：剥离插件一律生成 `{}`，而某个 Mock API 模块顶层写了 `let stored = [...mockList]`。生产构建里 Mock 类被 tree-shaking 裁掉了，这条模块顶层语句却还留在 chunk 里，求值成 `[...{}]` → `TypeError: {} is not iterable`，页面 chunk 一加载就抛错、白屏。只在生产包出现——开发服务器与跑在 dev server 上的 E2E 都复现不了，E2E 全绿盖不住。两条结论：
 
 - **给新工程配备剥离时复用上面两个文件**，不要用正则提导出名再一律写 `{}` 或 `[]`（`[]` 同样错：按对象访问导出的消费方会坏）。
-- **Mock 数据只在 `MockXxxApi` 的方法 / 构造函数（或惰性初始化的函数）里读，不在模块顶层展开。** 模板两端的 Mock API 模块都是这么写的：管理后台工程是 `let storedX: T[] | null = null` 的惰性副本，小程序工程在方法里 `[...MOCK_ANNOUNCEMENTS]`。小程序工程的剥离目前仍一律 `{}`，靠的就是这一条。
+- **Mock 数据只在 `MockXxxApi` 的方法 / 构造函数（或惰性初始化的函数）里读，不在模块顶层展开。** 模板两端的 Mock API 模块都是这么写的：管理后台工程是 `let storedX: T[] | null = null` 的惰性副本，小程序工程在方法里 `[...MOCK_ANNOUNCEMENTS]`。`create-thirdnet-uniapp` 0.0.10 及更早的剥离一律 `{}`，靠的就是这一条。
 
 ## 拦截范围（重要）
 
 插件**只拦截 `/mock/data/`**（Mock 数据文件），**不拦截 `/mock/api/`**。
 
-- `/mock/data/**`：被替换为空桩模块（管理后台工程保持原导出的形状；小程序工程每个具名导出的桩是 `{}`），真实 Mock 数据不进生产包。
+- `/mock/data/**`：被替换为空桩模块（两个模板工程都保持原导出的形状），真实 Mock 数据不进生产包。
 - `/mock/api/**`（`MockXxxApi` 类）：不靠本插件。它通过 `MOCK_ENABLED=false` 让工厂函数中 `new MockXxxApi()` 所在分支不可达，再由打包器 tree-shaking 移除整个类（Vite 8 的打包器是 Rolldown）。
 
 开发模式（`command !== 'build'`）插件不启用，Mock 模块正常加载。**Mock 开启的生产构建**（`command === 'build'` 且 `VITE_MOCK_ENABLED=true`，即原型/演示构建）也不启用——此时 Mock 分支存活，需保留真实 Mock 数据。
@@ -203,12 +203,12 @@ export function mockDataStripPlugin(srcDir: string): Plugin {
 
 ## Web 与小程序端一致性
 
-`fe-api` 覆盖 Web 与 uniapp 小程序两端，`mockDataStripPlugin` 因此**两端都要有**，但两份实现目前不一样：
+`fe-api` 覆盖 Web 与 uniapp 小程序两端，`mockDataStripPlugin` 因此**两端都要有**；`create-thirdnet-uniapp` 0.0.11 起两端同一套实现（两侧 `vite-plugins/` 副本由框架仓的 `vite-plugins-sync.test.js` 守卫同步）：
 
 - **管理后台工程**：`vite-plugins/` 里的两个文件（见上），按形状生成桩。
-- **小程序工程**（`frontend/minigram/vite.config.ts`）：函数形式 `defineConfig(({ command, mode }) => …)`、`loadEnv(mode, process.cwd(), '')`，内联一份无参的 `mockDataStripPlugin()`——用正则提导出名，每个具名导出的桩是 `{}`；文件注释写「移植自 web 工程 vite.config.ts，行为一致」，但 Web 那份已改成按形状生成，这份没有跟。另挂 `stripMockStaticFilesPlugin({ mockEnabled, outputDir: uniOutputDir() })`（`./vite.plugins.ts`），剔除仅供 mock / 演示使用的 static 文件。
+- **小程序工程**（`frontend/minigram/vite.config.ts`）：函数形式 `defineConfig(({ command, mode }) => …)`、`loadEnv(mode, process.cwd(), '')`，同样从 `./vite-plugins/mock-data-strip-plugin` 导入并传 `path.resolve(__dirname, 'src')`。另挂 `stripMockStaticFilesPlugin({ mockEnabled, outputDir: uniOutputDir() })`（`./vite.plugins.ts`），剔除仅供 mock / 演示使用的 static 文件；生产构建且 Mock 关闭时先过 `validateProdBuildEnv(env)`（`./build-guards.ts`，缺必需变量直接终止构建）。`create-thirdnet-uniapp` 0.0.10 及更早的模板是把无参插件直接写在 `vite.config.ts` 里、每个具名导出的桩是 `{}`。
 
-给新的 uniapp 工程配备时，照管理后台工程的做法：把 `vite-plugins/` 两个文件拷进来，按上文的写法挂载。`vite.config.ts` 常写成对象形式 `defineConfig({...})`，对象形式拿不到 `command` / `mode`，插件守卫失效——必须用函数形式：
+给新的 uniapp 工程、或 `create-thirdnet-uniapp` 0.0.10 及更早生成的存量工程配备时，照管理后台工程的做法：把 `vite-plugins/` 两个文件拷进来，按上文的写法挂载。`vite.config.ts` 常写成对象形式 `defineConfig({...})`，对象形式拿不到 `command` / `mode`，插件守卫失效——必须用函数形式：
 
 ```typescript
 // frontend/minigram/vite.config.ts
@@ -229,7 +229,7 @@ export default defineConfig(({ command, mode }) => {
 })
 ```
 
-> Web 端 `defineConfig` 已是函数形式；只在小程序端需注意从对象形式改为函数形式（并解构 `mode`）。
+> 两个模板工程的 `defineConfig` 都已是函数形式；只有存量 uniapp 工程要改成函数形式（并解构 `mode`）。
 
 ## 生产包验证
 

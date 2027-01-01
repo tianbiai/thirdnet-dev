@@ -186,7 +186,7 @@ Storage__Local__RootPath=
 # 沿用：建议沿用（调用方配了旧值就沿用）
 #AdminSecret=<CHANGE_ME>
 
-# 用途：Swagger 基本认证——任一为空则不启用，生产上不想裸露 Swagger 就两个都设
+# 用途：Swagger 帮助页的基本认证——未配置时只有 Development 匿名放行，其余环境 401（WebAPI 0.0.42 起）；要在非开发环境看帮助页就两个都设
 # 必填 / 可选：可选（模板文件没有这个键，代码读）
 # 对应 appsettings：SwaggerAuth:Username / SwaggerAuth:Password
 # 来源：框架 SwaggerBasicAuthMiddleware 读取

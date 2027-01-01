@@ -6,7 +6,7 @@ description: >
   或需要查「这件事该走哪几步、加载哪些技能」时使用。各环节的做法与编码规则在对应技能里，本技能不复述。
 license: MIT
 metadata:
-  version: "4.9.0"
+  version: "4.10.0"
   author: thirdnet
 ---
 
@@ -42,11 +42,11 @@ metadata:
 | new-project | 新建项目（全栈 / 仅后端 / 仅管理后台 / 仅小程序） | `flow-scaffold`、`tool-mcp` | 用模板建项；建了后端就默认装配 Postgres MCP |
 | new-service | 给已有解决方案加 Service 微服务 | `flow-scaffold` | 同样走建项环节的创建流程 |
 | new-module | 新增完整模块 / 跨端改造 / 需求变更 | `flow-plan`、`flow-frontend`、`flow-backend`、`flow-test`、`flow-review`、`flow-deliver` | 完整走 ②–⑦；多个模块逐个走 |
-| small-change | 既有模块小改（轻量路径） | `flow-frontend`、`flow-backend`、`flow-test`、`flow-review` | 不进 ②：契约和页面一起改、后端跟着改，仍先更新对应 spec 与 changelog |
-| frontend-only | 仅前端（页面 / 组件 / 路由 / 类型） | `flow-frontend`、`flow-test`、`flow-review` | 改完同样走 ⑥ 测试、⑦ 审查；单侧任务里的新模块仍要先过 ② 规划 |
-| backend-only | 仅后端（实体 / 接口 / 权限 / 缓存 / 任务） | `flow-backend`、`flow-test`、`flow-review` | 改完同样走 ⑥ 测试、⑦ 审查；单侧任务里的新模块仍要先过 ② 规划 |
+| small-change | 既有模块小改（轻量路径） | `flow-frontend`、`flow-backend`、`flow-test`、`flow-review`、`flow-deliver` | 不进 ②：契约和页面一起改、后端跟着改，仍先更新对应 spec 与 changelog |
+| frontend-only | 仅前端（页面 / 组件 / 路由 / 类型） | `flow-frontend`、`flow-test`、`flow-review`、`flow-deliver` | 改完同样走 ⑤⑥⑦；新模块仍要先过 ② 规划 |
+| backend-only | 仅后端（实体 / 接口 / 权限 / 缓存 / 任务） | `flow-backend`、`flow-test`、`flow-review`、`flow-deliver` | 改完同样走 ⑤⑥⑦；新模块仍要先过 ② 规划 |
 | miniapp | 新建小程序门户 | `flow-scaffold`、`flow-frontend` | 页面规则在 `fe-miniapp` |
-| miniapp-module | 在小程序里加业务模块 | `flow-plan`、`flow-frontend`、`flow-test`、`flow-review` | 页面规则在 `fe-miniapp`；要同时改后端 App 端（/api/app/*）时按 new-module 走 |
+| miniapp-module | 在小程序里加业务模块 | `flow-plan`、`flow-frontend`、`flow-test`、`flow-review`、`flow-deliver` | 页面规则在 `fe-miniapp`；要同时改后端 App 端（/api/app/*）时按 new-module 走 |
 | test-only | 跑 E2E / 回归 / 起测试环境 / 补用例 / 出测试报告 | `flow-test` | 只在带测试底座或 Python 套件时；不带时说明，不要为此引入底座 |
 | review-only | 审查 / 上线前检查 / 排查前后端数据、格式、权限不一致 | `flow-review` | 排查不一致也可以直接对照 [cross-side-contracts](references/cross-side-contracts.md) |
 | sec-test | 安全测试 / 渗透测试 / 安全基线 / 依赖漏洞 / 上线前安全测试 | `tool-sec-test` | 运行时安全测试归本任务；代码审查归 review-only，上线前检查先 review-only 再按需本任务 |

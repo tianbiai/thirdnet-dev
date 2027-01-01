@@ -60,12 +60,12 @@
 | `ApiKeyCache` | `{ProjectName}.Cache.Domain` | 缓存域：key `admin.apikey.hash.{hash[:16]}`，TTL 8h |
 | `ApiKeyAuthenticationHandler` | `ThirdNet.Vibe.WebAPI` | 认证处理器（Scheme "ApiKey"，从 `Authorization: Bearer sk-…` 取 Key） |
 
-注册（`CachedApiKeyValidator` 在 Admin Startup.cs 第 6 步注册；接受 API Key 的微服务要照样自己注册）：
+注册（`CachedApiKeyValidator` 的覆盖在 `AddAdminCacheServices` 里——Admin 模板 0.0.85 / Service 模板 0.0.69 起两个宿主同样生效，项目 Startup 不用再写）：
 
 ```csharp
-services.AddAdminCacheServices();  // 注册 ApiKeyCache（Singleton）
-services.AddSingleton<IApiKeyValidator>(sp =>
-    sp.GetRequiredService<CachedApiKeyValidator>());
+services.AddAdminCacheServices();  // 注册 ApiKeyCache（Singleton），并把 IApiKeyValidator 替换为 CachedApiKeyValidator
+// 更早的 Service 模板（0.0.68 及更早）才要自己补这一行：
+// services.AddSingleton<IApiKeyValidator>(sp => sp.GetRequiredService<CachedApiKeyValidator>());
 ```
 
 ## IAccountValidator 与 ICheckClient

@@ -27,7 +27,6 @@ frontend/web/
 ├── tsconfig.json
 ├── tsconfig.app.json
 ├── tsconfig.node.json
-├── eslint.config.js      # ESLint flat config（注意：不是 .eslintrc.cjs）
 ├── .prettierrc
 ├── .prettierignore
 ├── .nvmrc
@@ -176,15 +175,24 @@ src/
 
 | 命令 | 作用 |
 |------|------|
-| `npm run dev` | Vite 开发服务器，端口 3000。`/api/manager` 与 `/uploads` 两条代理转发到 `.env` 的 `VITE_API_TARGET`（为空才回退 `http://localhost:5000`）；后端没起时把 `VITE_MOCK_ENABLED` 置 `true` 走 Mock |
+| `npm run dev` | Vite 开发服务器，端口 3000。`/api/manager` 与 `/uploads` 两条代理转发到 `.env` 的 `VITE_API_TARGET`（为空才回退 `http://localhost:5000`）；后端没起时把 `VITE_MOCK_ENABLED` 置 `true` 走 Mock。代理键是限定边界的正则（见下文「页面路由不要放在接口前缀下」） |
 | `npm run type-check` | `vue-tsc -b`（工程是方案式 tsconfig，类型检查用这个脚本） |
 | `npm run build` | 生产构建（Mock 数据与演示文件剥离） |
 | `npm run preview` | 预览构建产物 |
-| `npm test` / `npm run test:coverage` | Vitest 单测 / 覆盖率 |
 
 - 首次：`npm install` → `npm run dev`，浏览器开 `http://localhost:3000`。
-- `dev:e2e`、`build:proto`、`lint`、`format` 只在框架仓参考工程 `frontend/web/` 的 `package.json` 里，生成项目不带。
+- 生成项目不带测试与 lint 工具（create-thirdnet-admin 0.0.53 起：`package.json` 只有上表四个脚本，没有 vitest、eslint 与 `test` / `lint` 脚本）；`dev:e2e`、`build:proto`、`lint`、`format` 与 `npm test` 只在框架仓参考工程 `frontend/web/` 的 `package.json` 里——别在生成项目里跑 `npm test`。小程序模板 0.0.11 起同样不带（见 [minigram-template.md](minigram-template.md)）。
 - 两个前端脚手架的版本怎么查、占位符怎么来，见下文「脚手架 CLI（创建模式）」与手册入口的「包版本从哪里看」。
+
+### 页面路由不要放在接口前缀下
+
+后端占用的路径前缀是固定的：`/api/`（全部接口）、`/uploads/`（上传文件）、`/health/`（健康检查）。这些前缀在开发时由 Vite 代理转给后端，部署时由反向代理整段转给后端。页面路由由菜单树决定，落在这些前缀下时，**整页加载**（地址栏直达、刷新、登录后跳回）会被当成接口转给后端、拿回 404；菜单里点击是前端切换、不整页加载，所以平时发现不了。
+
+**路由怎么算**：目录的 `path` 加上页面的 `path`；目录的 `path` 为空时，前端取该目录下页面组件路径的首段（`system/user/index` → `/system`）。所以给新菜单定路由时，目录的 `path` 与页面组件路径的首段都不要用 `api`、`uploads`、`health`——代码里定义的（`MenuSync.cs` / `ServiceMenuSync.cs`）和菜单管理界面上手工添加的都一样。
+
+**「API 管理」目录是现成的例子**：它的路由前缀是 `open`（该目录下的页面在 `/open/application` 这类地址下，API Key 页也在其中），权限前缀仍是 `api`（页面与按钮的权限码还是 `api:application` 这些）。Admin 模板 0.0.87 及更早没有给这个目录设 `path`，前端按组件路径推成了 `/api/…`，和接口前缀撞了；0.0.88 起改成 `open`：升级后首次启动，菜单对账在同一行上更新 `path`，页面行、权限码、角色授权都不受影响；旧地址 `/api/…` 不再注册为路由，整页打开进 404 页，没有重定向。路由前缀与权限前缀不一致是有意为之，**不要把权限前缀也改成 `open`**——它参与菜单对账的合成键，改了会在存量库里分叉出第二个目录。
+
+**代理键一律写成正则并以 `(/|$)` 收尾**（create-thirdnet-admin 0.0.56 起）：现有两条是 `'^/api/manager(/|$)'` 与 `'^/uploads(/|$)'`，只匹配接口路径本身与子路径。Vite 对不以 `^` 开头的键按前缀匹配，写成 `'/api/app'` 这样的字符串键会把 `/api/application` 页面地址也转给后端。新增代理键照此写（App 端点是 `'^/api/app(/|$)'`）。项目里的检查在 `flow-review` 的审查清单。
 
 ## 脚手架 CLI（创建模式）
 
@@ -192,11 +200,11 @@ src/
 
 | 参数 | 写入的占位符 | 缺省值 | 落点 |
 |------|--------------|--------|------|
-| `<项目名>`（位置参数，必填） | `__PROJECT_NAME__` | — | `package.json` 的 `name`。只允许字母 / 数字开头，可含字母、数字、点、连字符、下划线 |
-| `--brand` | `__BRAND_NAME__` | `ThirdNet` | `index.html` 的 `<title>`、`src/config/brand.ts` 的 `BRAND_NAME` |
+| `<项目名>`（位置参数，必填） | `__PROJECT_NAME__` | — | `package.json` 的 `name`。只允许字母 / 数字开头，可含字母、数字、点、连字符、下划线（脚手架 0.0.53 起不合法直接报错） |
+| `--brand` | `__BRAND_NAME__` | `ThirdNet` | `index.html` 的 `<title>`、`src/config/brand.ts` 的 `BRAND_NAME`。不能含引号、反斜杠或控制字符（0.0.53 起校验） |
 | `--initial` | `__BRAND_INITIAL__` | `T` | `brand.ts` 的 `BRAND_INITIAL` |
 | `--abbr` | `__BRAND_ABBR__` | `TN` | `brand.ts` 的 `BRAND_ABBR` |
-| `--api-target` | `__API_PROXY_TARGET__` | `http://localhost:5000` | `.env` 的 `VITE_API_TARGET` |
+| `--api-target` | `__API_PROXY_TARGET__` | `http://localhost:5000` | `.env` 的 `VITE_API_TARGET`。必须是 http(s) 地址，不含空白与控制字符（0.0.53 起校验） |
 
 创建完成时在工程根写出 `.template-version.json`：`templateIdentity` 为 `ThirdNet.Admin.Frontend`，`templateVersion` 是脚手架包自身的版本，`tokens` 是本次用到的全部参数值（含缺省的），`overrideFiles` 列出 5 个 override 文件（见下文「Override 文件机制」）；包内的 `gitignore` 同时还原成 `.gitignore`。更新模式（`check` / `diff` / `export-merge`）与升级流程见 `tool-upgrade`；完整的建项步骤见 `flow-scaffold`。
 

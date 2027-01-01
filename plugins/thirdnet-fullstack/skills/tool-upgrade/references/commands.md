@@ -31,8 +31,8 @@
 | `-p, --project <path>` | 当前目录 | 用户项目路径 |
 | `-s, --source <url>` | 包内默认值（内网地址，见 registries.md） | NuGet 源；内网不通换外网地址 |
 | `-v, --version <ver>` | 查询最新 | 目标模板版本号 |
-| `--nupkg <path>` | — | 用本地模板 nupkg（离线模式，跳过查询/下载）。**仅单实例模式生效**：多实例（Admin + Service 共享根）下被忽略，工具照常联网 |
-| `--base-nupkg <path>` | — | 用本地旧模板基线 nupkg（离线 3-way 基线；缺则降级 2-way）。同样仅单实例模式生效 |
+| `--nupkg <path>` | — | 用本地模板 nupkg（离线模式，跳过查询/下载；`diff` / `export-merge` / `init-manifest` 可用）。**只用于单实例模式**（Migrate 0.0.34 起）：多实例下带它直接报错退出，`check` / `init-config` 也不接受（0.0.33 及更早是多实例下被忽略、照常联网） |
+| `--base-nupkg <path>` | — | 用本地旧模板基线 nupkg（离线 3-way 基线；缺则降级 2-way）。适用范围与报错同 `--nupkg`（`init-manifest` 也接受） |
 | `-o, --output <dir>` | `./.thirdnet-merge-work` | export-merge 工作目录 |
 
 **多实例选项**（共享根：1 个 Admin + N 个 Service + 共享 Tools）：
@@ -133,4 +133,4 @@ thirdnet-migrate diff   --nupkg ./New.nupkg --base-nupkg ./Old.nupkg   # 离线 
 thirdnet-migrate export-merge --nupkg ./New.nupkg --base-nupkg ./Old.nupkg -o ./.tw
 ```
 
-`--base-nupkg` 提供"旧模板基线"以启用 3-way；缺它则相关 unit 降级为 2-way（AI 仍尽力合并，结果在报告里至少标 🟡 提示 review）。前端 CLI（`create-thirdnet-admin` / `create-thirdnet-uniapp`）没有离线模式：最新版与基线版模板都从 registry 下载，离线时无法对比。多实例项目（解决方案根下有 Service 实例）也走不了离线模式：多实例分支不读这两个参数，照常查询 NuGet。
+`--base-nupkg` 提供"旧模板基线"以启用 3-way；缺它则相关 unit 降级为 2-way（AI 仍尽力合并，结果在报告里至少标 🟡 提示 review）。前端 CLI（`create-thirdnet-admin` / `create-thirdnet-uniapp`）没有离线模式：最新版与基线版模板都从 registry 下载，离线时无法对比。多实例项目（解决方案根下有 Service 实例）走不了离线模式：Migrate 0.0.34 起带这两个参数直接报错退出（各实例从 NuGet 源取模板，源不通用 `--source` 指过去；0.0.33 及更早是多实例下被忽略、照常联网）。单 / 多实例的分界是「发现 Service 实例就走多实例」：`-p` 指向单个 Service 项目会被拒绝并提示改用共享根。

@@ -476,7 +476,7 @@ const STALE_CLAIM_RULES = [
   { hit: /桩值不影响正确性|替换为空对象桩|生成空对象桩|均为空对象|真实模板为空对象|空桩（模板为/,
     exempt: /及更早|此前/,
     exemptBefore: true,
-    why: '管理后台工程的 Mock 剥离按原导出的形状生成空桩（vite-plugins/mock-data-strip-plugin.ts + mock-data-stub.ts，create-thirdnet-admin 0.0.49 起）：「一律空对象桩」「桩值不影响正确性」是 0.0.48 及更早的旧口径（桩的形状对不上时页面 chunk 一加载就白屏）。小程序工程仍是一律 {}，写这个事实时说「每个具名导出的桩是 {}」并点明是小程序工程；写历史版本要写「0.0.48 及更早一律 {}」，不写「替换为空对象桩」' },
+    why: '管理后台工程的 Mock 剥离按原导出的形状生成空桩（vite-plugins/mock-data-strip-plugin.ts + mock-data-stub.ts，create-thirdnet-admin 0.0.49 起）：「一律空对象桩」「桩值不影响正确性」是 0.0.48 及更早的旧口径（桩的形状对不上时页面 chunk 一加载就白屏）。小程序工程自 create-thirdnet-uniapp 0.0.11 起同实现（见下面 4.10.0 那条）；写历史版本要写「0.0.48 及更早一律 {}」，不写「替换为空对象桩」' },
   // ---- 4.1.0：生产配置以环境变量覆盖为主（tool-env-config-extract）。「CI/CD 直接替换 JSON 属性值」「用真实值覆盖 appsettings.json」
   // 是 4.1.0 之前的口径：替换过的文件要随镜像一起发布，真实值容易进构建产物。现行写法「直接替换 JSON 属性值只作兼容方式」
   // 用前瞻直接排除在命中之外，不靠整行豁免——整行豁免会把「CI/CD 直接替换 JSON 属性值，环境变量只作兼容」这种把主次写反的句子一起放过 ----
@@ -530,6 +530,53 @@ const STALE_CLAIM_RULES = [
   { hit: /会话\s*10\s*(?:min|分钟)/,
     exempt: /旧口径|此前|已删|已改|CHANGELOG/,
     why: '缓存 TTL 档位里没有「会话 10 分钟」这一档（be-cache 的 admin-cache-domains.md「TTL 约定」是唯一出处）；别处写 TTL 只指向那张表，不复述数字' },
+  // ---- 4.10.0：对照框架仓 12-26 → 12-31 四批发版的整体校准（WebAPI 0.0.42 / 0.0.43、Admin 模板 0.0.85 ~ 0.0.88、Service 模板 0.0.69 ~ 0.0.71、
+  //      Common 0.0.32、Migrate 0.0.34、create-thirdnet-admin 0.0.53 ~ 0.0.56、create-thirdnet-uniapp 0.0.11）。提旧口径须把版本限定
+  //      （「X 及更早」）或「此前 / 旧口径」写在命中之前；现行口径的那一行自带豁免词，不靠它放过写反的句子 ----
+  // Basic 签名的时间戳校验默认开启（WebAPI 0.0.42 起），缺 timestamp 或超出 ±300 秒即拒绝；显式关闭时启动告警一次
+  { hit: /Timestamp[.:]Check`?[^\n。；]{0,24}默认\s*`?false/,
+    exempt: /更早|此前|旧口径|历史口径|原口径|已改|CHANGELOG/,
+    exemptBefore: true,
+    why: 'Basic 签名的时间戳校验默认开启（WebAPI 0.0.42 起 `Timestamp:Check` 默认 true，缺 timestamp 或超出 ±300 秒即拒绝；显式配 false 时启动告警一次）——「默认 false」是 0.0.41 及更早的口径，提它须带版本限定（be-auth「Basic 认证」）' },
+  // API Key 校验器的覆盖下沉在 AddAdminCacheServices（Admin 模板 0.0.85 / Service 模板 0.0.69 起），两个宿主同样生效
+  { hit: /(?<![A-Za-z])(?:Service|微服务)[^\n。；]{0,40}(?:不|没有)\*{0,2}注册\s*\*{0,2}`?IApiKeyValidator|微服务[^\n。；]{0,30}自行注册了?\s*\*{0,2}`?IApiKeyValidator|(?<![A-Za-z])(?:Service|微服务)[^\n。；]{0,12}不(?:替换|覆盖)/,
+    exempt: /更早|此前|旧口径|历史口径|原口径|已改|不再|CHANGELOG/,
+    exemptBefore: true,
+    why: 'API Key 校验器的覆盖下沉在 `AddAdminCacheServices`（Admin 模板 0.0.85 / Service 模板 0.0.69 起）：Admin 与 Service 两个宿主同样生效，微服务不必再自行注册 `IApiKeyValidator`；「Service 不注册、Key 认证一律失败」是 Service 模板 0.0.68 及更早的口径（be-auth「API Key 认证」、framework-guide service-template / backend-framework / startup-pipeline）' },
+  // Service 宿主也接入了操作日志与时区校验（Service 模板 0.0.69 起）
+  { hit: /(?:Service|微服务)[^\n。；]{0,24}(?:不|没有)注册\s*\*{0,2}`?OperLogFilter`?|(?:Service|微服务)[^\n。；]{0,24}端点[^\n。；]{0,8}不[加标][^\n。；]{0,6}`?\[OperLog\]`?|操作日志统一由 Admin 处理/,
+    exempt: /更早|此前|旧口径|历史口径|原口径|已改|不再|CHANGELOG/,
+    exemptBefore: true,
+    why: 'Service 宿主也接入了操作日志与时区校验（Service 模板 0.0.69 起）：`AddDatabaseOperLog()` + `AddAdminCommonControllers` 里挂 `OperLogFilter`，带 `[OperLog]` 的业务接口写框架库 admin.t_sys_oper_log；「Service 不注册 OperLogFilter、操作日志统一由 Admin 处理」是 0.0.68 及更早的口径（framework-guide service-template、flow-review review-rules）' },
+  // ServiceDbContext 的默认 schema 按程序集名推导（Service 模板 0.0.69 起）；存量项目升级时保留 HasDefaultSchema("service")
+  { hit: /模板值\s*`service`|默认(?:的)?\s*schema\s*(?:是|为)\s*`?service`?/i,
+    exempt: /更早|此前|旧口径|历史口径|原口径|已改|不再|CHANGELOG/,
+    exemptBefore: true,
+    why: 'Service 模板 0.0.69 起 ServiceDbContext 的默认 schema 按程序集名推导（`ServiceSchema.Resolve`），不再写死 service；存量项目（表已在 service 里）升级时保留原来的 `HasDefaultSchema("service")`——「模板值 / 默认 schema 是 service」是 0.0.68 及更早的口径（be-data、framework-guide service-template）' },
+  // Swagger 帮助页的基本认证 fail-closed（WebAPI 0.0.42 起）
+  { hit: /任一为空则[^\n。；]{0,24}(?:不启用|关闭)/,
+    exempt: /更早|此前|旧口径|历史口径|原口径|已改|不再|CHANGELOG/,
+    exemptBefore: true,
+    why: 'Swagger 帮助页的基本认证 fail-closed（WebAPI 0.0.42 起）：`SwaggerAuth` 未配置时只有 Development 匿名放行，其余环境一律 401——「任一为空则基本认证不启用」是 0.0.41 及更早的口径，提它须带版本限定（tool-env-config-extract known-keys）' },
+  // Migrate 0.0.34 起 --nupkg / --base-nupkg 只用于单实例模式，多实例下带这两个参数直接报错退出。
+  // 命中窗口里不许出现「更早」：现行口径那一行常自带「更早的版本是多实例下被忽略」的历史半句，窗口跨过去就把整行判成旧口径
+  { hit: /多实例(?![^\n。；]{0,40}更早)[^\n。；]{0,40}(?:被忽略|照常联网|照常查询)|多实例分支不读这两个参数/,
+    exempt: /更早|此前|旧口径|历史口径|原口径|已改|不再|CHANGELOG/,
+    exemptBefore: true,
+    why: 'Migrate 0.0.34 起 `--nupkg` / `--base-nupkg` 只用于单实例模式：多实例下带这两个参数直接报错退出（`check` / `init-config` 一律不接受，`init-manifest` 接受 `--base-nupkg`）；单 / 多实例的分界是「发现 Service 实例就走多实例」。「多实例下被忽略、照常联网」是 0.0.33 及更早的口径（tool-upgrade commands）' },
+  // 小程序工程的 Mock 剥离与管理后台同实现（create-thirdnet-uniapp 0.0.11 起），不再内联无参插件、不再一律 {}。
+  // 「仍一律 {}」前面紧挨着「及更早 / 更早的 / 此前」的是带版本限定的历史半句（后行断言排除）；同一行更前面的历史半句不算豁免——
+  // 现行口径那一行常常自带「0.0.43 及更早一律 []」，整行豁免会把写错的现行口径一起放过
+  { hit: /小程序工程[^\n。；]{0,12}(?<!及更早|更早的|此前)仍(?:是)?一律\s*`?\{\}`?|(?<!及更早|更早的|此前)内联一份无参的\s*`?mockDataStripPlugin/,
+    exempt: /CHANGELOG/,
+    exemptBefore: true,
+    why: '小程序工程的 Mock 剥离与管理后台同实现（create-thirdnet-uniapp 0.0.11 起：vite-plugins/ 下的 mock-data-strip-plugin.ts + mock-data-stub.ts，桩按原导出形状生成、读不到原文件即构建失败；三份副本由 vite-plugins-sync.test.js 守卫逐字一致）——「小程序仍一律 {}、vite.config.ts 内联无参插件」是 0.0.10 及更早的口径（fe-api mock-stripping）' },
+  // 两个前端脚手架生成的项目都不带测试与 lint 工具（create-thirdnet-admin 0.0.53 / create-thirdnet-uniapp 0.0.11 起）：
+  // package.json 只有 dev / build / :proto / type-check，没有 test 脚本、vitest、eslint；守护测试只在框架仓参考工程
+  { hit: /^[├└]─+\s*eslint\.config\.js|^\|\s*`npm test`|^\s*npm test\s+#|测试基建[^\n。；]{0,80}随模板分发/,
+    exempt: /参考工程|框架仓|不随|此前|旧口径|已改|不再|CHANGELOG/,
+    exemptBefore: true,
+    why: '两个前端脚手架生成的项目都不带测试与 lint 工具（create-thirdnet-admin 0.0.53 / create-thirdnet-uniapp 0.0.11 起：package.json 只有 dev / build / :proto / type-check，没有 test 脚本、vitest、eslint）——守护测试只在框架仓参考工程，别让 AI 在生成项目里跑 `npm test`；「模板带 eslint.config.js / npm test、测试基建随模板分发」是旧口径（framework-guide web-template / minigram-template、fe-miniapp、tool-upgrade）' },
 ]
 for (const [oldName, newName] of Object.entries(OLD_SKILL_NAMES)) {
   STALE_CLAIM_RULES.push({
@@ -712,34 +759,34 @@ function hostNeutralErrors(sources) {
 // 技能正文要短：每次只替换不追加，细节放 references/，同一句话只写一处。4.0.x 两轮评审瘦身后到 4.3.1，26 个老技能的
 // 入口正文又涨了 8.6%、参考文件涨了 10.1%——每修一轮长一点，此前没有任何检查管这件事。
 // SKILL_SIZE_BUDGET 记每个技能入口正文（SKILL.md）与参考文件（references/ 下全部 .md）各自的字符数上限（换行统一按 LF 计），
-// 取值是 4.4.0 改完后的实测值。超出即 FAIL：把细节移到 references/ 或删减；确需增长时改这里并在变更记录里写明原因。
+// 取值是 4.10.0 改完后的实测值。超出即 FAIL：把细节移到 references/ 或删减；确需增长时改这里并在变更记录里写明原因。
 // 新增技能时在这里登记；技能改名或删除时同步删条目。
 const SKILL_SIZE_BUDGET = {
   'be-api': { entry: 23291, refs: 30750 },
-  'be-auth': { entry: 27796, refs: 19779 },
+  'be-auth': { entry: 27786, refs: 20081 },
   'be-cache': { entry: 13160, refs: 11261 },
-  'be-data': { entry: 20955, refs: 60878 },
+  'be-data': { entry: 20955, refs: 61368 },
   'be-dict': { entry: 13526, refs: 3035 },
   'be-job': { entry: 14156, refs: 0 },
   'fe-admin': { entry: 5831, refs: 13776 },
-  'fe-api': { entry: 17301, refs: 29569 },
+  'fe-api': { entry: 17301, refs: 29912 },
   'fe-dict': { entry: 11475, refs: 0 },
-  'fe-miniapp': { entry: 4022, refs: 6327 },
+  'fe-miniapp': { entry: 4022, refs: 6414 },
   'fe-style': { entry: 6324, refs: 11852 },
-  'flow-backend': { entry: 11854, refs: 0 },
+  'flow-backend': { entry: 11815, refs: 0 },
   'flow-deliver': { entry: 16042, refs: 29991 },
   'flow-frontend': { entry: 14252, refs: 14780 },
   'flow-plan': { entry: 4836, refs: 19812 },
   'flow-release': { entry: 9134, refs: 15081 },
-  'flow-review': { entry: 14329, refs: 44616 },
-  'flow-scaffold': { entry: 7767, refs: 32453 },
-  'flow-test': { entry: 21909, refs: 101163 },
-  'framework-guide': { entry: 10036, refs: 110654 },
+  'flow-review': { entry: 14329, refs: 44871 },
+  'flow-scaffold': { entry: 7767, refs: 32871 },
+  'flow-test': { entry: 21909, refs: 103960 },
+  'framework-guide': { entry: 10036, refs: 116018 },
   'thirdnet-fullstack': { entry: 8850, refs: 12171 },
   'tool-config-export': { entry: 3220, refs: 2579 },
   'tool-deploy-standard': { entry: 8544, refs: 87217 },
   'tool-digital-twin': { entry: 13400, refs: 117780 },
-  'tool-env-config-extract': { entry: 9841, refs: 26383 },
+  'tool-env-config-extract': { entry: 9841, refs: 26515 },
   'tool-jenkins-admin': { entry: 6368, refs: 10009 },
   'tool-jenkins-release': { entry: 6069, refs: 7385 },
   'tool-mcp': { entry: 5533, refs: 8934 },
@@ -749,7 +796,7 @@ const SKILL_SIZE_BUDGET = {
   'tool-sec-test': { entry: 14262, refs: 42465 },
   'tool-svn-release': { entry: 4376, refs: 6426 },
   'tool-token-usage': { entry: 7470, refs: 7058 },
-  'tool-upgrade': { entry: 16687, refs: 19152 },
+  'tool-upgrade': { entry: 16632, refs: 22588 },
 }
 // skillSizeErrors(sources)：sources 是 { 路径: 文本 }，按「plugins/<插件>/skills/<技能>/SKILL.md」与「…/references/**/*.md」
 // 归集后逐技能比预算，只比 sources 里出现的技能。返回「路径 原因」。
@@ -805,6 +852,14 @@ const SINGLE_SOURCE_RULES = [
   // 轻量路径的定义（4.0.0 二次评审）：只在入口技能写全，阶段技能只写一行指向
   { hit: /不新增模块(?:或页面)?的修改/, allow: ['skills/thirdnet-fullstack/'],
     why: '轻量路径的定义只在入口技能「任务分解」末尾写全；阶段技能只写一行指向入口技能' },
+  // 4.10.0：用例清单确认门的完整做法只在 flow-test「步骤」里写（小节标题），别处（入口技能、手册、钩子提示词）用普通说法「先出用例清单再落 spec」
+  { hit: /^### 用例清单确认门/, allow: ['skills/flow-test/'],
+    why: '「用例清单确认门」的完整做法只在 flow-test（「步骤」下）；别的技能与文档只写一行指向或用普通说法，不另起同名小节' },
+  // 4.10.0：页面路由不落接口前缀（Admin 模板 0.0.88 起「API 管理」目录 path 为 open）的完整规则只在 framework-guide 手册 web-template 写，
+  // 同手册的 admin-template 与 be-auth / flow-review / tool-upgrade 只指向；命中式是框架仓 docs/framework-overview.md §2.4 的小节标题，别处不照抄这一句。
+  // 允许清单只给 web-template.md 一个文件——放宽到整个 skills/framework-guide/ 会让 admin-template 抄全句也拦不住
+  { hit: /页面路由不要放在接口前缀下/, allow: ['skills/framework-guide/references/web-template.md'],
+    why: '「页面路由不要放在接口前缀下」的完整规则只在 framework-guide 手册 web-template「本地启动」下；别的技能与文档（含同手册的 admin-template）一行指向它' },
 ]
 
 function singleSourceErrors(sources) {

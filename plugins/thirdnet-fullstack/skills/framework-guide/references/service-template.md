@@ -6,15 +6,19 @@
 
 ## ServiceDbContext
 
-Service 使用独立的 DbContext 和 schema：
+Service 使用独立的 DbContext 和 schema（Service 模板 0.0.69 起默认 schema 按程序集名推导，规则在 `ServiceSchema.Resolve`：去掉 `.Database` / `.API` 后缀、转小写、非 `[a-z0-9_]` 换成 `_`、撞 `public` / `admin` / `service` 等保留名加 `svc_` 前缀；更早的模板默认 schema 是 `service`）：
 
 ```csharp
 public class ServiceDbContext : DbContext
 {
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        // 自定义 schema（如 "order"、"inventory" 等）
-        modelBuilder.HasDefaultSchema("service");
+        // 同库、按服务名分 schema：由程序集名推导（MyCompany.OrderService.Database → mycompany_orderservice）
+        // ⚠ 已有存量数据的项目（0.0.68 及之前生成，表在 schema "service" 里）：升级时【不要】采用这一行，
+        //   保留原来的 modelBuilder.HasDefaultSchema("service")——采用了而数据仍在 service schema，启动不报错但业务表查询全部 42P01；
+        //   此时也不要用 `dotnet ef migrations add` 生成迁移（EF 会生成 DropTable(service.*)，应用即丢全部数据）。
+        //   升级时的处置见 tool-upgrade 的「版本专属事项」
+        modelBuilder.HasDefaultSchema(ServiceSchema.Resolve(typeof(ServiceDbContext).Assembly.GetName().Name));
 
         // 自动扫描配置类（实体配置统一放 EntityConfigurations/，约定优于配置）
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(ServiceDbContext).Assembly);
@@ -56,30 +60,36 @@ public void ConfigureServices(IServiceCollection services)
     services.AddHealthChecks()
         .AddNpgSql(...).AddRedisHealthCheck();
 
-    // 5. 认证授权（与 Admin 共享，无需 IAccountValidator）
+    // 5. 认证授权（与 Admin 共享，无需 IAccountValidator；IApiKeyValidator → CachedApiKeyValidator 的覆盖在 AddAdminCacheServices 里，Service 宿主同样生效）
     services.AddAdminCacheServices();
     services.AddScoped<OperatorContext>();
     services.AddScoped<IOperatorContext>(sp => sp.GetRequiredService<OperatorContext>());  // IOperatorContext 接口来自 {ProjectName}.Common.Interfaces
     services.AddScoped<IPermissionProvider, CachePermissionProvider>();
     services.AddSingleton<IGetAccountTokenKey, AccountTokenKeyProvider>();  // 必须注册：否则用框架默认 DefaultGetAccountTokenKey（按用户名取 key），与 Admin 写入的 token.time.{userType}.{userId} 对不上，强退/改密对 Service 不生效（类在 {ProjectName}.Common.Auth，接口在 ThirdNet.Vibe.WebAPI）
 
+    // 操作日志：带 [OperLog] 的业务接口写入框架库 admin.t_sys_oper_log（与 Admin 同一套批量写入；Service 模板 0.0.69 起）
+    services.AddDatabaseOperLog();
+
     // 6. 业务服务（按需添加）
     // services.AddScoped<OrderService>();
 
-    // 7. 帮助页 + 控制器
+    // 7. 帮助页 + 版本控制 + 控制器（宿主级操作日志过滤器）
     services.AddAdminCommonHelpPage(Configuration);
-    services.AddAdminCommonControllers();
+    services.AddAdminCommonControllers(options =>
+    {
+        options.Filters.Add<OperLogFilter>();
+    });
 }
 ```
 
 **与 Admin 的区别**：
 - Service 不注册 `IAccountValidator`（用户认证由 Admin 处理）
-- Service 不注册 `IApiKeyValidator`（沿用框架默认的 `DefaultApiKeyValidator`，no-op）——默认情况下 API Key 认证一律失败。要接受 API Key 的微服务自行注册（照 Admin 的 `CachedApiKeyValidator`），且目标端点标 `[ProviderAuthorize]` 或 `ApiKey` 策略（WebAPI 0.0.41 起默认策略不再收 API Key）；请求头是 `Authorization: Bearer sk-…`，`X-API-Key` 已停收（见 be-auth）
-- Service 不注册 `OperLogFilter`、其端点也不加 `[OperLog]` 特性（操作日志统一由 Admin 处理）
+- `IApiKeyValidator` → `CachedApiKeyValidator` 的覆盖在 `AddAdminCacheServices` 里（Admin 模板 0.0.85 / Service 模板 0.0.69 起），两个宿主同样生效，不必自行注册；目标端点仍标 `[ProviderAuthorize]` 或 `ApiKey` 策略（WebAPI 0.0.41 起默认策略不再收 API Key）；请求头是 `Authorization: Bearer sk-…`，`X-API-Key` 已停收（见 be-auth）。更早的 Service 模板不覆盖 `IApiKeyValidator`、Key 认证一律失败
+- Service 宿主也接入操作日志与时区校验（Service 模板 0.0.69 起）：`AddDatabaseOperLog()` + `AddAdminCommonControllers` 里挂 `OperLogFilter`，带 `[OperLog]` 的业务接口写框架库 `admin.t_sys_oper_log`；`Program.cs` 调 `DisplayTimeZoneValidator.Validate`、`appsettings.json` 显式写 `DisplayTimeZone` / `DisplayTimeZoneStrict`（与 Admin 同口径，见 [admin-template.md](admin-template.md) 对应行）。更早的 Service 模板不注册 `OperLogFilter`、操作日志统一由 Admin 处理
 - Service 使用 `ServiceDbContext` 而非 `AdminDbContext`
 - CacheDbContext 连接 Admin 业务库（`ConnectionString`，与 ServiceDbContext 共用），勿用框架库 `DefaultConnectionString`——缓存域回退查询 admin.* schema 表，须与 AdminDbContext 同库
 
-> **全局守卫不需要在 Service 里添加**：框架已随 `AddMvc` 默认注册 `PasswordChangeRequiredAttribute`（`AddThirdNetDefaultMvc` 内；Service 经第 1 步 `AddAdminCommonInfrastructure` → `AddThirdNetMvcWithPostgresql` 间接调用），Service 的 Startup 保持上面的 `services.AddAdminCommonControllers();` 即可。行为影响：需改密的管理员令牌调 Service 端点返回 403 `password_change_required`；登录后自服务端点须在强制改密期间可用的，标 `[AllowDuringPasswordChange]`，或在该 Service 的 appsettings 配 `ThirdNetGuard:EnablePasswordChangeGuard=false`（优先用特性豁免）。终端隔离不走过滤器：微服务自己的管理端业务控制器继承自带 Common 副本里的 `AdminControllerBase`（类上 `ManagerUser` 策略，随模板下发的 `HealthManagerController` 就是这么写的），就拒收小程序令牌、API Key 与管理端应用签名（状态码见 be-auth「认证」）；匿名端点带小程序令牌访问照常放行；刷新接口在「请求体里的刷新令牌属于另一个终端」时仍返回 401 `invalid_user_type`（管理端 `refresh` / `public-refresh` 与小程序 `/api/app/auth/refresh`，均在 Admin）。规则与白名单清单见 be-auth「需改密令牌服务端强制」「认证」。
+> **全局守卫不需要在 Service 里添加**：框架已随 `AddMvc` 默认注册 `PasswordChangeRequiredAttribute`（`AddThirdNetDefaultMvc` 内；Service 经第 1 步 `AddAdminCommonInfrastructure` → `AddThirdNetMvcWithPostgresql` 间接调用），Service 的 Startup 保持上面第 7 步的 `AddAdminCommonControllers(...)`（只挂 `OperLogFilter`）即可。行为影响：需改密的管理员令牌调 Service 端点返回 403 `password_change_required`；登录后自服务端点须在强制改密期间可用的，标 `[AllowDuringPasswordChange]`，或在该 Service 的 appsettings 配 `ThirdNetGuard:EnablePasswordChangeGuard=false`（优先用特性豁免）。终端隔离不走过滤器：微服务自己的管理端业务控制器继承自带 Common 副本里的 `AdminControllerBase`（类上 `ManagerUser` 策略，随模板下发的 `HealthManagerController` 就是这么写的），就拒收小程序令牌、API Key 与管理端应用签名（状态码见 be-auth「认证」）；匿名端点带小程序令牌访问照常放行；刷新接口在「请求体里的刷新令牌属于另一个终端」时仍返回 401 `invalid_user_type`（管理端 `refresh` / `public-refresh` 与小程序 `/api/app/auth/refresh`，均在 Admin）。规则与白名单清单见 be-auth「需改密令牌服务端强制」「认证」。
 
 ## 框架管道与中间件
 
@@ -97,7 +107,7 @@ public void ConfigureServices(IServiceCollection services)
 | MVC | `PasswordChangeRequiredAttribute` | **框架全局守卫**（`Filters/`）：需改密令牌（`pwd_change_required` 声明）只放行标 `[AllowDuringPasswordChange]` 的端点（403 `password_change_required`，匿名端点自动豁免）。Admin / Service 等全部宿主自动获得，**Startup 不要重复注册**。WebAPI 0.0.41 起只有这一项；0.0.39 及更早另有一项拒收小程序令牌的 `ManagerUserTypeGuardAttribute`，已删除 |
 | 选项 | `ThirdNetGuardOptions` | 自配置节 `ThirdNetGuard` 绑定（未配置项取默认）：`EnablePasswordChangeGuard`（默认 true）与 `PasswordChangeRequiredErrorCode` / `PasswordChangeRequiredMessage` |
 | MVC | JSON 序列化 | 小写策略 + DateTime 转换器 |
-| 认证 | Basic + Bearer + ApiKey | 三个认证 scheme。API Key 从 WebAPI 0.0.41 起走 `Authorization: Bearer sk-…`（`X-API-Key` 已停收）；ApiKey 方案能否认证成功取决于宿主是否注册 `IApiKeyValidator`（见 be-auth） |
+| 认证 | Basic + Bearer + ApiKey | 三个认证 scheme。API Key 从 WebAPI 0.0.41 起走 `Authorization: Bearer sk-…`（`X-API-Key` 已停收）；ApiKey 方案能否认证成功取决于宿主有没有覆盖 `IApiKeyValidator`（Admin 与 Service 模板都经 `AddAdminCacheServices` 覆盖为 `CachedApiKeyValidator`，见 be-auth） |
 | 授权 | 默认策略 + 三个具名策略 | 默认策略（不带参数的 `[Authorize]`）只收 Basic 与 Bearer；`ManagerUser` 只收管理端登录令牌、`ApiKey` 只收 API Key、`ApplicationSignature` 只认应用签名（登录令牌不是凭据，带令牌调是 401；给「应用签名换令牌」的端点用，WebAPI 0.0.41 起）（策略名在 `ThirdNetPolicies`）。WebAPI 0.0.41 起没有 `Logon` / `Basic` / `Both` 三个旧策略（0.0.39 及更早有，已删除） |
 | 授权 | 通配符授权 | 支持角色通配符 `*` |
 | 缓存 | 应用/IP/角色缓存 | 内存缓存 |
@@ -115,7 +125,7 @@ public void ConfigureServices(IServiceCollection services)
 |-----|-------|------|
 | 1 | `UseForwardedHeaders` | 处理反向代理头 |
 | 2 | `UseThirdNetIpBlackList`（`BlackIpMiddleware`） | IP 黑名单拦截（WebAPI 0.0.41 起）：来源 IP 命中未过期的精确地址或 CIDR 网段时回 403、不写响应体，`/health*` 不豁免；`IpBlackList:Enabled` 默认 `true`，设为 `false` 时不注册（黑名单只保留管理功能）。排在 ForwardedHeaders 之后（代理后面拦的是还原出来的客户端 IP）、限流之前——被封禁的来源不占限流配额 |
-| 3 | `UseRateLimiter` | 限流中间件（消费 `AddThirdNetIpAndApplicationPathRateLimiting` 注册的策略；`RateLimiting:Enabled` 默认 `false`，显式开启后全局生效，或端点加 `[EnableRateLimiting]` 消费） |
+| 3 | `UseRateLimiter` | 限流中间件（消费 `AddThirdNetIpAndApplicationPathRateLimiting` 注册的策略；`RateLimiting:Enabled` 默认 `false`，显式开启后全局生效，或端点加 `[EnableRateLimiting]` 消费）。只在宿主注册了 `RateLimiterOptions` 时才挂（WebAPI 0.0.42 起：只引框架库、没注册限流的宿主不再在 `UseThirdNetMvc` 处抛异常） |
 | 4 | `UseThirdNetUseExceptionHandler` | 全局异常处理 |
 | 5 | `UseRouting` | 路由匹配 |
 | 6 | `RequestLoggerMiddleware` | 访问日志记录 |
@@ -125,6 +135,8 @@ public void ConfigureServices(IServiceCollection services)
 | 10 | `MapControllers` | 映射控制器路由 |
 
 **注意**：不要在 `UseThirdNetMvc` 外部手动添加认证/授权中间件，会导致重复执行；IP 黑名单同理（WebAPI 0.0.41 起框架已自动挂载 `BlackIpMiddleware`，不要再手动 `UseMiddleware`）。
+
+**宿主级的装配顺序**（Admin 模板 0.0.85 / Service 模板 0.0.69 起，两个宿主共用扩展 `UseAdminCommonMiddleware`）：`UseResponseCompression` → `UseThirdNetMvc`（上表）→ `UseThirdNetVersioningHelpPage`。帮助页排在 `UseThirdNetMvc` 之后——`/help` 没有匹配端点时会穿过整条安全管道（IP 黑名单 / 限流 / 异常处理 / 访问日志 / 认证），不再绕过；更早的模板把帮助页排在 `UseThirdNetMvc` 之前。
 
 ## Redis 配置
 
@@ -204,11 +216,16 @@ Redis 由第 1 步 `AddAdminCommonInfrastructure` 内部的 `AddRedisExtensionSe
     "Times": 1000
   },
 
-  // 跨域配置：AllowedOrigins 为字符串数组，支持通配符（*.example.com、192.168.1.*、* 全部允许）；
+  // 跨域配置：AllowedOrigins 为字符串数组，通配符的匹配语义见 [backend-framework.md](backend-framework.md) 的 CorsOptions 行；
   // 数组为空不放行任何来源，未配置 Cors 节时不注册 CORS 策略
   "Cors": {
     "AllowedOrigins": []
   },
+
+  // 时间显示时区（Service 模板 0.0.69 起显式写入；须与 Admin 取同一值）：进程时区与 DisplayTimeZone 不一致时默认拒绝启动，
+  // DisplayTimeZoneStrict=false 降级为告警；容器部署在 Dockerfile / compose 设 TZ 与它一致
+  "DisplayTimeZone": "Asia/Shanghai",
+  "DisplayTimeZoneStrict": true,
 
   // 访问日志自动清理
   "VisitLog": {
@@ -280,7 +297,8 @@ Admin 模板 0.0.72 起，解决方案根自带 `.gitignore`（模式不带前�
 | `HelpPage` | `Versions` | Swagger 分组（分组名 → 显示名，如 `service`），`SwaggerHelper` 据此生成分组端点 |
 | `RateLimiting` | `Enabled` / `Times` | 全局限流开关与每客户端每分钟上限（模板值 `false` / 1000）；`/health*` 豁免 |
 | `IpBlackList` | `Enabled` | IP 黑名单拦截开关：框架默认 `true`，WebAPI 0.0.41 起 `UseThirdNetMvc` 自动挂 `BlackIpMiddleware`（Admin / Service 宿主一样）。Service 模板的 `appsettings.json` 没有写这一节，取默认即启用；要关掉才加 `"IpBlackList": { "Enabled": false }`（关掉后不拦截，只保留 Admin 的管理功能 `api/manager/api-blacklist`）。`/health*` **不**豁免。从 Admin 模板 0.0.78 及更早升级：框架库里有未过期封禁记录的来源升级后立即被拦，上线前核对黑名单表 |
-| `Cors` | `AllowedOrigins` | 允许的跨域来源（字符串数组，支持通配符 `*.example.com`、`192.168.1.*`、`*`）；数组为空不放行任何来源，未配置 `Cors` 节时不注册 CORS 策略 |
+| `Cors` | `AllowedOrigins` | 允许的跨域来源（字符串数组，`*` 通配符的匹配语义见 [backend-framework.md](backend-framework.md) 的 CorsOptions 行）；数组为空不放行任何来源，未配置 `Cors` 节时不注册 CORS 策略 |
+| 顶层 | `DisplayTimeZone` / `DisplayTimeZoneStrict` | 时间显示时区与严格开关（Service 模板 0.0.69 起显式写入，模板值与 Admin 相同、须与 Admin 一致；语义见 [admin-template.md](admin-template.md) 对应行） |
 | `VisitLog` | `CleanupStrategy` / `CleanupEnabled` / `CleanupRetentionDays` | 访问日志自动清理：归档或删除、是否启用、保留天数（模板值 30） |
 | 顶层 | `AdminSecret` | 系统级管理密钥（`X-Admin-Secret`）；未配置时管理密钥接口拒绝所有请求 |
 
@@ -300,6 +318,12 @@ namespace {ServiceName}.API
         {
             var host = AdminHostBuilder.BuildAdminWebHost<Startup>(args);
 
+            // 时间显示口径校验（与 Admin 同口径；Service 模板 0.0.69 起）：进程时区与 DisplayTimeZone 不一致时默认拒绝启动
+            //（DisplayTimeZoneStrict=false 降级为告警）。另需 using Microsoft.Extensions.Configuration / Microsoft.Extensions.Logging
+            DisplayTimeZoneValidator.Validate(
+                host.Services.GetRequiredService<IConfiguration>(),
+                host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Program"));
+
             // MigrateHelper 的 IHost 扩展：迁移 ServiceDbContext，
             // 再由 ServiceMenuSync.SyncAsync 把本服务菜单直写 admin.t_sys_menu，有变更则 MenuCache.RemoveMenuTree() 清菜单树缓存
             await host.InitializeDatabasesAsync();
@@ -316,6 +340,7 @@ namespace {ServiceName}.API
 }
 ```
 
+> - **时区校验先于迁移**（Service 模板 0.0.69 起）：`DisplayTimeZoneValidator.Validate` 在 `InitializeDatabasesAsync` 之前执行。UTC 容器没设 `TZ` 时进程时区与 `DisplayTimeZone` 对不上，升级后的 Service 会拒绝启动——升级时的处置见 tool-upgrade 的「版本专属事项」。
 > - **升级顺序先 Admin 后微服务**（WebAPI 0.0.41 / Service 模板 0.0.67 起）：`t_scope_catalog` 的建表迁移在 Admin 的框架库迁移里；微服务先重启时表还不存在，那一次 scope 同步会跳过并记一条错误日志，Admin 升级后要把微服务再重启一次。0.0.65 及更早的 `Program.cs` 在 `InitializeDatabasesAsync` 之后直接 `RunAsync`——只把 NuGet 版本调上去不会带来这三行，用 `thirdnet-migrate` 升级时没改过的 `Program.cs` 会自动带上，改过的要手工合并。
 > - **微服务启动时的接口重载检查**（Service 模板 0.0.67 起，与 Admin 一直有的检查相同）：上报接口清单时，`domain + controller + action` 相同但路径或方法不同的重载会让启动失败——有这种写法的微服务先把动作拆成不同的名字。各服务的 domain 取进程名小写，必须唯一。
 > - `InitializeFunctionTableAsync` / `InitializePermissionCatalogTableAsync` / `InitializeScopeCatalogTableAsync` 是框架库 `ThirdNetDatabaseHelper` 的 `IHost` 扩展（见 [backend-framework.md](backend-framework.md)「DI 与管线扩展」）。

@@ -50,7 +50,8 @@ dotnet new thirdnet-service -n {ServiceName}
 dotnet new thirdnet-service -n {ServiceName} --AdminName {ProjectName}
 
 # 框架类库版本写在生成项目各 .csproj 的 PackageReference（默认值随模板包），通常无需指定；
-# 要锁定别的类库版本时用模板参数 --VibeCommonVersion / --VibeWebAPIVersion（从哪里看版本见 framework-guide 手册「包版本从哪里看」）
+# 要锁定别的类库版本时用模板参数 --VibeCommonVersion / --VibeWebAPIVersion（从哪里看版本见 framework-guide 手册「包版本从哪里看」；
+# Admin 模板 0.0.85 起 Admin 项目只剩 --VibeWebAPIVersion 一个，没有 --VibeCommonVersion）
 ```
 
 ### 解决方案文件管理
@@ -112,6 +113,6 @@ backend/{ProjectName}.Admin/                    # Admin 解决方案根（共享
 dotnet build
 ```
 
-编译通过、`dotnet sln {ProjectName}.slnx list` 有 8 个工程，创建就完成了。
+编译通过、`dotnet sln {ProjectName}.slnx list` 有 8 个工程，创建就完成了。空模板首次启动会有一条 WARN `No instantiatable types implementing IEntityTypeConfiguration were found…`（`ServiceDbContext.OnModelCreating` 扫不到实体配置，还没有业务实体），属预期，第一个实体配置进来就消失；Admin 那边首启的 ERROR 级 `Failed executing DbCommand` 自 Admin 模板 0.0.87 起已消除（更早的版本全新库首启有、属预期）。
 
 > 旧模板的两处缺陷已不存在，不要再做手工修补。2026-11-28 复核时，Service 模板的 API 工程把 Tools 引用写死成 `..\..\Tools\{ProjectName}.*`，并残留 bare `ThirdNetVibe.` 命名空间字面量，需要改 ProjectReference 路径、替换残留字面量。2026-12-14 用已发布的 Service 模板 0.0.62 实际生成核对：API 工程引用的是 `..\..\Tools\{ServiceName}.Cache` 与 `..\..\Tools\{ServiceName}.Common`，在标准布局下路径正确；生成文件里没有 bare `ThirdNetVibe.`。已安装的模板版本（不带参数的 `dotnet new uninstall` 输出里 `ThirdNet.Service.Template` 的「版本」）更低时，先按强制流程升级模板再判断。

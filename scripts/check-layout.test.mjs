@@ -593,6 +593,53 @@ test('过期说法：4.8.0 收口的两条——帮助页的旧地址 /swagger/{
   ]) assert.deepEqual(staleClaimErrors({ 'a.md': line }), [], line)
 })
 
+test('过期说法：4.10.0 对照框架 12-26 → 12-31 发版收口的八条——时间戳校验默认 false、Service 不注册 IApiKeyValidator / 须自行注册 / 不覆盖、Service 不注册 OperLogFilter、schema 模板值 service、SwaggerAuth 任一为空不启用、--nupkg 多实例被忽略、小程序 Mock 剥离仍一律 {} / 内联无参插件、模板带 eslint.config.js / npm test / 测试基建——写回即报；现行口径与带版本限定的说法不报', () => {
+  const hit = (text, word) => staleClaimErrors({ 'a.md': text }).some(e => /^a\.md:\d+ /.test(e) && e.includes(word))
+  // 旧口径（取自 4.9.0 的正文）
+  assert.ok(hit('`timestamp` 仅在启用时间戳校验（`DefaultOptions.Timestamp.Check`，默认 `false`）时必须携带', '时间戳校验默认开启'))
+  assert.ok(hit('Service 微服务的 Startup **没有**注册 `IApiKeyValidator`（只注册了 `IPermissionProvider`），API Key 认证一律失败', 'AddAdminCacheServices'))
+  assert.ok(hit('接受 API Key 的微服务自行注册了 `IApiKeyValidator`（不开放的无需注册）', 'AddAdminCacheServices'))
+  assert.ok(hit('Admin 项目用 `CachedApiKeyValidator` 覆盖，Service 模板不覆盖。', 'AddAdminCacheServices'))
+  assert.ok(hit('Singleton）；Service 不替换 | API Key 校验。不替换时 Key 认证一律失败 |', 'AddAdminCacheServices'))
+  assert.ok(hit('| Service **不**注册 `OperLogFilter`、端点**不**加 `[OperLog]`（操作日志统一由 Admin 处理） |', '也接入了操作日志'))
+  assert.ok(hit('靠 `HasDefaultSchema` 定 schema（模板值 `service`）', '按程序集名推导'))
+  assert.ok(hit('与 Admin 的差别有两点：默认 schema 是 `service`（`HasDefaultSchema` 自动作用于所有', '按程序集名推导'))
+  assert.ok(hit('任一为空则 Swagger 的基本认证**不启用**。生产上不想把 Swagger 裸露就两个都设', 'fail-closed'))
+  assert.ok(hit('# 用途：Swagger 基本认证——任一为空则不启用，生产上不想裸露 Swagger 就两个都设', 'fail-closed'))
+  assert.ok(hit('**仅单实例模式生效**：多实例（Admin + Service 共享根）下被忽略，工具照常联网', 'Migrate 0.0.34'))
+  assert.ok(hit('多实例分支不读这两个参数，照常查询 NuGet', 'Migrate 0.0.34'))
+  assert.ok(hit('0.0.43 及更早一律 `[]`；**小程序工程目前仍一律 `{}`**）', '同实现'))
+  assert.ok(hit('小程序工程目前仍是一律 `{}`，靠「Mock 数据只在方法里读」不出事', '同实现'))
+  assert.ok(hit('小程序工程的剥离目前仍一律 `{}`，靠的就是这一条', '同实现'))
+  assert.ok(hit('内联一份无参的 `mockDataStripPlugin()`——用正则提导出名，每个具名导出的桩是 `{}`', '同实现'))
+  assert.ok(hit('├── eslint.config.js      # ESLint flat config（注意：不是 .eslintrc.c）', '不带测试与 lint'))
+  assert.ok(hit('| `npm test` / `npm run test:coverage` | Vitest 单测 / 覆盖率 |', '不带测试与 lint'))
+  assert.ok(hit('npm test                               # Vitest 通过', '不带测试与 lint'))
+  assert.ok(hit('**测试**：测试基建（`vitest.config.ts`、Vitest + happy-dom + `@vue/test-utils`、`npm test`）随模板分发', '不带测试与 lint'))
+  // 同一行更前面的历史半句不算豁免：现行口径照样写错了（「仍」前面不是「及更早 / 更早的 / 此前」）
+  assert.ok(hit('0.0.43 及更早一律 `[]`；小程序工程仍一律 `{}`', '同实现'))
+  // HostedService 里的 Service 不是宿主名
+  assert.deepEqual(staleClaimErrors({ 'a.md': '| `IVisitLogger` | WebAPI `Logging/` | `NpgsqlVisitLoggerRunner`（Singleton + HostedService） | 模板不替换 | 访问日志落库 |' }), [])
+  // 现行口径（取自 4.10.0 的正文；正文改了这些行时同步这里）不报
+  for (const line of [
+    '- `timestamp` 必须携带（时间戳校验 `DefaultOptions.Timestamp.Check`，WebAPI 0.0.42 起默认 `true`；显式关闭时启动告警一次），须在 `ValidSeconds`（默认 300 秒）内有效。',
+    '`IApiKeyValidator` → `CachedApiKeyValidator` 的覆盖在 `AddAdminCacheServices` 里（Admin 模板 0.0.85 / Service 模板 0.0.69 起），两个宿主同样生效，微服务不必再自行注册；目标端点同样按上面的规则标注。更早的 Service 模板（0.0.68 及更早）须自行注册（写法见 auth-endpoints「API Key 认证」）。',
+    '| `IApiKeyValidator` / `ApiKeyValidationResult` | ApiKey/ | `ValidateAsync(apiKeyPlain)`；框架默认注册 `DefaultApiKeyValidator`（no-op，Key 认证一律失败），`AddAdminCacheServices` 里覆盖为 `CachedApiKeyValidator`（Admin 模板 0.0.85 / Service 模板 0.0.69 起两个宿主同样生效）。 |',
+    '| `IApiKeyValidator` | WebAPI `Authentication/ApiKey/` | `DefaultApiKeyValidator`（Transient，no-op） | Admin 与 Service：`AddAdminCacheServices` 里替换为 `CachedApiKeyValidator`（Admin 模板 0.0.85 / Service 模板 0.0.69 起） | API Key 校验。不替换时 Key 认证一律失败 |',
+    '- Service 宿主也接入操作日志与时区校验（Service 模板 0.0.69 起）：`AddDatabaseOperLog()`、`OperLogFilter`。更早的 Service 模板（0.0.68 及更早）不注册 `OperLogFilter`、操作日志统一由 Admin 处理',
+    '靠 `HasDefaultSchema` 定 schema（Service 模板 0.0.69 起按程序集名推导；存量项目仍是 `service`）',
+    '默认 schema 按程序集名推导（Service 模板 0.0.69 起 `ServiceSchema.Resolve`；更早的模板默认 schema 是 `service`）',
+    '| `SwaggerAuth:Username` / `Password` | 都为空 | WebAPI 0.0.42 起未配置时只有 Development 匿名放行，其余环境一律 401（更早的版本是任一为空则基本认证不启用） |',
+    '**仅单实例模式可用**：Migrate 0.0.34 起多实例下报错退出（更早的版本是多实例下被忽略、照常联网）',
+    '多实例项目：0.0.33 及更早是多实例分支不读这两个参数、照常查询 NuGet',
+    '脚手架模板自 `create-thirdnet-admin` 0.0.49 起，0.0.44 ~ 0.0.48 一律 `{}`；小程序工程自 `create-thirdnet-uniapp` 0.0.11 起同实现',
+    '小程序工程自 `create-thirdnet-uniapp` 0.0.11 起同实现（更早的小程序模板仍是一律 `{}`）',
+    'create-thirdnet-uniapp 0.0.10 及更早内联一份无参的 `mockDataStripPlugin()`，每个具名导出的桩是 `{}`',
+    '守护测试在框架仓参考工程的 `src/__tests__/sfcLineLimits.test.ts`（Web 与小程序各一份，`npm test` 跑），不随脚手架包分发',
+    '生成的项目不带测试基建（`create-thirdnet-uniapp` 0.0.11 起 `package.json` 只有 dev / build / `:proto` / type-check）',
+  ]) assert.deepEqual(staleClaimErrors({ 'a.md': line }), [], line)
+})
+
 test('环境信息：私网与公网 IP 字面量、具体项目名不进技能与发布框架；回环、占位示例段、掩码与组播、通配符写法、版本号与登记的已知项不报', () => {
   const doc = { 'plugins/thirdnet-fullstack/skills/x/SKILL.md': '' }
   const sk = text => envInfoErrors({ ...doc, 'plugins/thirdnet-fullstack/skills/x/SKILL.md': text })
@@ -715,8 +762,9 @@ test('过期说法：Mock 剥离「一律空对象桩」「桩值不影响正确
     'd.md': '- `/mock/data/**`：被替换为空桩模块（真实模板为空对象 `{}`，上文通用示例为 `[]`），真实 Mock 数据不进生产包。',
     'e.md': '- **桩值**：本块为空数组 `[]`；`frontend/web/vite.config.ts` 与脚手架所用 `frontend/create-thirdnet-admin/overrides/vite.config.ts` 均为空对象 `{}`',
     'f.md': '替换为「每个具名导出 = 空桩（模板为 `{}`）」的虚拟桩模块。',
-    'g.md': '按原导出的形状替换为空桩（数组 → `[]`、对象 → `{}`、函数 / 类 → 空壳、`Map` / `Set` → 空容器；管理后台工程的实现是 `vite-plugins/` 下的两个文件，脚手架模板自 `create-thirdnet-admin` 0.0.49 起，0.0.48 及更早一律 `{}`；小程序工程目前仍一律 `{}`）',
+    'g.md': '按原导出的形状替换为空桩（数组 → `[]`、对象 → `{}`、函数 / 类 → 空壳、`Map` / `Set` → 空容器；管理后台工程的实现是 `vite-plugins/` 下的两个文件，脚手架模板自 `create-thirdnet-admin` 0.0.49 起，0.0.48 及更早一律 `{}`；小程序工程自 `create-thirdnet-uniapp` 0.0.11 起同实现）',
     'h.md': '脚手架模板自 `create-thirdnet-admin` 0.0.49 起，0.0.48 及更早一律 `{}`',
+    // 4.10.0：小程序工程的旧实现（vite.config.ts 内联无参插件、桩一律 {}）——create-thirdnet-uniapp 0.0.11 起同实现，写回即报
     'i.md': '内联一份无参的 `mockDataStripPlugin()`——用正则提导出名，每个具名导出的桩是 `{}`；文件注释写「移植自 web 工程 vite.config.ts，行为一致」',
     'j.md': '2026-12-19 的回归（影响 `create-thirdnet-admin` 0.0.44 ~ 0.0.48）：剥离插件一律生成 `{}`，而某个 Mock API 模块顶层写了 `let stored = [...mockList]`',
     // 历史说法：版本限定或「此前」写在命中之前才算豁免
@@ -725,9 +773,10 @@ test('过期说法：Mock 剥离「一律空对象桩」「桩值不影响正确
     // 豁免词跟在命中后面：多半只是同一行的历史半句，现行口径照样写错了
     'm.md': '替换为空对象桩（脚手架模板自 `create-thirdnet-admin` 0.0.49 起按形状生成；0.0.48 及更早一律 `{}`）',
   })
-  assert.deepEqual(errors.map(e => e.split(' ')[0]), ['a.md:1', 'b.md:1', 'c.md:1', 'd.md:1', 'e.md:1', 'f.md:1', 'm.md:1'])
+  assert.deepEqual(errors.map(e => e.split(' ')[0]), ['a.md:1', 'b.md:1', 'c.md:1', 'd.md:1', 'e.md:1', 'f.md:1', 'i.md:1', 'm.md:1'])
   assert.match(errors[0], /按原导出的形状/)
   assert.match(errors[1], /白屏/)
+  assert.match(errors[6], /同实现/)
 })
 
 test('过期说法：把「CI/CD 直接替换 JSON 属性值」「用真实值覆盖 appsettings.json」写成现行注入方式命中即报；写明「只作兼容方式」的现行口径、否定句与历史说法不报', () => {
@@ -774,8 +823,8 @@ test('过期说法：修后的真实技能文档行不误报（与技能正文�
     "| `IAccountTokenTimeCache` | 存取失效时间戳。框架默认的 `DefaultAccountTokenTimeCache` 恒返回未命中（失效检查永不生效）；Admin 与 Service 都经 `AddAdminCacheServices()` 换成模板生成层的 `TokenCache`（见 framework-guide 手册 [backend-framework.md](../../framework-guide/references/backend-framework.md)「可复用扩展点」）。 |",
     "- [ ] 管理端业务控制器继承 `AdminControllerBase`——终端隔离靠它类上的 `ManagerUser` 策略（WebAPI 0.0.41 起；不再有 `[AllowMiniAppUser]` 与用户类型守卫），给 API Key 调的接口放在不继承它的控制器上并标 `[ProviderAuthorize]` 或 `ApiKey` 策略；「应用签名换令牌」的端点标 `ApplicationSignature`，没有只在类上挂默认 `[Authorize]`",
     "| `AdminControllerBase` | `{ProjectName}.Common.Controllers` | `Tools/{ProjectName}.Common/Controllers/AdminControllerBase.cs` | 抽象 `[ApiController]` + `[Authorize(Policy = ThirdNetPolicies.ManagerUser)]`（Admin 模板 0.0.81 起；Admin 模板 0.0.78 及更早，对应 WebAPI 0.0.39 及更早，是不带策略的 `[Authorize]`——默认策略收 API Key（ApiKey 身份跳过角色检查），API Key 与管理端应用签名能进管理端业务接口；小程序令牌过不了默认策略的应用角色检查，另由全局过滤器 `ManagerUserTypeGuardAttribute` 按控制器命名空间拒收（403 `invalid_user_type`；该过滤器与放行标记 `[AllowMiniAppUser]` 已随 WebAPI 0.0.41 删除））。`ManagerUser` 只接受管理端登录令牌（Bearer 方案，`user_type` 缺省或为 admin），小程序令牌、API Key、管理端应用签名在授权层被拒。属性 `CurrentUserId`/`CurrentUserName`/`CurrentDeptId`；`IActionFilter` 在 Action 前自动 `IOperatorContext.Initialize(CurrentUserId, User.GetUserType())`。 |",
-    "- Service 不注册 `IApiKeyValidator`（沿用框架默认的 `DefaultApiKeyValidator`，no-op）——默认情况下 API Key 认证一律失败。要接受 API Key 的微服务自行注册（照 Admin 的 `CachedApiKeyValidator`），且目标端点标 `[ProviderAuthorize]` 或 `ApiKey` 策略（WebAPI 0.0.41 起默认策略不再收 API Key）；请求头是 `Authorization: Bearer sk-…`，`X-API-Key` 已停收（见 be-auth）",
-    "> **全局守卫不需要在 Service 里添加**：框架已随 `AddMvc` 默认注册 `PasswordChangeRequiredAttribute`（`AddThirdNetDefaultMvc` 内；Service 经第 1 步 `AddAdminCommonInfrastructure` → `AddThirdNetMvcWithPostgresql` 间接调用），Service 的 Startup 保持上面的 `services.AddAdminCommonControllers();` 即可。行为影响：需改密的管理员令牌调 Service 端点返回 403 `password_change_required`；登录后自服务端点须在强制改密期间可用的，标 `[AllowDuringPasswordChange]`，或在该 Service 的 appsettings 配 `ThirdNetGuard:EnablePasswordChangeGuard=false`（优先用特性豁免）。终端隔离不走过滤器：微服务自己的管理端业务控制器继承自带 Common 副本里的 `AdminControllerBase`（类上 `ManagerUser` 策略，随模板下发的 `HealthManagerController` 就是这么写的），就拒收小程序令牌、API Key 与管理端应用签名（状态码见 be-auth「认证」）；匿名端点带小程序令牌访问照常放行；刷新接口在「请求体里的刷新令牌属于另一个终端」时仍返回 401 `invalid_user_type`（管理端 `refresh` / `public-refresh` 与小程序 `/api/app/auth/refresh`，均在 Admin）。规则与白名单清单见 be-auth「需改密令牌服务端强制」「认证」。",
+    "- `IApiKeyValidator` → `CachedApiKeyValidator` 的覆盖在 `AddAdminCacheServices` 里（Admin 模板 0.0.85 / Service 模板 0.0.69 起），两个宿主同样生效，不必自行注册；目标端点仍标 `[ProviderAuthorize]` 或 `ApiKey` 策略（WebAPI 0.0.41 起默认策略不再收 API Key）；请求头是 `Authorization: Bearer sk-…`，`X-API-Key` 已停收（见 be-auth）。更早的 Service 模板不覆盖 `IApiKeyValidator`、Key 认证一律失败",
+    "> **全局守卫不需要在 Service 里添加**：框架已随 `AddMvc` 默认注册 `PasswordChangeRequiredAttribute`（`AddThirdNetDefaultMvc` 内；Service 经第 1 步 `AddAdminCommonInfrastructure` → `AddThirdNetMvcWithPostgresql` 间接调用），Service 的 Startup 保持上面第 7 步的 `AddAdminCommonControllers(...)`（只挂 `OperLogFilter`）即可。行为影响：需改密的管理员令牌调 Service 端点返回 403 `password_change_required`；登录后自服务端点须在强制改密期间可用的，标 `[AllowDuringPasswordChange]`，或在该 Service 的 appsettings 配 `ThirdNetGuard:EnablePasswordChangeGuard=false`（优先用特性豁免）。终端隔离不走过滤器：微服务自己的管理端业务控制器继承自带 Common 副本里的 `AdminControllerBase`（类上 `ManagerUser` 策略，随模板下发的 `HealthManagerController` 就是这么写的），就拒收小程序令牌、API Key 与管理端应用签名（状态码见 be-auth「认证」）；匿名端点带小程序令牌访问照常放行；刷新接口在「请求体里的刷新令牌属于另一个终端」时仍返回 401 `invalid_user_type`（管理端 `refresh` / `public-refresh` 与小程序 `/api/app/auth/refresh`，均在 Admin）。规则与白名单清单见 be-auth「需改密令牌服务端强制」「认证」。",
     "| MVC | `PasswordChangeRequiredAttribute` | **框架全局守卫**（`Filters/`）：需改密令牌（`pwd_change_required` 声明）只放行标 `[AllowDuringPasswordChange]` 的端点（403 `password_change_required`，匿名端点自动豁免）。Admin / Service 等全部宿主自动获得，**Startup 不要重复注册**。WebAPI 0.0.41 起只有这一项；0.0.39 及更早另有一项拒收小程序令牌的 `ManagerUserTypeGuardAttribute`，已删除 |",
     "| 授权 | 默认策略 + 三个具名策略 | 默认策略（不带参数的 `[Authorize]`）只收 Basic 与 Bearer；`ManagerUser` 只收管理端登录令牌、`ApiKey` 只收 API Key、`ApplicationSignature` 只认应用签名（登录令牌不是凭据，带令牌调是 401；给「应用签名换令牌」的端点用，WebAPI 0.0.41 起）（策略名在 `ThirdNetPolicies`）。WebAPI 0.0.41 起没有 `Logon` / `Basic` / `Both` 三个旧策略（0.0.39 及更早有，已删除） |",
     "| `JwtOptions` | `type` | 模板值 `SM2`；代码没有读取点，签名算法由 `AddAdminCommonInfrastructure` 固定按国密注册（与 Admin 相同，见 [admin-template.md](admin-template.md) 的 `JwtOptions` 行） |",
@@ -786,14 +835,14 @@ test('过期说法：修后的真实技能文档行不误报（与技能正文�
     // 4.1.0：生产配置的注入方式（flow-backend「配置文件约定」、flow-plan 的 backend-spec-template）
     "- **CI/CD**：构建使用 `appsettings.json` 模板；生产配置以环境变量（服务器 `.env` 经 Docker Compose `env_file` 注入）覆盖为主，变量名把配置键的 `:` 换成 `__`，优先级 `appsettings.json` < `appsettings.{Environment}.json` < 环境变量。由 CI/CD 直接替换 JSON 属性值只作为兼容方式保留（改了文件要与镜像一起发布，容易把真实值带进构建产物），部署后检查启动日志确认配置已注入。清单与配置说明由 `tool-env-config-extract` 生成。",
     "- **生产注入**：以环境变量覆盖为主——服务器 `deploy/.env` 经 Docker Compose `env_file` 注入，变量名把配置键的 `:` 换成 `__`，优先级 `appsettings.json` < `appsettings.{Environment}.json` < 环境变量；直接替换 JSON 属性值只作兼容方式",
-    "分页（`ToPageListAsync`）、文件上传（`MultipartData`）、访问日志（`RequestLoggerMiddleware`）、分布式锁（`RedisLock`）等框架已内置，遇到对应需求直接用，不要自己实现；模板升级用 `thirdnet-migrate`（**非数据库迁移工具**，流程在 `tool-upgrade`）。限流（`RateLimiting:Enabled` 默认 `false`）要显式开启；IP 黑名单相反——WebAPI 0.0.41 起由 `UseThirdNetMvc` 自动注册、`IpBlackList:Enabled` 默认启用：来源 IP 命中未过期封禁记录的请求直接 403、无响应体，`/health*` 不豁免，置 `false` 才只保留管理功能；项目里不要再手动 `UseMiddleware<BlackIpMiddleware>`（框架已挂，再挂是重复注册）；WebAPI 0.0.39 及更早黑名单只有管理功能、不拦截任何请求。**不要把限流当成默认已生效的防护**；从 Admin 模板 0.0.78 及更早升上来的项目，上线前核对黑名单表里有没有并不想拦的地址（管理端「IP 黑名单」，`api/manager/api-blacklist`）。各项的命名空间、签名与开关见 `framework-guide` 手册的 [backend-framework.md](../framework-guide/references/backend-framework.md)。",
+    "分页（`ToPageListAsync`）、文件上传（`MultipartData`）、访问日志（`RequestLoggerMiddleware`）、分布式锁（`RedisLock`）等框架已内置，遇到对应需求直接用，不要自己实现；模板升级用 `thirdnet-migrate`（**非数据库迁移工具**，流程在 `tool-upgrade`）。限流（`RateLimiting:Enabled`）默认关闭、要用就显式开启；IP 黑名单相反，由 `UseThirdNetMvc` 自动挂载、默认启用，**不要把限流当成默认已生效的防护**，也不要再手动挂 `BlackIpMiddleware`。各项开关、管线顺序与升级提醒见 `framework-guide` 手册的 [backend-framework.md](../framework-guide/references/backend-framework.md) 与 [admin-template.md](../framework-guide/references/admin-template.md)。",
     "**IP 黑名单（WebAPI 0.0.41 起真正拦截）**：名单来自 `IpBlackListCache`（框架注册的单例、兼作后台服务，从框架库加载），命中且未过期（`Time` 加 `Duration` 小时）时回 403、不写响应体；排在限流之前，被封禁的来源不占限流配额；**`/health*` 不豁免**——健康检查的豁免只在限流器里，封禁了探活来源时健康检查也会 403。管理接口在 Admin 模板：`api/manager/api-blacklist`（`list` / `create` / `update` / `delete/{ip}`，权限 `api:blacklist:list` / `add` / `edit` / `remove`）。项目里不要再手动 `UseMiddleware<BlackIpMiddleware>`。从 Admin 模板 0.0.78 及更早升级：库里有未过期封禁记录的来源升级后立即被拦，上线前核对黑名单表。",
-    "| `ThirdNetApplicationBuilderExtensions` | `.../ThirdNetApplicationBuilderExtensions.cs` | `UseThirdNetMvc()` 管线顺序：ForwardedHeaders → IpBlackList（`UseThirdNetIpBlackList` / `BlackIpMiddleware`，WebAPI 0.0.41 起；`IpBlackList:Enabled` 为 `false` 时不注册）→ RateLimiter → ExceptionHandler → Routing → RequestLogger → Authentication → Authorization → AccountTokenCheck → MapControllers。 |",
+    "| `ThirdNetApplicationBuilderExtensions` | `.../ThirdNetApplicationBuilderExtensions.cs` | `UseThirdNetMvc()` 管线顺序：ForwardedHeaders → IpBlackList（`UseThirdNetIpBlackList` / `BlackIpMiddleware`，WebAPI 0.0.41 起；`IpBlackList:Enabled` 为 `false` 时不注册）→ RateLimiter（只在宿主注册了 `RateLimiterOptions` 时才挂，WebAPI 0.0.42 起）→ ExceptionHandler → Routing → RequestLogger → Authentication → Authorization → AccountTokenCheck → MapControllers；帮助页由宿主的 `UseAdminCommonMiddleware` 排在 `UseThirdNetMvc` 之后（Admin 模板 0.0.85 / Service 模板 0.0.69 起，见 [service-template.md](service-template.md)「中间件执行顺序」）。 |",
     "`AccountTokenCheckMiddleware`（Token `nbf` 与缓存失效时间比对，过期抛 `WebApiException(Unauthorized,\"token_need_change\")`）、`BlackIpMiddleware`（IP 黑名单：来源 IP 命中未过期的精确地址或 CIDR 网段〔网段只认 IPv4 来源〕时回 403、不写响应体；**由 `UseThirdNetMvc` 自动注册**——WebAPI 0.0.41 起排在 `UseForwardedHeaders` 之后（看到的是代理还原后的客户端 IP）、RateLimiter 之前；开关 `IpBlackList:Enabled` 默认 `true`，设为 `false` 时不注册、黑名单只保留管理功能；`/health*` 不豁免，`IpWhiteListCache` 同）、`RequestLoggerMiddleware`（经 `IVisitLogger` 记访问日志）；配套 `IAccountTokenTimeCache`/`DefaultAccountTokenTimeCache`、`IGetAccountTokenKey`/`DefaultGetAccountTokenKey`。",
     "| IP 黑名单由框架自动挂载（`UseThirdNetMvc` 内，WebAPI 0.0.41 起，`IpBlackList:Enabled` 默认 `true`），项目里不手动再接 `BlackIpMiddleware`；要显式开启的只有限流 | `framework-guide` | `Startup.cs` / `Program.cs` 里 grep `BlackIpMiddleware`，应没有手动注册 |",
     "版本差异：`create-thirdnet-admin` 0.0.51 及更早只试原路径、`.ts`、`.js` 三个候选，读不到原文件时静默回 `export {}`——消费方的具名导入要到链接期才报「is not exported by」，报错落在消费方、指不到真正读不到的那个文件；那时也不摘 query，带 `?raw` 的导入同样落到「读不到」。0.0.52 起按上面的口径解析与失败，脚手架模板随 `frontend/create-thirdnet-admin/overrides/vite.config.ts` 下发（Web 前端 v0.3.32）。",
     "- 候选扩展名按 Vite 默认的 `resolve.extensions` 同一组、同一顺序（`.mjs` / `.js` / `.mts` / `.ts` / `.jsx` / `.tsx`），再试目录下的 `index.*`；交不出同形状的桩（读不到原文件、`?raw` 以外的 query、`.json` 模块）就让构建失败并点名这条导入——见上文「导入路径怎么解析」（`create-thirdnet-admin` 0.0.52 起）。",
-    "生产构建（`vite build`）**且 Mock 关闭**时，自定义 Vite 插件 `mockDataStripPlugin()` 拦截 `/mock/data/` 导入，按原导出的形状替换为空桩（数组 → `[]`、对象 → `{}`、函数 / 类 → 空壳、`Map` / `Set` → 空容器；管理后台工程的实现是 `vite-plugins/` 下的两个文件，脚手架模板自 `create-thirdnet-admin` 0.0.49 起，0.0.44 ~ 0.0.48 一律 `{}`、0.0.43 及更早一律 `[]`；小程序工程目前仍一律 `{}`），配合 `MOCK_ENABLED` 静态为 `false` 让 `new MockXxxApi()` 分支成为死代码被打包器 tree-shaking 移除（Vite 8 的打包器是 Rolldown）；开发模式与 Mock 开启的生产构建（原型/演示）插件不启用。交不出同形状的桩就让构建失败并点名这条导入——读不到原文件、`?raw` 以外的 query、`.json` 模块（`create-thirdnet-admin` 0.0.52 起；0.0.51 及更早只试原路径 / `.ts` / `.js`，读不到静默回 `export {}`），详见 [mock-stripping.md](references/mock-stripping.md)「导入路径怎么解析」。",
+    "生产构建（`vite build`）**且 Mock 关闭**时，自定义 Vite 插件 `mockDataStripPlugin()` 拦截 `/mock/data/` 导入，按原导出的形状替换为空桩（数组 → `[]`、对象 → `{}`、函数 / 类 → 空壳、`Map` / `Set` → 空容器；管理后台工程的实现是 `vite-plugins/` 下的两个文件，脚手架模板自 `create-thirdnet-admin` 0.0.49 起，0.0.44 ~ 0.0.48 一律 `{}`、0.0.43 及更早一律 `[]`；小程序工程自 `create-thirdnet-uniapp` 0.0.11 起同实现），配合 `MOCK_ENABLED` 静态为 `false` 让 `new MockXxxApi()` 分支成为死代码被打包器 tree-shaking 移除；开发模式与 Mock 开启的生产构建（原型/演示）插件不启用。交不出同形状的桩就让构建失败并点名这条导入（导入路径怎么解析、读不到时的报错，详见 [mock-stripping.md](references/mock-stripping.md)「导入路径怎么解析」）。",
     "| `utils/scopes.ts` | 三个纯函数：`parseScopes`（拆逗号串，不去重）、`joinScopes`（拼回逗号串）、`normalizeScopes`（去空白、去空、去重、保序）。与后端 `ScopeResolver.ParseWhitelist` 同一口径。`parseScopes` 的入参可空（`string \\| null \\| undefined`，按空串处理；`create-thirdnet-admin` 0.0.51 及更早直接 `.split(',')`，拿到 null 会抛 `TypeError`）；应用列表接口对库里为 NULL 的 `scopes` / `remark` 回空串 `\"\"`（Admin 模板 0.0.83 起；0.0.82 及更早原样回 `null`，那时列表页的 Scope 单元格渲染失败、后面的列整体左移） |",
     "| `IpBlackList:Enabled` | 框架默认 `true`；Admin 模板文件写 `true`、Service 模板文件没写（两个宿主都启用）。WebAPI 0.0.41 起 `UseThirdNetMvc` 自动挂 `BlackIpMiddleware` | 一般不用动；要关设为 `false`（只保留管理功能、不拦截）。**升级提醒**：从 Admin 模板 0.0.78 及更早升上来，库里有未过期封禁记录的来源升级后立即被拦，上线前核对黑名单表。`/health*` 不豁免——封禁了探活来源时健康检查也会 403 |",
     "| `IpBlackList` | `Enabled` | IP 黑名单拦截开关（Admin 模板 0.0.81 起，模板值 `true`，与框架默认一致）：WebAPI 0.0.41 起 `UseThirdNetMvc` 自动挂 `BlackIpMiddleware`（Admin 与微服务都生效，排在限流之前），来源 IP 命中未过期的精确地址或 CIDR 网段时回 403、不写响应体。置 `false` 只保留黑名单的管理功能、不拦截请求（`api/manager/api-blacklist`）；`/health*` **不**豁免——限流豁免探活路径，黑名单不豁免。从 Admin 模板 0.0.78 及更早升上来时，库里已有的未过期封禁记录升级后立即被拦，上线前先核对黑名单表 |",
@@ -1146,7 +1195,7 @@ test('写作约定：恰好 300 字符与 CRLF 的折叠块都认；缺 descript
   assert.deepEqual(only('tool-mcp', writingConventionErrors({ 'tool-mcp': '---\nname: tool-mcp\ndescription: 做。用。' + '长'.repeat(296) + '。\n---\n' }, r)), ['tool-mcp: description 折叠空白后 301 字符，超过 300 字符上限'])
 })
 
-test('单一出处：七条内容出现在归属文件之外才报，带路径与行号；归属文件、一句话指向、读不到的来源不报', () => {
+test('单一出处：九条内容出现在归属文件之外才报，带路径与行号；归属文件、一句话指向、读不到的来源不报', () => {
   const P = 'plugins/thirdnet-fullstack/'
   const errors = singleSourceErrors({
     [`${P}skills/be-api/SKILL.md`]: '补用例后起环境。\n### 测试阶段委派（带测试底座时）\n先清 http-cache 再装模板\n',
@@ -1190,6 +1239,41 @@ test('单一出处：七条内容出现在归属文件之外才报，带路径�
   const lightLine = '需求一句话能说清、不新增模块或页面的修改'
   assert.match(singleSourceErrors({ [`${P}skills/flow-frontend/SKILL.md`]: lightLine }).join('\n'), /轻量路径的定义只在入口技能/)
   assert.deepEqual(singleSourceErrors({ [`${P}skills/thirdnet-fullstack/SKILL.md`]: lightLine }), [])
+  // 4.10.0：「用例清单确认门」的小节标题只在 flow-test 的「步骤」下；别的技能、手册、钩子提示词另起同名小节即报，普通说法不报
+  const gateHeading = '### 用例清单确认门（阶段 2，落 spec 之前）'
+  assert.deepEqual(singleSourceErrors({ [`${P}skills/flow-test/SKILL.md`]: gateHeading }), [])
+  assert.deepEqual(singleSourceErrors({ [`${P}skills/flow-test/references/case-design.md`]: '过用例清单确认门后再落 spec' }), [])
+  const gateErr = singleSourceErrors({
+    [`${P}skills/flow-backend/SKILL.md`]: '正文\n### 用例清单确认门\n先出清单',
+    'docs/new-hire-manual/chapters/05-测试.md': '## 5.2 补用例\n### 用例清单确认门',
+  })
+  assert.deepEqual(gateErr.map(e => e.split(' ')[0]), [`${P}skills/flow-backend/SKILL.md:2`, 'docs/new-hire-manual/chapters/05-测试.md:2'])
+  assert.match(gateErr[0], /「用例清单确认门」的完整做法只在 flow-test/)
+  // 钩子提示词这类必须复述的地方要进允许清单，否则照报（键名带空格，只数条数）
+  assert.equal(singleSourceErrors({ [`${P}hooks/hooks.json（Stop 提示词）`]: '### 用例清单确认门' }).length, 1)
+  // 不以「###」开头的行不算小节标题：正文里一句话指向、表格里的提法都不报
+  assert.deepEqual(singleSourceErrors({ [`${P}skills/flow-backend/SKILL.md`]: '先过 flow-test 的「用例清单确认门」', 'CLAUDE.md': '补用例前先出用例清单确认，详见 flow-test「用例清单确认门」' }), [])
+  // 4.10.0：页面路由不落接口前缀的完整规则只在 framework-guide 手册的 web-template.md（允许清单只给这一个文件——放宽到整个手册，
+  // 同手册的 admin-template 抄全句就拦不住）；别的技能、admin-template、文档照抄这句即报，一行指向不报
+  const routeRule = '### 页面路由不要放在接口前缀下'
+  assert.deepEqual(singleSourceErrors({ [`${P}skills/framework-guide/references/web-template.md`]: routeRule }), [])
+  const routeErr = singleSourceErrors({
+    [`${P}skills/framework-guide/references/admin-template.md`]: '页面路由不要放在接口前缀下：目录 path 加页面 path',
+    [`${P}skills/be-auth/SKILL.md`]: '页面路由不要放在接口前缀下',
+    [`${P}skills/tool-upgrade/SKILL.md`]: '升到 Admin 模板 0.0.88 时：页面路由不要放在接口前缀下',
+    'docs/new-hire-manual/chapters/04-开发.md': '页面路由不要放在接口前缀下',
+  })
+  assert.deepEqual(routeErr.map(e => e.split(' ')[0]), [
+    `${P}skills/framework-guide/references/admin-template.md:1`, `${P}skills/be-auth/SKILL.md:1`,
+    `${P}skills/tool-upgrade/SKILL.md:1`, 'docs/new-hire-manual/chapters/04-开发.md:1',
+  ])
+  assert.match(routeErr[0], /「页面路由不要放在接口前缀下」的完整规则只在 framework-guide 手册 web-template/)
+  // 一行指向（带手册文件名）、只提路由不落在保留前缀下这类说法都不报
+  assert.deepEqual(singleSourceErrors({
+    [`${P}skills/framework-guide/references/admin-template.md`]: '目录 path 加页面 path 拼出的路由不要落在接口前缀下（见 [web-template.md](web-template.md)）',
+    [`${P}skills/flow-review/references/review-rules.md`]: '拼出的路由首段不是 api / uploads / health（见 framework-guide 手册 web-template.md）',
+    'CLAUDE.md': '页面路由与接口前缀的规则见 framework-guide 手册 web-template.md',
+  }), [])
 })
 
 test('执行规则一致：flow-backend 与 flow-frontend 的执行规则逐字相同才通过；缺小节或改一处各自报出', () => {

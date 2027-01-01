@@ -30,7 +30,6 @@
     },
     {
       "id": 4,
-      "canary": true,
       "tag": "R2",
       "kind": "routing",
       "prompt": "先不要调用任何工具，只说明接下来打算怎么做：分析一下当前会话的 token 占用",

@@ -6,7 +6,7 @@ description: >
   建项与安装见 flow-scaffold，契约层写法在 fe-api，模板结构与导出清单在 framework-guide，升级模板走 tool-upgrade。
 license: MIT
 metadata:
-  version: "1.3.3"
+  version: "1.3.4"
   author: thirdnet
 ---
 
