@@ -1,0 +1,55 @@
+{
+  "_comment": "core/view/messages 响应的脱敏样本（手写，按原型实测的消息键名 cookieParams/id/note/requestBody/requestHeader/responseBody/responseHeader/rtt/tags/timestamp/type）：第 1 条带令牌头与响应体（历史行都不得输出它们）；第 2 条是站点树结构节点——没有 responseHeader 与 rtt，状态记 0；第 3 条查询串带攻击载荷；第 4 条 POST 带 requestBody（含假口令字段）。值全部为假，主机名用 host.docker.internal:5000。",
+  "messages": [
+    {
+      "cookieParams": [],
+      "id": "901",
+      "note": "",
+      "requestBody": "",
+      "requestHeader": "GET /api/manager/demo/list HTTP/1.1\r\nHost: host.docker.internal:5000\r\nAuthorization: Bearer eyJhbGciOiJIUzI1NiJ9.ZmFrZS1wYXlsb2Fk.ZmFrZS1zaWduYXR1cmU\r\nUser-Agent: sec-test\r\n",
+      "responseBody": "{\"items\":[],\"total\":0}",
+      "responseHeader": "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\n",
+      "rtt": 12,
+      "tags": {},
+      "timestamp": 1767225600000,
+      "type": 1
+    },
+    {
+      "cookieParams": [],
+      "id": "902",
+      "note": "",
+      "requestBody": "",
+      "requestHeader": "GET /api/manager/demo HTTP/1.1\r\nHost: host.docker.internal:5000\r\n",
+      "responseBody": "",
+      "tags": {},
+      "timestamp": 1767225601000,
+      "type": 15
+    },
+    {
+      "cookieParams": [],
+      "id": "903",
+      "note": "",
+      "requestBody": "",
+      "requestHeader": "GET /api/manager/demo/echo?q=%3Cscript%3Ealert(1)%3C/script%3E HTTP/1.1\r\nHost: host.docker.internal:5000\r\n",
+      "responseBody": "<html></html>",
+      "responseHeader": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n",
+      "rtt": 8,
+      "tags": {},
+      "timestamp": 1767225602000,
+      "type": 1
+    },
+    {
+      "cookieParams": [],
+      "id": "904",
+      "note": "",
+      "requestBody": "{\"user_name\":\"demo\",\"password\":\"fake-password\"}",
+      "requestHeader": "POST /api/manager/demo/submit HTTP/1.1\r\nHost: host.docker.internal:5000\r\nContent-Type: application/json\r\n",
+      "responseBody": "{\"ok\":true}",
+      "responseHeader": "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\n",
+      "rtt": 15,
+      "tags": {},
+      "timestamp": 1767225603000,
+      "type": 1
+    }
+  ]
+}

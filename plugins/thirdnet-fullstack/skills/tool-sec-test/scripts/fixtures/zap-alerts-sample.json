@@ -1,0 +1,96 @@
+{
+  "_comment": "core/view/alerts 响应的脱敏样本：从原型第 6A-3 轮 alerts-r1.json（23 条扁平告警）挑 7 条——40012 / 40018 / 2（Private IP Disclosure）各一条（简报要求），10021 / 10111 / 10024 / 10038 供 other 类别与级别、置信度多样性；每条只留 pluginId/name/risk/confidence/url/method/param/attack/evidence/inputVector/sourceid 十一个键，端口换成 5000、业务路径换成 /api/manager/demo/…，主机名 host.docker.internal。值全部脱敏，无令牌。",
+  "alerts": [
+    {
+      "pluginId": "40012",
+      "name": "Cross Site Scripting (Reflected)",
+      "risk": "High",
+      "confidence": "Medium",
+      "url": "http://host.docker.internal:5000/api/manager/demo/echo?q=%3C%2Fdiv%3E%3CscrIpt%3Ealert%281%29%3B%3C%2FscRipt%3E%3Cdiv%3E",
+      "method": "GET",
+      "param": "q",
+      "attack": "</div><scrIpt>alert(1);</scRipt><div>",
+      "evidence": "</div><scrIpt>alert(1);</scRipt><div>",
+      "inputVector": "querystring",
+      "sourceid": "1"
+    },
+    {
+      "pluginId": "40018",
+      "name": "SQL Injection",
+      "risk": "High",
+      "confidence": "Low",
+      "url": "http://host.docker.internal:5000/api/manager/demo/roles/%27",
+      "method": "POST",
+      "param": "«application»",
+      "attack": "'",
+      "evidence": "HTTP/1.1 500 Internal Server Error",
+      "inputVector": "datadrivennode",
+      "sourceid": "1"
+    },
+    {
+      "pluginId": "2",
+      "name": "Private IP Disclosure",
+      "risk": "Low",
+      "confidence": "Medium",
+      "url": "http://host.docker.internal:5000/api/manager/demo/schema.json",
+      "method": "GET",
+      "param": "",
+      "attack": "",
+      "evidence": "10.0.0.0",
+      "inputVector": "",
+      "sourceid": "3"
+    },
+    {
+      "pluginId": "10021",
+      "name": "X-Content-Type-Options Header Missing",
+      "risk": "Low",
+      "confidence": "Medium",
+      "url": "http://host.docker.internal:5000/api/manager/demo/schema.json",
+      "method": "GET",
+      "param": "x-content-type-options",
+      "attack": "",
+      "evidence": "",
+      "inputVector": "",
+      "sourceid": "3"
+    },
+    {
+      "pluginId": "10111",
+      "name": "Authentication Request Identified",
+      "risk": "Informational",
+      "confidence": "High",
+      "url": "http://host.docker.internal:5000/api/manager/auth/public-login",
+      "method": "POST",
+      "param": "user_name",
+      "attack": "",
+      "evidence": "password",
+      "inputVector": "",
+      "sourceid": "3"
+    },
+    {
+      "pluginId": "10024",
+      "name": "Information Disclosure - Sensitive Information in URL",
+      "risk": "Informational",
+      "confidence": "Medium",
+      "url": "http://host.docker.internal:5000/api/manager/demo/log/list?title=title&business_type=10&user_name=user_name&status=10&page_index=10&page_size=10",
+      "method": "GET",
+      "param": "user_name",
+      "attack": "",
+      "evidence": "user_name",
+      "inputVector": "",
+      "sourceid": "3"
+    },
+    {
+      "pluginId": "10038",
+      "name": "Content Security Policy (CSP) Header Not Set",
+      "risk": "Medium",
+      "confidence": "High",
+      "url": "http://host.docker.internal:5000/api/manager/demo/echo?q=q",
+      "method": "GET",
+      "param": "",
+      "attack": "",
+      "evidence": "",
+      "inputVector": "",
+      "sourceid": "3"
+    }
+  ]
+}

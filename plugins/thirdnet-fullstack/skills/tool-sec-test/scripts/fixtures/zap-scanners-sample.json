@@ -1,0 +1,40 @@
+{
+  "_comment": "ascan/view/scanners 响应的脱敏样本：字段名照原型 policy-sec6a3-verify.txt（id/name/enabled/alertThreshold/attackStrength，enabled 是字符串 true/false）。40012 与 40018 是自建策略启用的两条；其余三条 enabled 为 false，供过滤与升序用例。",
+  "scanners": [
+    {
+      "id": "40012",
+      "name": "Cross Site Scripting (Reflected)",
+      "enabled": "true",
+      "alertThreshold": "MEDIUM",
+      "attackStrength": "MEDIUM"
+    },
+    {
+      "id": "40018",
+      "name": "SQL Injection",
+      "enabled": "true",
+      "alertThreshold": "MEDIUM",
+      "attackStrength": "MEDIUM"
+    },
+    {
+      "id": "6",
+      "name": "Path Traversal",
+      "enabled": "false",
+      "alertThreshold": "OFF",
+      "attackStrength": "DEFAULT"
+    },
+    {
+      "id": "40008",
+      "name": "Parameter Tampering",
+      "enabled": "false",
+      "alertThreshold": "OFF",
+      "attackStrength": "DEFAULT"
+    },
+    {
+      "id": "90019",
+      "name": "Code Injection",
+      "enabled": "false",
+      "alertThreshold": "OFF",
+      "attackStrength": "DEFAULT"
+    }
+  ]
+}

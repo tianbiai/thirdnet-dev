@@ -1,0 +1,8 @@
+{
+  "_comment": "core/view/urls 响应的脱敏样本：三条 URL 覆盖「精确匹配、{id} 占位匹配、无端点行」三种覆盖判定形态。主机名用 host.docker.internal:5000。",
+  "urls": [
+    "http://host.docker.internal:5000/api/manager/demo/list",
+    "http://host.docker.internal:5000/api/manager/demo/delete/12?x=1",
+    "http://host.docker.internal:5000/api/manager/demo/echo"
+  ]
+}

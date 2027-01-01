@@ -1,0 +1,6 @@
+// 手写夹具：原型 nuclei 0 发现、没有真实样本；字段名按 nuclei 3.11.1 的 help 与公开文档输出重建
+// （template-id / info{name,severity,authors,tags,description,classification} / matcher-name / type /
+// host / matched-at / timestamp），值全部为假；带 -omit-raw 时没有 request / response / curl-command。
+// Task 7 真机出现发现时核对字段名并回填。
+{"template-id":"fake-placeholder-detection","info":{"name":"示例模板：占位检测","severity":"critical","authors":["sec-test"],"tags":["fake","misc"],"description":"手写占位行，只供解析用例。","classification":{"cve-id":[],"cwe-id":["cwe-999"],"cvss-metrics":"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H","cvss-score":9.8}},"matcher-name":"status-500","type":"http","host":"http://host.docker.internal:5000","matched-at":"http://host.docker.internal:5000/api/manager/demo/echo?q=1","timestamp":"2026-12-31T08:00:00.000000Z"}
+{"template-id":"fake-placeholder-misconfig","info":{"name":"示例模板：占位配置缺失","severity":"medium","authors":["sec-test"],"tags":["fake","misconfig"],"description":"手写占位行，只供解析用例。","classification":{}},"matcher-name":"word-1","type":"http","host":"http://host.docker.internal:5000","matched-at":"http://host.docker.internal:5000/api/manager/demo/list","timestamp":"2026-12-31T08:00:01.000000Z"}
