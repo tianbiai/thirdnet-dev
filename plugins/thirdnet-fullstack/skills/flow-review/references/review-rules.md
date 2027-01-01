@@ -297,6 +297,15 @@
 | 敏感操作有审计日志（`[OperLog]`） | `be-api` | 变更端点有 OperLog |
 | 前端不硬编码权限列表、不存敏感信息到 localStorage（Admin Web 用 sessionStorage） | `thirdnet-fullstack` / `fe-api` | 权限动态获取；存储介质正确 |
 | 越权风险：前端隐藏按钮 ≠ 后端无校验，后端必须独立鉴权 | 通用准则 | 后端端点独立鉴权 |
+| 对象归属校验在 Service 层：按 ID 的读 / 写 / 导出 / 批量都要过 `OperatorContext` 的数据范围或属主校验，不信任前端传来的 id | 通用准则 / OWASP | 按 ID 的读 / 写 / 导出 / 批量 Service 方法查数据范围过滤或属主条件，没有即违例 |
+| 更新 DTO 不含权限 / 归属字段（批量赋值）：`UpdateMap` 无 `dept_id` / `created_by` 等权限、归属语义字段 | 通用准则 / OWASP | grep `UpdateMap` 字段与更新赋值，权限 / 归属字段来自请求体即违例 |
+| 接受 URL 的参数过白名单（SSRF）：服务器按用户给的 URL 发请求前，协议与目标主机过白名单 | 通用准则 / OWASP | grep 服务器端外发调用（HttpClient 等），URL 来自请求参数即查白名单校验 |
+| 重定向参数白名单（开放重定向）：跳转目标只取相对路径或白名单域 | 通用准则 / OWASP | grep 重定向目标来自 query 的写法，无白名单校验即违例 |
+| 分页上限：页大小有上限并生效，防无界拉取（资源耗尽 / 批量导出风险；口径同 E2） | 通用准则 / OWASP | 查询 DTO 继承 `PageQueryDto` 或另有上限校验，无上限即违例 |
+| 导出接口有权限与数据范围：导出端点挂 `[PermissionAuthorize]`，数据范围过滤与列表同口径 | 通用准则 / OWASP | 导出端点核对权限特性与查询条件 |
+| 生产不回显异常细节：异常响应与错误页不带堆栈、SQL、内部路径 | 通用准则 / OWASP | grep 异常处理与错误页配置，生产回显细节即违例 |
+| CORS 允许源不配 `*` 且不与凭据同开：允许源用显式清单 | 通用准则 / OWASP | grep `AllowAnyOrigin` 与 `AllowCredentials`，两者同用即违例 |
+| 本轮有安全报告（运行目录 `sec/<runId>/security-report.json`，取最新一轮）时，其 Critical / Major 并入本报告发现清单：级别沿用、来源注明 `tool-sec-test`；`status` 为 `fixed` / `deferred` / `excluded` 的不并入 | `tool-sec-test`「report-format」 | 读最新一轮 `security-report.json`，`findings` 逐条按级别对照并入情况 |
 
 ---
 
