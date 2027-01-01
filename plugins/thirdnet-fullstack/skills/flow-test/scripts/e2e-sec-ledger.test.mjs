@@ -270,3 +270,13 @@ test('TS7016 钉③：loadPermissionRows 对临时目录里的示例 permission-
   }
   assert.deepEqual(await loadPermissionRows(path.join(dir, 'nope')), [])
 })
+
+test('loadPermissionRows：登记文件在但没有 PROJECT_MATRIX_ROWS 导出 → 抛错（防漏守护不在坏数据源上静默放行）', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'sec-ledger-pm-'))
+  try {
+    writeFileSync(path.join(dir, 'permission-matrix.mjs'), 'export const SOMETHING_ELSE = []\n', 'utf8')
+    await assert.rejects(loadPermissionRows(dir), /没有 PROJECT_MATRIX_ROWS 数组——对账无法进行/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

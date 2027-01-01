@@ -14,7 +14,8 @@
 //   登记行    parsePermissionRows——权限矩阵文件源码里逐行取 { domain, method, path, kind }
 //            字面量（与 tool-sec-test 的 sec-baseline-probes 同一形态的正则，单双引号都认）；
 //            loadPermissionRows 运行时加载项目的 permission-matrix.mjs（PROJECT_MATRIX_ROWS，
-//            文件缺失返回空数组，与底座 loadProjectMatrix 同约定）
+//            文件缺失返回空数组，与底座 loadProjectMatrix 同约定；文件在但没导出登记行数组
+//            则抛错——对账是防漏守护，不在坏数据源上静默放行）
 //   对账表    parseSecurityMatrix——读 security-matrix.mjs 源码里的 SECURITY_MATRIX 数组字面量：
 //            多行数组、尾逗号、行首 // 注释行、单双引号都认；对象一行一个是模板约定，一行写了
 //            多个也按段界逐段解析（不静默丢）；verdict 缺省按 idor，reason 里可以带 {id}
@@ -97,16 +98,21 @@ export function parsePermissionRows(text) {
 
 /**
  * 运行时加载项目的 permission-matrix.mjs（dir 下的 PROJECT_MATRIX_ROWS）：TS 用例不静态 import 这份
- * 没有同名 .d.mts 的文件（strict tsconfig 无 allowJs 时静态导 .mjs 记 TS7016）。文件缺失或没导出
- * 登记行返回空数组（与底座 loadProjectMatrix 同约定）；文件在但源码坏了就让 import 报错冒出来。
+ * 没有同名 .d.mts 的文件（strict tsconfig 无 allowJs 时静态导 .mjs 记 TS7016）。文件缺失返回空数组
+ * （与底座 loadProjectMatrix 同约定）；文件在但没有导出 PROJECT_MATRIX_ROWS 数组 → 抛错——对账是
+ * 防漏守护，不在坏掉的数据源上静默放行；文件在但源码坏了同样让 import 报错冒出来。
  * @param {string} dir permission-matrix.mjs 所在目录（对账场景是 e2e/business/）
  * @returns {Promise<Array<{ domain?: string, method?: string, path?: string, kind?: string }>>}
+ * @throws {Error} 文件存在但没导出 PROJECT_MATRIX_ROWS 数组
  */
 export async function loadPermissionRows(dir) {
   const file = path.resolve(String(dir ?? '.'), 'permission-matrix.mjs')
   if (!existsSync(file)) return []
   const mod = await import(pathToFileURL(file).href)
-  return Array.isArray(mod.PROJECT_MATRIX_ROWS) ? mod.PROJECT_MATRIX_ROWS : []
+  if (!Array.isArray(mod.PROJECT_MATRIX_ROWS)) {
+    throw new Error(`permission-matrix.mjs 没有 PROJECT_MATRIX_ROWS 数组——对账无法进行（${file}）`)
+  }
+  return mod.PROJECT_MATRIX_ROWS
 }
 
 /** 对账表一行里的字段：值带引号（单双都认）；reason 里可以带 {id}，按行内子串取值、不做花括号配对 */

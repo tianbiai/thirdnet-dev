@@ -85,6 +85,6 @@ export declare function describeLedgerDiff(diff?: LedgerDiff): string
 /**
  * 运行时加载项目的 permission-matrix.mjs（dir 下的 PROJECT_MATRIX_ROWS）：这份文件归项目 / 模板、没有
  * 同名 .d.mts，TS 用例不静态 import 它（strict tsconfig 无 allowJs 时静态导 .mjs 记 TS7016），改在这里
- * 动态加载。文件缺失或没导出登记行返回空数组
+ * 动态加载。文件缺失返回空数组；文件在但没有导出 PROJECT_MATRIX_ROWS 数组则抛 Error——对账不放行
  */
 export declare function loadPermissionRows(dir: string): Promise<PermissionMatrixRow[]>
