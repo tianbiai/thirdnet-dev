@@ -1,0 +1,284 @@
+// ============================================================================
+// sec-nuclei.mjs — tool-sec-test 的 nuclei 半边：一次性子进程的命令构造、到点判定、解析与结果脱敏
+// ============================================================================
+// nuclei 与 ZAP 不同：不起容器、不经 REST，就在宿主机上 capture('nuclei', …) 跑一轮。判定与解析口径的
+// 单一出处是 references/scanners.md（设计 §6.5 与 §4「扫描器事实」），本文件只是执行：
+//   命令构造   NUCLEI_EXCLUDE_TAGS / nucleiArgs——参数名按 nuclei 3.11.1 的 help（限速 -rl 不是 -r、关原文
+//              的长名是 -omit-raw；没有 -ir / -headers-file / -sf / -json 这些不存在的参数）；-etags 排除
+//              侵入性标签（铁律 3）；令牌只以 -header <头文件路径> 进命令行，值不进 argv；只打 -u 这一个
+//              地址，不做子域发现；不加 -ud（模板目录由 detect 把关，判 no-templates 就不跑——目录为空时
+//              nuclei 会自己联网装模板，约 280 秒）
+//   到点判定   parseNucleiStats / MAX_TIME_REACHED——原型 6A-2 实测：-stats -si 60 每分钟一行统计 JSON
+//              （不是表格）、在 stdout 侧；取最后一条带数字 requests 的行，percent 不到 100 或 stderr 命中
+//              到点提示都算未完成（MAX_TIME_REACHED 的原文未实测，Task 7 用 -mt 1m 跑一次后收紧正则）
+//   版本号     parseNucleiVersion——只从这一轮进程输出里取 nuclei 的版本号（report 的「扫描器与版本」行用），
+//              不另起一次 `nuclei -version`：启动横幅形如 [INF] Nuclei Engine Version: v3.11.1（原文未实测，
+//              正则先写宽：大小写不敏感、v 可有可无、只要 X.Y.Z）；stderr 先找、stdout 兜底，统计 JSON 行
+//              不参与，找不到记 null
+//   编排       runNuclei——capture 的超时上限比 -mt 多 2 分钟（给 nuclei 收尾留时间）；status 按序判定，
+//              任何分支都读 -o 文件做令牌自查（自查令牌从 headerFile 读进内存，只在内存比对）后解析成
+//              候选（未完成 ≠ 无发现）；stdout 不落盘（-o 已把发现写进文件，stdout 只有进度统计）；
+//              nuclei 的任何异常都转成 outcome，不抛到 CLI
+// 头文件（hdr-nuclei.txt）由编排器在跑之前经 sec-zap.mjs 的 writeNucleiHeader 写好，本模块只读它做自查。
+// 只 import sec-process（capture）、sec-scanner-adapters（脱敏 / 计数 / 解析）与 Node 内置模块；零依赖。
+// ============================================================================
+
+import fs from 'node:fs'
+import path from 'node:path'
+import { capture } from './sec-process.mjs'
+import { parseNucleiJsonl, sanitizeScannerText, tokenHits } from './sec-scanner-adapters.mjs'
+
+// ----------------------------------------------------------------------------
+// 命令构造
+// ----------------------------------------------------------------------------
+
+/**
+ * 排除的模板标签（铁律 3：dos / local / fuzz / bruteforce / txt-service 这些侵入性类别不跑），经 -etags 传给 nuclei。
+ */
+export const NUCLEI_EXCLUDE_TAGS = Object.freeze(['dos', 'local', 'fuzz', 'bruteforce', 'txt-service'])
+
+/**
+ * -mt 到点时 stderr 的提示正则（未完成判定的依据之一）。原文未实测——按「maximum execution time reached /
+ * timed out」两类推测形态写宽；Task 7 用 `-mt 1m` 跑一次把原文记进 scanners.md 后回来收紧这条正则。
+ */
+export const MAX_TIME_REACHED = /max(imum)?.{0,24}(time|duration)|timed?\s?out/i
+
+/**
+ * nuclei 一轮的命令行参数（名字以 3.11.1 的 help 为准）：
+ *   -severity critical,high,medium  只报中危及以上（低危进 AI 清单探测的未确认线索，不在扫描器报）
+ *   -etags <五个标签>               排除侵入性模板（铁律 3）
+ *   -ni                             关 OAST 交互（不向公网 OAST 服务发探测载荷）
+ *   -duc                            关更新检查（离线跑）
+ *   -rl / -c                        限速与并发（默认 50 / 5——原型档位，真机验证再调）
+ *   -mt <maxMinutes>m               最长跑 maxMinutes 分钟（到点 nuclei 自己收尾；capture 上限另加 2 分钟）
+ *   -jsonl -omit-raw                发现逐行 JSON 写进 -o 文件；不留请求 / 响应原文（原文里有令牌）
+ *   -redact Authorization           nuclei 自己在输出里再抹一层 Authorization
+ *   -nc                             不出彩色控制台字符
+ *   -header <头文件路径>            令牌只以头文件路径出现（headerFile 为 null 时没有这个参数）；路径不泄漏令牌值
+ *   -o <输出文件> -stats -si 60     发现写文件；每 60 秒出一行统计 JSON（在 stdout 侧）
+ * @param {{ targetUrl: string, headerFile?: string|null, outputFile: string, maxMinutes?: number,
+ *          rateLimit?: number, concurrency?: number }} options
+ * @returns {string[]}
+ */
+export function nucleiArgs({ targetUrl, headerFile = null, outputFile, maxMinutes = 10, rateLimit = 50, concurrency = 5 } = {}) {
+  const args = [
+    '-u', String(targetUrl ?? ''),
+    '-severity', 'critical,high,medium',
+    '-etags', NUCLEI_EXCLUDE_TAGS.join(','),
+    '-ni',
+    '-duc',
+    '-rl', String(rateLimit),
+    '-c', String(concurrency),
+    '-mt', `${maxMinutes}m`,
+    '-jsonl',
+    '-omit-raw',
+    '-redact', 'Authorization',
+    '-nc',
+    '-o', String(outputFile ?? ''),
+    '-stats', '-si', '60',
+  ]
+  if (headerFile) args.push('-header', String(headerFile))
+  return args
+}
+
+// ----------------------------------------------------------------------------
+// 到点判定：统计行解析
+// ----------------------------------------------------------------------------
+
+/**
+ * 一段进程输出里的最后一条统计行。-stats -si 60 每分钟在 stdout 侧出一行 JSON（键 duration / errors /
+ * hosts / matched / percent / requests / rps / startedAt / templates / total），取「能解析成 JSON 且带数字
+ * requests」的最后一行；坏行与 [INF] 提示行跳过。行里缺的键记 null；没有统计行时六个键全 null。
+ * @param {string} outputText
+ * @returns {{ requests: number|null, templates: number|null, percent: number|null, duration: string|null, rps: number|null, errors: number|null }}
+ */
+export function parseNucleiStats(outputText) {
+  let last = null
+  for (const line of String(outputText ?? '').split(/\r?\n/)) {
+    const trimmed = line.trim()
+    if (!trimmed) continue
+    let item
+    try {
+      item = JSON.parse(trimmed)
+    } catch {
+      continue
+    }
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) continue
+    if (typeof item.requests !== 'number') continue
+    last = item
+  }
+  const num = value => (typeof value === 'number' && Number.isFinite(value) ? value : null)
+  return {
+    requests: last === null ? null : num(last.requests),
+    templates: last === null ? null : num(last.templates),
+    percent: last === null ? null : num(last.percent),
+    duration: last !== null && typeof last.duration === 'string' ? last.duration : null,
+    rps: last === null ? null : num(last.rps),
+    errors: last === null ? null : num(last.errors),
+  }
+}
+
+// ----------------------------------------------------------------------------
+// 版本号
+// ----------------------------------------------------------------------------
+
+/**
+ * 启动横幅里的版本号正则（未实测原文——原型证据没留，Task 7 记下原文后收紧）：「version」之后最近一段
+ * X.Y.Z，大小写不敏感、前缀 v 可有可无。
+ */
+const NUCLEI_VERSION_LINE = /version[^\n]{0,64}?v?(\d+\.\d+\.\d+)/i
+
+/**
+ * 一段进程输出里的 nuclei 版本号（启动横幅），找不到返回 null。统计 JSON 行（能整个解析成 JSON 的行）不
+ * 参与——横幅是 [INF] 提示行，统计行里没有版本；也不做任何子进程调用来问版本。
+ * @param {string} outputText
+ * @returns {string|null}
+ */
+export function parseNucleiVersion(outputText) {
+  for (const line of String(outputText ?? '').split(/\r?\n/)) {
+    const trimmed = line.trim()
+    if (!trimmed) continue
+    try {
+      JSON.parse(trimmed)
+      continue
+    } catch {
+      // 不是 JSON 的行才参与（统计行跳过）
+    }
+    const hit = NUCLEI_VERSION_LINE.exec(trimmed)
+    if (hit) return hit[1]
+  }
+  return null
+}
+
+// ----------------------------------------------------------------------------
+// 编排
+// ----------------------------------------------------------------------------
+
+/**
+ * 从头文件读出自查用的令牌（`Bearer ` 之后那段、去尾空白），只在内存里比对、不外传。
+ * headerFile 为空 / 文件读不到 / 没有 `Bearer ` 形态（含整个文件没有 Authorization 行、或是 Basic 等别的
+ * 形态）一律按「没有令牌」处理、不报错——没有令牌就没有可自查的串，落盘自查自然 0 命中（本任务红线定的
+ * 处理；编排器负责在跑之前把头文件写好，这里不替它校验文件存在）。
+ * @param {string|null} headerFile
+ * @returns {string|null}
+ */
+function readHeaderToken(headerFile) {
+  if (!headerFile) return null
+  let text = ''
+  try {
+    text = fs.readFileSync(String(headerFile), 'utf8')
+  } catch {
+    return null
+  }
+  const at = text.indexOf('Bearer ')
+  if (at < 0) return null
+  const token = text.slice(at + 'Bearer '.length).trim()
+  return token || null
+}
+
+/** 输出文本的首行（去空白；空回 ''） */
+function firstLine(text) {
+  return String(text ?? '').split(/\r?\n/)[0]?.trim() ?? ''
+}
+
+/**
+ * 跑一轮 nuclei（一次性子进程）：capture 到点上限 (maxMinutes + 2) 分钟、cwd 是运行目录；status 按序判定
+ * （第一条命中即定）：
+ *   1. capture 到时（timedOut）        → incomplete「超时：<maxMinutes + 2> 分钟仍未退出」
+ *   2. 退出码 0：统计先看 stdout，没有统计行再看 stderr——
+ *      percent 非 null 且 < 100        → incomplete「没跑完：末条统计 percent <p>（-mt 上限 <n> 分钟）」
+ *      stderr 命中 MAX_TIME_REACHED    → incomplete「到 -mt 上限（<n> 分钟）没跑完」
+ *      其余                            → completed
+ *   3. 退出码 2 → failed「退出码 2（参数或配置被拒）：<stderr 首行>」；其它非零（含命令没起来 code null）
+ *      → failed「退出码 <code>：<stderr 首行>」；首行先过 sanitizeScannerText
+ * 判定之后（任何分支）读 -o 文件（没有当空、读不到不回写）：令牌自查——tokenHits > 0 就替换成 <REDACTED>、
+ * 过 sanitizeScannerText、覆盖写回同一路径，次数记 stats.redacted——再解析成候选（未完成 ≠ 无发现）。
+ * stdout 不落盘（-o 已把发现写进文件，stdout 只有进度统计）。stats 键：findings / seconds / requests /
+ * templates / percent / errors / redacted / version——version 是启动横幅里的版本号（parseNucleiVersion），
+ * 统计里没有的记 null。nuclei 的任何异常（captureImpl 抛错、文件读写失败）都转成 outcome，不抛到 CLI；
+ * 脱敏后的结果写不回时按 failed 记原因，候选仍来自内存里的脱敏文本。
+ * @param {{ runDir: string, targetUrl: string, headerFile?: string|null, maxMinutes?: number,
+ *          captureImpl?: Function, now?: Function }} options
+ * @returns {Promise<{ outcome: { tool: string, status: string, reason: string|null, startedAt: string, finishedAt: string|null, stats: Record<string, number|string|null> }, candidates: object[] }>}
+ */
+export async function runNuclei({ runDir, targetUrl, headerFile = null, maxMinutes = 10, captureImpl = capture, now = Date.now } = {}) {
+  const dir = String(runDir ?? '')
+  const outputFile = path.join(dir, 'nuclei.jsonl')
+  // maxMinutes 只用来算 capture 上限与 reason 文案：非正 / 非数时退回默认 10，不能让 timeoutMs 变成 NaN（setTimeout(NaN) 立即到时）
+  const parsed = Number(maxMinutes)
+  const minutes = Number.isFinite(parsed) && parsed > 0 ? parsed : 10
+  const stats = { findings: 0, seconds: 0, requests: null, templates: null, percent: null, errors: null, redacted: 0, version: null }
+  const startedAt = now()
+  const outcome = { tool: 'nuclei', status: 'incomplete', reason: null, startedAt: new Date(startedAt).toISOString(), finishedAt: null, stats }
+  let candidates = []
+  try {
+    const res = await captureImpl('nuclei', nucleiArgs({ targetUrl, headerFile, outputFile, maxMinutes }), {
+      timeoutMs: (minutes + 2) * 60000,
+      cwd: dir,
+    })
+    const stderrText = String(res?.stderr ?? '')
+    // 版本号只从这一轮的输出取（启动横幅在 stderr 侧、stdout 兜底）；找不到（如到时前没打出横幅）记 null
+    stats.version = parseNucleiVersion(stderrText) ?? parseNucleiVersion(res?.stdout)
+    let status = 'completed'
+    let reason = null
+    if (res?.timedOut) {
+      status = 'incomplete'
+      reason = `超时：${minutes + 2} 分钟仍未退出`
+    } else if (res?.code === 0) {
+      // 统计行在 stdout 侧（6A-2 实测）；stdout 没有统计行时再看 stderr，两处都没有就按完成处理
+      const s0 = parseNucleiStats(res?.stdout)
+      const s = s0.requests === null ? parseNucleiStats(stderrText) : s0
+      stats.requests = s.requests
+      stats.templates = s.templates
+      stats.percent = s.percent
+      stats.errors = s.errors
+      if (s.percent !== null && s.percent < 100) {
+        status = 'incomplete'
+        reason = `没跑完：末条统计 percent ${s.percent}（-mt 上限 ${minutes} 分钟）`
+      } else if (MAX_TIME_REACHED.test(stderrText)) {
+        status = 'incomplete'
+        reason = `到 -mt 上限（${minutes} 分钟）没跑完`
+      }
+    } else {
+      const head = sanitizeScannerText(firstLine(stderrText))
+      status = 'failed'
+      reason = res?.code === 2 ? `退出码 2（参数或配置被拒）：${head}` : `退出码 ${res?.code ?? 'null'}：${head}`
+    }
+    // 令牌自查与解析（任何分支都做）：自查令牌从 headerFile 读进内存；-o 文件读不到（nuclei 没写出来）当空、不回写
+    const token = readHeaderToken(headerFile)
+    let text = null
+    try {
+      text = fs.readFileSync(outputFile, 'utf8')
+    } catch {
+      text = null
+    }
+    if (text !== null) {
+      let output = sanitizeScannerText(text)
+      const hits = tokenHits(output, token ?? '')
+      if (hits > 0) {
+        output = output.split(token).join('<REDACTED>')
+        stats.redacted = hits
+        output = sanitizeScannerText(output)
+      }
+      try {
+        fs.writeFileSync(outputFile, output, 'utf8')
+      } catch (error) {
+        status = 'failed'
+        reason = `脱敏后的结果写不回 ${path.basename(outputFile)}：${String(error?.message ?? error)}`
+      }
+      candidates = parseNucleiJsonl(output)
+    }
+    stats.findings = candidates.length
+    outcome.status = status
+    outcome.reason = reason
+    return { outcome, candidates }
+  } catch (error) {
+    // nuclei 的任何异常都转成 outcome，不抛到 CLI（candidates 保持已解析的部分，通常为空）
+    outcome.status = 'failed'
+    outcome.reason = `nuclei 跑不了：${String(error?.message ?? error)}`
+    return { outcome, candidates }
+  } finally {
+    stats.seconds = Math.round(Math.max(now() - startedAt, 0) / 1000)
+    outcome.finishedAt = new Date(now()).toISOString()
+  }
+}

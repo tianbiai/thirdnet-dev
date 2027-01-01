@@ -1,0 +1,195 @@
+// sec-nuclei.mjs 的单测：node --test plugins/thirdnet-fullstack/skills/tool-sec-test/scripts/sec-nuclei.test.mjs
+// 不起真 nuclei（本机没装）：captureImpl 全部用假替身，磁盘只写 os.tmpdir() 下的临时运行目录。断言钉住：
+// 命令参数按 nuclei 3.11.1（-etags 排除侵入性标签、没有不存在的参数、令牌只以 -header <路径> 出现）；
+// 完成判定按末条统计 JSON（percent 100 才算完，-mt 到点与 capture 到时都算未完成）；结果文件落盘前
+// 令牌自查（自查令牌从 headerFile 读进内存，命中替换 <REDACTED>）；nuclei 的任何异常都转成 outcome 不外抛。
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import test from 'node:test'
+import { tokenHits } from './sec-scanner-adapters.mjs'
+import { MAX_TIME_REACHED, NUCLEI_EXCLUDE_TAGS, nucleiArgs, parseNucleiStats, parseNucleiVersion, runNuclei } from './sec-nuclei.mjs'
+
+const scriptDir = path.dirname(fileURLToPath(import.meta.url))
+/** fixtures/ 下的夹具文本（与 sec-zap.test.mjs 同形态） */
+const fixtureText = name => fs.readFileSync(path.join(scriptDir, 'fixtures', name), 'utf8')
+/** 假时钟：now() 每次调用前进 10 秒（不真等）——与 fixtures/fake-zap-docker.mjs 的 makeClock 同形态 */
+const makeClock = () => {
+  let current = 0
+  return () => {
+    current += 10_000
+    return current
+  }
+}
+/** 一行 -stats -si 60 的统计 JSON（原型 6A-2 实测形状，第 k 档：percent=k、requests 随比例，100 档即 17873 / 5m8s / errors 86） */
+const STATS = k => JSON.stringify({
+  duration: `${Math.floor(Math.round(k * 3.08) / 60)}m${Math.round(k * 3.08) % 60}s`,
+  errors: Math.round(k * 0.86),
+  hosts: 1,
+  matched: 0,
+  percent: k,
+  requests: Math.round(17873 * k / 100),
+  rps: 58,
+  startedAt: '2026-12-31T14:46:00Z',
+  templates: 7343,
+  total: 17809,
+})
+
+// ---- nucleiArgs / parseNucleiStats（简报 Step 1 的测试，逐字保留） ----
+
+test('nucleiArgs：铁律 3 的参数齐全、令牌只以文件路径出现、没有不存在的参数', () => {
+  const a = nucleiArgs({ targetUrl: 'http://127.0.0.1:5000', headerFile: '/r/hdr-nuclei.txt', outputFile: '/r/nuclei.jsonl', maxMinutes: 10 })
+  const j = a.join(' ')
+  for (const f of ['-ni', '-duc', '-omit-raw', '-jsonl', '-stats']) assert.ok(a.includes(f), f)
+  assert.deepEqual(a.slice(a.indexOf('-etags'), a.indexOf('-etags') + 2), ['-etags', 'dos,local,fuzz,bruteforce,txt-service'])
+  assert.deepEqual(a.slice(a.indexOf('-header'), a.indexOf('-header') + 2), ['-header', '/r/hdr-nuclei.txt'])
+  assert.deepEqual(a.slice(a.indexOf('-mt'), a.indexOf('-mt') + 2), ['-mt', '10m'])
+  assert.deepEqual(a.slice(a.indexOf('-severity'), a.indexOf('-severity') + 2), ['-severity', 'critical,high,medium'])
+  for (const bad of ['-ir ', '-headers-file', '-sf ', '-json ', '-r ']) assert.equal(j.includes(bad), false, bad)
+  assert.equal(nucleiArgs({ targetUrl: 'http://127.0.0.1:5000', outputFile: '/r/nuclei.jsonl' }).includes('-header'), false)
+})
+test('parseNucleiStats：取最后一条统计 JSON 行（6A-2 实测形状，stdout 侧）', () => {
+  const out = ['[INF] Templates loaded for current scan: 7343', JSON.stringify({ duration: '1m0s', errors: 20, hosts: 1, matched: 0, percent: 23, requests: 4207, rps: 69, startedAt: '2026-12-31T14:46:00Z', templates: 7343, total: 17809 }), JSON.stringify({ duration: '5m8s', errors: 86, hosts: 1, matched: 0, percent: 100, requests: 17873, rps: 58, startedAt: '2026-12-31T14:46:00Z', templates: 7343, total: 17809 }), '[INF] Executing 7343 signed templates'].join('\n')
+  assert.deepEqual(parseNucleiStats(out), { requests: 17873, templates: 7343, percent: 100, duration: '5m8s', rps: 58, errors: 86 })
+  assert.deepEqual(parseNucleiStats(''), { requests: null, templates: null, percent: null, duration: null, rps: null, errors: null })
+})
+
+// ---- runNuclei（简报 Step 1 的测试，逐字保留） ----
+
+test('runNuclei：正常结束（末条统计 percent 100）→ completed，结果文件脱敏后解析成候选', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-nu-'))
+  fs.writeFileSync(path.join(dir, 'hdr-nuclei.txt'), 'Authorization: Bearer T0K\n')
+  const captureImpl = async () => {
+    fs.writeFileSync(path.join(dir, 'nuclei.jsonl'), fixtureText('nuclei-sample.jsonl').trimEnd() + '\n' + JSON.stringify({ 'template-id': 'echo-token', info: { name: 'x', severity: 'high' }, 'matched-at': 'http://127.0.0.1:5000/x?T0K=1' }) + '\n')
+    return { ok: true, code: 0, stdout: STATS(100), stderr: '', timedOut: false }
+  }
+  const r = await runNuclei({ runDir: dir, targetUrl: 'http://127.0.0.1:5000', headerFile: path.join(dir, 'hdr-nuclei.txt'), captureImpl, now: makeClock() })
+  assert.equal(r.outcome.status, 'completed'); assert.equal(r.candidates.length, 3)
+  assert.equal(r.outcome.stats.requests, 17873); assert.equal(r.outcome.stats.percent, 100); assert.equal(r.outcome.stats.redacted, 1)
+  const text = fs.readFileSync(path.join(dir, 'nuclei.jsonl'), 'utf8')
+  assert.equal(tokenHits(text, 'T0K'), 0); assert.match(text, /<REDACTED>=1/)
+})
+test('runNuclei：percent 不到 100 / 到 -mt 上限 / capture 超时 → incomplete；退出码 2 → failed；没有候选也不抛', async () => {
+  const mk = (code, stdout, stderr, timedOut = false) => async () => ({ ok: !timedOut && code === 0, code, stdout, stderr, timedOut })
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-nu-'))
+  const a = await runNuclei({ runDir: dir, targetUrl: 'http://127.0.0.1:5000', captureImpl: mk(0, STATS(71), ''), now: makeClock() })
+  assert.equal(a.outcome.status, 'incomplete'); assert.match(a.outcome.reason, /percent/)
+  const b = await runNuclei({ runDir: dir, targetUrl: 'http://127.0.0.1:5000', captureImpl: mk(0, '', 'INF Maximum execution time reached\n'), now: makeClock() })
+  assert.equal(b.outcome.status, 'incomplete'); assert.match(b.outcome.reason, /-mt/)
+  const c = await runNuclei({ runDir: dir, targetUrl: 'http://127.0.0.1:5000', captureImpl: mk(null, '', '', true), now: makeClock() })
+  assert.equal(c.outcome.status, 'incomplete'); assert.match(c.outcome.reason, /超时/)
+  const f = await runNuclei({ runDir: dir, targetUrl: 'http://127.0.0.1:5000', captureImpl: mk(2, '', 'ERR flag provided but not defined: -ir'), now: makeClock() })
+  assert.equal(f.outcome.status, 'failed'); assert.match(f.outcome.reason, /退出码 2/)
+  assert.deepEqual(a.candidates, [])
+})
+
+// ---- Interfaces 补齐的用例 ----
+
+test('NUCLEI_EXCLUDE_TAGS / MAX_TIME_REACHED：排除标签冻结；到点正则按推测形态放行（原文 Task 7 用 -mt 1m 实测后收紧）', () => {
+  assert.deepEqual([...NUCLEI_EXCLUDE_TAGS], ['dos', 'local', 'fuzz', 'bruteforce', 'txt-service'])
+  assert.equal(Object.isFrozen(NUCLEI_EXCLUDE_TAGS), true)
+  assert.equal(MAX_TIME_REACHED.test('INF Maximum execution time reached'), true)
+  assert.equal(MAX_TIME_REACHED.test('scan timed out after 10m'), true)
+  assert.equal(MAX_TIME_REACHED.test('[INF] Templates loaded for current scan: 7343'), false)
+})
+
+test('nucleiArgs：-rl / -c 可调、-si 60 收统计、-o 与 -u 的值跟入参对得上', () => {
+  const a = nucleiArgs({ targetUrl: 'http://127.0.0.1:5000', outputFile: '/r/nuclei.jsonl' })
+  assert.deepEqual(a.slice(a.indexOf('-rl'), a.indexOf('-rl') + 2), ['-rl', '50'])
+  assert.deepEqual(a.slice(a.indexOf('-c'), a.indexOf('-c') + 2), ['-c', '5'])
+  assert.deepEqual(a.slice(a.indexOf('-si'), a.indexOf('-si') + 2), ['-si', '60'])
+  assert.equal(a[a.indexOf('-u') + 1], 'http://127.0.0.1:5000')
+  assert.equal(a[a.indexOf('-o') + 1], '/r/nuclei.jsonl')
+  const b = nucleiArgs({ targetUrl: 'http://127.0.0.1:5000', outputFile: '/r/nuclei.jsonl', rateLimit: 20, concurrency: 3, maxMinutes: 30 })
+  assert.deepEqual(b.slice(b.indexOf('-rl'), b.indexOf('-rl') + 2), ['-rl', '20'])
+  assert.deepEqual(b.slice(b.indexOf('-c'), b.indexOf('-c') + 2), ['-c', '3'])
+  assert.deepEqual(b.slice(b.indexOf('-mt'), b.indexOf('-mt') + 2), ['-mt', '30m'])
+})
+
+test('parseNucleiStats：键缺失记 null、requests 不是数字的行不算统计行、坏行跳过', () => {
+  const noRequests = JSON.stringify({ duration: '1m0s', percent: 40 })
+  const good = JSON.stringify({ requests: 10, percent: 40 })
+  assert.deepEqual(parseNucleiStats(`${noRequests}\n${good}\n[INF] x`), { requests: 10, templates: null, percent: 40, duration: null, rps: null, errors: null })
+  assert.deepEqual(parseNucleiStats('not json\n{"requests":"12"}'), { requests: null, templates: null, percent: null, duration: null, rps: null, errors: null })
+})
+
+test('parseNucleiVersion / stats.version：stderr 启动横幅给版本号、找不到记 null；统计 JSON 行不参与（原文 Task 7 实测后收紧）', async () => {
+  assert.equal(parseNucleiVersion('[INF] Nuclei Engine Version: v3.11.1'), '3.11.1')
+  assert.equal(parseNucleiVersion('Nuclei Engine Version: 3.11.1'), '3.11.1', 'v 可有可无')
+  assert.equal(parseNucleiVersion('[INF] nuclei engine version V3.2.0'), '3.2.0', '大小写不敏感')
+  assert.equal(parseNucleiVersion('[INF] Templates loaded for current scan: 7343'), null)
+  assert.equal(parseNucleiVersion(JSON.stringify({ duration: '1m0s', requests: 10, percent: 5 })), null, '统计 JSON 行不参与')
+  assert.equal(parseNucleiVersion(''), null)
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-nu-'))
+  const withBanner = await runNuclei({ runDir: dir, targetUrl: 'http://127.0.0.1:5000', captureImpl: async () => ({ ok: true, code: 0, stdout: STATS(100), stderr: '[INF] Nuclei Engine Version: v3.11.1\n', timedOut: false }), now: makeClock() })
+  assert.equal(withBanner.outcome.stats.version, '3.11.1')
+  const withoutBanner = await runNuclei({ runDir: dir, targetUrl: 'http://127.0.0.1:5000', captureImpl: async () => ({ ok: true, code: 0, stdout: STATS(100), stderr: '', timedOut: false }), now: makeClock() })
+  assert.equal(withoutBanner.outcome.stats.version, null)
+})
+
+test('runNuclei：capture 收到 nuclei 与完整参数、cwd 是运行目录、超时比 -mt 多 2 分钟；stdout 不落盘', async () => {
+  const seen = []
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-nu-'))
+  const r = await runNuclei({
+    runDir: dir, targetUrl: 'http://127.0.0.1:5000', maxMinutes: 5,
+    captureImpl: async (command, args, options) => {
+      seen.push({ command, args, options })
+      return { ok: true, code: 0, stdout: STATS(100), stderr: '', timedOut: false }
+    },
+    now: makeClock(),
+  })
+  assert.equal(seen.length, 1)
+  assert.equal(seen[0].command, 'nuclei')
+  assert.equal(seen[0].args[seen[0].args.indexOf('-u') + 1], 'http://127.0.0.1:5000')
+  assert.equal(seen[0].args[seen[0].args.indexOf('-o') + 1], path.join(dir, 'nuclei.jsonl'))
+  assert.equal(seen[0].options.cwd, dir)
+  assert.equal(seen[0].options.timeoutMs, 7 * 60000)
+  assert.equal(r.outcome.status, 'completed')
+  assert.equal(r.outcome.tool, 'nuclei')
+  assert.match(r.outcome.startedAt, /^\d{4}-\d{2}-\d{2}T/); assert.match(r.outcome.finishedAt, /^\d{4}-\d{2}-\d{2}T/)
+  assert.equal(fs.readdirSync(dir).includes('nuclei.jsonl'), false, '没有 -o 文件时不造空产物（stdout 只有统计，不落盘）')
+  assert.deepEqual(Object.keys(r.outcome.stats), ['findings', 'seconds', 'requests', 'templates', 'percent', 'errors', 'redacted', 'version'])
+})
+
+test('runNuclei：headerFile 缺文件或没有 Bearer 形态 → 当没有令牌、不报错（redacted 0、文件原样）', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-nu-'))
+  const dirty = async () => {
+    fs.writeFileSync(path.join(dir, 'nuclei.jsonl'), JSON.stringify({ 'template-id': 't', info: { name: 'x', severity: 'high' }, 'matched-at': 'http://127.0.0.1:5000/x?T0K=1' }) + '\n')
+    return { ok: true, code: 0, stdout: STATS(100), stderr: '', timedOut: false }
+  }
+  const missing = await runNuclei({ runDir: dir, targetUrl: 'http://127.0.0.1:5000', headerFile: path.join(dir, 'no-such-file.txt'), captureImpl: dirty, now: makeClock() })
+  assert.equal(missing.outcome.status, 'completed')
+  assert.equal(missing.outcome.stats.redacted, 0)
+  assert.equal(tokenHits(fs.readFileSync(path.join(dir, 'nuclei.jsonl'), 'utf8'), 'T0K'), 1, '没有自查令牌就没有替换（文件里留着也无从泄起）')
+  const noBearer = await runNuclei({ runDir: dir, targetUrl: 'http://127.0.0.1:5000', headerFile: path.join(dir, 'hdr-basic.txt'), captureImpl: async () => {
+    fs.writeFileSync(path.join(dir, 'hdr-basic.txt'), 'Authorization: Basic abcdef\n')
+    return { ok: true, code: 0, stdout: STATS(100), stderr: '', timedOut: false }
+  }, now: makeClock() })
+  assert.equal(noBearer.outcome.status, 'completed'); assert.equal(noBearer.outcome.stats.redacted, 0)
+})
+
+test('runNuclei：到点（percent 不到 100 / 超时 / 退出码非零）也自查 -o 文件并解析候选（未完成 ≠ 无发现）', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-nu-'))
+  fs.writeFileSync(path.join(dir, 'hdr-nuclei.txt'), 'Authorization: Bearer T0K\n')
+  const writeDirty = () => fs.writeFileSync(path.join(dir, 'nuclei.jsonl'), fixtureText('nuclei-sample.jsonl').trimEnd() + '\n' + JSON.stringify({ 'template-id': 'echo-token', info: { name: 'x', severity: 'high' }, 'matched-at': 'http://127.0.0.1:5000/x?T0K=1' }) + '\n')
+  const short = await runNuclei({ runDir: dir, targetUrl: 'http://127.0.0.1:5000', headerFile: path.join(dir, 'hdr-nuclei.txt'), captureImpl: async () => { writeDirty(); return { ok: true, code: 0, stdout: STATS(71), stderr: '', timedOut: false } }, now: makeClock() })
+  assert.equal(short.outcome.status, 'incomplete'); assert.equal(short.candidates.length, 3); assert.equal(short.outcome.stats.redacted, 1)
+  assert.equal(tokenHits(fs.readFileSync(path.join(dir, 'nuclei.jsonl'), 'utf8'), 'T0K'), 0)
+  const killed = await runNuclei({ runDir: dir, targetUrl: 'http://127.0.0.1:5000', headerFile: path.join(dir, 'hdr-nuclei.txt'), captureImpl: async () => { writeDirty(); return { ok: false, code: null, stdout: '', stderr: '', timedOut: true } }, now: makeClock() })
+  assert.equal(killed.outcome.status, 'incomplete'); assert.equal(killed.candidates.length, 3)
+  assert.equal(tokenHits(fs.readFileSync(path.join(dir, 'nuclei.jsonl'), 'utf8'), 'T0K'), 0)
+  const refused = await runNuclei({ runDir: dir, targetUrl: 'http://127.0.0.1:5000', headerFile: path.join(dir, 'hdr-nuclei.txt'), captureImpl: async () => { writeDirty(); return { ok: false, code: 1, stdout: '', stderr: 'runtime error', timedOut: false } }, now: makeClock() })
+  assert.equal(refused.outcome.status, 'failed'); assert.equal(refused.candidates.length, 3)
+  assert.equal(tokenHits(fs.readFileSync(path.join(dir, 'nuclei.jsonl'), 'utf8'), 'T0K'), 0)
+})
+
+test('runNuclei：captureImpl 抛异常 → failed（不 reject），候选为空，finishedAt 照记', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-nu-'))
+  const r = await runNuclei({ runDir: dir, targetUrl: 'http://127.0.0.1:5000', captureImpl: async () => { throw new Error('spawn nuclei ENOENT') }, now: makeClock() })
+  assert.equal(r.outcome.status, 'failed')
+  assert.match(r.outcome.reason, /spawn nuclei ENOENT/)
+  assert.deepEqual(r.candidates, [])
+  assert.match(r.outcome.finishedAt, /^\d{4}-\d{2}-\d{2}T/)
+})
