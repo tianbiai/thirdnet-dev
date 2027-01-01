@@ -727,7 +727,7 @@ const SKILL_SIZE_BUDGET = {
   'fe-miniapp': { entry: 4022, refs: 6327 },
   'fe-style': { entry: 6324, refs: 11852 },
   'flow-backend': { entry: 11854, refs: 0 },
-  'flow-deliver': { entry: 16062, refs: 29991 },
+  'flow-deliver': { entry: 16047, refs: 29991 },
   'flow-frontend': { entry: 14252, refs: 14780 },
   'flow-plan': { entry: 4836, refs: 19812 },
   'flow-release': { entry: 9175, refs: 15081 },
