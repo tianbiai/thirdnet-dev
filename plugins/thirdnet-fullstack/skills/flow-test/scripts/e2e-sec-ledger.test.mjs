@@ -92,6 +92,24 @@ test('ledgerDiff：同一个标签出现两次，各自看用例体，断言到�
   assert.deepEqual(diff.noExpect, [{ id: 'BIZ-DUP-001', file: 'dup.spec.ts' }])
 })
 
+test('ledgerDiff：同一 id + 文件里两条都没断言 → noExpect 只报一次；不同文件的同号各报各的', () => {
+  const sameFile = ledgerDiff({
+    permissionRows: [],
+    matrix: [{ method: 'GET', path: '/api/manager/dup/{id}', verdict: 'idor' }],
+    specTexts: { 'dup.spec.ts': "test('BIZ-DUP-002: [越权] GET /api/manager/dup/{id} 乙读甲', async () => { expect(r).toBe(200) })\ntest('BIZ-DUP-002: [越权] GET /api/manager/dup/{id} 又一条乙读甲', async () => { expect(r).toBe(200) })\n" },
+  })
+  assert.deepEqual(sameFile.noExpect, [{ id: 'BIZ-DUP-002', file: 'dup.spec.ts' }])
+  const twoFiles = ledgerDiff({
+    permissionRows: [],
+    matrix: [{ method: 'GET', path: '/api/manager/dup/{id}', verdict: 'idor' }],
+    specTexts: {
+      'a.spec.ts': "test('BIZ-DUP-003: [越权] GET /api/manager/dup/{id} 乙读甲', async () => { expect(r).toBe(200) })\n",
+      'b.spec.ts': "test('BIZ-DUP-003: [越权] GET /api/manager/dup/{id} 又乙读甲', async () => { expect(r).toBe(200) })\n",
+    },
+  })
+  assert.deepEqual(twoFiles.noExpect, [{ id: 'BIZ-DUP-003', file: 'a.spec.ts' }, { id: 'BIZ-DUP-003', file: 'b.spec.ts' }])
+})
+
 test('ledgerDiff：none + 原因豁免——不进 missing 也不进 unlabeled；标 none 却不写原因 → noReason', () => {
   const rows = [{ method: 'GET', path: '/api/manager/dict/options/{id}' }]
   const withReason = ledgerDiff({ permissionRows: rows, matrix: [{ method: 'GET', path: '/api/manager/dict/options/{id}', verdict: 'none', reason: '{id} 是字典编码，不属任何人' }], specTexts: {} })
@@ -158,6 +176,18 @@ test('parseSecurityMatrix：尾逗号、双引号、数组里的 // 注释行都
   assert.deepEqual(rows, [
     { method: 'GET', path: '/api/manager/report/detail/{id}', verdict: 'body' },
     { method: 'GET', path: '/api/manager/report/list/{id}', verdict: 'idor' },
+  ])
+})
+
+test('parseSecurityMatrix：一行写了两个对象时逐段解析，不静默丢', () => {
+  const rows = parseSecurityMatrix([
+    'export const SECURITY_MATRIX = [',
+    "  { method: 'GET', path: '/api/manager/report/detail/{id}' }, { method: 'POST', path: '/api/manager/report/submit', verdict: 'body' },",
+    ']',
+  ].join('\n'))
+  assert.deepEqual(rows, [
+    { method: 'GET', path: '/api/manager/report/detail/{id}', verdict: 'idor' },
+    { method: 'POST', path: '/api/manager/report/submit', verdict: 'body' },
   ])
 })
 

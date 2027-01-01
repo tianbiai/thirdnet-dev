@@ -11,8 +11,9 @@
 //   登记行    parsePermissionRows——权限矩阵文件源码里逐行取 { domain, method, path, kind }
 //            字面量（与 tool-sec-test 的 sec-baseline-probes 同一形态的正则，单双引号都认）
 //   对账表    parseSecurityMatrix——读 security-matrix.mjs 源码里的 SECURITY_MATRIX 数组字面量：
-//            多行数组、尾逗号、行首 // 注释行、单双引号都认；对象一行一个，verdict 缺省按 idor，
-//            reason 里可以带 {id}（按行取字段，不做花括号配对）
+//            多行数组、尾逗号、行首 // 注释行、单双引号都认；对象一行一个是模板约定，一行写了
+//            多个也按段界逐段解析（不静默丢）；verdict 缺省按 idor，reason 里可以带 {id}
+//            （按段取字段，不做花括号配对）
 //   对账      idorCandidates / ledgerDiff / describeLedgerDiff / sampleTitle——
 //            missing   对账表里标了 idor / body、却没有对应标签用例的行（方法 + 路径相等才算有）
 //            unlabeled 登记行 path 带 {id} 的候选没进对账表（idor / body / none 都要显式标，防漏）
@@ -116,8 +117,9 @@ function sliceArrayLiteral(source, start) {
 
 /**
  * security-matrix.mjs 源码 → 对账表行：定位 SECURITY_MATRIX = [ 的数组字面量，去掉行首 // 注释行后
- * 逐行取字段（对象一行一个——模板示例就是这种形态）。verdict 缺省按 idor；method / path 缺一个的行
- * 丢弃（登记没写全 → 候选落进 unlabeled，对账红——宁可误报不漏报）。
+ * 逐行切段取字段——对象一行一个是模板约定，一行写了多个对象时按「}, {」段界逐段解析、不静默丢
+ * （丢掉 body 端点是对账唯一的静默漏报路径，宁多解析不可漏）。verdict 缺省按 idor；
+ * method / path 缺一个的段丢弃（登记没写全 → 候选落进 unlabeled，对账红——宁可误报不漏报）。
  */
 export function parseSecurityMatrix(text) {
   const source = String(text ?? '').replaceAll('\r\n', '\n')
@@ -127,15 +129,17 @@ export function parseSecurityMatrix(text) {
   const lines = literal.split('\n').filter(line => !/^\s*\/\//.test(line))
   const rows = []
   for (const line of lines) {
-    const field = {}
-    for (const [name, re] of Object.entries(FIELD_RES)) {
-      const match = re.exec(line)
-      field[name] = match === null ? undefined : match[2]
+    for (const segment of line.split(/\}\s*,\s*\{/)) {
+      const field = {}
+      for (const [name, re] of Object.entries(FIELD_RES)) {
+        const match = re.exec(segment)
+        field[name] = match === null ? undefined : match[2]
+      }
+      if (typeof field.method !== 'string' || typeof field.path !== 'string') continue
+      const row = { method: field.method, path: field.path, verdict: field.verdict ?? 'idor' }
+      if (field.reason !== undefined) row.reason = field.reason
+      rows.push(row)
     }
-    if (typeof field.method !== 'string' || typeof field.path !== 'string') continue
-    const row = { method: field.method, path: field.path, verdict: field.verdict ?? 'idor' }
-    if (field.reason !== undefined) row.reason = field.reason
-    rows.push(row)
   }
   return rows
 }
@@ -186,11 +190,18 @@ export function ledgerDiff({ permissionRows, matrix, specTexts }) {
   }
 
   const noExpect = []
+  const noExpectSeen = new Set()
   for (const [file, text] of Object.entries(specTexts ?? {})) {
     for (const { title, body } of listTests(text)) {
       const match = IDOR_TAG.exec(title)
       if (match === null) continue
-      if (!/\b403\b/.test(body) && !/\b404\b/.test(body)) noExpect.push({ id: match[1], file })
+      if (!/\b403\b/.test(body) && !/\b404\b/.test(body)) {
+        const key = `${match[1]} ${file}`
+        if (!noExpectSeen.has(key)) {
+          noExpectSeen.add(key)
+          noExpect.push({ id: match[1], file })
+        }
+      }
     }
   }
   return { missing, unlabeled, noExpect, noReason }
