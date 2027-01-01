@@ -219,7 +219,7 @@ test('isolatedRuntimeOf：两键齐全 → 都取到；文件里其余的键（�
     'E2E_BACKEND_PORT=5000',
     'E2E_WEB_PORT=3100',
     'E2E_PG_HOST=127.0.0.1',
-    'E2E_PG_PORT=55450',
+    'E2E_PG_PORT=15432',
     'E2E_PG_USER=e2e_demo_admin',
     'E2E_PG_PASSWORD=fake-password',
     'E2E_PG_DB=thirdnet_e2e_demo_admin_000000_01',
