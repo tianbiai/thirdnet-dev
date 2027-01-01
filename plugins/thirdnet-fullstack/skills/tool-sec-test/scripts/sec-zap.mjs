@@ -65,8 +65,9 @@ const ALERT_KEYS = Object.freeze(['pluginId', 'name', 'risk', 'confidence', 'url
 /** alerts / messages 分页的每页条数（原型实测的口径；循环取到空批为止，服务端给多少收多少） */
 const ALERTS_PAGE = 1000
 const MESSAGES_PAGE = 500
-/** 分页取全的硬上限（累计条数 / 调用页数任一到顶就抛 ZAP_API）：服务端不尊重 start 恒回同一非空批时，
- * 「取到空批为止」会无限循环——上限到了按扫描步骤失败处理，不静默截断（截断会让完成判定拿不全历史） */
+/** 分页取全的硬上限（累计条数 / 调用页数任一**超过**顶就抛 ZAP_API）：恰好到顶不算——还能再取一次终止空批
+ * 正常收尾；服务端不尊重 start 恒回同一非空批时，「取到空批为止」会无限循环——过了上限按扫描步骤失败处理，
+ * 不静默截断（截断会让完成判定拿不全历史） */
 const PAGE_TOTAL_LIMIT = 100000
 const PAGE_CALLS_LIMIT = 1000
 
@@ -364,7 +365,7 @@ export async function exportAlerts({ container, captureImpl = capture, baseUrl, 
   let calls = 0
   while (true) {
     calls += 1
-    if (alerts.length >= PAGE_TOTAL_LIMIT || calls > PAGE_CALLS_LIMIT) {
+    if (alerts.length > PAGE_TOTAL_LIMIT || calls > PAGE_CALLS_LIMIT) {
       throw new SecError('ZAP_API', `分页取全超过上限（alerts）：累计 ${alerts.length} 条 / ${calls} 次调用——服务端可能不尊重 start 参数`)
     }
     const result = await zapCall({ container, captureImpl, path: 'core/view/alerts/',
@@ -396,7 +397,7 @@ export async function exportHistory({ container, captureImpl = capture, onCall =
   let calls = 0
   while (true) {
     calls += 1
-    if (messages.length >= PAGE_TOTAL_LIMIT || calls > PAGE_CALLS_LIMIT) {
+    if (messages.length > PAGE_TOTAL_LIMIT || calls > PAGE_CALLS_LIMIT) {
       throw new SecError('ZAP_API', `分页取全超过上限（messages）：累计 ${messages.length} 条 / ${calls} 次调用——服务端可能不尊重 start 参数`)
     }
     const result = await zapCall({ container, captureImpl, path: 'core/view/messages/', params: { start, count: MESSAGES_PAGE }, onCall })

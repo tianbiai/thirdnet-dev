@@ -308,6 +308,14 @@ test('exportAlerts / exportHistory：分页不前进 → 超过硬上限抛 SecE
   )
 })
 
+test('exportAlerts / exportHistory：恰好 100000 条不算超上限——取完终止空批正常收尾（真机修订：>= 会把恰好的轮次误伤）', async () => {
+  const fake = fakeDocker({ paginationExactLimit: 100000 })
+  const { alerts } = await exportAlerts({ container: 'c', captureImpl: fake.capture, baseUrl: 'http://host.docker.internal:5000' })
+  assert.equal(alerts.length, 100000)
+  const history = await exportHistory({ container: 'c', captureImpl: fake.capture })
+  assert.equal(history.split('\n').filter(line => line.trim() !== '').length, 100000)
+})
+
 test('runZapScan：分页不前进 → failed（reason 写明上限），仍先存日志再删容器', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-zap-'))
   const fake = fakeDocker({ paginationStuck: true })

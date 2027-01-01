@@ -8,13 +8,15 @@
 //              侵入性标签（铁律 3）；令牌只以 -header <头文件路径> 进命令行，值不进 argv；只打 -u 这一个
 //              地址，不做子域发现；不加 -ud（模板目录由 detect 把关，判 no-templates 就不跑——目录为空时
 //              nuclei 会自己联网装模板，约 280 秒）
-//   到点判定   parseNucleiStats / MAX_TIME_REACHED——原型 6A-2 实测：-stats -si 60 每分钟一行统计 JSON
-//              （不是表格）、在 stdout 侧；取最后一条带数字 requests 的行，percent 不到 100 或 stderr 命中
-//              到点提示都算未完成（MAX_TIME_REACHED 的原文未实测，Task 7 用 -mt 1m 跑一次后收紧正则）
+//   到点判定   parseNucleiStats / MAX_TIME_REACHED——3.11.1 真机（Task 7）：-stats -si 60 的统计 JSON 行在
+//              **stderr 侧**、数字键是字符串形态（"requests":"8"），扫描结束再出一行终值；统计行不足 60 秒
+//              就没有周期行、只有终值行。取最后一条带数字 requests 的行；percent 不到 100 → 未完成。
+//              `-mt` 到点**不会**自动终止（两轮实测跑满全程、无到点提示原文）——真正的到点是 capture 上限
+//              （分钟 + 2，reason「超时：N 分钟仍未退出」）；MAX_TIME_REACHED 只在未来版本恢复到点提示时兜底
 //   版本号     parseNucleiVersion——只从这一轮进程输出里取 nuclei 的版本号（report 的「扫描器与版本」行用），
-//              不另起一次 `nuclei -version`：启动横幅形如 [INF] Nuclei Engine Version: v3.11.1（原文未实测，
-//              正则先写宽：大小写不敏感、v 可有可无、只要 X.Y.Z）；stderr 先找、stdout 兜底，统计 JSON 行
-//              不参与，找不到记 null
+//              不另起一次 `nuclei -version`：启动横幅原文实测是 [INF] Nuclei Engine Version: v3.11.1（stderr 侧）；
+//              正则大小写不敏感、v 可有可无、只要 X.Y.Z；stderr 先找、stdout 兜底，统计 JSON 行
+//              不参与，找不到记 null。真机两轮（r1b / r1）都取到 3.11.1。
 //   编排       runNuclei——capture 的超时上限比 -mt 多 2 分钟（给 nuclei 收尾留时间；-mt 用清洗后的分钟数）；
 //              status 按序判定，完成证据优先（控制器修订 2027-01-01）：末条统计 percent 100 就算跑满、
 //              不再看 stderr——MAX_TIME_REACHED 很宽，会命中 Go 常见的 Client.Timeout exceeded 之类的单请求
@@ -43,10 +45,39 @@ import { parseNucleiJsonl, sanitizeScannerText, tokenHits } from './sec-scanner-
 export const NUCLEI_EXCLUDE_TAGS = Object.freeze(['dos', 'local', 'fuzz', 'bruteforce', 'txt-service'])
 
 /**
- * -mt 到点时 stderr 的提示正则（未完成判定的依据之一）。原文未实测——按「maximum execution time reached /
- * timed out」两类推测形态写宽；Task 7 用 `-mt 1m` 跑一次把原文记进 scanners.md 后回来收紧这条正则。
+ * nuclei 的目标地址（宿主侧直跑，不经容器）：`localhost` 改写成 `127.0.0.1`——Task 7 真机实测（3.11.1）：
+ * Windows 默认 hosts 文件里 localhost 是注释掉的（「localhost name resolution is handled within DNS itself」），
+ * Go 的解析器不走 Winsock、DNS 也解不出 localhost，目标被打上「unresponsive permanently」后**全部模板跳过、
+ * 3 秒「正常完成」0 发现**（stderr：`Skipped localhost:<端口> from target list as found unresponsive
+ * permanently: … no address found for host`）；curl / 浏览器不受影响（它们走系统解析）。只动主机段、保留
+ * 端口 / 路径 / 查询串；别的回环写法（127.0.0.1、[::1]）与非回环地址原样。解析不了的输入原样返回。
+ * @param {string} url
+ * @returns {string}
  */
-export const MAX_TIME_REACHED = /max(imum)?.{0,24}(time|duration)|timed?\s?out/i
+export function nucleiTargetUrl(url) {
+  const text = String(url ?? '')
+  let parsed
+  try {
+    parsed = new URL(text)
+  } catch {
+    return text
+  }
+  if (parsed.hostname.toLowerCase() !== 'localhost') return text
+  const host = parsed.host.replace(parsed.hostname, '127.0.0.1')
+  // WHATWG 会给裸主机根补 '/'——裸主机不补尾斜杠（与 rewriteTargetForDocker 同一口径）
+  const path = parsed.pathname === '/' ? '' : parsed.pathname
+  return `${parsed.protocol}//${host}${path}${parsed.search}${parsed.hash}`
+}
+
+/**
+ * -mt 到点时 stderr 的提示正则（未完成判定的依据之一，只在拿不到统计行时兜底）。**3.11.1 真机实测（Task 7）：
+ * `-mt` 到点根本不会自动终止、stderr 也没有任何到点提示原文**——`-mt 1m` 两轮独立实测（技能编排的一轮与
+ * 分离进程手工跑的一轮）都跑满全程（5m06s、percent 100），stderr 无「maximum time reached」类文案；真正的
+ * 到点是本模块 capture 的上限（分钟 + 2），reason 走「超时：N 分钟仍未退出」或统计 percent < 100。这条正则
+ * 只是对未来版本恢复到点提示的防御：按文档措辞（maximum … time）收紧，不再放行任意的「max…duration」与
+ * 「timeout」（后者会命中 Go 常见的单请求 Client.Timeout exceeded 报错文案）。
+ */
+export const MAX_TIME_REACHED = /max(imum)?\s+(execution\s+|scan\s+|run\s+)?time|scan timed out/i
 
 /**
  * nuclei 一轮的命令行参数（名字以 3.11.1 的 help 为准）：
@@ -60,14 +91,14 @@ export const MAX_TIME_REACHED = /max(imum)?.{0,24}(time|duration)|timed?\s?out/i
  *   -redact Authorization           nuclei 自己在输出里再抹一层 Authorization
  *   -nc                             不出彩色控制台字符
  *   -header <头文件路径>            令牌只以头文件路径出现（headerFile 为 null 时没有这个参数）；路径不泄漏令牌值
- *   -o <输出文件> -stats -si 60     发现写文件；每 60 秒出一行统计 JSON（在 stdout 侧）
+ *   -o <输出文件> -stats -si 60     发现写文件；每 60 秒出一行统计 JSON（3.11.1 实测在 stderr 侧；stdout 先看只是兜底）
  * @param {{ targetUrl: string, headerFile?: string|null, outputFile: string, maxMinutes?: number,
  *          rateLimit?: number, concurrency?: number }} options
  * @returns {string[]}
  */
 export function nucleiArgs({ targetUrl, headerFile = null, outputFile, maxMinutes = 10, rateLimit = 50, concurrency = 5 } = {}) {
   const args = [
-    '-u', String(targetUrl ?? ''),
+    '-u', nucleiTargetUrl(targetUrl),
     '-severity', 'critical,high,medium',
     '-etags', NUCLEI_EXCLUDE_TAGS.join(','),
     '-ni',
@@ -91,9 +122,11 @@ export function nucleiArgs({ targetUrl, headerFile = null, outputFile, maxMinute
 // ----------------------------------------------------------------------------
 
 /**
- * 一段进程输出里的最后一条统计行。-stats -si 60 每分钟在 stdout 侧出一行 JSON（键 duration / errors /
+ * 一段进程输出里的最后一条统计行。-stats -si 60 每分钟出一行 JSON（键 duration / errors /
  * hosts / matched / percent / requests / rps / startedAt / templates / total），取「能解析成 JSON 且带数字
  * requests」的最后一行；坏行与 [INF] 提示行跳过。行里缺的键记 null；没有统计行时六个键全 null。
+ * 数字键实测（3.11.1，Task 7 真机）是**字符串形态**（如 "requests":"8"、"percent":"0"），数字形态也认
+ * ——两种都能解析；解析不出数字的键记 null。
  * @param {string} outputText
  * @returns {{ requests: number|null, templates: number|null, percent: number|null, duration: string|null, rps: number|null, errors: number|null }}
  */
@@ -109,18 +142,24 @@ export function parseNucleiStats(outputText) {
       continue
     }
     if (item === null || typeof item !== 'object' || Array.isArray(item)) continue
-    if (typeof item.requests !== 'number') continue
+    if (numOf(item.requests) === null) continue
     last = item
   }
-  const num = value => (typeof value === 'number' && Number.isFinite(value) ? value : null)
   return {
-    requests: last === null ? null : num(last.requests),
-    templates: last === null ? null : num(last.templates),
-    percent: last === null ? null : num(last.percent),
+    requests: last === null ? null : numOf(last.requests),
+    templates: last === null ? null : numOf(last.templates),
+    percent: last === null ? null : numOf(last.percent),
     duration: last !== null && typeof last.duration === 'string' ? last.duration : null,
-    rps: last === null ? null : num(last.rps),
-    errors: last === null ? null : num(last.errors),
+    rps: last === null ? null : numOf(last.rps),
+    errors: last === null ? null : numOf(last.errors),
   }
+}
+
+/** 数字或纯数字字符串 → number；其余（含空串与非有限数）→ null */
+function numOf(value) {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null
+  if (typeof value === 'string' && /^-?\d+(\.\d+)?$/.test(value.trim())) return Number(value)
+  return null
 }
 
 // ----------------------------------------------------------------------------
@@ -195,6 +234,7 @@ function firstLine(text) {
  *                                        常见的 Client.Timeout exceeded 之类单请求报错文案）
  *      percent 非 null 且 < 100        → incomplete「没跑完：末条统计 percent <p>（-mt 上限 <n> 分钟）」
  *      percent 为 null 且 stderr 命中 MAX_TIME_REACHED → incomplete「到 -mt 上限（<n> 分钟）没跑完」
+ *      （3.11.1 实测 -mt 到点不生效、无到点提示原文——这条兜底在实测里不会命中，见 MAX_TIME_REACHED 注释）
  *      其余（percent null 且不中正则）  → completed（退出码是完成的权威信号）
  *   3. 退出码 2 → failed「退出码 2（参数或配置被拒）：<stderr 首行>」；其它非零（含命令没起来 code null）
  *      → failed「退出码 <code|null>：<stderr 首行>」；首行先过 sanitizeScannerText
@@ -232,7 +272,7 @@ export async function runNuclei({ runDir, targetUrl, headerFile = null, maxMinut
     // 版本号只从这一轮的输出取（启动横幅在 stderr 侧、stdout 兜底）；找不到（如到时前没打出横幅）记 null
     stats.version = parseNucleiVersion(stderrText) ?? parseNucleiVersion(res?.stdout)
     // 统计解析与 status 判定无关，任何分支都做——超时 / 非零退出也留「跑到哪」的排查信息
-    // （统计行在 stdout 侧（6A-2 实测）；stdout 没有统计行时再看 stderr，两处都没有就全 null）
+    // （统计行 3.11.1 实测在 stderr 侧——周期行与终值行都在；stdout 没有统计行时再看 stderr，两处都没有就全 null）
     const fromStdout = parseNucleiStats(res?.stdout)
     const s = fromStdout.requests === null ? parseNucleiStats(stderrText) : fromStdout
     stats.requests = s.requests

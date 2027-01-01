@@ -88,6 +88,37 @@ function allMessages({ tokenInMessages }) {
   return [...messages, synthetic]
 }
 
+/** 恰好 hard-limit 条的最小告警 / 消息（paginationExactLimit 用；懒生成一次后缓存）。
+ * 钉「恰好 100000 条不算超上限——还能再取一次终止空批正常收尾」的边界（与 sec-zap.mjs 的
+ * PAGE_TOTAL_LIMIT 同值；数字硬编码在断言里，夹具只管供给） */
+let exactLimitAlertsCache = null
+function exactLimitAlerts(total) {
+  if (exactLimitAlertsCache === null) {
+    exactLimitAlertsCache = []
+    for (let i = 0; i < total; i += 1) {
+      exactLimitAlertsCache.push({
+        pluginId: '0', name: `alert ${i}`, risk: 'Low', confidence: 'Low', url: 'http://host.docker.internal:5000/x',
+        method: 'GET', param: '', attack: '', evidence: '', inputVector: 'Query', sourceid: String(i),
+      })
+    }
+  }
+  return exactLimitAlertsCache
+}
+let exactLimitMessagesCache = null
+function exactLimitMessages(total) {
+  if (exactLimitMessagesCache === null) {
+    exactLimitMessagesCache = []
+    for (let i = 0; i < total; i += 1) {
+      exactLimitMessagesCache.push({
+        cookieParams: [], id: String(i), note: '', requestBody: '',
+        requestHeader: `GET /x/${i} HTTP/1.1\r\nHost: host.docker.internal:5000\r\n`,
+        responseBody: '{}', responseHeader: 'HTTP/1.1 200 OK\r\n', rtt: 1, tags: {}, timestamp: 1767225604000, type: 1,
+      })
+    }
+  }
+  return exactLimitMessagesCache
+}
+
 /** docker logs 的假输出：tokenInLogs 时一行 Bearer 形态（sanitize 抹得掉）+ 一行裸令牌（抹不掉，留给落盘自查） */
 function logsText({ tokenInLogs }) {
   const lines = [
@@ -109,6 +140,7 @@ function logsText({ tokenInLogs }) {
  *   tokenInMessages 在合成消息的 requestHeader 里塞 Authorization: Bearer T0K
  *   tokenInAlertAttack 第一条告警的 attack 里塞裸假令牌 T0K（钉「候选与 zap-alerts.json 同源脱敏」）
  *   paginationStuck alerts / messages 分页不前进（恒回同一非空批）——分页取全的硬上限应抛 ZAP_API
+ *   paginationExactLimit alerts / messages 恰好返回这么多条（然后空批终止）——钉「恰好到硬上限不算超」的边界
  *   policyMismatch  ascan/view/scanners 在规则集之外多启用一条 6（策略验证应抛 ZAP_POLICY）
  *   neverFinishes   ascan/view/status 恒 50（扫描到 deadline 也到不了 100）
  *   neverReady      core/view/version 恒连接拒绝（ZAP 到 deadline 也不就绪）
@@ -126,6 +158,7 @@ export function fakeDocker(options = {}) {
     tokenInMessages = false,
     tokenInAlertAttack = false,
     paginationStuck = false,
+    paginationExactLimit = 0,
     policyMismatch = false,
     neverFinishes = false,
     neverReady = false,
@@ -214,12 +247,20 @@ export function fakeDocker(options = {}) {
       case 'core/view/alerts': {
         const start = paginationStuck ? 0 : Number(query.get('start') ?? 0) || 0
         const count = Number(query.get('count') ?? 1000) || 1000
+        if (paginationExactLimit > 0) {
+          const alerts = exactLimitAlerts(paginationExactLimit).slice(start, start + count)
+          return res(true, 0, `${JSON.stringify({ alerts })}\n200`)
+        }
         const size = smallPages ? Math.min(count, 3) : count
         return res(true, 0, `${JSON.stringify({ alerts: allAlerts({ tokenInAlertAttack }).slice(start, start + size) })}\n200`)
       }
       case 'core/view/messages': {
         const start = paginationStuck ? 0 : Number(query.get('start') ?? 0) || 0
         const count = Number(query.get('count') ?? 500) || 500
+        if (paginationExactLimit > 0) {
+          const messages = exactLimitMessages(paginationExactLimit).slice(start, start + count)
+          return res(true, 0, `${JSON.stringify({ messages })}\n200`)
+        }
         const size = smallPages ? Math.min(count, 2) : count
         return res(true, 0, `${JSON.stringify({ messages: allMessages({ tokenInMessages }).slice(start, start + size) })}\n200`)
       }

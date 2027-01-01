@@ -87,9 +87,10 @@ test('contextRegexes / contextXml：IPv6 主机的方括号转义；正则行过
 
 // ---- 策略 ----
 
-test('规则清单：默认 22 条 = API-Minimal 的 21 条 + 40012，OAST 三条都在默认集里', () => {
-  assert.equal(DEFAULT_ZAP_RULES.length, 22); assert.ok(DEFAULT_ZAP_RULES.includes('40012'))
-  assert.deepEqual(DEFAULT_ZAP_RULES.filter(r => !OAST_ZAP_RULES.includes(r)).length, 19)
+test('规则清单：默认 19 条 = API-Minimal 的 21 条 − OAST 三条 + 40012（Task 7 真机降级，OAST 三条已移出默认集）', () => {
+  assert.equal(DEFAULT_ZAP_RULES.length, 19); assert.ok(DEFAULT_ZAP_RULES.includes('40012'))
+  assert.deepEqual(DEFAULT_ZAP_RULES.filter(r => OAST_ZAP_RULES.includes(r)), [], 'OAST 三条不在默认集里')
+  assert.deepEqual(OAST_ZAP_RULES, ['7', '20019', '90036'])
   assert.deepEqual(enabledScannerIds(fs.readFileSync(fixture('zap-scanners-sample.json'), 'utf8')), ['40012', '40018'])
 })
 
@@ -112,7 +113,7 @@ test('planZapPolicy：裸建 → 全禁 → 只开指定 → 逐条设阈值 →
   assert.deepEqual(steps[2].params, { ids: '40012,40018', scanPolicyName: 'sec-r1' })
   assert.deepEqual(steps.filter(s => s.action === 'setScannerAlertThreshold').map(s => s.params.id), ['40012', '40018'])
   assert.deepEqual(steps.at(-1).params, { scanPolicyName: 'sec-r1' }); assert.equal(steps.at(-1).action, 'scanners')
-  assert.equal(planZapPolicy({ policyName: 'p' }).filter(s => s.action === 'setScannerAlertThreshold').length, 22)
+  assert.equal(planZapPolicy({ policyName: 'p' }).filter(s => s.action === 'setScannerAlertThreshold').length, DEFAULT_ZAP_RULES.length)
   assert.equal(planZapPolicy({ policyName: 'p' }).some(s => s.action === 'setScannerEnabled'), false)
 })
 

@@ -10,7 +10,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { tokenHits } from './sec-scanner-adapters.mjs'
-import { MAX_TIME_REACHED, NUCLEI_EXCLUDE_TAGS, nucleiArgs, parseNucleiStats, parseNucleiVersion, runNuclei } from './sec-nuclei.mjs'
+import { MAX_TIME_REACHED, NUCLEI_EXCLUDE_TAGS, nucleiArgs, nucleiTargetUrl, parseNucleiStats, parseNucleiVersion, runNuclei } from './sec-nuclei.mjs'
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 /** fixtures/ 下的夹具文本（与 sec-zap.test.mjs 同形态） */
@@ -99,12 +99,26 @@ test('runNuclei：percent 不到 100 / 到 -mt 上限 / capture 超时 → incom
 
 // ---- Interfaces 补齐的用例 ----
 
-test('NUCLEI_EXCLUDE_TAGS / MAX_TIME_REACHED：排除标签冻结；到点正则按推测形态放行（原文 Task 7 用 -mt 1m 实测后收紧）', () => {
+test('NUCLEI_EXCLUDE_TAGS / MAX_TIME_REACHED：排除标签冻结；到点正则按文档措辞收紧（3.11.1 真机：-mt 到点不生效、无到点提示原文——真 stderr 样本不命中）', () => {
   assert.deepEqual([...NUCLEI_EXCLUDE_TAGS], ['dos', 'local', 'fuzz', 'bruteforce', 'txt-service'])
   assert.equal(Object.isFrozen(NUCLEI_EXCLUDE_TAGS), true)
-  assert.equal(MAX_TIME_REACHED.test('INF Maximum execution time reached'), true)
+  assert.equal(MAX_TIME_REACHED.test('INF Maximum execution time reached'), true, '文档式到点文案（未来版本兜底）')
+  assert.equal(MAX_TIME_REACHED.test('[INF] max scan time reached'), true)
   assert.equal(MAX_TIME_REACHED.test('scan timed out after 10m'), true)
+  assert.equal(MAX_TIME_REACHED.test('[ERR] Get "http://127.0.0.1:5000/x": context deadline exceeded (Client.Timeout exceeded while awaiting headers)'), false, '单请求超时文案不再命中')
   assert.equal(MAX_TIME_REACHED.test('[INF] Templates loaded for current scan: 7343'), false)
+  // 3.11.1 真机 stderr 样本（r2 实测原文，令牌已脱）：到点提示不存在，整段不命中
+  const real = [
+    '[INF] Current nuclei-templates version: v10.5.5 (unknown) - remove \'-duc\' flag to enable update checks',
+    '[INF] Templates loaded for current scan: 7343',
+    '[INF] Skipped localhost:5160 from target list as found unresponsive permanently: Post "http://localhost:5160/seeyon/htmlofficeservlet": cause="no address found for host"',
+    '{"duration":"0:00:03","errors":"10","hosts":"1","matched":"0","percent":"0","requests":"8","rps":"2","startedAt":"2027-01-01T12:15:21.0319916+08:00","templates":"7343","total":"17809"}',
+    '[INF] Scan completed in 3.1113604s. No results found.',
+    '[INF] CTRL+C pressed: Exiting',
+    '[INF] Attempting graceful shutdown...',
+    '[INF] Scan completed in 5m. 0 matches found.',
+  ].join('\n')
+  assert.equal(MAX_TIME_REACHED.test(real), false, '真机 stderr 全文（含 -mt 1m 跑满全程的样本）不应命中到点正则')
 })
 
 test('nucleiArgs：-rl / -c 可调、-si 60 收统计、-o 与 -u 的值跟入参对得上', () => {
@@ -124,7 +138,43 @@ test('parseNucleiStats：键缺失记 null、requests 不是数字的行不算�
   const noRequests = JSON.stringify({ duration: '1m0s', percent: 40 })
   const good = JSON.stringify({ requests: 10, percent: 40 })
   assert.deepEqual(parseNucleiStats(`${noRequests}\n${good}\n[INF] x`), { requests: 10, templates: null, percent: 40, duration: null, rps: null, errors: null })
-  assert.deepEqual(parseNucleiStats('not json\n{"requests":"12"}'), { requests: null, templates: null, percent: null, duration: null, rps: null, errors: null })
+  assert.deepEqual(parseNucleiStats('not json\n{"requests":"12"}'), { requests: 12, templates: null, percent: null, duration: null, rps: null, errors: null }, '纯数字字符串也算统计行（3.11.1 真机形态）')
+  assert.deepEqual(parseNucleiStats('not json\n{"requests":"abc"}'), { requests: null, templates: null, percent: null, duration: null, rps: null, errors: null })
+})
+
+test('parseNucleiStats：3.11.1 真机统计行的数字键是字符串（Task 7 实测原文）——照解析成数字', () => {
+  const real = '{"duration":"0:00:03","errors":"10","hosts":"1","matched":"0","percent":"0","requests":"8","rps":"2","startedAt":"2027-01-01T12:15:21.0319916+08:00","templates":"7343","total":"17809"}'
+  assert.deepEqual(parseNucleiStats(real), { requests: 8, templates: 7343, percent: 0, duration: '0:00:03', rps: 2, errors: 10 })
+  const full = parseNucleiStats(real.replace('"percent":"0"', '"percent":"100"'))
+  assert.equal(full.percent, 100)
+  assert.deepEqual(parseNucleiStats('{"requests":8,"percent":0}'), { requests: 8, templates: null, percent: 0, duration: null, rps: null, errors: null }, '数字形态也认')
+  assert.deepEqual(parseNucleiStats('{"requests":"x"}'), { requests: null, templates: null, percent: null, duration: null, rps: null, errors: null }, '非数字串不算统计行')
+})
+
+test('nucleiTargetUrl：localhost 改写成 127.0.0.1（真机实测：Go 解析器解不出 hosts 注释掉的 localhost，目标被标 unresponsive 全模板跳过）；其余原样', () => {
+  assert.equal(nucleiTargetUrl('http://localhost:5160/api/manager'), 'http://127.0.0.1:5160/api/manager')
+  assert.equal(nucleiTargetUrl('http://LOCALHOST:5160'), 'http://127.0.0.1:5160')
+  assert.equal(nucleiTargetUrl('http://localhost:5160/x?q=1#f'), 'http://127.0.0.1:5160/x?q=1#f')
+  assert.equal(nucleiTargetUrl('http://127.0.0.1:5160'), 'http://127.0.0.1:5160', '已是回环不变')
+  assert.equal(nucleiTargetUrl('http://[::1]:5160'), 'http://[::1]:5160', 'IPv6 回环原样')
+  assert.equal(nucleiTargetUrl('https://demo.example.com'), 'https://demo.example.com', '非回环原样')
+  assert.equal(nucleiTargetUrl('not a url'), 'not a url', '解析不了原样返回')
+})
+
+test('nucleiArgs：-u 的值经 nucleiTargetUrl 改写（localhost → 127.0.0.1）', () => {
+  const a = nucleiArgs({ targetUrl: 'http://localhost:5160', outputFile: '/r/nuclei.jsonl' })
+  assert.equal(a[a.indexOf('-u') + 1], 'http://127.0.0.1:5160')
+})
+
+test('runNuclei：末条统计 percent 是字符串 "0"（目标被 nuclei 标 unresponsive 的真机形态）→ incomplete，不再误判 completed', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-nu-'))
+  const stderr = '[INF] Templates loaded for current scan: 7343\n[INF] Skipped localhost:5160 from target list as found unresponsive permanently: no address found for host\n{"duration":"0:00:03","errors":"10","hosts":"1","matched":"0","percent":"0","requests":"8","rps":"2","startedAt":"2027-01-01T12:15:21.0319916+08:00","templates":"7343","total":"17809"}\n[INF] Scan completed in 3.1113604s. No results found.\n'
+  const r = await runNuclei({ runDir: dir, targetUrl: 'http://127.0.0.1:5000', captureImpl: async () => ({ ok: true, code: 0, stdout: '', stderr, timedOut: false }), now: makeClock() })
+  assert.equal(r.outcome.status, 'incomplete')
+  assert.match(r.outcome.reason, /percent 0/)
+  assert.equal(r.outcome.stats.percent, 0)
+  assert.equal(r.outcome.stats.requests, 8)
+  assert.equal(r.outcome.stats.templates, 7343)
 })
 
 test('parseNucleiVersion / stats.version：stderr 启动横幅给版本号、找不到记 null；统计 JSON 行不参与（原文 Task 7 实测后收紧）', async () => {
