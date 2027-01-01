@@ -43,7 +43,7 @@
 | nuclei | Medium | Minor |
 | nuclei | Low / Info | Info |
 
-扫描器告警的规则名能对上类型键的（反射型 XSS、SQL 注入、开放重定向）按类型键取；置信度低的直接进「未确认线索」（细节在 `scanners.md`）。
+扫描器候选的 `type` 先放适配器的类别名：恰好是本表类型键的（`sqli`、`open-redirect`）按类型键取，其余（`xss`、`rfi` 这类没有同名键的）按原始级别取，复现验证时由 AI 归到类型键定稿；置信度低的直接进「未确认线索」（细节在 `scanners.md`）。
 
 ## 2. 结论 P0–P3
 
@@ -122,7 +122,7 @@
 Finding = {
   id,                       // 编号
   source: 'baseline'|'deps'|'zap'|'nuclei'|'ai',
-  type,                     // 级别映射表的类型键
+  type,                     // 级别映射表的类型键；扫描器候选先放适配器的类别名
   category,                 // OWASP 编号 A01–A10
   title, endpoint,          // endpoint 形如 'POST /api/manager/…'，路由参数保持 {id}
   evidence: { request, response },   // 已脱敏
