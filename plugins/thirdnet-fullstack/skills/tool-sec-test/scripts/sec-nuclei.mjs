@@ -237,8 +237,9 @@ function firstLine(text) {
  *                                        常见的 Client.Timeout exceeded 之类单请求报错文案）
  *      percent 非 null 且 < 100        → incomplete「没跑完：末条统计 percent <p>（-mt 上限 <n> 分钟）」
  *      percent 为 null 且 stderr 命中 found unresponsive（不分大小写）→ incomplete「nuclei 判定目标不可达
- *                                       （全部模板被跳过）：<stderr 首行>」——目标被标 unresponsive 的轮次
- *                                       即使拿不到统计行也不许按退出码 0 放行（审阅修正轮 2027-01-01）
+ *                                       （全部模板被跳过）：<命中 found unresponsive 的那一行>」——目标被标
+ *                                       unresponsive 的轮次即使拿不到统计行也不许按退出码 0 放行
+ *                                       （审阅修正轮 2027-01-01；命中行经脱敏，无命中行不带后缀）
  *      percent 为 null 且 stderr 命中 MAX_TIME_REACHED → incomplete「到 -mt 上限（<n> 分钟）没跑完」
  *      （3.11.1 实测 -mt 到点不生效、无到点提示原文——这条兜底在实测里不会命中，见 MAX_TIME_REACHED 注释）
  *      其余（percent null 且不中正则）  → completed（退出码是完成的权威信号）
@@ -297,9 +298,12 @@ export async function runNuclei({ runDir, targetUrl, headerFile = null, maxMinut
         reason = `没跑完：末条统计 percent ${s.percent}（-mt 上限 ${minutes} 分钟）`
       } else if (s.percent === null && /found unresponsive/i.test(stderrText)) {
         // 目标被 nuclei 标「unresponsive permanently」（3.11.1 真机形态：stderr 有 Skipped … found unresponsive）
-        // ——即使拿不到统计行（percent null）也不许按「退出码 0 = 完成」放行：全部模板都被跳过了
+        // ——即使拿不到统计行（percent null）也不许按「退出码 0 = 完成」放行：全部模板都被跳过了。
+        // 后缀取命中 found unresponsive 的那一行（首行与首个非空行都是空行 / ASCII 横幅，不可用——真机原文如此）
+        const hitLine = stderrText.split(/\r?\n/).find(line => /found unresponsive/i.test(line))
+        const suffix = hitLine === undefined ? '' : sanitizeScannerText(hitLine.trim())
         status = 'incomplete'
-        reason = `nuclei 判定目标不可达（全部模板被跳过）：${sanitizeScannerText(firstLine(stderrText))}`
+        reason = `nuclei 判定目标不可达（全部模板被跳过）${suffix ? `：${suffix}` : ''}`
       } else if (s.percent === null && MAX_TIME_REACHED.test(stderrText)) {
         status = 'incomplete'
         reason = `到 -mt 上限（${minutes} 分钟）没跑完`

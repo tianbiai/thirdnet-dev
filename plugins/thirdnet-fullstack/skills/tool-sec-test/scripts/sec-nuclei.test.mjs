@@ -188,11 +188,13 @@ test('runNuclei：stderr 命中 found unresponsive 且拿不到统计行 → inc
   assert.equal(withStats.outcome.status, 'incomplete')
   assert.match(withStats.outcome.reason, /没跑完：末条统计 percent 0/)
   // 未来版本形态（完全没有统计行、percent null）走 unresponsive 兜底：退出码 0 也不许放行成 completed。
-  // reason 的 <stderr 首行> 按裁定字面取首行——真机原文首行是 banner 前的空行，后缀为空是合法形态
+  // reason 后缀取命中 found unresponsive 的那一行（真机原文的首行与首个非空行都是空行 / ASCII 横幅，不可用）
   const stderrNoStats = real.split(/\r?\n/).filter(line => !line.trim().startsWith('{')).join('\n')
   const noStats = await runNuclei({ runDir: dir, targetUrl: 'http://127.0.0.1:5000', captureImpl: async () => ({ ok: true, code: 0, stdout: '', stderr: stderrNoStats, timedOut: false }), now: makeClock() })
   assert.equal(noStats.outcome.status, 'incomplete')
   assert.match(noStats.outcome.reason, /nuclei 判定目标不可达（全部模板被跳过）/)
+  assert.match(noStats.outcome.reason, /Skipped/)
+  assert.match(noStats.outcome.reason, /unresponsive/i)
   assert.equal(noStats.outcome.stats.percent, null)
 })
 
