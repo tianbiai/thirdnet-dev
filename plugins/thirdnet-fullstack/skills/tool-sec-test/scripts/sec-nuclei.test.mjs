@@ -62,7 +62,7 @@ test('nucleiArgs：铁律 3 的参数齐全、令牌只以文件路径出现、�
   for (const bad of ['-ir ', '-headers-file', '-sf ', '-json ', '-r ']) assert.equal(j.includes(bad), false, bad)
   assert.equal(nucleiArgs({ targetUrl: 'http://127.0.0.1:5000', outputFile: '/r/nuclei.jsonl' }).includes('-header'), false)
 })
-test('parseNucleiStats：取最后一条统计 JSON 行（6A-2 实测形状，stdout 侧）', () => {
+test('parseNucleiStats：取最后一条统计 JSON 行（3.11.1 实测在 stderr 侧，stdout 只是兜底）', () => {
   const out = ['[INF] Templates loaded for current scan: 7343', JSON.stringify({ duration: '1m0s', errors: 20, hosts: 1, matched: 0, percent: 23, requests: 4207, rps: 69, startedAt: '2026-12-31T14:46:00Z', templates: 7343, total: 17809 }), JSON.stringify({ duration: '5m8s', errors: 86, hosts: 1, matched: 0, percent: 100, requests: 17873, rps: 58, startedAt: '2026-12-31T14:46:00Z', templates: 7343, total: 17809 }), '[INF] Executing 7343 signed templates'].join('\n')
   assert.deepEqual(parseNucleiStats(out), { requests: 17873, templates: 7343, percent: 100, duration: '5m8s', rps: 58, errors: 86 })
   assert.deepEqual(parseNucleiStats(''), { requests: null, templates: null, percent: null, duration: null, rps: null, errors: null })
@@ -107,11 +107,11 @@ test('NUCLEI_EXCLUDE_TAGS / MAX_TIME_REACHED：排除标签冻结；到点正则
   assert.equal(MAX_TIME_REACHED.test('scan timed out after 10m'), true)
   assert.equal(MAX_TIME_REACHED.test('[ERR] Get "http://127.0.0.1:5000/x": context deadline exceeded (Client.Timeout exceeded while awaiting headers)'), false, '单请求超时文案不再命中')
   assert.equal(MAX_TIME_REACHED.test('[INF] Templates loaded for current scan: 7343'), false)
-  // 3.11.1 真机 stderr 样本（r2 实测原文，令牌已脱）：到点提示不存在，整段不命中
+  // 3.11.1 真机 stderr 样本（Task 7 实测原文，令牌已脱、端口改示例值 5000）：到点提示不存在，整段不命中
   const real = [
     '[INF] Current nuclei-templates version: v10.5.5 (unknown) - remove \'-duc\' flag to enable update checks',
     '[INF] Templates loaded for current scan: 7343',
-    '[INF] Skipped localhost:5160 from target list as found unresponsive permanently: Post "http://localhost:5160/seeyon/htmlofficeservlet": cause="no address found for host"',
+    '[INF] Skipped localhost:5000 from target list as found unresponsive permanently: Post "http://localhost:5000/seeyon/htmlofficeservlet": cause="no address found for host"',
     '{"duration":"0:00:03","errors":"10","hosts":"1","matched":"0","percent":"0","requests":"8","rps":"2","startedAt":"2027-01-01T12:15:21.0319916+08:00","templates":"7343","total":"17809"}',
     '[INF] Scan completed in 3.1113604s. No results found.',
     '[INF] CTRL+C pressed: Exiting',
@@ -152,26 +152,26 @@ test('parseNucleiStats：3.11.1 真机统计行的数字键是字符串（Task 7
 })
 
 test('nucleiTargetUrl：localhost 改写成 127.0.0.1（真机实测：Go 解析器解不出 hosts 注释掉的 localhost，目标被标 unresponsive 全模板跳过）；其余原样', () => {
-  assert.equal(nucleiTargetUrl('http://localhost:5160/api/manager'), 'http://127.0.0.1:5160/api/manager')
-  assert.equal(nucleiTargetUrl('http://LOCALHOST:5160'), 'http://127.0.0.1:5160')
-  assert.equal(nucleiTargetUrl('http://localhost:5160/x?q=1#f'), 'http://127.0.0.1:5160/x?q=1#f')
-  assert.equal(nucleiTargetUrl('http://localhost.:5160'), 'http://127.0.0.1:5160', '主机名尾点形态也改写（WHATWG 保留尾点，Go 同样解不出）')
-  assert.equal(nucleiTargetUrl('http://localhost..:5160/x'), 'http://127.0.0.1:5160/x', '多个尾点一样剥掉')
-  assert.equal(nucleiTargetUrl('http://localhost.evil.com.:5160'), 'http://localhost.evil.com.:5160', '剥尾点不误伤子域')
-  assert.equal(nucleiTargetUrl('http://127.0.0.1:5160'), 'http://127.0.0.1:5160', '已是回环不变')
-  assert.equal(nucleiTargetUrl('http://[::1]:5160'), 'http://[::1]:5160', 'IPv6 回环原样')
+  assert.equal(nucleiTargetUrl('http://localhost:5000/api/manager'), 'http://127.0.0.1:5000/api/manager')
+  assert.equal(nucleiTargetUrl('http://LOCALHOST:5000'), 'http://127.0.0.1:5000')
+  assert.equal(nucleiTargetUrl('http://localhost:5000/x?q=1#f'), 'http://127.0.0.1:5000/x?q=1#f')
+  assert.equal(nucleiTargetUrl('http://localhost.:5000'), 'http://127.0.0.1:5000', '主机名尾点形态也改写（WHATWG 保留尾点，Go 同样解不出）')
+  assert.equal(nucleiTargetUrl('http://localhost..:5000/x'), 'http://127.0.0.1:5000/x', '多个尾点一样剥掉')
+  assert.equal(nucleiTargetUrl('http://localhost.evil.com.:5000'), 'http://localhost.evil.com.:5000', '剥尾点不误伤子域')
+  assert.equal(nucleiTargetUrl('http://127.0.0.1:5000'), 'http://127.0.0.1:5000', '已是回环不变')
+  assert.equal(nucleiTargetUrl('http://[::1]:5000'), 'http://[::1]:5000', 'IPv6 回环原样')
   assert.equal(nucleiTargetUrl('https://demo.example.com'), 'https://demo.example.com', '非回环原样')
   assert.equal(nucleiTargetUrl('not a url'), 'not a url', '解析不了原样返回')
 })
 
 test('nucleiArgs：-u 的值经 nucleiTargetUrl 改写（localhost → 127.0.0.1）', () => {
-  const a = nucleiArgs({ targetUrl: 'http://localhost:5160', outputFile: '/r/nuclei.jsonl' })
-  assert.equal(a[a.indexOf('-u') + 1], 'http://127.0.0.1:5160')
+  const a = nucleiArgs({ targetUrl: 'http://localhost:5000', outputFile: '/r/nuclei.jsonl' })
+  assert.equal(a[a.indexOf('-u') + 1], 'http://127.0.0.1:5000')
 })
 
 test('runNuclei：末条统计 percent 是字符串 "0"（目标被 nuclei 标 unresponsive 的真机形态）→ incomplete，不再误判 completed', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-nu-'))
-  const stderr = '[INF] Templates loaded for current scan: 7343\n[INF] Skipped localhost:5160 from target list as found unresponsive permanently: no address found for host\n{"duration":"0:00:03","errors":"10","hosts":"1","matched":"0","percent":"0","requests":"8","rps":"2","startedAt":"2027-01-01T12:15:21.0319916+08:00","templates":"7343","total":"17809"}\n[INF] Scan completed in 3.1113604s. No results found.\n'
+  const stderr = '[INF] Templates loaded for current scan: 7343\n[INF] Skipped localhost:5000 from target list as found unresponsive permanently: no address found for host\n{"duration":"0:00:03","errors":"10","hosts":"1","matched":"0","percent":"0","requests":"8","rps":"2","startedAt":"2027-01-01T12:15:21.0319916+08:00","templates":"7343","total":"17809"}\n[INF] Scan completed in 3.1113604s. No results found.\n'
   const r = await runNuclei({ runDir: dir, targetUrl: 'http://127.0.0.1:5000', captureImpl: async () => ({ ok: true, code: 0, stdout: '', stderr, timedOut: false }), now: makeClock() })
   assert.equal(r.outcome.status, 'incomplete')
   assert.match(r.outcome.reason, /percent 0/)
