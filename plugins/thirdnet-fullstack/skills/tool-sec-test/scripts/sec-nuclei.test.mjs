@@ -193,3 +193,16 @@ test('runNuclei：captureImpl 抛异常 → failed（不 reject），候选为�
   assert.deepEqual(r.candidates, [])
   assert.match(r.outcome.finishedAt, /^\d{4}-\d{2}-\d{2}T/)
 })
+
+test('runNuclei：命令没起来（code null、非到时）→ failed「退出码 null」；reason 里的 stderr 首行先过脱敏', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-nu-'))
+  const noSpawn = await runNuclei({ runDir: dir, targetUrl: 'http://127.0.0.1:5000', captureImpl: async () => ({ ok: false, code: null, stdout: '', stderr: 'spawn nuclei ENOENT', timedOut: false }), now: makeClock() })
+  assert.equal(noSpawn.outcome.status, 'failed')
+  assert.match(noSpawn.outcome.reason, /退出码 null/)
+  assert.match(noSpawn.outcome.reason, /ENOENT/)
+  assert.deepEqual(noSpawn.candidates, [])
+  const leaky = await runNuclei({ runDir: dir, targetUrl: 'http://127.0.0.1:5000', captureImpl: async () => ({ ok: false, code: 1, stdout: '', stderr: 'Error: Authorization: Bearer T0K\nsecond line', timedOut: false }), now: makeClock() })
+  assert.equal(leaky.outcome.status, 'failed')
+  assert.equal(leaky.outcome.reason.includes('T0K'), false, 'stderr 首行先过 sanitizeScannerText 才进 reason')
+  assert.match(leaky.outcome.reason, /Authorization: \*\*\*/)
+})
