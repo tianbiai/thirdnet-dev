@@ -34,7 +34,7 @@
 - **只读、不回显凭据**：只读目标配置（`appsettings*.json`）里 `ConnectionString` / `DefaultConnectionString` 的值，只取 `Database=` 后面的库名；连接串里的主机、账号、密码不进任何输出与报告。
 - **算测试库**：库名是 `thirdnet_e2e` 或以 `thirdnet_e2e_` 开头，或库名里有独立的 `test` / `tests` / `e2e` 段（前后是下划线、连字符、数字或串的首尾）。`contest`、`latest` 这类只含子串的不算。底座编排器起的库本身就是测试库。
 - **读不到**（没有连接串、值是模板里的占位描述、值来自环境变量）→ `known: false`，**按非测试库处理**（默认只读），报告第 2 节写「库名未能确认」。
-- **隔离环境看运行时配置**：项目带 e2e 底座、且选中的目标是隔离槽位的后端（端口等于 `e2e/.e2e-runtime/e2e.isolated.env` 的 `E2E_BACKEND_PORT`）时，库名取该文件的 `E2E_PG_DB`（`scope.database.source` 记 `e2e-runtime`）——隔离环境的库是编排器用环境变量覆盖上去的，静态 appsettings 里看不到；那个文件里有数据库口令，脚本只读这两个键。
+- **隔离环境看运行时配置**：项目带 e2e 底座、且选中的目标是隔离槽位的后端（端口等于 `e2e/.e2e-runtime/e2e.isolated.env` 的 `E2E_BACKEND_PORT`；同目录有 `e2e.local.env` 则它覆盖前者）时，库名取其中的 `E2E_PG_DB`（`scope.database.source` 记 `e2e-runtime`）——隔离环境的库是编排器用环境变量覆盖上去的，静态 appsettings 里看不到；那些文件里有数据库口令，脚本只读这两个键。
 
 ## 4. 两问式授权与 `--authorization-file`
 
