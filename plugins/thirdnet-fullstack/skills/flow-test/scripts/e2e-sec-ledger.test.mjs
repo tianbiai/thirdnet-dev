@@ -4,11 +4,15 @@
 // 对账库是纯函数、只做字符串解析（不 import 任何文件），这里对着 case-design.md「安全用例推导」的
 // 真实形态逐个钉：标题标签的认与不认（冒号可有可无、夹字不算、minigram/ 的 key 一视同仁、\r\n）、
 // 三态对账的归桶（缺标签 / 没登记 / 标 none 缺原因 / 标签在但没断言 403/404）、登记行与对账表
-// 源码的解析（多行数组、尾逗号、注释行、单双引号）、骨架与修法提示的可照抄性。
+// 源码的解析（多行数组、尾逗号、注释行、单双引号）、骨架与修法提示的可照抄性，最后拿对账表模板
+// security-matrix.mjs 做一次解析冒烟：空表解析成 []，两行示例取消注释后得到两行。
 // ============================================================================
 
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import test from 'node:test'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import {
   describeLedgerDiff,
   extractIdorTags,
@@ -175,4 +179,14 @@ test('describeLedgerDiff：无差异是空串；有差异给可照抄的骨架�
 
 test('sampleTitle：骨架标题的形态与规则文档的示例一致', () => {
   assert.equal(sampleTitle({ method: 'GET', path: '/api/manager/order/{id}' }), 'BIZ-<模块>-NNN: [越权] GET /api/manager/order/{id} 乙的令牌 × 甲的对象 403/404 且数据未变')
+})
+
+test('parseSecurityMatrix：对账表模板的冒烟——空表解析成 []，两行示例取消注释后得到两行', async () => {
+  const template = await readFile(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'ts', 'security-matrix.mjs'), 'utf8')
+  assert.deepEqual(parseSecurityMatrix(template), [])
+  const activated = template.split('\n').map(line => (line.trimStart().startsWith('// { method:') ? line.replace('//', '') : line)).join('\n')
+  assert.deepEqual(parseSecurityMatrix(activated), [
+    { method: 'GET', path: '/api/manager/report/detail/{id}', verdict: 'idor' },
+    { method: 'GET', path: '/api/manager/dict/options/{id}', verdict: 'none', reason: '{id} 是字典编码，不属任何人' },
+  ])
 })
