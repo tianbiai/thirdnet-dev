@@ -87,9 +87,9 @@ test('contextRegexes / contextXml：IPv6 主机的方括号转义；正则行过
 
 // ---- 策略 ----
 
-test('规则清单：默认 19 条 = API-Minimal 的 21 条 − OAST 三条 + 40012（Task 7 真机降级，OAST 三条已移出默认集）', () => {
-  assert.equal(DEFAULT_ZAP_RULES.length, 19); assert.ok(DEFAULT_ZAP_RULES.includes('40012'))
-  assert.deepEqual(DEFAULT_ZAP_RULES.filter(r => OAST_ZAP_RULES.includes(r)), [], 'OAST 三条不在默认集里')
+test('规则清单：默认 22 条 = API-Minimal 的 21 条 + 40012（OAST 三条在默认集里；降级预案实测无效，见 DEFAULT_ZAP_RULES 注释）', () => {
+  assert.equal(DEFAULT_ZAP_RULES.length, 22); assert.ok(DEFAULT_ZAP_RULES.includes('40012'))
+  assert.deepEqual(DEFAULT_ZAP_RULES.filter(r => OAST_ZAP_RULES.includes(r)).length, 3, 'OAST 三条在默认集里')
   assert.deepEqual(OAST_ZAP_RULES, ['7', '20019', '90036'])
   assert.deepEqual(enabledScannerIds(fs.readFileSync(fixture('zap-scanners-sample.json'), 'utf8')), ['40012', '40018'])
 })

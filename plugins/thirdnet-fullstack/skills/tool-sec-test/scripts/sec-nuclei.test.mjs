@@ -155,6 +155,9 @@ test('nucleiTargetUrl：localhost 改写成 127.0.0.1（真机实测：Go 解析
   assert.equal(nucleiTargetUrl('http://localhost:5160/api/manager'), 'http://127.0.0.1:5160/api/manager')
   assert.equal(nucleiTargetUrl('http://LOCALHOST:5160'), 'http://127.0.0.1:5160')
   assert.equal(nucleiTargetUrl('http://localhost:5160/x?q=1#f'), 'http://127.0.0.1:5160/x?q=1#f')
+  assert.equal(nucleiTargetUrl('http://localhost.:5160'), 'http://127.0.0.1:5160', '主机名尾点形态也改写（WHATWG 保留尾点，Go 同样解不出）')
+  assert.equal(nucleiTargetUrl('http://localhost..:5160/x'), 'http://127.0.0.1:5160/x', '多个尾点一样剥掉')
+  assert.equal(nucleiTargetUrl('http://localhost.evil.com.:5160'), 'http://localhost.evil.com.:5160', '剥尾点不误伤子域')
   assert.equal(nucleiTargetUrl('http://127.0.0.1:5160'), 'http://127.0.0.1:5160', '已是回环不变')
   assert.equal(nucleiTargetUrl('http://[::1]:5160'), 'http://[::1]:5160', 'IPv6 回环原样')
   assert.equal(nucleiTargetUrl('https://demo.example.com'), 'https://demo.example.com', '非回环原样')
@@ -175,6 +178,22 @@ test('runNuclei：末条统计 percent 是字符串 "0"（目标被 nuclei 标 u
   assert.equal(r.outcome.stats.percent, 0)
   assert.equal(r.outcome.stats.requests, 8)
   assert.equal(r.outcome.stats.templates, 7343)
+})
+
+test('runNuclei：stderr 命中 found unresponsive 且拿不到统计行 → incomplete「目标不可达」（审阅修正轮的兜底；夹具是 r1 真机 stderr 原文的脱敏形态）', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-nu-'))
+  const real = fixtureText('nuclei-unresponsive-stderr.txt')
+  // 主形态（终值统计行 percent "0" 在）走 percent 一路——保持现状，不受兜底影响
+  const withStats = await runNuclei({ runDir: dir, targetUrl: 'http://127.0.0.1:5000', captureImpl: async () => ({ ok: true, code: 0, stdout: '', stderr: real, timedOut: false }), now: makeClock() })
+  assert.equal(withStats.outcome.status, 'incomplete')
+  assert.match(withStats.outcome.reason, /没跑完：末条统计 percent 0/)
+  // 未来版本形态（完全没有统计行、percent null）走 unresponsive 兜底：退出码 0 也不许放行成 completed。
+  // reason 的 <stderr 首行> 按裁定字面取首行——真机原文首行是 banner 前的空行，后缀为空是合法形态
+  const stderrNoStats = real.split(/\r?\n/).filter(line => !line.trim().startsWith('{')).join('\n')
+  const noStats = await runNuclei({ runDir: dir, targetUrl: 'http://127.0.0.1:5000', captureImpl: async () => ({ ok: true, code: 0, stdout: '', stderr: stderrNoStats, timedOut: false }), now: makeClock() })
+  assert.equal(noStats.outcome.status, 'incomplete')
+  assert.match(noStats.outcome.reason, /nuclei 判定目标不可达（全部模板被跳过）/)
+  assert.equal(noStats.outcome.stats.percent, null)
 })
 
 test('parseNucleiVersion / stats.version：stderr 启动横幅给版本号、找不到记 null；统计 JSON 行不参与（原文 Task 7 实测后收紧）', async () => {

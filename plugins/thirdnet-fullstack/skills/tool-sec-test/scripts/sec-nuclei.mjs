@@ -50,7 +50,9 @@ export const NUCLEI_EXCLUDE_TAGS = Object.freeze(['dos', 'local', 'fuzz', 'brute
  * Go 的解析器不走 Winsock、DNS 也解不出 localhost，目标被打上「unresponsive permanently」后**全部模板跳过、
  * 3 秒「正常完成」0 发现**（stderr：`Skipped localhost:<端口> from target list as found unresponsive
  * permanently: … no address found for host`）；curl / 浏览器不受影响（它们走系统解析）。只动主机段、保留
- * 端口 / 路径 / 查询串；别的回环写法（127.0.0.1、[::1]）与非回环地址原样。解析不了的输入原样返回。
+ * 端口 / 路径 / 查询串；主机名尾部带点的 `localhost.` 同样改写（WHATWG 保留尾点、Go 解析器对它一样解不出）。
+ * 别的回环写法（127.0.0.1、[::1]）与非回环地址原样。解析不了的输入原样返回。
+ * 注意：带 userinfo 的输入（`http://user@localhost:…`）会丢 userinfo——编排器给的回环 origin 不带，可接受。
  * @param {string} url
  * @returns {string}
  */
@@ -62,7 +64,7 @@ export function nucleiTargetUrl(url) {
   } catch {
     return text
   }
-  if (parsed.hostname.toLowerCase() !== 'localhost') return text
+  if (parsed.hostname.toLowerCase().replace(/\.+$/, '') !== 'localhost') return text
   const host = parsed.host.replace(parsed.hostname, '127.0.0.1')
   // WHATWG 会给裸主机根补 '/'——裸主机不补尾斜杠（与 rewriteTargetForDocker 同一口径）
   const path = parsed.pathname === '/' ? '' : parsed.pathname
@@ -86,7 +88,8 @@ export const MAX_TIME_REACHED = /max(imum)?\s+(execution\s+|scan\s+|run\s+)?time
  *   -ni                             关 OAST 交互（不向公网 OAST 服务发探测载荷）
  *   -duc                            关更新检查（离线跑）
  *   -rl / -c                        限速与并发（默认 50 / 5——原型档位，真机验证再调）
- *   -mt <maxMinutes>m               最长跑 maxMinutes 分钟（到点 nuclei 自己收尾；capture 上限另加 2 分钟）
+ *   -mt <maxMinutes>m               最长跑 maxMinutes 分钟（3.11.1 真机实测：到点**不会**自动终止、也没有到点
+ *                                    提示文案；真正的上限是下面的 capture 上限 = 分钟 + 2，到点按「超时」记）
  *   -jsonl -omit-raw                发现逐行 JSON 写进 -o 文件；不留请求 / 响应原文（原文里有令牌）
  *   -redact Authorization           nuclei 自己在输出里再抹一层 Authorization
  *   -nc                             不出彩色控制台字符
@@ -233,6 +236,9 @@ function firstLine(text) {
  *      percent === 100                 → completed（这时不再看 stderr——MAX_TIME_REACHED 很宽，会命中 Go
  *                                        常见的 Client.Timeout exceeded 之类单请求报错文案）
  *      percent 非 null 且 < 100        → incomplete「没跑完：末条统计 percent <p>（-mt 上限 <n> 分钟）」
+ *      percent 为 null 且 stderr 命中 found unresponsive（不分大小写）→ incomplete「nuclei 判定目标不可达
+ *                                       （全部模板被跳过）：<stderr 首行>」——目标被标 unresponsive 的轮次
+ *                                       即使拿不到统计行也不许按退出码 0 放行（审阅修正轮 2027-01-01）
  *      percent 为 null 且 stderr 命中 MAX_TIME_REACHED → incomplete「到 -mt 上限（<n> 分钟）没跑完」
  *      （3.11.1 实测 -mt 到点不生效、无到点提示原文——这条兜底在实测里不会命中，见 MAX_TIME_REACHED 注释）
  *      其余（percent null 且不中正则）  → completed（退出码是完成的权威信号）
@@ -289,6 +295,11 @@ export async function runNuclei({ runDir, targetUrl, headerFile = null, maxMinut
       if (s.percent !== null && s.percent < 100) {
         status = 'incomplete'
         reason = `没跑完：末条统计 percent ${s.percent}（-mt 上限 ${minutes} 分钟）`
+      } else if (s.percent === null && /found unresponsive/i.test(stderrText)) {
+        // 目标被 nuclei 标「unresponsive permanently」（3.11.1 真机形态：stderr 有 Skipped … found unresponsive）
+        // ——即使拿不到统计行（percent null）也不许按「退出码 0 = 完成」放行：全部模板都被跳过了
+        status = 'incomplete'
+        reason = `nuclei 判定目标不可达（全部模板被跳过）：${sanitizeScannerText(firstLine(stderrText))}`
       } else if (s.percent === null && MAX_TIME_REACHED.test(stderrText)) {
         status = 'incomplete'
         reason = `到 -mt 上限（${minutes} 分钟）没跑完`

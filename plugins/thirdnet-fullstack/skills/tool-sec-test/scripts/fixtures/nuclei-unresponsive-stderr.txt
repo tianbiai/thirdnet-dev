@@ -1,0 +1,21 @@
+
+                     __     _
+   ____  __  _______/ /__  (_)
+  / __ \/ / / / ___/ / _ \/ /
+ / / / / /_/ / /__/ /  __/ /
+/_/ /_/\__,_/\___/_/\___/_/   v3.11.1
+
+		projectdiscovery.io
+
+[WRN] Found 2 templates loaded with deprecated protocol syntax, update before v3 for continued support.
+[INF] Current nuclei version: v3.11.1 (unknown) - remove '-duc' flag to enable update checks
+[INF] Current nuclei-templates version: v10.5.5 (unknown) - remove '-duc' flag to enable update checks
+[INF] New templates added in latest release: 302
+[INF] Templates loaded for current scan: 7343
+[INF] Executing 7343 signed templates from projectdiscovery/nuclei-templates
+[INF] Targets loaded for current scan: 1
+[INF] Templates clustered: 397 (Reduced 334 Requests)
+[INF] Skipped localhost:5000 from target list as found unresponsive permanently: Post "http://localhost:5000/seeyon/htmlofficeservlet": cause="no address found for host"
+{"duration":"0:00:03","errors":"10","hosts":"1","matched":"0","percent":"0","requests":"8","rps":"2","startedAt":"2027-01-01T12:15:21.0319916+08:00","templates":"7343","total":"17809"}
+[INF] Scan completed in 3.1113604s. No results found.
+{"duration":"0:00:03","errors":"10","hosts":"1","matched":"0","percent":"0","requests":"8","rps":"2","startedAt":"2027-01-01T12:15:21.0319916+08:00","templates":"7343","total":"17809"}
