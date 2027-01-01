@@ -220,14 +220,23 @@ export const DEFAULT_ZAP_RULES = Object.freeze([
  */
 export const OAST_ZAP_RULES = Object.freeze(['7', '20019', '90036'])
 
+/**
+ * 扫描器 id 的升序比较器（单一出处）：两侧都是数值按数值升序，否则按字符串序——enabledScannerIds 的排序与
+ * sec-zap 策略验证的规则集比对共用这一支，口径只写在这里。
+ * @param {string} a
+ * @param {string} b
+ * @returns {number}
+ */
+export function compareScannerIds(a, b) {
+  const left = Number(a)
+  const right = Number(b)
+  if (Number.isFinite(left) && Number.isFinite(right)) return left - right
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
 /** id 按数值升序（都不是数值时按字符串序） */
 function sortScannerIds(ids) {
-  return [...ids].sort((a, b) => {
-    const left = Number(a)
-    const right = Number(b)
-    if (Number.isFinite(left) && Number.isFinite(right)) return left - right
-    return a < b ? -1 : a > b ? 1 : 0
-  })
+  return [...ids].sort(compareScannerIds)
 }
 
 /**

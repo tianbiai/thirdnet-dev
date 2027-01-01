@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
-import { assessZapRun, contextRegexes, contextXml, DEFAULT_EXCLUDE, DEFAULT_ZAP_RULES, deriveExcludePaths, enabledScannerIds, endpointCoverage, EXPECTED_401, expected401For, OAST_ZAP_RULES, parseNucleiJsonl, parseZapAlerts, planZapPolicy, rewriteTargetForDocker, sanitizeScannerText, tokenHits, ZAP_PLUGIN_CATEGORY, zapMessagesToHistory } from './sec-scanner-adapters.mjs'
+import { assessZapRun, compareScannerIds, contextRegexes, contextXml, DEFAULT_EXCLUDE, DEFAULT_ZAP_RULES, deriveExcludePaths, enabledScannerIds, endpointCoverage, EXPECTED_401, expected401For, OAST_ZAP_RULES, parseNucleiJsonl, parseZapAlerts, planZapPolicy, rewriteTargetForDocker, sanitizeScannerText, tokenHits, ZAP_PLUGIN_CATEGORY, zapMessagesToHistory } from './sec-scanner-adapters.mjs'
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 /** fixtures/ 下的夹具文本 */
@@ -97,6 +97,12 @@ test('enabledScannerIds：按数值升序；enabled 不是字符串 true 的不�
   assert.deepEqual(enabledScannerIds('{"scanners":[{"id":"40018","enabled":"true"},{"id":"7","enabled":"true"},{"id":"40012","enabled":"true"},{"id":"6","enabled":"false"}]}'), ['7', '40012', '40018'])
   assert.deepEqual(enabledScannerIds('{"scanners":[{"id":"6","enabled":true},{"id":"7","enabled":"True"}]}'), [])
   assert.deepEqual(enabledScannerIds('坏输入'), [])
+})
+
+test('compareScannerIds：数值优先升序、非数值按字符串序（enabledScannerIds 与 sec-zap 策略验证共用这一支，升序口径只写此处）', () => {
+  assert.deepEqual(['40012', '7', '0', '30001', '40018'].sort(compareScannerIds), ['0', '7', '30001', '40012', '40018'])
+  assert.deepEqual(['b', 'a', '10'].sort(compareScannerIds), ['10', 'a', 'b'])
+  assert.deepEqual([...DEFAULT_ZAP_RULES].sort(compareScannerIds), [...DEFAULT_ZAP_RULES].sort((a, b) => Number(a) - Number(b)), '默认规则集全数值，与数值排序一致')
 })
 
 test('planZapPolicy：裸建 → 全禁 → 只开指定 → 逐条设阈值 → 验证', () => {

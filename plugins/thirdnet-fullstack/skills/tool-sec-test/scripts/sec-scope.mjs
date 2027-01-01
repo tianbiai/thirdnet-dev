@@ -8,8 +8,10 @@
 //   构建       buildScope——两问的回答（Decision）加上目标与库的判定 → scope；modeOf——模式矩阵压成一个函数
 //   落盘读写   writeScope / readScope——scope.json 无凭据，只有目标、库、授权回答、账号别名与模式
 //   硬校验     requireScope——先用同样的输入重算授权与模式，和文件对不上就当被手改过，再按授权与 need 放行
-// SecError 的七个 code：USAGE / SCOPE_MISSING / SCOPE_INVALID / NOT_AUTHORIZED / MODE_INSUFFICIENT /
-// PRODUCTION_REFUSED / TARGET_NOT_ALLOWED（最后一个由 probe 的目标白名单用，本模块不抛）。
+// SecError 的九个 code：USAGE / SCOPE_MISSING / SCOPE_INVALID / NOT_AUTHORIZED / MODE_INSUFFICIENT /
+// PRODUCTION_REFUSED / TARGET_NOT_ALLOWED（最后一个由 probe 的目标白名单用，本模块不抛）/
+// ZAP_API / ZAP_POLICY（扫描步骤失败——USAGE 是用法错误，这两个码由 scan 在内部转成该工具的 failed，
+// 不冒泡到 CLI）。
 // 本模块不碰网络、不起子进程；唯一读文件系统的判定是 runRoot 经 detectProject 看一眼项目形态。
 // ============================================================================
 
@@ -41,8 +43,9 @@ const AUTHORIZATION_FIELDS = ['required', 'granted', 'authorized', 'environmentT
 // SecError
 // ----------------------------------------------------------------------------
 
-/** SecError 的 code 全集：门拦下的每种情况一个码，含义见 target-and-authorization.md 第 4 节的表 */
-const SEC_ERROR_CODES = new Set(['USAGE', 'SCOPE_MISSING', 'SCOPE_INVALID', 'NOT_AUTHORIZED', 'MODE_INSUFFICIENT', 'PRODUCTION_REFUSED', 'TARGET_NOT_ALLOWED'])
+/** SecError 的 code 全集：门拦下的码含义见 target-and-authorization.md 第 4 节的表；USAGE 是用法错误，
+ * ZAP_API / ZAP_POLICY 是扫描步骤失败——由 scan 在内部转成该工具的 failed，不冒泡到 CLI */
+const SEC_ERROR_CODES = new Set(['USAGE', 'SCOPE_MISSING', 'SCOPE_INVALID', 'NOT_AUTHORIZED', 'MODE_INSUFFICIENT', 'PRODUCTION_REFUSED', 'TARGET_NOT_ALLOWED', 'ZAP_API', 'ZAP_POLICY'])
 
 /**
  * 编排器的统一错误：子命令被门拦下或用法不对时抛它，编排器接住后按退出码 2 在 stdout 输出 { code, message, … }。

@@ -28,6 +28,7 @@ import { SecError } from './sec-scope.mjs'
 import { ZAP_IMAGE } from './sec-target.mjs'
 import {
   assessZapRun,
+  compareScannerIds,
   contextXml,
   DEFAULT_ZAP_RULES,
   enabledScannerIds,
@@ -64,6 +65,10 @@ const ALERT_KEYS = Object.freeze(['pluginId', 'name', 'risk', 'confidence', 'url
 /** alerts / messages 分页的每页条数（原型实测的口径；循环取到空批为止，服务端给多少收多少） */
 const ALERTS_PAGE = 1000
 const MESSAGES_PAGE = 500
+/** 分页取全的硬上限（累计条数 / 调用页数任一到顶就抛 ZAP_API）：服务端不尊重 start 恒回同一非空批时，
+ * 「取到空批为止」会无限循环——上限到了按扫描步骤失败处理，不静默截断（截断会让完成判定拿不全历史） */
+const PAGE_TOTAL_LIMIT = 100000
+const PAGE_CALLS_LIMIT = 1000
 
 /** 起容器 / 存日志 / 删容器的 capture 超时（镜像已在时 docker run 是秒级；留足余量） */
 const CONTAINER_START_TIMEOUT_MS = 120000
@@ -78,25 +83,6 @@ const CAPTURE_MARGIN_MS = 5000
 
 /** 缺省的等待实现：真睡；测试注入 async () => {} + 假时钟 */
 const defaultSleep = ms => new Promise(resolve => setTimeout(resolve, ms))
-
-/**
- * ZAP 侧的两个错误码（ZAP_API / ZAP_POLICY）：计划 03 给 SecError 词表新增的码，但 sec-scope.mjs 的构造器
- * 白名单（计划 02 定的七个码）还没有它们——直接 new SecError('ZAP_API') 会被当场拦成 TypeError。本模块
- * 不改既有脚本，所以按 SecError 的形状就地构造（instanceof SecError，name / code / message / toString
- * 全一致）；白名单补上这两个码之后可以换回 new SecError(code, message)，语义不变。白名单本意是拦笔误码，
- * 这两个码是计划明文的，不是笔误。
- * @param {'ZAP_API'|'ZAP_POLICY'} code
- * @param {string} message
- * @returns {SecError}
- */
-function zapSecError(code, message) {
-  const error = Object.create(SecError.prototype)
-  error.name = 'SecError'
-  error.code = code
-  error.message = message
-  if (typeof Error.captureStackTrace === 'function') Error.captureStackTrace(error)
-  return error
-}
 
 // ----------------------------------------------------------------------------
 // 容器命令与挂载
@@ -260,7 +246,7 @@ export function zapApi(options) {
 export async function zapCall(options) {
   const result = await zapRequest(options)
   if (result.error !== null) {
-    throw zapSecError('ZAP_API', `ZAP API 调用失败：${result.requestLine} -> ${result.error}`)
+    throw new SecError('ZAP_API', `ZAP API 调用失败：${result.requestLine} -> ${result.error}`)
   }
   return result
 }
@@ -326,17 +312,9 @@ export async function applyPolicy({ container, captureImpl = capture, policyName
   const enabled = enabledScannerIds(verificationRaw)
   const expected = [...(Array.isArray(rules) ? rules : [])].map(String).sort(compareScannerIds).join(',')
   if (enabled.join(',') !== expected) {
-    throw zapSecError('ZAP_POLICY', `策略验证不过：启用的扫描器 [${enabled.join(',')}] 与规则集 [${expected}] 不一致（策略 ${policyName}）`)
+    throw new SecError('ZAP_POLICY', `策略验证不过：启用的扫描器 [${enabled.join(',')}] 与规则集 [${expected}] 不一致（策略 ${policyName}）`)
   }
   return { enabled }
-}
-
-/** id 升序的比较器（与适配器 enabledScannerIds 的口径一致：数值优先，非数值按字符串序） */
-function compareScannerIds(a, b) {
-  const left = Number(a)
-  const right = Number(b)
-  if (Number.isFinite(left) && Number.isFinite(right)) return left - right
-  return a < b ? -1 : a > b ? 1 : 0
 }
 
 /**
@@ -383,7 +361,12 @@ export async function exportAlerts({ container, captureImpl = capture, baseUrl, 
   const origin = new URL(String(baseUrl)).origin
   const alerts = []
   let start = 0
+  let calls = 0
   while (true) {
+    calls += 1
+    if (alerts.length >= PAGE_TOTAL_LIMIT || calls > PAGE_CALLS_LIMIT) {
+      throw new SecError('ZAP_API', `分页取全超过上限（alerts）：累计 ${alerts.length} 条 / ${calls} 次调用——服务端可能不尊重 start 参数`)
+    }
     const result = await zapCall({ container, captureImpl, path: 'core/view/alerts/',
       params: { baseurl: origin, start, count: ALERTS_PAGE }, onCall })
     const batch = Array.isArray(result.json?.alerts) ? result.json.alerts : []
@@ -410,7 +393,12 @@ export async function exportAlerts({ container, captureImpl = capture, baseUrl, 
 export async function exportHistory({ container, captureImpl = capture, onCall = null }) {
   const messages = []
   let start = 0
+  let calls = 0
   while (true) {
+    calls += 1
+    if (messages.length >= PAGE_TOTAL_LIMIT || calls > PAGE_CALLS_LIMIT) {
+      throw new SecError('ZAP_API', `分页取全超过上限（messages）：累计 ${messages.length} 条 / ${calls} 次调用——服务端可能不尊重 start 参数`)
+    }
     const result = await zapCall({ container, captureImpl, path: 'core/view/messages/', params: { start, count: MESSAGES_PAGE }, onCall })
     const batch = Array.isArray(result.json?.messages) ? result.json.messages : []
     if (batch.length === 0) break
@@ -494,7 +482,7 @@ export async function runZapScan({
   assertToken(token)
   const dir = String(runDir ?? '')
   const id = String(runId ?? '')
-  const stats = { urls: 0, requests: 0, alerts: 0, rows: 0, covered: 0, scanSeconds: 0, redacted: 0, logsSaved: 0 }
+  const stats = { version: null, urls: 0, requests: 0, alerts: 0, rows: 0, covered: 0, scanSeconds: 0, redacted: 0, logsSaved: 0 }
   const startedAt = now()
   const deadline = startedAt + timeoutMs
   const outcome = { tool: 'zap', status: 'incomplete', reason: null, startedAt: new Date(startedAt).toISOString(), finishedAt: null, stats }
@@ -507,7 +495,11 @@ export async function runZapScan({
   const { containerUrl, mode } = rewriteTargetForDocker(targetUrl, { platform })
   const policyName = `sec-${id}`
 
-  /** 产物落盘（统一走脱敏 + 令牌自查；repl.txt / hdr-nuclei.txt 两个令牌载体不经这里） */
+  /**
+   * 产物落盘（统一走脱敏 + 令牌自查；repl.txt / hdr-nuclei.txt 两个令牌载体不经这里）。
+   * 返回**实际写出的最终文本**——调用方要拿它当数据源（如 zap-alerts.json → 候选解析）时，
+   * 与磁盘上的内容保证同源，不会再碰到未脱敏的原始值。
+   */
   const writeArtifact = (name, text) => {
     const file = path.join(dir, name)
     fs.mkdirSync(path.dirname(file), { recursive: true })
@@ -519,13 +511,14 @@ export async function runZapScan({
       output = sanitizeScannerText(output)
     }
     fs.writeFileSync(file, output, 'utf8')
+    return output
   }
 
   try {
     // 1. 令牌载体与 context 在挂载目录里先就位（容器起来之前）
     writeReplacerFile(dir, { token })
     writeArtifact(path.join('zap-mount', 'context.xml'), contextXml({
-      name: `${policyName} (${containerUrl})`, containerUrl, excludePaths: excludePaths ?? [], userName: policyName,
+      name: policyName, containerUrl, excludePaths: excludePaths ?? [], userName: policyName,
     }))
 
     // 2. 起容器（失败直接进 finally 存日志删容器）；containerCommand 是含 docker 的完整命令行，capture 收分开的两段
@@ -542,6 +535,7 @@ export async function runZapScan({
       outcome.reason = `ZAP 未在 ${Math.round(timeoutMs / 1000)} 秒内就绪`
       return { outcome, candidates, assessment }
     }
+    stats.version = ready.version
 
     // 4. Replacer：令牌的替换值由容器从挂载文件读，全部参数放 POST 体（原型实测查询串与体混用会丢体）
     await zapCall({ container, captureImpl, path: 'replacer/action/addRule/', form: {
@@ -551,7 +545,7 @@ export async function runZapScan({
     const rulesView = await zapCall({ container, captureImpl, path: 'replacer/view/rules/', onCall })
     const descriptions = Array.isArray(rulesView.json?.rules) ? rulesView.json.rules.map(rule => rule?.description) : []
     if (!descriptions.includes(REPLACER_DESCRIPTION)) {
-      throw zapSecError('ZAP_API', `Replacer 规则 ${REPLACER_DESCRIPTION} 不在规则列表里（现有 ${descriptions.length} 条）`)
+      throw new SecError('ZAP_API', `Replacer 规则 ${REPLACER_DESCRIPTION} 不在规则列表里（现有 ${descriptions.length} 条）`)
     }
 
     // 5. context（include / exclude 在导入前写进 context——排除集合不先写，扫描会把自己登出）
@@ -581,8 +575,17 @@ export async function runZapScan({
     stats.covered = coverage.covered
     const { alerts } = await exportAlerts({ container, captureImpl, baseUrl: containerUrl, onCall })
     stats.alerts = alerts.length
-    writeArtifact('zap-alerts.json', `${JSON.stringify(alerts, null, 2)}\n`)
-    candidates = parseZapAlerts(alerts)
+    // 候选从落盘文本解析——与 zap-alerts.json 同源：attack / evidence / url 里若回显令牌，返回给调用方的
+    // 候选（会并进 findings.json）带着的就是脱敏后的值，与磁盘内容一字不差
+    const alertsWritten = writeArtifact('zap-alerts.json', `${JSON.stringify(alerts, null, 2)}\n`)
+    let alertsFromDisk = alerts
+    try {
+      alertsFromDisk = JSON.parse(alertsWritten)
+    } catch {
+      // 脱敏不应破坏 JSON 结构；真发生了就按扫描步骤失败处理，不把未脱敏候选放出去
+      throw new SecError('ZAP_API', '落盘的告警文本解析不出 JSON（脱敏不应破坏结构）')
+    }
+    candidates = parseZapAlerts(alertsFromDisk)
     const historyText = await exportHistory({ container, captureImpl, onCall })
     writeArtifact('zap-history.txt', historyText)
     stats.requests = countHistoryRequests(historyText)

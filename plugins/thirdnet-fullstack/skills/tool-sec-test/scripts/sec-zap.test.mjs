@@ -213,7 +213,7 @@ test('runZapScan：顺序 Replacer → context → 导入 → 策略 → 扫描 
   assert.deepEqual(fake.enabledIds.slice().sort(), [...DEFAULT_ZAP_RULES].sort())
   assert.equal(r.outcome.status, 'completed'); assert.equal(r.outcome.stats.urls, 7); assert.equal(r.candidates.length, parseZapAlerts(fixtureText('zap-alerts-sample.json')).length)
   const ctx = fs.readFileSync(path.join(dir, 'zap-mount', 'context.xml'), 'utf8')
-  assert.equal(ctx.includes('host.docker.internal:5000'), true); assert.equal(ctx.includes('T0K'), false)
+  assert.match(ctx, /<name>sec-r1<\/name>/); assert.match(ctx, /<incregexes>https\?:\/\/host\\.docker\\.internal:5000\.\*<\/incregexes>/); assert.equal(ctx.includes('T0K'), false)
   for (const f of ['zap-alerts.json', 'zap-history.txt', 'zap-api.log', 'zap.log']) assert.equal(tokenHits(fs.readFileSync(path.join(dir, f), 'utf8'), 'T0K'), 0, f)
   assert.match(fs.readFileSync(path.join(dir, 'zap-api.log'), 'utf8'), /replacement=<FROM-FILE:repl\.txt>/)
 })
@@ -238,6 +238,7 @@ test('runZapScan：容器起不来 → incomplete（写明 stderr 首行），�
   assert.equal(r.outcome.status, 'incomplete')
   assert.match(r.outcome.reason, /容器起不来/)
   assert.equal(r.outcome.stats.logsSaved, 0)
+  assert.equal(r.outcome.stats.version, null)
   assert.deepEqual(fake.order, ['run', 'logs', 'rm'])
   assert.equal(fs.existsSync(path.join(dir, 'zap.log')), true)
   assert.equal(r.candidates.length, 0)
@@ -279,6 +280,45 @@ test('runZapScan：zap.log 里的裸令牌由落盘自查替换成 <REDACTED>，
   assert.equal(fs.readFileSync(path.join(dir, 'zap-mount', 'repl.txt'), 'utf8'), 'Bearer T0K', '令牌载体本身保持原样')
 })
 
+test('runZapScan：告警正文回显的裸令牌在落盘与返回候选里都被替换（候选与 zap-alerts.json 同源）', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-zap-'))
+  const fake = fakeDocker({ tokenInAlertAttack: true })
+  const r = await runZapScan({ runDir: dir, runId: 'r9', targetUrl: 'http://127.0.0.1:5000', token: 'T0K', endpointRows: [], excludePaths: [...DEFAULT_EXCLUDE], protectedPaths: [], captureImpl: fake.capture, platform: 'win32', sleep: async () => {}, now: makeClock() })
+  assert.equal(r.outcome.status, 'completed')
+  for (const cand of r.candidates) {
+    for (const key of ['evidence', 'endpoint', 'title']) assert.equal(tokenHits(String(cand[key] ?? ''), 'T0K'), 0, `${key} 不带令牌`)
+  }
+  assert.ok(r.candidates.some(cand => String(cand.evidence).includes('<REDACTED>')), 'attack 里的令牌进了候选 evidence 的脱敏值')
+  assert.equal(r.outcome.stats.redacted, 2, '一处是 zap-alerts.json，一处是 zap-api.log 的正文预览（同一令牌经 onCall 进了记录行）')
+  assert.equal(tokenHits(fs.readFileSync(path.join(dir, 'zap-alerts.json'), 'utf8'), 'T0K'), 0)
+  assert.equal(tokenHits(fs.readFileSync(path.join(dir, 'zap-api.log'), 'utf8'), 'T0K'), 0)
+  assert.match(fs.readFileSync(path.join(dir, 'zap-api.log'), 'utf8'), /<REDACTED>/)
+})
+
+test('exportAlerts / exportHistory：分页不前进 → 超过硬上限抛 SecError ZAP_API（不静默截断）', async () => {
+  const stuckAlerts = fakeDocker({ paginationStuck: true })
+  await assert.rejects(
+    () => exportAlerts({ container: 'c', captureImpl: stuckAlerts.capture, baseUrl: 'http://host.docker.internal:5000' }),
+    error => error instanceof SecError && error.code === 'ZAP_API' && /分页取全超过上限/.test(error.message),
+  )
+  const stuckMessages = fakeDocker({ paginationStuck: true })
+  await assert.rejects(
+    () => exportHistory({ container: 'c', captureImpl: stuckMessages.capture }),
+    error => error instanceof SecError && error.code === 'ZAP_API',
+  )
+})
+
+test('runZapScan：分页不前进 → failed（reason 写明上限），仍先存日志再删容器', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-zap-'))
+  const fake = fakeDocker({ paginationStuck: true })
+  const r = await runZapScan({ runDir: dir, runId: 'r10', targetUrl: 'http://127.0.0.1:5000', token: 'T0K', endpointRows: [], excludePaths: [...DEFAULT_EXCLUDE], protectedPaths: [], captureImpl: fake.capture, platform: 'win32', sleep: async () => {}, now: makeClock(), timeoutMs: 120000 })
+  assert.equal(r.outcome.status, 'failed')
+  assert.match(r.outcome.reason, /ZAP_API/)
+  assert.match(r.outcome.reason, /分页取全超过上限/)
+  assert.deepEqual(fake.order.slice(-2), ['logs', 'rm'])
+  assert.equal(fs.existsSync(path.join(dir, 'zap.log')), true)
+})
+
 test('runZapScan：ScanOutcome 的形状与 stats 计数（urls / requests / alerts / rows / covered / scanSeconds）', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-zap-'))
   const ROWS = [{ method: 'GET', path: '/api/manager/demo/list', kind: 'permission', expect: 200 }]
@@ -289,6 +329,7 @@ test('runZapScan：ScanOutcome 的形状与 stats 计数（urls / requests / ale
     { tool: 'zap', status: 'completed', reason: null },
   )
   assert.match(r.outcome.startedAt, /^\d{4}-\d{2}-\d{2}T/); assert.match(r.outcome.finishedAt, /^\d{4}-\d{2}-\d{2}T/)
+  assert.equal(r.outcome.stats.version, '2.17.1')
   assert.equal(r.outcome.stats.urls, 7)
   assert.equal(r.outcome.stats.requests, 4, '夹具 4 条非结构消息 + 合成 200，结构节点不计')
   assert.equal(r.outcome.stats.alerts, 7)

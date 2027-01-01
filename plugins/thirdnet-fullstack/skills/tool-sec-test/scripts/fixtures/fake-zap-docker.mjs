@@ -57,10 +57,13 @@ function res(ok, code, stdout, stderr = '') {
   return { ok, code, stdout, stderr, timedOut: false }
 }
 
-/** 夹具告警 + 三个冗余键（原型真身每条告警还有 nodeName / wascId / other 等键，导出时只该留十一个键） */
-function allAlerts() {
+/** 夹具告警 + 三个冗余键（原型真身每条告警还有 nodeName / wascId / other 等键，导出时只该留十一个键）；
+ * tokenInAlertAttack 时往第一条告警的 attack 里塞裸假令牌 T0K（钉「候选与落盘同源脱敏」） */
+function allAlerts({ tokenInAlertAttack }) {
   const { alerts } = JSON.parse(fs.readFileSync(fixture('zap-alerts-sample.json'), 'utf8'))
-  return alerts.map(alert => ({ ...alert, nodeName: alert.url, wascId: '33', other: '' }))
+  const result = alerts.map(alert => ({ ...alert, nodeName: alert.url, wascId: '33', other: '' }))
+  if (tokenInAlertAttack && result.length > 0) result[0] = { ...result[0], attack: `${result[0].attack ?? ''}T0K` }
+  return result
 }
 
 /** 夹具 4 条消息 + 一条合成消息（受保护端点在历史里要有 200）；tokenInMessages 时塞假令牌头 */
@@ -104,6 +107,8 @@ function logsText({ tokenInLogs }) {
  * 有状态的假 Docker。options：
  *   tokenInLogs     docker logs 里含假令牌 T0K（一行 Bearer 形态、一行裸值）
  *   tokenInMessages 在合成消息的 requestHeader 里塞 Authorization: Bearer T0K
+ *   tokenInAlertAttack 第一条告警的 attack 里塞裸假令牌 T0K（钉「候选与 zap-alerts.json 同源脱敏」）
+ *   paginationStuck alerts / messages 分页不前进（恒回同一非空批）——分页取全的硬上限应抛 ZAP_API
  *   policyMismatch  ascan/view/scanners 在规则集之外多启用一条 6（策略验证应抛 ZAP_POLICY）
  *   neverFinishes   ascan/view/status 恒 50（扫描到 deadline 也到不了 100）
  *   neverReady      core/view/version 恒连接拒绝（ZAP 到 deadline 也不就绪）
@@ -119,6 +124,8 @@ export function fakeDocker(options = {}) {
   const {
     tokenInLogs = false,
     tokenInMessages = false,
+    tokenInAlertAttack = false,
+    paginationStuck = false,
     policyMismatch = false,
     neverFinishes = false,
     neverReady = false,
@@ -205,13 +212,13 @@ export function fakeDocker(options = {}) {
         return res(true, 0, `{"status":"${status}"}\n200`)
       }
       case 'core/view/alerts': {
-        const start = Number(query.get('start') ?? 0) || 0
+        const start = paginationStuck ? 0 : Number(query.get('start') ?? 0) || 0
         const count = Number(query.get('count') ?? 1000) || 1000
         const size = smallPages ? Math.min(count, 3) : count
-        return res(true, 0, `${JSON.stringify({ alerts: allAlerts().slice(start, start + size) })}\n200`)
+        return res(true, 0, `${JSON.stringify({ alerts: allAlerts({ tokenInAlertAttack }).slice(start, start + size) })}\n200`)
       }
       case 'core/view/messages': {
-        const start = Number(query.get('start') ?? 0) || 0
+        const start = paginationStuck ? 0 : Number(query.get('start') ?? 0) || 0
         const count = Number(query.get('count') ?? 500) || 500
         const size = smallPages ? Math.min(count, 2) : count
         return res(true, 0, `${JSON.stringify({ messages: allMessages({ tokenInMessages }).slice(start, start + size) })}\n200`)
