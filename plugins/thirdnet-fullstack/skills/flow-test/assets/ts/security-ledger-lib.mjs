@@ -1,15 +1,20 @@
 // ============================================================================
-// security-ledger-lib.mjs — 安全用例对账的纯函数库（项目自维护，拷进 e2e/business/ 供
-// security-ledger.spec.ts 调用；flow-test 技能的 assets/ts/ 是它的发源模板）
+// security-ledger-lib.mjs — 安全用例对账库（字符串解析为主 + 一个登记文件加载器；项目自维护，
+// 连同同名 .d.mts 拷进 e2e/business/ 供 security-ledger.spec.ts 调用；flow-test 技能的
+// assets/ts/ 是它的发源模板）
 // ============================================================================
-// 只做字符串解析、零依赖、不 import 任何文件：登记行对象、对账表行、spec 文本都由调用方给进来
-// （node --test 与 Playwright 的 TS 用例都能直接 import）。四个环节：
+// 只做字符串解析、零第三方依赖：对账表行与 spec 文本由调用方给进来（node --test 与 Playwright 的
+// TS 用例都能直接 import）。唯一的文件访问是 loadPermissionRows——项目的 permission-matrix.mjs 没有
+// 同名 .d.mts，TS 用例不静态 import 它（strict tsconfig 无 allowJs 时静态导 .mjs 记 TS7016）。
+// 四个环节：
 //   标题标签  IDOR_TAG / extractIdorTags——从 test('标题') 里认「BIZ 编号: [越权] <方法> <路径>」
 //            （编号后的冒号可有可无；方法只认 GET / POST；[越权] 前夹了别的字的不算）。
 //            标签形态即 flow-test 技能 case-design.md「安全用例推导」的约定，标题来源与底座
 //            编号守护的 test('…') 提取同一形态
 //   登记行    parsePermissionRows——权限矩阵文件源码里逐行取 { domain, method, path, kind }
-//            字面量（与 tool-sec-test 的 sec-baseline-probes 同一形态的正则，单双引号都认）
+//            字面量（与 tool-sec-test 的 sec-baseline-probes 同一形态的正则，单双引号都认）；
+//            loadPermissionRows 运行时加载项目的 permission-matrix.mjs（PROJECT_MATRIX_ROWS，
+//            文件缺失返回空数组，与底座 loadProjectMatrix 同约定）
 //   对账表    parseSecurityMatrix——读 security-matrix.mjs 源码里的 SECURITY_MATRIX 数组字面量：
 //            多行数组、尾逗号、行首 // 注释行、单双引号都认；对象一行一个是模板约定，一行写了
 //            多个也按段界逐段解析（不静默丢）；verdict 缺省按 idor，reason 里可以带 {id}
@@ -21,6 +26,10 @@
 //            noExpect  带 [越权] 标签、用例体（标题之后到下一个 test( 为止）没有 403 / 404 的
 // describeLedgerDiff 无差异返回空串；有差异给可直接照抄的用例骨架（sampleTitle）与修法提示。
 // ============================================================================
+
+import { existsSync } from 'node:fs'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 /** 权限矩阵一行的形态：与 tool-sec-test sec-baseline-probes 的 MATRIX_ROW_RE 同一形态（单双引号都认） */
 const MATRIX_ROW_RE = /domain:\s*['"]([^'"]*)['"]\s*,\s*method:\s*['"]([^'"]*)['"]\s*,\s*path:\s*['"]([^'"]*)['"]\s*,\s*kind:\s*['"]([^'"]*)['"]/g
@@ -84,6 +93,20 @@ export function parsePermissionRows(text) {
     rows.push({ domain, method, path, kind })
   }
   return rows
+}
+
+/**
+ * 运行时加载项目的 permission-matrix.mjs（dir 下的 PROJECT_MATRIX_ROWS）：TS 用例不静态 import 这份
+ * 没有同名 .d.mts 的文件（strict tsconfig 无 allowJs 时静态导 .mjs 记 TS7016）。文件缺失或没导出
+ * 登记行返回空数组（与底座 loadProjectMatrix 同约定）；文件在但源码坏了就让 import 报错冒出来。
+ * @param {string} dir permission-matrix.mjs 所在目录（对账场景是 e2e/business/）
+ * @returns {Promise<Array<{ domain?: string, method?: string, path?: string, kind?: string }>>}
+ */
+export async function loadPermissionRows(dir) {
+  const file = path.resolve(String(dir ?? '.'), 'permission-matrix.mjs')
+  if (!existsSync(file)) return []
+  const mod = await import(pathToFileURL(file).href)
+  return Array.isArray(mod.PROJECT_MATRIX_ROWS) ? mod.PROJECT_MATRIX_ROWS : []
 }
 
 /** 对账表一行里的字段：值带引号（单双都认）；reason 里可以带 {id}，按行内子串取值、不做花括号配对 */

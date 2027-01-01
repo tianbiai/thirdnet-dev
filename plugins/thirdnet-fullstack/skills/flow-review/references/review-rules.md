@@ -305,7 +305,7 @@
 | 导出接口有权限与数据范围：导出端点挂 `[PermissionAuthorize]`，数据范围过滤与列表同口径 | 通用准则 / OWASP | 导出端点核对权限特性与查询条件 |
 | 生产不回显异常细节：异常响应与错误页不带堆栈、SQL、内部路径 | 通用准则 / OWASP | grep 异常处理与错误页配置，生产回显细节即违例 |
 | CORS 允许源不配 `*` 且不与凭据同开：允许源用显式清单 | 通用准则 / OWASP | grep `AllowAnyOrigin` 与 `AllowCredentials`，两者同用即违例 |
-| 本轮有安全报告（运行目录 `sec/<runId>/security-report.json`；`sec/` 下多个运行目录时，只看**有 `security-report.json` 的**、取 runId 最大——runId 是 `YYYYMMDD-HHmmss` 时间戳，字典序即时间序；deps 的 `review-<日期>` 目录没有安全报告、不参与选取）时，只有 `status: 'finding'` 且级别 Critical / Major 的并入本报告发现清单：级别沿用、来源注明 `tool-sec-test`；`fixed` / `deferred` / `excluded` 的不并入；`unconfirmed`（未确认线索）不并入发现清单，在报告「歧义与待确认」记一句：安全报告结论 <P 级>、未确认线索 N 条，见 security-report.md | `tool-sec-test`「report-format」 | 读最新一轮 `security-report.json`，`findings` 按 `status` 与级别逐条对照并入情况 |
+| 本轮有安全报告（运行目录 `sec/<runId>/security-report.json`；`sec/` 下多个运行目录时，只看**有 `security-report.json` 的**、取时间戳形态（`YYYYMMDD-HHmmss`）的 runId 中最大者（字典序即时间序；非此形态的目录、deps 的 `review-<日期>` 都不参与））时，只有 `status: 'finding'` 且级别 Critical / Major 的并入本报告发现清单：级别沿用、来源注明 `tool-sec-test`；`fixed` / `deferred` / `excluded` 的不并入；`unconfirmed`（未确认线索）不并入发现清单，在报告「歧义与待确认」记一句：安全报告结论 <P 级>、未确认线索 N 条，见 security-report.md | `tool-sec-test`「report-format」 | 读最新一轮 `security-report.json`，`findings` 按 `status` 与级别逐条对照并入情况 |
 
 ---
 

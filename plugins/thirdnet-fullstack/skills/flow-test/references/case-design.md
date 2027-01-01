@@ -66,7 +66,7 @@
 | 接受 URL 的端点 | 一条 SSRF 负向 | 回环与内网地址被拒。例：`BIZ-ORDER-009: 回调地址填 127.0.0.1 与 10.0.0.x 被拒，不向内网发请求` |
 
 带 `[越权]` 标签的用例体必须真的断言 403 或 404——对账会逐条抽检，只贴标签不断言的会被点名。对账见
-`security-ledger.spec.ts`（项目自维护，首次从技能的 `assets/ts/` 拷入 `e2e/business/`，之后随端点登记维护）；
+`security-ledger.spec.ts`（项目自维护，首次带同名 .d.mts 从 `assets/ts/` 拷入 `e2e/business/`）；
 候选是登记行里 `path` 带 `{id}` 的端点加上面手工登记的请求体 ID 端点，每一行候选都要在 `security-matrix.mjs` 有对应行
 （缺省即 `idor`）。载荷 / 穿越 / SSRF 类取决于 DTO 字段，登记行里看不出来，不进对账，靠第 8 节自检清单把关。
 

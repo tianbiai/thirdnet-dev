@@ -6,11 +6,16 @@
 // 三态对账的归桶（缺标签 / 没登记 / 标 none 缺原因 / 标签在但没断言 403/404）、登记行与对账表
 // 源码的解析（多行数组、尾逗号、注释行、单双引号）、骨架与修法提示的可照抄性，最后拿对账表模板
 // security-matrix.mjs 做一次解析冒烟：空表解析成 []，两行示例取消注释后得到两行。
+// 另有一组 TS7016 回归钉（task-9 真机验收移交的缺陷）：assets/ts/ 里每份自有 .mjs 都要有同名 .d.mts、
+// 对账 spec 的静态 import 只许指向带声明的自有模块（项目的 permission-matrix.mjs 没有声明，静态导入
+// 会被 strict tsconfig 记 TS7016）、loadPermissionRows 能对临时目录里的示例登记文件读出登记行。
 // ============================================================================
 
 import assert from 'node:assert/strict'
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
@@ -18,6 +23,7 @@ import {
   extractIdorTags,
   idorCandidates,
   ledgerDiff,
+  loadPermissionRows,
   parsePermissionRows,
   parseSecurityMatrix,
   sampleTitle,
@@ -219,4 +225,48 @@ test('parseSecurityMatrix：对账表模板的冒烟——空表解析成 []，�
     { method: 'GET', path: '/api/manager/report/detail/{id}', verdict: 'idor' },
     { method: 'GET', path: '/api/manager/dict/options/{id}', verdict: 'none', reason: '{id} 是字典编码，不属任何人' },
   ])
+})
+
+// ---------------------------------------------------------------------------
+// TS7016 回归钉（task-9 真机验收）：对账资产拷进项目的 e2e/business/ 后，strict tsconfig（无 allowJs）
+// 的 npx tsc --noEmit 不得再因我们自带的 .mjs 报 TS7016。三道防线：自有 .mjs 必配同名 .d.mts；
+// spec 的静态 import 只许指向带声明的自有模块；permission-matrix.mjs 走 loadPermissionRows 运行时加载。
+// ---------------------------------------------------------------------------
+
+const ASSETS_TS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'ts')
+
+test('TS7016 钉①：assets/ts/ 里每份自有 .mjs 都有同名 .d.mts（缺声明即项目静态检查门红）', () => {
+  const ownModules = readdirSync(ASSETS_TS_DIR).filter(name => name.endsWith('.mjs') && !name.endsWith('.d.mts'))
+  assert.ok(ownModules.length > 0, `assets/ts/ 里应至少有一份自有 .mjs，实际没有：${ASSETS_TS_DIR}`)
+  for (const name of ownModules) {
+    assert.ok(existsSync(path.join(ASSETS_TS_DIR, name.replace(/\.mjs$/, '.d.mts'))), `${name} 缺同名 .d.mts——项目 strict tsconfig 对静态 import 它会报 TS7016`)
+  }
+})
+
+test('TS7016 钉②：对账 spec 的静态 import 只指向带 .d.mts 的自有模块——不许静态导入 permission-matrix.mjs', async () => {
+  const source = await readFile(path.join(ASSETS_TS_DIR, 'security-ledger.spec.ts'), 'utf8')
+  const imported = [...source.matchAll(/^import\s[^;]*?from\s+'\.\/([^']+)'/gm)].map(m => m[1])
+  assert.ok(imported.length > 0, '对账 spec 里应至少有一条 ./ 相对静态 import')
+  for (const specifier of imported) {
+    assert.ok(specifier.endsWith('.mjs'), `spec 静态 import 的是 ${specifier}——自有模块应是 .mjs`)
+    assert.ok(existsSync(path.join(ASSETS_TS_DIR, specifier.replace(/\.mjs$/, '.d.mts'))),
+      `spec 静态 import ${specifier}：它没有同名 .d.mts，拷进项目会被 strict tsconfig 记 TS7016——要么补声明，要么改运行时加载`)
+  }
+})
+
+test('TS7016 钉③：loadPermissionRows 对临时目录里的示例 permission-matrix.mjs 读出登记行；没文件返回 []', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'sec-ledger-pm-'))
+  try {
+    writeFileSync(path.join(dir, 'permission-matrix.mjs'), [
+      'export const PROJECT_MATRIX_ROWS = [',
+      "  { domain: 'api', method: 'GET', path: '/api/manager/order/list', kind: 'permission', codes: ['order:list'], probe: { expect: 200 } },",
+      "  { domain: 'api', method: 'POST', path: '/api/manager/order/{id}', kind: 'permission', codes: ['order:remove'], probe: { expect: 404 } },",
+      ']',
+    ].join('\n'), 'utf8')
+    const rows = await loadPermissionRows(dir)
+    assert.deepEqual(rows.map(row => [row.method, row.path]), [['GET', '/api/manager/order/list'], ['POST', '/api/manager/order/{id}']])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+  assert.deepEqual(await loadPermissionRows(path.join(dir, 'nope')), [])
 })

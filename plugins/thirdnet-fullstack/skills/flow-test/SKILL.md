@@ -218,7 +218,7 @@ node <技能目录>/scripts/e2e-orchestrator.mjs detect <项目根>    # <技能
 - **TS**：输入是前端、后端两个环节带回的「可测清单」（端点 + 权限串 + 有校验的字段）、项目的 `spec.md` /
   `specs/{页面}.md`、Controller 权限标注与 Service 分支。新增 / 变更功能写进 `e2e/business/`：每端点至少
   一条正向，带权限串的加「不授该权限」，有校验的字段加负向，带对象 ID 的加越权负向、自由文本加载荷用例（推导见
-  case-design「安全用例推导」；首次顺手把 `assets/ts/` 三个对账资产拷进 `e2e/business/`）；**新增 / 变更的端点同时登记进 `e2e/business/permission-matrix.mjs`**
+  case-design「安全用例推导」；首次顺手把 `assets/ts/` 对账资产拷进 `e2e/business/`）；**新增 / 变更的端点同时登记进 `e2e/business/permission-matrix.mjs`**
   （`PROJECT_MATRIX_ROWS`，Admin 模板 0.0.81 起的对账用例 `PERM-LEDGER-002` 对没登记的项目端点会红）。推导方法、编号、登记行的写法、骨架、
   写法约定见 `references/case-design.md`。写完先过静态检查：`cd e2e && npx tsc --noEmit -p tsconfig.json`（0 错误）与
   `node --test env/test-id-uniqueness.test.mjs`（编号唯一性；用例平铺在 `business/` 与 `business/minigram/`，
