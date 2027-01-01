@@ -56,6 +56,8 @@ docker run -d --name sec-<runId> [--network host] -v <运行目录>/zap-mount:/z
 
 除两个令牌载体（第 11 节）外，每个产物写前过令牌自查：命中就替换成 `<REDACTED>` 再脱敏一遍，次数记 `stats.redacted`。
 
+真机实测（Task 7，守护进程 + REST、隔离测试库）：整轮（起容器到 rm）22 条档 2m16s、19 条档 1m56s，扫描本体 78s / 70s；导入 235 个 URL，历史 18,582 / 17,879 个请求，覆盖率 157/175 = 89.7%；两轮都把后端打出约 23 秒拒连（取不到响应 11,428 → 6,283 次，后端进程未重启、扫后自愈，`auth/info` 仍 200）——拒连窗口见第 6 节。
+
 来源：设计 §4（原型实测）、§6.5；步骤落地在 `runZapScan`。
 
 ## 3. 地址改写（容器怎么访问目标）
@@ -74,7 +76,7 @@ docker run -d --name sec-<runId> [--network host] -v <运行目录>/zap-mount:/z
 
 - 默认三条（没有端点表也要有）：`/api/manager/auth/logout`、`/api/manager/auth/refresh`、`/api/manager/auth/reissue`——会注销 / 刷新会话的框架端点。
 - 加上端点表 `destructive: true` 的行（按表序）；没给运维密钥时 `ops-secret` 行的路径也在排除里（只导入、不打）。路径里的 `{id}` 放宽成 `[^/]+`。
-- **必须在导入接口定义之前写进 context 的 exclude**：导入本身就带令牌、对每个写端点各发一次请求（原型 6A-2 实测）；不先排除，扫描会用有效令牌打登出端点——把自己登出后整轮 401，而扫描照样「正常完成」（最危险的静默失败）。
+- **必须在导入接口定义之前写进 context 的 exclude**：导入本身就带令牌、对每个写端点各发一次请求（原型 6A-2 实测）；不先排除，扫描会用有效令牌打登出端点——把自己登出后整轮 401，而扫描照样「正常完成」（最危险的静默失败）。不先排除的配方对照留档仍在设计 §9 未验证；Task 7 落盘的是排除后的正向证据：两轮 `zap-history.txt` 里三条默认排除 0 次命中。
 
 来源：设计 §4、§6.5；落地在 `DEFAULT_EXCLUDE` / `deriveExcludePaths`。
 
@@ -89,12 +91,12 @@ docker run -d --name sec-<runId> [--network host] -v <运行目录>/zap-mount:/z
 
 ## 6. 规则集
 
-默认 22 条 = `API-Minimal` 启用的 21 条 + `40012`（反射型 XSS，打包脚本默认策略报不出它）。名称 + id：`40018` SQL 注入、`20019` External Redirect、`40009` SSI 注入、`90019` 代码注入、`90020` 命令注入、`90021` XPath 注入、`90023` XXE、`90034` Cloud Metadata、`90035` SSTI、`90036` SSTI（盲）、`0` 目录浏览、`40003` CRLF 注入、`40008` 参数篡改、`40042` Spring Actuator、`40044` Billion Laughs、`90017` XSLT 注入、`7` RFI、`40012` 反射型 XSS——另有 `30001` / `30002` / `90026` / `90029` 四条，名称以验证步返回为准（Task 7 真机核对后补齐）。
+默认 19 条 = `API-Minimal` 启用的 21 条 − OAST 三条 + `40012`（反射型 XSS，打包脚本默认策略报不出它）。名称 + id：`40018` SQL 注入、`40009` SSI 注入、`90019` 代码注入、`90020` 命令注入、`90021` XPath 注入、`90023` XXE、`90034` Cloud Metadata、`90035` SSTI、`0` 目录浏览、`40003` CRLF 注入、`40008` 参数篡改、`40042` Spring Actuator、`40044` Billion Laughs、`90017` XSLT 注入、`30001` Buffer Overflow、`30002` Format String Error、`90026` SOAP Action Spoofing、`90029` SOAP XML Injection（四条名称为 Task 7 真机 `ascan/view/scanners/` 原样返回）。
 
-- **OAST 三条**：`7`（RFI）、`20019`（External Redirect）、`90036`（SSTI 盲）会向公网 OAST 服务发探测载荷（隔离测试库可接受）；真机验证若明显慢于原型 21 条档（1m41s / 约 18k 请求）或打出拒连，按预案去掉这三条并在变更记录写明。
-- **全规则（52 条）不默认**：约 14 分钟、DOM XSS 逐节点起浏览器、把后端打出拒连。
+- **OAST 三条已按降级预案移出默认集（Task 7 真机）**：`7`（RFI）、`20019`（External Redirect）、`90036`（SSTI 盲）会向公网 OAST 服务发探测载荷；22 条档整轮把后端打出约 23 秒拒连（11,428 次取不到响应），去掉后拒连降到 6,283 次——主力载荷是 40018 SQL 注入（阳性对照必需，不能去），拒连窗口未消失、扫后自愈。要跑全 22 条经 `--zap-rules` 显式给（仅限隔离测试库，OAST 载荷出公网）。
+- **全规则（52 条）不默认**：约 14 分钟、DOM XSS 逐节点起浏览器、把后端打出拒连（原型实测）。
 - `--zap-rules <id,id,…>`：阳性对照只开 `40012` / `40018`；写错在起容器前就被取值校验拦下（只认数字列表）。
-- 「21 + 1」在守护进程下的组合没有单独实测（原型实测的是打包脚本 21 条档与守护进程两条档）——真机验证记耗时 / 请求数。
+- 「21 + 1」的守护进程组合已实测（Task 7）：22 条档扫描本体 78s / 18,582 请求、19 条档 70s / 17,879 请求——耗时与「只开两条」的原型档相当，完成判定四项与 XSS 对照在两档都过。
 
 来源：设计 §4、§6.5；落地在 `DEFAULT_ZAP_RULES` / `OAST_ZAP_RULES` / `planZapPolicy`。
 
@@ -120,22 +122,23 @@ docker run -d --name sec-<runId> [--network host] -v <运行目录>/zap-mount:/z
 命令（与 `nucleiArgs` 一致；参数名按 3.11.1 的 help）：
 
 ```
-nuclei -u <目标> -severity critical,high,medium -etags dos,local,fuzz,bruteforce,txt-service -ni -duc -rl 50 -c 5 -mt <分钟>m -jsonl -omit-raw -redact Authorization -nc [-header <运行目录>/hdr-nuclei.txt] -o <运行目录>/nuclei.jsonl -stats -si 60
+nuclei -u <目标> -severity critical,high,medium -etags dos,local,fuzz,bruteforce,txt-service -ni -duc -rl 50 -c 5 -mt <分钟>m -jsonl -omit-raw -redact Authorization -nc -o <运行目录>/nuclei.jsonl -stats -si 60 [-header <运行目录>/hdr-nuclei.txt]
 ```
 
-- `-severity critical,high,medium`：只报中危及以上，低危不进扫描器候选。`-etags` 五标签：铁律 3 的侵入性类别不跑。
+- 目标是 `localhost` 时**必须改写成 `127.0.0.1`**（`nucleiTargetUrl`，实现在 `nucleiArgs` 的 `-u`）：3.11.1 的 Go 解析器解不出 hosts 文件里被注释掉的 `localhost`（Windows 默认如此），目标被打上「unresponsive permanently」后**全部模板跳过、3 秒「正常完成」0 发现**（stderr：`Skipped localhost:<端口> … no address found for host`）；curl / 浏览器不受影响。
+- `-severity critical,high,medium`：只报中危及以上，低危不进扫描器候选。`-etags` 五标签：铁律 3 的侵入性类别不跑（7,343 个生效模板来自 14,955 个文件）。
 - `-ni`：关 OAST（默认把探测载荷发往公网 OAST 服务）；`-duc`：关更新检查（不带时每次外连一次）。
-- `-rl 50 -c 5`：限速与并发，原型档位（实测 rps 58–78，高于 `-rl 50`——不是硬上限）。限速是 `-rl` **不是 `-r`**（`-r` 是 DNS 解析器文件）。
-- `-mt <分钟>m`：到点自动终止，到点按未完成——到点时 stderr 的原文由 Task 7 实测后填。
+- `-rl 50 -c 5`：限速与并发（实测 rps 58–78，高于 `-rl 50`——不是硬上限）。限速是 `-rl` **不是 `-r`**（`-r` 是 DNS 解析器文件）。
+- `-mt <分钟>m`：到点**不会**自动终止（3.11.1 真机实测：`-mt 1m` 两轮都跑满全程——技能编排一轮被 3 分钟 capture 上限杀掉时 percent 52；分离进程一轮跑满 5m06s、percent 100），stderr 也**没有**任何到点提示原文。真正的到点是编排器的 capture 上限（`-mt` + 2 分钟，reason「超时：N 分钟仍未退出」）；到点按未完成。
 - `-jsonl -omit-raw -redact Authorization`：发现逐行 JSON 写进 `-o`；`-irr`（请求 / 响应原文进输出）默认 true、原文里有令牌，**必须关**；`-redact` 再抹一层。
-- `-header <文件>`：令牌只以文件路径进命令行（一行 `Authorization: Bearer …`）。
-- `-stats -si 60`：stdout 每分钟一行统计 JSON（键 `duration / errors / percent / requests / rps / templates / total`）；**末条 `percent` 不到 100 也按未完成**。默认在 `127.0.0.1:9092` 开指标端口（只绑回环、退出即关）。
-- 不存在就退出码 2 的参数别用：`-json`、`-sar`、`-safe`、`-dry-run`、`-headers-file`；`-nt` 是「只跑新模板」不要传。启动横幅带版本号（原文由 Task 7 实测后填），`stats.version` 从本轮输出取。
+- `-header <文件>`：令牌只以文件路径进命令行（一行 `Authorization: Bearer …`）；实现里它在参数表末尾（`-stats -si 60` 之后）。
+- `-stats -si 60`：统计 JSON 行在 **stderr 侧**（stdout 无），数字键是**字符串形态**（如 `"requests":"17873"`、`"percent":"100"`）；不足 60 秒只有结束时的一行终值（键 `duration / errors / hosts / matched / percent / requests / rps / startedAt / templates / total`）；**末条 `percent` 不到 100 也按未完成**。默认在 `127.0.0.1:9092` 开指标端口（只绑回环、退出即关）。
+- 不存在就退出码 2 的参数别用：`-json`、`-sar`、`-safe`、`-dry-run`、`-headers-file`；`-nt` 是「只跑新模板」不要传。启动横幅原文：`[INF] Nuclei Engine Version: v3.11.1`（stderr 侧），`stats.version` 从本轮输出取（真机两轮都取到 3.11.1）。
 - 模板目录按 `nuclei/.templates-config.json` 的 `nuclei-templates-directory`（回退 `<home>/nuclei-templates`）；更新要访问 GitHub，可能被拦。**目录为空时 nuclei 会自己联网装模板（约 280 秒）**——所以 `detect` 判 `no-templates` 就不跑，这道门是唯一防线。
 - **模板会探目标主机的其它端口**（实测）——「只打目标端口」不是 nuclei 保证的；只打 `-u` 这一个地址，不做子域发现。
-- 7,343 个模板在 `-rl 50 -c 5` 下约 5 分钟（实测）；**0 发现不等于没漏洞**——nuclei 只认已知模板。
+- 7,343 个生效模板在 `-rl 50 -c 5` 下 5m09s、17,873 个请求（Task 7 实测）；**0 发现不等于没漏洞**——nuclei 只认已知模板。
 
-来源：设计 §4、§6.5；落地在 `nucleiArgs` / `runNuclei`。
+来源：设计 §4、§6.5；落地在 `nucleiTargetUrl` / `nucleiArgs` / `runNuclei`。
 
 ## 9. 候选怎么处理
 
@@ -159,7 +162,7 @@ nuclei -u <目标> -severity critical,high,medium -etags dos,local,fuzz,brutefor
 - **`-S` 不是只读**：导入仍对每个写端点各发一次带令牌的请求（占位值）——这就是接口扫描（含 `-S`）只在隔离测试库跑的原因。
 - 只导入框架的 swagger 分组 `/help/1.0/swagger.json`；其它分组不自动导入，覆盖率按端点表核对。
 - 本机 ZAP 不支持（只支持 Docker 镜像，第 1 节）。
-- 守护进程下 HTML 报告的可得性由 Task 7 实测后填（取证只用 alerts + messages）。
+- 守护进程下 HTML 报告**可得**（Task 7 实测：`OTHER/core/other/htmlreport/` 回 200，空站点也有 17.9 KB）——取证仍只用 alerts + messages（告警的权威证据），HTML 报告不进 v1 产物。
 
 来源：设计 §4「扫描器事实」、§6.5「原型验收」。
 
@@ -181,6 +184,7 @@ nuclei -u <目标> -severity critical,high,medium -etags dos,local,fuzz,brutefor
 | `does_not_exist` | `addScanPolicy` 带了阈值 / 强度参数 | 只能裸建，阈值与强度逐条另设 |
 | `no_implementor` | 守护进程下调 `jsonreport` | 取证用 alerts + messages |
 | 容器连不上宿主目标 | 未改写 `host.docker.internal` / Linux 忘了 `--network host` / 目标只绑 IPv6 回环 | 第 3 节；确认扫描目标是后端 API |
+| nuclei 数秒「正常完成」0 发现 | 目标是 `localhost`：Go 解析器解不出 hosts 注释掉的 localhost，目标被标「unresponsive permanently」全模板跳过（stderr 有 `Skipped … unresponsive permanently`） | `-u` 用 `127.0.0.1`（实现已自动改写，第 8 节） |
 | 导入计数停在 0 | swagger 地址不对或没就绪 | 核对分组地址；按未完成处理但照常取证 |
 | 整轮 401 | 令牌被扫描自己作废（排除集合没先写）或登录失败 | 核对排除端点在历史 0 次、401 分布（第 4、7 节） |
 | 扫描进度卡住 | 目标慢或策略重 | 看 `zap.log`；到点按未完成（reason 带进度） |
