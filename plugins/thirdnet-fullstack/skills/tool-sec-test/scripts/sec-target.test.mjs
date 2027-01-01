@@ -13,6 +13,7 @@ import {
   detectProject,
   detectTools,
   extractDatabaseNames,
+  isolatedRuntimeOf,
   isLoopbackHost,
   isLoopbackUrl,
   isTestDatabaseName,
@@ -208,6 +209,57 @@ test('parseDotEnv：忽略注释与空行，去掉成对引号，值里的等号
   ].join('\n')), { VITE_MOCK_ENABLED: 'false', VITE_API_TARGET: 'http://localhost:5000', VITE_TITLE: 'a = b', VITE_EMPTY: '' })
   assert.deepEqual(parseDotEnv(''), {})
   assert.deepEqual(parseDotEnv(null), {})
+})
+
+// ---- e2e 隔离环境的运行时配置 ----
+
+test('isolatedRuntimeOf：两键齐全 → 都取到；文件里其余的键（含假口令）不进返回值', () => {
+  const text = [
+    '# 槽位 6（编排器幂等重写，勿手改）',
+    'E2E_BACKEND_PORT=5000',
+    'E2E_WEB_PORT=3100',
+    'E2E_PG_HOST=127.0.0.1',
+    'E2E_PG_PORT=55450',
+    'E2E_PG_USER=e2e_demo_admin',
+    'E2E_PG_PASSWORD=fake-password',
+    'E2E_PG_DB=thirdnet_e2e_demo_admin_000000_01',
+    'E2E_REDIS_PASSWORD=fake-password',
+  ].join('\n')
+  assert.deepEqual(isolatedRuntimeOf([text]), { backendPort: 5000, database: 'thirdnet_e2e_demo_admin_000000_01' })
+  const json = JSON.stringify(isolatedRuntimeOf([text]))
+  assert.ok(!json.includes('fake-password'), '假口令不进返回值')
+  assert.ok(!json.includes('E2E_'), '除认的两个键的值外，任何键名不进返回值')
+})
+
+test('isolatedRuntimeOf：只有其一 → 另一个是 null；端口不是 1–65535 的整数 → 取不到；库名空白 → 取不到', () => {
+  assert.deepEqual(isolatedRuntimeOf(['E2E_BACKEND_PORT=5100']), { backendPort: 5100, database: null })
+  assert.deepEqual(isolatedRuntimeOf(['E2E_PG_DB=thirdnet_e2e_demo_admin_000000_01']), { backendPort: null, database: 'thirdnet_e2e_demo_admin_000000_01' })
+  for (const port of ['0', '70000', 'abc', '', '5000.5', '0x1F90']) {
+    assert.equal(isolatedRuntimeOf([`E2E_BACKEND_PORT=${port}`]), null, port)
+  }
+  assert.deepEqual(isolatedRuntimeOf(['E2E_BACKEND_PORT=5000', 'E2E_PG_DB=   ']), { backendPort: 5000, database: null }, '库名空白不算非空字符串')
+})
+
+test('isolatedRuntimeOf：缺 E2E_PG_DB 而别的键都在 → database null，口令不进返回值', () => {
+  const text = ['E2E_BACKEND_PORT=5000', 'E2E_PG_HOST=127.0.0.1', 'E2E_PG_PASSWORD=fake-password', 'E2E_REDIS_DB=0'].join('\n')
+  const runtime = isolatedRuntimeOf([text])
+  assert.deepEqual(runtime, { backendPort: 5000, database: null })
+  assert.ok(!JSON.stringify(runtime).includes('fake-password'), '假口令不进返回值')
+})
+
+test('isolatedRuntimeOf：空数组、全是注释、没有等号的行、不是数组 → null', () => {
+  assert.equal(isolatedRuntimeOf([]), null)
+  assert.equal(isolatedRuntimeOf(['# 槽位 6', '', '   ', '# E2E_BACKEND_PORT=5000']), null)
+  assert.equal(isolatedRuntimeOf(['garbage-without-equals']), null)
+  assert.equal(isolatedRuntimeOf(null), null)
+  assert.equal(isolatedRuntimeOf(undefined), null)
+})
+
+test('isolatedRuntimeOf：两份文本后者覆盖前者（isolated 在前、local 覆盖它）', () => {
+  const isolated = ['E2E_BACKEND_PORT=5000', 'E2E_PG_DB=thirdnet_e2e_demo_admin_000000_01'].join('\n')
+  assert.deepEqual(isolatedRuntimeOf([isolated, 'E2E_BACKEND_PORT=5100']), { backendPort: 5100, database: 'thirdnet_e2e_demo_admin_000000_01' })
+  assert.deepEqual(isolatedRuntimeOf([isolated, 'E2E_BACKEND_PORT=5000\nE2E_PG_DB=thirdnet_e2e_demo_admin_000000_02']),
+    { backendPort: 5000, database: 'thirdnet_e2e_demo_admin_000000_02' })
 })
 
 test('resolveViteProxyTarget：环境变量有值就用它（空白算没有），否则用字面默认值；都没有 → null', () => {

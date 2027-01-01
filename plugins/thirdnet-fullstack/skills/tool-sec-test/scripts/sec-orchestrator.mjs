@@ -49,7 +49,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { SecError, buildScope, defaultAuthorization, readScope, requireScope, runDir, runRoot, writeScope } from './sec-scope.mjs'
-import { candidateTargets, classifyTarget, detectProject, detectTools, isTestDatabaseName, probeHttp, readDatabaseNamesFromSettings } from './sec-target.mjs'
+import { candidateTargets, classifyTarget, detectProject, detectTools, isolatedRuntimeOf, isTestDatabaseName, probeHttp, readDatabaseNamesFromSettings } from './sec-target.mjs'
 import { capture, isAlive, killProcessTree, listListeningPorts, newRunId } from './sec-process.mjs'
 import { DEFAULT_LOGIN_PATH, RateLimiter, Session, assertTargetAllowed, isLoginPath, loadCredentials, maskText, sanitizeEntry } from './sec-probe.mjs'
 import { CATEGORY_OF, PROBE_IDS, executeBaseline, loadEndpointRows, mergeEndpointRows, planBaselineProbes, renderBaselineMarkdown } from './sec-baseline-probes.mjs'
@@ -585,7 +585,8 @@ async function discoverTargets({ projectRoot, url = null, deps = {} } = {}) {
 
 /**
  * target 子命令：discoverTargets 找候选并探活，取第一个活的、过授权门、写 scope.json。
- * deps 可注入 capture（起底座 detect）、fetch（探活）、listPorts（监听端口清单）、home（运行根的 home 落点）。
+ * deps 可注入 capture（起底座 detect）、fetch（探活）、listPorts（监听端口清单）、readFile（读 e2e 运行时
+ * 配置——选中的目标是隔离槽位后端时库名取它，见下）、home（运行根的 home 落点）。
  * 被门拦 / 用法不对返回 { code: 2, output: { code, message } }（不写 scope.json；NOT_AUTHORIZED 与
  * PRODUCTION_REFUSED 另带 notes）；成功返回 { code: 0, output }，output 是
  * { runId, candidates, chosen, database, authorization, mode, scopePath, notes }。
@@ -615,6 +616,28 @@ export async function targetCommand({ projectRoot, options, deps = {} } = {}) {
       viaRemoteProxy: chosenEntry.viaRemoteProxy,
       tier: chosenEntry.tier,
     }
+
+    // e2e 隔离环境的库名覆盖：flow-test 底座起的隔离环境经环境变量把连接信息注入后端，静态 appsettings 里的
+    // 库名不是它实际连的库。运行时配置存在哪个读哪个（e2e.isolated.env 在前、e2e.local.env 覆盖它），只认
+    // E2E_BACKEND_PORT 与 E2E_PG_DB 两个键——文件里其余的键（含数据库口令）不读、不进输出；文件在且选中的
+    // 目标就是隔离槽位后端（端口等于 E2E_BACKEND_PORT）时才覆盖，未命中时 database 照旧。
+    const readFile = deps.readFile ?? fs.readFileSync
+    const runtimeTexts = []
+    if (found.project.adminSolutionRoot !== null) {
+      const runtimeDir = path.join(found.project.adminSolutionRoot, 'e2e', '.e2e-runtime')
+      for (const name of ['e2e.isolated.env', 'e2e.local.env']) {
+        try {
+          runtimeTexts.push(String(readFile(path.join(runtimeDir, name), 'utf8')))
+        } catch {}
+      }
+    }
+    const runtime = isolatedRuntimeOf(runtimeTexts)
+    const runtimeHit = runtime !== null && runtime.database !== null && runtime.backendPort !== null
+      && urlPort(chosenEntry.url) === runtime.backendPort
+    let database = found.database
+    if (runtimeHit) {
+      database = { known: true, names: [runtime.database], placeholder: false, isTest: isTestDatabaseName(runtime.database), source: 'e2e-runtime' }
+    }
     const decision = readDecision(options.authorizationFile)
     const { accounts, credentialsFile, droppedAliases } = readAccounts(options.credentialsFile)
     const runId = options.runId ?? newRunId()
@@ -626,10 +649,15 @@ export async function targetCommand({ projectRoot, options, deps = {} } = {}) {
     if (warning !== null) notes.push(`${warning}；不替用户改忽略规则`)
     if (droppedAliases.length > 0) notes.push(`凭据文件里这些别名不在 A / B / low 之内，没有收进本轮：${droppedAliases.join('、')}`)
     notes.push(...found.notes)
+    if (runtimeHit) {
+      notes.push(`库名取自 e2e 隔离环境的运行时配置（e2e/.e2e-runtime/e2e.isolated.env）：${runtime.database}——静态 appsettings 里的库名不是它实际连的库`)
+    } else if (runtime !== null && runtime.database !== null && runtime.backendPort !== null) {
+      notes.push(`e2e 隔离环境配置在（后端端口 ${runtime.backendPort}），但选中的目标不是它——库名仍按 appsettings 判`)
+    }
 
     let scope
     try {
-      scope = buildScope({ runId, projectRoot: root, target, database: found.database, decision, accounts, credentialsFile })
+      scope = buildScope({ runId, projectRoot: root, target, database, decision, accounts, credentialsFile })
     } catch (error) {
       if (error instanceof SecError && error.code === 'PRODUCTION_REFUSED') {
         return { code: 2, output: { code: error.code, message: error.message, notes } }
@@ -659,8 +687,8 @@ export async function targetCommand({ projectRoot, options, deps = {} } = {}) {
           viaRemoteProxy: chosenEntry.viaRemoteProxy,
           tier: chosenEntry.tier,
         },
-        database: found.database,
-        authorization: defaultAuthorization(target, found.database),
+        database,
+        authorization: defaultAuthorization(target, database),
         mode: scope.mode,
         scopePath: file,
         notes,

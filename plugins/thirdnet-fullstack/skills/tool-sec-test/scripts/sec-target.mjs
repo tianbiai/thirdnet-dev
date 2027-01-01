@@ -4,7 +4,8 @@
 // 编排器的 detect / target 从项目配置里推候选地址、判目标是回环直连还是经转发器 / 代理 / 远端、读库名判是不是测试库，
 // 判定都在这里；规则见 references/target-and-authorization.md，本文件只是执行：
 //   回环判定   isLoopbackHost / isLoopbackUrl / classifyTarget——确认不了直连就按非回环
-//   配置解析   parseLaunchSettingsUrls / parseViteConfig / parseDotEnv / resolveViteProxyTarget
+//   配置解析   parseLaunchSettingsUrls / parseViteConfig / parseDotEnv / resolveViteProxyTarget /
+//              isolatedRuntimeOf——e2e 隔离环境运行时配置里只认后端端口与库名两个键
 //   候选       candidateTargets——按 orchestrator → launchSettings → vite → targetJson 排
 //   探活       probeHttp——只发一个 GET、到时放弃、不跟随重定向
 //   测试库     isTestDatabaseName / extractDatabaseNames / readDatabaseNamesFromSettings——只取 Database= 后面的库名
@@ -286,6 +287,29 @@ function mergeEnv(dotenvs) {
     Object.assign(env, typeof item === 'string' ? parseDotEnv(item) : item ?? {})
   }
   return env
+}
+
+/** e2e 隔离环境运行时配置里只认的两个键：文件里其余的键（含 E2E_PG_PASSWORD 这类口令）一概不读 */
+const E2E_RUNTIME_PORT_KEY = 'E2E_BACKEND_PORT'
+const E2E_RUNTIME_DB_KEY = 'E2E_PG_DB'
+
+/**
+ * e2e 隔离环境的运行时配置（.env 文本的数组，后面的覆盖前面的——编排器的 e2e.isolated.env 在前、
+ * e2e.local.env 覆盖它）→ { backendPort, database }：
+ *   backendPort  E2E_BACKEND_PORT 的值，1–65535 的整数，否则 null
+ *   database     E2E_PG_DB 的值，非空字符串，否则 null
+ * 只取这两个键——文件里其余的键（含数据库口令）一概不读、不进返回值、也不进任何报错；两个键都取不到 → null。
+ * @param {string[]} envTexts
+ * @returns {{ backendPort: number|null, database: string|null }|null}
+ */
+export function isolatedRuntimeOf(envTexts) {
+  const env = mergeEnv(envTexts)
+  const portText = String(env[E2E_RUNTIME_PORT_KEY] ?? '').trim()
+  const port = /^\d+$/.test(portText) ? Number(portText) : NaN
+  const dbText = String(env[E2E_RUNTIME_DB_KEY] ?? '').trim()
+  const backendPort = port >= 1 && port <= 65535 ? port : null
+  const database = dbText !== '' ? dbText : null
+  return backendPort === null && database === null ? null : { backendPort, database }
 }
 
 /**

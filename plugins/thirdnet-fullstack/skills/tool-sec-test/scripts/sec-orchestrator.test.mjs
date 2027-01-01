@@ -27,7 +27,7 @@ import {
 } from './sec-orchestrator.mjs'
 import { executeBaseline, loadEndpointRows } from './sec-baseline-probes.mjs'
 import { parseZapAlerts, tokenHits } from './sec-scanner-adapters.mjs'
-import { buildScope, readScope, runRoot, writeScope } from './sec-scope.mjs'
+import { buildScope, readScope, requireScope, runRoot, writeScope } from './sec-scope.mjs'
 import { fakeDocker } from './fixtures/fake-zap-docker.mjs'
 
 /** probeHttp 认的响应形状：带整数 status 就是活 */
@@ -37,6 +37,39 @@ const dead = () => ({ status: null })
 const DETECT_DEAD = { ok: false, code: 1, stdout: '', stderr: '', timedOut: false }
 /** 占位连接串：库名写着 xxx（模板占位描述 → 库名读不到，known=false） */
 const PLACEHOLDER_CONN = 'Server=127.0.0.1;Database=xxx;User Id=<占位符>;Password=<占位符>;'
+
+/**
+ * e2e.isolated.env 的夹具（编排器幂等重写出来的形态）：键名与真实文件一致，库名用占位、端口用示例值、
+ * 口令用明显的假值——假口令与其它键名是用来断言「不泄漏」的。
+ */
+const ISOLATED_ENV_TEXT = [
+  '# 槽位 6（编排器在 start / deploy 时幂等重写，勿手改）',
+  '# 测试库名 thirdnet_e2e_demo_admin_000000_01；Redis 前缀 admin.e2e.demo_admin_000000.06',
+  'E2E_BACKEND_PORT=5000',
+  'E2E_WEB_PORT=3100',
+  'E2E_MINIGRAM_PORT=3200',
+  'E2E_WECHAT_STUB_PORT=5168',
+  'E2E_SERVICE_PORT=5161',
+  'E2E_MP_AUTOPORT=1',
+  'E2E_PG_HOST=127.0.0.1',
+  'E2E_PG_PORT=55450',
+  'E2E_PG_USER=e2e_demo_admin',
+  'E2E_PG_PASSWORD=fake-password',
+  'E2E_PG_DB=thirdnet_e2e_demo_admin_000000_01',
+  'E2E_REDIS_HOST=127.0.0.1',
+  'E2E_REDIS_PORT=56395',
+  'E2E_REDIS_PASSWORD=fake-password',
+  'E2E_REDIS_DB=0',
+  'E2E_REDIS_KEY_PREFIX=admin.e2e.demo_admin_000000.06',
+].join('\n')
+
+/** 运行时配置写到解决方案根下的惯例位置：<解决方案根>/e2e/.e2e-runtime/<名字> */
+function writeRuntimeEnv(projectDir, name, text) {
+  const runtime = path.join(projectDir, 'backend', 'Demo.Admin', 'e2e', '.e2e-runtime')
+  fs.mkdirSync(runtime, { recursive: true })
+  fs.writeFileSync(path.join(runtime, name), text)
+  return runtime
+}
 
 /** 临时目录：用完删掉 */
 function makeDir(prefix) {
@@ -368,6 +401,109 @@ test('target：多个库名一真一假 → 不算测试库；全是测试库 �
     assert.equal(scope2.database.isTest, true); assert.equal(scope2.mode, 'write')
   } finally {
     mixed.cleanup(); allTest.cleanup(); home.cleanup()
+  }
+})
+
+// ---- e2e 隔离环境的库名（运行时覆盖：只认 E2E_BACKEND_PORT 与 E2E_PG_DB，其余键不读、不进输出）----
+
+test('target：选中的目标是隔离槽位后端（端口 = E2E_BACKEND_PORT）→ 库名取运行时配置，isTest true、mode write、source e2e-runtime，note 在；scope.json 过 requireScope', async () => {
+  const project = makeProject()
+  const home = makeDir('sec-orch-home-')
+  try {
+    writeRuntimeEnv(project.dir, 'e2e.isolated.env', ISOLATED_ENV_TEXT)
+    const r = await main(['target', project.dir, '--url', 'http://127.0.0.1:5000', '--run-id', 'e2e1'], depsFor(home.dir))
+    assert.equal(r.code, 0)
+    const out = JSON.parse(r.stdout)
+    assert.deepEqual(out.database, { known: true, names: ['thirdnet_e2e_demo_admin_000000_01'], placeholder: false, isTest: true, source: 'e2e-runtime' })
+    assert.ok(out.notes.some(note => note.includes('库名取自 e2e 隔离环境的运行时配置（e2e/.e2e-runtime/e2e.isolated.env）：thirdnet_e2e_demo_admin_000000_01')
+      && note.includes('静态 appsettings 里的库名不是它实际连的库')), 'note 说清库名来自运行时配置')
+    assert.equal(out.mode, 'write')
+    assert.equal(out.authorization.askDevDbWrite, false, '测试库不问开发库写类')
+    // scope.json 带 source 键也过得了 requireScope 的硬校验（isScopeShape 只要求 database 是对象且 isTest 是布尔）
+    const run = path.join(runDirOf(project.dir, home.dir), 'e2e1')
+    const scope = requireScope(run, { need: 'write' })
+    assert.equal(scope.database.source, 'e2e-runtime'); assert.equal(scope.database.isTest, true)
+    const scopeText = fs.readFileSync(path.join(run, 'scope.json'), 'utf8')
+    assert.ok(!r.stdout.includes('fake-password'), 'stdout 不出现夹具里的假口令')
+    assert.ok(!scopeText.includes('fake-password'), 'scope.json 不出现假口令')
+    assert.ok(!r.stdout.includes('E2E_PG_PASSWORD') && !scopeText.includes('E2E_PG_PASSWORD'), '键名不进输出与 scope.json')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+test('target：文件在、库名读得到但选中的目标端口对不上 → 不覆盖（database 与改动前逐字相同、无 source），note 提示', async () => {
+  const project = makeProject()
+  const home = makeDir('sec-orch-home-')
+  try {
+    writeRuntimeEnv(project.dir, 'e2e.isolated.env', ISOLATED_ENV_TEXT.replace('E2E_BACKEND_PORT=5000', 'E2E_BACKEND_PORT=5100'))
+    const r = await main(['target', project.dir, '--url', 'http://127.0.0.1:5000', '--run-id', 'e2e2'], depsFor(home.dir))
+    assert.equal(r.code, 0)
+    const out = JSON.parse(r.stdout)
+    assert.deepEqual(out.database, { known: false, names: [], placeholder: true, isTest: false }, '与改动前的 database 逐字相同，不加 source')
+    assert.ok(out.notes.some(note => note.includes('e2e 隔离环境配置在（后端端口 5100）')
+      && note.includes('但选中的目标不是它') && note.includes('库名仍按 appsettings 判')), 'note 提示端口对不上')
+    assert.equal(out.mode, 'readonly')
+    assert.equal(out.authorization.askDevDbWrite, true)
+    assert.ok(!r.stdout.includes('fake-password'), '未命中时口令也不进输出')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+test('target：运行时配置文件不存在 → 输出与改动前逐字相同', async () => {
+  const project = makeProject()
+  const home = makeDir('sec-orch-home-')
+  try {
+    const r = await main(['target', project.dir, '--url', 'http://127.0.0.1:5000', '--run-id', 'e2e3'], depsFor(home.dir))
+    assert.equal(r.code, 0)
+    assert.deepEqual(JSON.parse(r.stdout), {
+      runId: 'e2e3',
+      candidates: [{ url: 'http://127.0.0.1:5000', source: 'user', frontend: false, alive: true, status: 200 }],
+      chosen: { url: 'http://127.0.0.1:5000', source: 'user', frontend: false, proxyTarget: null, listenerProcess: 'Demo.APIService.exe', loopback: true, viaForwarder: false, viaRemoteProxy: false, tier: 'local' },
+      database: { known: false, names: [], placeholder: true, isTest: false },
+      authorization: { askAuthorization: false, askEnvironmentType: false, askDevDbWrite: true },
+      mode: 'readonly',
+      scopePath: path.join(runDirOf(project.dir, home.dir), 'e2e3', 'scope.json'),
+      notes: [],
+    }, '与改动前的输出逐字相同')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+test('target：两份运行时文件经注入的 readFile 读取（isolated 在前、local 覆盖），库名取合并后的', async () => {
+  const project = makeProject()
+  const home = makeDir('sec-orch-home-')
+  try {
+    const runtime = writeRuntimeEnv(project.dir, 'e2e.isolated.env', ['E2E_BACKEND_PORT=5000', 'E2E_PG_DB=thirdnet_e2e_demo_admin_000000_01'].join('\n'))
+    writeRuntimeEnv(project.dir, 'e2e.local.env', ['E2E_PG_DB=thirdnet_e2e_demo_admin_000000_02'].join('\n'))
+    const readFiles = []
+    const deps = { ...depsFor(home.dir), readFile: file => { readFiles.push(String(file)); return fs.readFileSync(file, 'utf8') } }
+    const r = await main(['target', project.dir, '--url', 'http://127.0.0.1:5000', '--run-id', 'e2e4'], deps)
+    assert.equal(r.code, 0)
+    assert.deepEqual(readFiles, [path.join(runtime, 'e2e.isolated.env'), path.join(runtime, 'e2e.local.env')], '存在哪个读哪个，isolated 在前')
+    const out = JSON.parse(r.stdout)
+    assert.deepEqual(out.database.names, ['thirdnet_e2e_demo_admin_000000_02'], '库名取合并后的（local 覆盖 isolated）')
+    assert.equal(out.database.source, 'e2e-runtime')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
+test('target：运行时库名不是测试库 → isTest 仍按库名规则算 false（不因来自编排器判真）', async () => {
+  const project = makeProject()
+  const home = makeDir('sec-orch-home-')
+  try {
+    writeRuntimeEnv(project.dir, 'e2e.isolated.env', ['E2E_BACKEND_PORT=5000', 'E2E_PG_DB=thirdnet_dev'].join('\n'))
+    const r = await main(['target', project.dir, '--url', 'http://127.0.0.1:5000', '--run-id', 'e2e5'], depsFor(home.dir))
+    assert.equal(r.code, 0)
+    const out = JSON.parse(r.stdout)
+    assert.deepEqual(out.database, { known: true, names: ['thirdnet_dev'], placeholder: false, isTest: false, source: 'e2e-runtime' })
+    assert.equal(out.mode, 'readonly')
+    assert.equal(out.authorization.askDevDbWrite, true, '不是测试库照旧问开发库写类')
+  } finally {
+    project.cleanup(); home.cleanup()
   }
 })
 
