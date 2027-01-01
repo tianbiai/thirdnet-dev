@@ -12,8 +12,10 @@ import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import {
+  assertCredentialsIgnored,
   buildBaseArgs,
   buildExternalValues,
+  buildRemoteValues,
   checkBeforeStart,
   classifyRisk,
   classifySkip,
@@ -50,13 +52,18 @@ import {
   parseInfraArgs,
   parseLocalEnv,
   parsePythonRunOutput,
+  parseRemoteCredentials,
   parseRunOutput,
   probeMachineHygiene,
+  probeRemoteTarget,
   processStartedAt,
   renderLocalEnv,
+  renderRemoteLocalEnv,
   renderResultsMarkdown,
   resolvePythonInterpreter,
   resolvePorts,
+  resultPathsFor,
+  restoreRemoteEnv,
   runInfraAction,
   startRun,
   stripAnsi,
@@ -65,6 +72,7 @@ import {
   timingsOf,
   undoComposeTakeOver,
   validateOptionsForChannel,
+  validateRemoteOptions,
   webGateFailureLines,
   webGateKind,
   webGateNextStep,
@@ -3167,6 +3175,343 @@ test('writeReport：有退出码（1）但没有可用结果 → 未分级，不
     const { risk } = await writeReport(paths, run, status)
     assert.equal(risk.level, '—')
   } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+})
+
+// ---- 远程目标（Admin 模板 0.0.89 起）：对已部署的测试平台跑只读的 @remote 档 ----
+
+/** 带 remoteTarget 能力标记的底座（baseCapabilitiesVersion 2 + test:remote 脚本） */
+function makeRemoteCapableBase() {
+  const base = makeIsolationCapableBase()
+  fs.writeFileSync(path.join(base.e2e, 'env', 'base-capabilities.json'),
+    JSON.stringify({ baseCapabilitiesVersion: 2, isolatedEnv: true, scopedTestDatabase: true, remoteTarget: true }))
+  const pkg = JSON.parse(fs.readFileSync(path.join(base.e2e, 'package.json'), 'utf8'))
+  pkg.scripts['test:remote'] = 'node env/e2e-env.mjs run-remote'
+  fs.writeFileSync(path.join(base.e2e, 'package.json'), JSON.stringify(pkg))
+  return base
+}
+
+/** 在临时目录里建一个 git 仓库，把 e2e/ 放进去并忽略 .e2e-runtime/（凭据落盘前的 check-ignore 要它） */
+function initGitIgnoringRuntime(e2e) {
+  fs.writeFileSync(path.join(e2e, '.gitignore'), '.e2e-runtime/\n')
+  const git = (args, cwd) => spawnSync('git', args, { cwd, windowsHide: true, encoding: 'utf8' })
+  let out = git(['init', '-q'], e2e)
+  if (out.status !== 0) return false
+  git(['add', '.gitignore'], e2e)
+  git(['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'init'], e2e)
+  return true
+}
+
+const REMOTE_ENV = {
+  TEST_BACKEND_URL: 'https://api-test.example.com',
+  TEST_WEB_URL: 'https://admin-test.example.com',
+  TEST_ADMIN_PASSWORD: 'Platform#Pass1',
+}
+
+/** 远程键在进程环境里的存取：Node 的 process.env 是特殊对象，整体赋值不生效，只能逐键设 / 逐键还原 */
+const REMOTE_KEYS = ['TEST_BACKEND_URL', 'TEST_WEB_URL', 'TEST_ADMIN_USER', 'TEST_ADMIN_PASSWORD', 'TEST_AUTH_CLIENT_ID']
+function withRemoteEnv(values, fn) {
+  const saved = Object.fromEntries(REMOTE_KEYS.map(key => [key, process.env[key]]))
+  for (const key of REMOTE_KEYS) {
+    if (values[key] === undefined) delete process.env[key]
+    else process.env[key] = values[key]
+  }
+  return Promise.resolve().then(fn).finally(() => {
+    for (const key of REMOTE_KEYS) {
+      if (saved[key] === undefined) delete process.env[key]
+      else process.env[key] = saved[key]
+    }
+  })
+}
+
+/** 远程轮单测用的假子进程号：远超 Windows / Linux 的 pid 上限，isAlive 必为 false——
+ * 远程轮不登记租约（不需要「活的」租约），而 cleanup 的 stopLiveRuns 按 pid 判活，拿当前进程号会把测试进程自己杀掉 */
+const DEAD_PID = 2_000_000_000
+
+test('parseRemoteCredentials / buildRemoteValues：只认远程键，三必填齐全，地址要 http(s) 绝对地址、不落开发端口，口令打码', () => {
+  assert.deepEqual(parseRemoteCredentials('# 备注\nTEST_BACKEND_URL=https://api-test.example.com\nTEST_ADMIN_PASSWORD="secret"\n'), {
+    TEST_BACKEND_URL: 'https://api-test.example.com',
+    TEST_ADMIN_PASSWORD: '"secret"',
+  })
+  assert.throws(() => parseRemoteCredentials('E2E_PG_HOST=10.0.0.1\n'), /不认的键「E2E_PG_HOST」/)
+  assert.throws(() => parseRemoteCredentials('not-a-pair\n'), /不是 KEY=VALUE/)
+  const built = buildRemoteValues({ credentials: REMOTE_ENV })
+  assert.deepEqual(built.values, { ...REMOTE_ENV, TEST_ADMIN_USER: 'admin' })
+  assert.equal(built.masked.TEST_ADMIN_PASSWORD, 'Pl***s1')
+  assert.equal(built.remoteTarget.adminUser, 'admin')
+  assert.equal('TEST_ADMIN_PASSWORD' in built.remoteTarget, false, '公开信息里不能带口令')
+  // 合并顺序：e2e.local.env < 凭据文件 < 进程环境变量
+  const merged = buildRemoteValues({
+    localEnv: { ...REMOTE_ENV, TEST_WEB_URL: 'https://from-local.example.com' },
+    credentials: { TEST_WEB_URL: 'https://from-file.example.com' },
+    processEnv: { TEST_WEB_URL: 'https://from-env.example.com', TEST_ADMIN_USER: 'ops' },
+  })
+  assert.equal(merged.values.TEST_WEB_URL, 'https://from-env.example.com')
+  assert.equal(merged.values.TEST_ADMIN_USER, 'ops')
+  assert.throws(() => buildRemoteValues({ credentials: { TEST_BACKEND_URL: 'https://api-test.example.com' } }), /缺必填项：TEST_WEB_URL、TEST_ADMIN_PASSWORD/)
+  assert.throws(() => buildRemoteValues({ credentials: { ...REMOTE_ENV, TEST_BACKEND_URL: 'api-test.example.com' } }), /不是合法的地址/)
+  assert.throws(() => buildRemoteValues({ credentials: { ...REMOTE_ENV, TEST_BACKEND_URL: 'ftp://api-test.example.com' } }), /只认 http \/ https/)
+  assert.throws(() => buildRemoteValues({ credentials: { ...REMOTE_ENV, TEST_WEB_URL: 'http://admin-test.example.com:3000' } }), /指向开发端口（3000）/)
+  assert.throws(() => buildRemoteValues({ credentials: { ...REMOTE_ENV, TEST_ADMIN_PASSWORD: 'secret\n' } }), /不能包含换行/)
+})
+
+test('validateRemoteOptions：--remote-target 只属于 start / detect，与本地轮的选项互斥，工程只认 remote，透传不能带 --config', () => {
+  const base = { command: 'start', projectRoot: 'X', grep: [], project: [], passthrough: [], env: [], remoteTarget: true, remoteCredentials: '' }
+  assert.doesNotThrow(() => validateRemoteOptions(base))
+  assert.doesNotThrow(() => validateRemoteOptions({ ...base, command: 'detect', remoteCredentials: 'cred.env' }))
+  assert.throws(() => validateRemoteOptions({ ...base, command: 'cleanup' }), /只属于 start \/ detect/)
+  assert.throws(() => validateRemoteOptions({ ...base, remoteTarget: false, remoteCredentials: 'cred.env' }), /要和 --remote-target 一起用/)
+  assert.throws(() => validateRemoteOptions({ ...base, mpRuntime: 'h5' }), /--mp-runtime/)
+  assert.throws(() => validateRemoteOptions({ ...base, withService: true }), /--with-service/)
+  assert.throws(() => validateRemoteOptions({ ...base, compose: true }), /--compose/)
+  assert.throws(() => validateRemoteOptions({ ...base, env: ['TEST_ADMIN_PASSWORD=x'] }), /--env/)
+  assert.throws(() => validateRemoteOptions({ ...base, project: ['admin'] }), /只有一个工程「remote」/)
+  assert.doesNotThrow(() => validateRemoteOptions({ ...base, project: ['remote'] }))
+  assert.throws(() => validateRemoteOptions({ ...base, passthrough: ['--config=x.ts'] }), /不能带 --config/)
+  assert.throws(() => validateRemoteOptions({ ...base, passthrough: ['--config', 'x.ts'] }), /不能带 --config/)
+  // parseArgs 把两个选项接进来；不远程时 buildBaseArgs 不受影响
+  const parsed = parseArgs(['start', 'X', '--remote-target', '--remote-credentials', 'cred.env', '--grep', 'INTEG-001', '--project=remote'])
+  assert.equal(parsed.remoteTarget, true)
+  assert.equal(parsed.remoteCredentials, 'cred.env')
+  assert.deepEqual(buildBaseArgs(parsed), ['--grep=INTEG-001'], '远程轮不把 --project 传给底座')
+  assert.deepEqual(buildBaseArgs({ ...parsed, workers: 2 }), ['--grep=INTEG-001', '--workers=2'])
+  assert.throws(() => parseArgs(['start', 'X', '--remote-credentials', 'cred.env']), /要和 --remote-target 一起用/)
+  assert.throws(() => validateOptionsForChannel('python', { ...base, grep: [], project: [] }), /只适用于 TS 底座/)
+  assert.throws(() => validateOptionsForChannel('ts', { ...base, grep: [], project: [] }, { features: { remoteTarget: false } }), /不支持远程目标.*tool-upgrade/)
+  assert.doesNotThrow(() => validateOptionsForChannel('ts', { ...base, grep: [], project: [] }, { features: { remoteTarget: true } }))
+})
+
+test('parseRunOutput / resultPathsFor：远程轮的退出码行是 [test:remote]，产物按轮次模式取', () => {
+  const remoteLog = '[test:remote] 模式：远程目标\n  77 passed (1.7m)\n[test:remote] Playwright 退出码：0\n'
+  const parsed = parseRunOutput(remoteLog)
+  assert.equal(parsed.envExitCode, 0)
+  assert.equal(parsed.summary.passed, 77)
+  assert.equal(parseRunOutput('[test:isolated] Playwright 退出码：1\n').envExitCode, 1)
+  assert.equal(parseRunOutput('没有退出码行\n').envExitCode, null)
+  const paths = e2ePaths(path.join('X', 'e2e'))
+  assert.deepEqual(resultPathsFor(paths, { mode: 'remote' }), { results: paths.remoteResults, htmlReport: paths.remoteHtmlReport, meta: paths.remoteMeta })
+  assert.deepEqual(resultPathsFor(paths, { channel: 'ts' }), { results: paths.results, htmlReport: paths.htmlReport, meta: paths.meta })
+  assert.deepEqual(resultPathsFor(paths, null), { results: paths.results, htmlReport: paths.htmlReport, meta: paths.meta })
+  assert.match(paths.remoteResults.replace(/\\/g, '/'), /e2e\/test-results\/remote\/results\.json$/)
+  assert.match(paths.remoteMeta.replace(/\\/g, '/'), /\.e2e-runtime\/meta\/meta-remote\.json$/)
+})
+
+test('renderRemoteLocalEnv / restoreRemoteEnv：原文件备份合并、本轮新建的删掉；恢复只认 run.json 的记录', () => {
+  const fresh = renderRemoteLocalEnv(null, { ...REMOTE_ENV, TEST_ADMIN_USER: 'admin' })
+  assert.equal(fresh.existed, false)
+  assert.match(fresh.content, /TEST_BACKEND_URL=https:\/\/api-test\.example\.com/)
+  assert.match(fresh.content, /cleanup 会把本文件恢复/)
+  const existing = '# 我自己的注释\nE2E_MP_CLI_PATH=D:\\\\tools\\\\cli.bat\nTEST_WEB_URL=https://old.example.com\n'
+  const merged = renderRemoteLocalEnv(existing, { ...REMOTE_ENV, TEST_ADMIN_USER: 'admin' })
+  assert.equal(merged.existed, true)
+  assert.match(merged.content, /# 我自己的注释/)
+  assert.match(merged.content, /E2E_MP_CLI_PATH=D:\\\\tools\\\\cli\.bat/)
+  assert.match(merged.content, /TEST_WEB_URL=https:\/\/admin-test\.example\.com/)
+  assert.doesNotMatch(merged.content, /old\.example\.com/)
+  // 恢复：有备份就还原并删备份；本轮新建的就删掉
+  const base = makeRemoteCapableBase()
+  try {
+    const info = { paths: e2ePaths(base.e2e) }
+    fs.mkdirSync(path.dirname(info.paths.localEnv), { recursive: true })
+    fs.writeFileSync(info.paths.localEnv, 'A=1\n')
+    const backup = `${info.paths.localEnv}.bak-20270101-000000`
+    fs.writeFileSync(backup, 'ORIGINAL=1\n')
+    const restored = restoreRemoteEnv(info, { backup, existed: true })
+    assert.equal(restored.restored, true)
+    assert.equal(fs.readFileSync(info.paths.localEnv, 'utf8'), 'ORIGINAL=1\n')
+    assert.equal(fs.existsSync(backup), false)
+    fs.writeFileSync(info.paths.localEnv, 'TEMP=1\n')
+    assert.equal(restoreRemoteEnv(info, { backup: null, existed: false }).restored, true)
+    assert.equal(fs.existsSync(info.paths.localEnv), false)
+    // 没有记录 / 原文件本来就在且没留备份：什么都不动
+    assert.equal(restoreRemoteEnv(info, null).restored, false)
+    fs.writeFileSync(info.paths.localEnv, 'KEEP=1\n')
+    assert.equal(restoreRemoteEnv(info, { backup: null, existed: true }).restored, false)
+    assert.equal(fs.readFileSync(info.paths.localEnv, 'utf8'), 'KEEP=1\n')
+  } finally { base.cleanup() }
+})
+
+test('probeRemoteTarget：只 GET 后端 /health/ready 与管理后台首页，各 200 才就绪；不试登', async () => {
+  const calls = []
+  const ok = async (url, init) => { calls.push([url, init.method]); return { status: 200 } }
+  const ready = await probeRemoteTarget({ backendUrl: 'https://api-test.example.com/', webUrl: 'https://admin-test.example.com' }, { fetchImpl: ok })
+  assert.equal(ready.ready, true)
+  assert.deepEqual(calls, [
+    ['https://api-test.example.com/health/ready', 'GET'],
+    ['https://admin-test.example.com', 'GET'],
+  ])
+  assert.equal(calls.some(([url]) => /auth\/(public-)?login/.test(url)), false, '探活不试登')
+  const down = await probeRemoteTarget({ backendUrl: 'https://api-test.example.com', webUrl: 'https://admin-test.example.com' }, {
+    fetchImpl: async url => (url.endsWith('/health/ready') ? { status: 503 } : Promise.reject(Object.assign(new Error('x'), { cause: { code: 'ECONNREFUSED' } }))),
+  })
+  assert.equal(down.ready, false)
+  assert.match(down.backend.detail, /HTTP 503/)
+  assert.match(down.web.detail, /ECONNREFUSED/)
+})
+
+test('detectProject（远程目标）：能力标记随时报；请求远程时 Docker / 隔离 / .NET 标不适用，探活失败进阻断项，不试登', async () => {
+  const old = makeIsolationCapableBase()
+  const base = makeRemoteCapableBase()
+  try {
+    const plain = await detectProject(base.root, { sharedInfraStatus: async () => ({ state: 'stopped', ready: false }) })
+    assert.equal(plain.features.remoteTarget, true)
+    assert.equal(plain.remoteTarget.supported, true)
+    assert.equal(plain.remoteTarget.requested, false)
+    assert.equal(plain.env.mode, 'docker', '没请求远程时照旧是本地模式')
+    const oldPlain = await detectProject(old.root, { sharedInfraStatus: async () => ({ state: 'stopped', ready: false }) })
+    assert.equal(oldPlain.features.remoteTarget, false, '老底座（版本 1 能力标记）不支持远程')
+    const oldRemote = await detectProject(old.root, { remoteTarget: true })
+    assert.ok(oldRemote.blocking.some(item => /不支持远程目标.*tool-upgrade.*0\.0\.89/.test(item)), JSON.stringify(oldRemote.blocking))
+    // 请求远程 + 配置齐 + 探活就绪：本地前提全部不适用、不阻断
+    await withRemoteEnv(REMOTE_ENV, async () => {
+      const remote = await detectProject(base.root, {
+        remoteTarget: true,
+        remoteProbe: async target => { callsProbe(target); return { ready: true, backend: { ok: true }, web: { ok: true } } },
+      })
+      function callsProbe(target) { assert.equal(target.backendUrl, REMOTE_ENV.TEST_BACKEND_URL) }
+      assert.deepEqual(remote.blocking, [])
+      assert.equal(remote.env.mode, 'remote')
+      assert.equal(remote.remoteTarget.requested, true)
+      assert.equal(remote.remoteTarget.configured, true)
+      assert.equal(remote.prerequisites.docker.state, 'skipped')
+      assert.equal(remote.prerequisites.docker.detail, '远程目标不需要')
+      assert.equal(remote.prerequisites.dotnet.skipped, true)
+      assert.equal(remote.sharedInfra.state, 'skipped')
+      assert.deepEqual(remote.env.ports, [])
+      assert.equal(remote.env.sharedInfra, false)
+      assert.equal(remote.isolation.enabled, false, '远程轮不启用隔离（真机验证时查出：曾误报 true）')
+      assert.ok(remote.notes.some(note => note.includes('远程目标：不起本地环境')), JSON.stringify(remote.notes))
+      // 探活失败：两条失败各自进阻断项
+      const unreachable = await detectProject(base.root, {
+        remoteTarget: true,
+        remoteProbe: async () => ({ ready: false, backend: { ok: false, detail: '后端连不上' }, web: { ok: false, detail: '管理后台回 502' } }),
+      })
+      assert.deepEqual(unreachable.blocking, ['后端连不上', '管理后台回 502'])
+    })
+    // 配置不齐：detect 阶段就拦
+    const missing = await withRemoteEnv({}, () => detectProject(base.root, { remoteTarget: true }))
+    assert.ok(missing.blocking.some(item => /缺必填项/.test(item)), JSON.stringify(missing.blocking))
+    assert.equal(missing.remoteTarget.configured, undefined)
+  } finally { old.cleanup(); base.cleanup() }
+})
+
+test('startRun（远程目标）：调 run-remote、不分配槽位不拉共享实例、e2e.local.env 先备份后写入、run.json 记公开信息不含口令；cleanup 恢复且不调 env:down', async () => {
+  const base = makeRemoteCapableBase()
+  if (!initGitIgnoringRuntime(base.e2e)) { base.cleanup(); return }
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-remote-state-'))
+  try {
+    await withRemoteEnv({}, async () => {
+    const info0 = { paths: e2ePaths(base.e2e) }
+    fs.mkdirSync(path.dirname(info0.paths.localEnv), { recursive: true })
+    fs.writeFileSync(info0.paths.localEnv, '# 原有配置\nE2E_MP_CLI_PATH=C:/x/cli.bat\n')
+    // 凭据文件放在被忽略的 .e2e-runtime/ 下（真实用法：用户自己写、不进版本库）
+    const cred = path.join(base.e2e, '.e2e-runtime', 'remote-cred.env')
+    fs.writeFileSync(cred, `# 测试平台\n${Object.entries(REMOTE_ENV).map(([k, v]) => `${k}=${v}`).join('\n')}\n`)
+    const spawnArgs = []
+    let infraCalls = 0
+    const run = await startRun(base.root, {
+      command: 'start', projectRoot: base.root, grep: ['INTEG-001'], project: [], passthrough: ['-g', 'FLOW-TOKEN-001'],
+      remoteTarget: true, remoteCredentials: cred,
+    }, {
+      check: passTsCheck({ features: { remoteTarget: true }, remoteTarget: { probe: { ready: true } } }),
+      // 远程轮不登记租约，假子进程号用一个确定不存活的：cleanup 的 stopLiveRuns 按 pid 判活，拿当前进程号会把自己杀掉
+      spawnImpl: (command, args) => { spawnArgs.push(args); return { pid: DEAD_PID, unref() {} } },
+      isPortBusy: async () => false,
+      ensureInfra: async () => { infraCalls += 1; return { reused: true, started: false, state: 'running' } },
+      stateDir: state,
+    })
+    assert.deepEqual(spawnArgs.at(-1).slice(1), ['run-remote', '--grep=INTEG-001', '-g', 'FLOW-TOKEN-001'], '调 run-remote，不带 --workers（并发由底座的 1 兜底）、不带 --project')
+    const remoteRun = run.run
+    assert.equal(remoteRun.mode, 'remote')
+    assert.equal(infraCalls, 0)
+    assert.equal(fs.existsSync(path.join(base.e2e, '.e2e-runtime', 'e2e.isolated.env')), false, '远程轮不写隔离配置')
+    assert.equal(remoteRun.remoteTarget.adminUser, 'admin')
+    assert.equal(remoteRun.remoteTarget.webUrl, REMOTE_ENV.TEST_WEB_URL)
+    assert.equal(JSON.stringify(remoteRun).includes(REMOTE_ENV.TEST_ADMIN_PASSWORD), false, 'run.json 不含口令')
+    const staged = fs.readFileSync(info0.paths.localEnv, 'utf8')
+    assert.match(staged, /# 原有配置/)
+    assert.match(staged, /E2E_MP_CLI_PATH=C:\/x\/cli\.bat/)
+    assert.match(staged, /TEST_ADMIN_PASSWORD=Platform#Pass1/)
+    assert.ok(remoteRun.remoteEnv.backup && fs.existsSync(remoteRun.remoteEnv.backup), '原文件已备份')
+    assert.equal(fs.readFileSync(remoteRun.remoteEnv.backup, 'utf8'), '# 原有配置\nE2E_MP_CLI_PATH=C:/x/cli.bat\n')
+    // 本地隔离轮起不来：e2e.local.env 里的 TEST_*_URL 会让底座的隔离守卫拦下——这正是 cleanup 必须恢复的原因
+    const runJson = JSON.parse(fs.readFileSync(path.join(base.e2e, '.e2e-runtime', 'orchestrator', remoteRun.runId, 'run.json'), 'utf8'))
+    assert.equal(runJson.mode, 'remote')
+    // cleanup：最近一轮是远程 → 不调 env:down（桩脚本 process.exit(1) 不会被调到）、恢复 e2e.local.env、删备份
+    const cleaned = await cleanupProject(base.root, { stateDir: state })
+    assert.equal(cleaned.downExitCode, 0)
+    assert.equal(fs.readFileSync(info0.paths.localEnv, 'utf8'), '# 原有配置\nE2E_MP_CLI_PATH=C:/x/cli.bat\n')
+    assert.equal(fs.existsSync(remoteRun.remoteEnv.backup), false)
+    assert.ok(cleaned.notes.some(note => note.includes('不调 env:down')), JSON.stringify(cleaned.notes))
+    // 再 cleanup：没有远程轮需要恢复，文件原样
+    const again = await cleanupProject(base.root, { stateDir: state })
+    assert.equal(fs.readFileSync(info0.paths.localEnv, 'utf8'), '# 原有配置\nE2E_MP_CLI_PATH=C:/x/cli.bat\n')
+    assert.equal(again.empty, true)
+    })
+  } finally {
+    fs.rmSync(state, { recursive: true, force: true })
+    base.cleanup()
+  }
+})
+
+test('startRun（远程目标）：没有原文件时新建；落地失败回滚删掉新建的文件；凭据文件没被 git 忽略时拒绝', async () => {
+  const base = makeRemoteCapableBase()
+  if (!initGitIgnoringRuntime(base.e2e)) { base.cleanup(); return }
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-remote-state-'))
+  try {
+    await withRemoteEnv(REMOTE_ENV, async () => {
+    const paths = e2ePaths(base.e2e)
+    // 落地失败（spawn 抛错）：新建的 e2e.local.env 回滚删掉，不留凭据
+    await assert.rejects(startRun(base.root, {
+      command: 'start', projectRoot: base.root, grep: [], project: [], passthrough: [], remoteTarget: true, remoteCredentials: '',
+    }, {
+      check: passTsCheck({ features: { remoteTarget: true } }),
+      spawnImpl: () => { throw new Error('spawn 失败') },
+      stateDir: state,
+    }), /spawn 失败/)
+    assert.equal(fs.existsSync(paths.localEnv), false)
+    // 成功：新建文件、run.json 的 remoteEnv.existed=false、backup=null
+    const run = await startRun(base.root, {
+      command: 'start', projectRoot: base.root, grep: [], project: [], passthrough: [], remoteTarget: true, remoteCredentials: '',
+    }, {
+      check: passTsCheck({ features: { remoteTarget: true } }),
+      spawnImpl: () => ({ pid: DEAD_PID, unref() {} }),
+      stateDir: state,
+    })
+    assert.deepEqual(run.run.remoteEnv, { backup: null, existed: false })
+    assert.match(fs.readFileSync(paths.localEnv, 'utf8'), /TEST_BACKEND_URL=https:\/\/api-test\.example\.com/)
+    const cleaned = await cleanupProject(base.root, { stateDir: state })
+    assert.equal(fs.existsSync(paths.localEnv), false, '本轮新建的文件 cleanup 时删除')
+    assert.equal(cleaned.empty, true)
+    // 凭据文件在仓库里但没被忽略：拒绝（口令不能进版本库）
+    const cred = path.join(base.e2e, 'remote-cred.env')
+    fs.writeFileSync(cred, 'TEST_BACKEND_URL=https://api-test.example.com\n')
+    const ignored = assertCredentialsIgnored(path.join(base.e2e, '.e2e-runtime', 'x.env'))
+    assert.deepEqual(ignored.warnings, [], '.e2e-runtime/ 已被忽略')
+    assert.throws(() => assertCredentialsIgnored(cred), /会被 git 跟踪/)
+    })
+  } finally {
+    fs.rmSync(state, { recursive: true, force: true })
+    base.cleanup()
+  }
+})
+
+test('renderResultsMarkdown（远程目标）：环境表写明远程目标（非隔离）、平台地址与管理员，不含口令', () => {
+  const run = {
+    runId: '20270101-000000', startedAt: '2027-01-01T00:00:00.000Z', finishedAt: '2027-01-01T00:02:00.000Z', args: [],
+    mode: 'remote', remoteTarget: { backendUrl: 'https://api-test.example.com', webUrl: 'https://admin-test.example.com', adminUser: 'admin' },
+  }
+  const results = { projects: { remote: { passed: 77, failed: 0, skipped: 0, flaky: 0 } }, failures: [], skipped: [], stats: null, actualWorkers: 1, projectTiming: {} }
+  const markdown = renderResultsMarkdown({
+    run,
+    output: { summary: { passed: 77, failed: 0, skipped: 0, flaky: 0, didNotRun: 0 }, envExitCode: 0 },
+    results,
+    risk: classifyRisk({ failures: 0, didNotRun: 0, unexplainedSkips: 0, explainedSkips: 0, baseIsolated: 0, scopedSkips: 0 }),
+    meta: { mode: 'remote', nonIsolated: true, os: 'x', node: 'y' },
+    preflight: { hygieneLines: [], failureLines: [] },
+  })
+  assert.match(markdown, /被测目标模式 \| 远程目标（非隔离）——已部署的测试平台，部署后冒烟；不替代本地全量回归/)
+  assert.match(markdown, /平台地址 \| 后端 https:\/\/api-test\.example\.com；管理后台 https:\/\/admin-test\.example\.com/)
+  assert.equal((markdown.match(/被测目标模式/g) ?? []).length, 1, '被测目标模式只写一行')
 })
 
 // ---- Python 骨架单测（skeleton-python.test.py）的包装：python 不可用时跳过 ----

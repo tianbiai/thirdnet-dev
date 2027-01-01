@@ -30,7 +30,7 @@
     { "id": "backend-only", "task": "仅后端（实体 / 接口 / 权限 / 缓存 / 任务）", "skills": ["flow-backend", "flow-test", "flow-review", "flow-deliver"] },
     { "id": "miniapp", "task": "新建小程序门户", "skills": ["flow-scaffold", "flow-frontend"] },
     { "id": "miniapp-module", "task": "在小程序里加业务模块", "skills": ["flow-plan", "flow-frontend", "flow-test", "flow-review", "flow-deliver"] },
-    { "id": "test-only", "task": "跑 E2E / 回归 / 起测试环境 / 补用例 / 出测试报告", "skills": ["flow-test"] },
+    { "id": "test-only", "task": "跑 E2E / 回归 / 起测试环境 / 补用例 / 出测试报告 / 对测试平台跑部署后冒烟", "skills": ["flow-test"] },
     { "id": "review-only", "task": "审查 / 上线前检查 / 排查前后端数据、格式、权限不一致", "skills": ["flow-review"] },
     { "id": "sec-test", "task": "安全测试 / 渗透测试 / 安全基线 / 依赖漏洞 / 上线前安全测试", "skills": ["tool-sec-test"] },
     { "id": "deliver-docs", "task": "生成 / 导出交付文档", "skills": ["flow-deliver", "tool-md-to-word"] },

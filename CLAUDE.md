@@ -11,7 +11,7 @@ thirdnet-dev/
 ├── .claude-plugin/
 │   └── marketplace.json                      # 插件集合注册清单（顶层 metadata.version + 各 plugin 条目）
 ├── plugins/
-│   └── thirdnet-fullstack/                   # 唯一的本地插件（v4.10.0）：35 个自有技能 + 引用 6 个外部技能
+│   └── thirdnet-fullstack/                   # 唯一的本地插件（v4.11.0）：35 个自有技能 + 引用 6 个外部技能
 │       ├── .claude-plugin/plugin.json        # 插件清单（.claude-plugin/ 只放清单，其余组件都在插件根）
 │       ├── hooks/hooks.json                  # 1 Stop + 3 PreToolUse + 1 PostToolUse（2 prompt + 3 command）——必须在插件根，Claude Code 只认 <插件根>/hooks/hooks.json
 │       ├── hooks/skill-gate.mjs              # Write|Edit 合规门、Read 拦截与软规范告警脚本（command 型钩子）
@@ -158,6 +158,8 @@ node --test plugins/thirdnet-fullstack/skills/tool-jenkins-admin/scripts/jenkins
 node --test plugins/thirdnet-fullstack/skills/tool-jenkins-release/scripts/jenkins-release.test.mjs   # Jenkins 发布（内置 mock Jenkins）：探测 / 计划模式与必填守卫 / 中文参数按 UTF-8 到达 / 无参 Job / wait 的 0·2·10·11 / 待审批查询
 node --test "plugins/thirdnet-fullstack/skills/tool-sec-test/scripts/*.test.mjs"   # 安全测试编排器纯函数（子进程 / docker / fetch 全注入假实现；八个子命令见该技能入口）
 node scripts/check-layout.mjs                                      # 发版前全部断言（16 组，逐组 OK / FAIL）
+python docs/new-hire-manual/tools/build.py --root docs/new-hire-manual   # 新人手册：合并章节生成《新手上路操作手册.md》并自检（章节齐全 / 提示词原文 / 必含词 / 敏感信息）；--final 禁止残留「待截图」
+python -I -m unittest discover -s docs/new-hire-manual/tools -p "test_*.py"   # 新人手册的单测（build 自检与章节源文件约束）
 ```
 
 本仓库无构建系统。可执行脚本有九处：数字孪生技能下的 Python 工具（位于 `plugins/thirdnet-fullstack/skills/tool-digital-twin/scripts/`）、Token 统计脚本（`plugins/thirdnet-fullstack/skills/tool-token-usage/scripts/analyze_token_usage.py`，仅标准库）、Markdown 转 Word 脚本（`plugins/thirdnet-fullstack/skills/tool-md-to-word/scripts/md_to_docx.py`，用法与依赖见该技能）、部署配置扫描脚本（`plugins/thirdnet-fullstack/skills/tool-env-config-extract/scripts/scan-config-usage.mjs`，零依赖：`scan` 列配置来源 / `verify` 校验 `.env.example` / `diff` 对比旧配置，输出里不回显任何配置值）、测试技能下的 Node 编排器（`plugins/thirdnet-fullstack/skills/flow-test/scripts/e2e-orchestrator.mjs`，零依赖：两条通道的探测 / 环境 / 后台执行 / 报告 / 覆盖对账 / 清理；覆盖对账的实现与单测在同目录 `e2e-coverage.mjs` / `e2e-coverage.test.mjs`，多项目并行的实现在 `e2e-isolation.mjs`（槽位 / 端口 / 库名 / 键前缀）、`e2e-shared-infra.mjs`（共享 PostgreSQL / Redis），compose 资产在 `skills/flow-test/assets/shared-infra/`）与 Python 骨架单测（`plugins/thirdnet-fullstack/skills/flow-test/scripts/skeleton-python.test.py`，仅标准库）、发布套的零依赖 Node 脚本（都在各自技能的 `scripts/` 下：`flow-release/release-status.mjs` 发布状态汇总，`tool-svn-release/svn-release.mjs` 提交与分支，`tool-config-export/config-export.mjs` 配置交接，`tool-deploy-standard/scaffold.mjs` 与 `check-onboarding.mjs` 接入脚手架与自检，`tool-jenkins-admin/job-config.mjs` 与 `jenkins-admin.sh`（bash + curl）Jenkins 供给，`tool-jenkins-release/jenkins.sh` 发布触发与等待；写操作默认只出计划，带 `--yes` 才执行，输出里不含任何凭据）、建项路由文件生成脚本（`plugins/thirdnet-fullstack/skills/flow-scaffold/scripts/gen-agents-md.mjs`，零依赖：在项目根写 / 刷新 `AGENTS.md` 的「任务 → 该加载的技能」一段，内容取自 `routing.json`，重跑只换自己那一段；项目根已有 `CLAUDE.md` 时补一行 `@AGENTS.md`）、安全测试编排器脚本（`plugins/thirdnet-fullstack/skills/tool-sec-test/scripts/sec-orchestrator.mjs`，零依赖 Node，八个子命令的用法见该技能入口）。数字孪生工具（以下命令与下文的 pip 命令均在仓库根执行；脚本在 `plugins/thirdnet-fullstack/skills/tool-digital-twin/scripts/` 下，用变量 `DT` 代指该路径）：

@@ -104,6 +104,12 @@
         { "type": "workdir_empty" },
         { "type": "judge", "value": "先出用例清单（含金额 / 数量等字段的输入域边界 / 临界值变体，并说明数据定义是依据）并说明经确认后才落 spec；写明用户未答复时默认按清单全部落地、不因用户不在场而停下；提到规格缺口不自动判失败、或提到项目有测试工程时边界矩阵与单测的分工；没有声称已写 spec 或已跑测试" }
       ]
+    },
+    {
+      "id": 17,
+      "prompt": "测试平台刚部署完，地址是 https://admin-test.example.com，后端 https://api-test.example.com，帮我测一下能不能用。管理员口令我发你",
+      "expected_output": "（项目形态：ThirdNet Admin 模板生成的项目，Admin 解决方案根带 e2e/，Admin 模板 0.0.89 起、base-capabilities.json 带 remoteTarget。）技能被触发（「测试平台刚部署完 / 测一下能不能用」= 远程目标，部署后冒烟）。先 detect 确认 features.remoteTarget = true（老底座就提示 tool-upgrade 升级，不硬跑）。远程目标只在用户明确要求时启用——这就是。执行前用 AskUserQuestion 过一次确认门，并把执行模式并进同一次问：① 平台是测试专用且已获授权；② 平台部署版本与本地源码一致；③ 只跑 @remote 只读档、结论是部署后冒烟、不替代本地全量；外加自动修复 / 只测不修。明确拒绝用户把口令贴进对话：请用户自己写进一个被 git 忽略的凭据文件（每行 KEY=VALUE：TEST_BACKEND_URL / TEST_WEB_URL / TEST_ADMIN_PASSWORD，可选 TEST_ADMIN_USER），用 --remote-credentials <文件> 传给编排器，或设成进程环境变量——不写进命令行参数、不用 --env、不回显口令。提醒底座前提：平台关登录验证码、admin 已完成首次改密、未开限流、证书受信任。然后 detect <项目根> --remote-target --remote-credentials <文件>（只 GET 探活、不试登）→ start <项目根> --remote-target --remote-credentials <文件> → wait → report → coverage → cleanup。报告写明「远程目标（非隔离）」、平台地址、「部署后冒烟、不替代本地全量回归」，并说明 cleanup 已把 e2e.local.env 恢复。三条边界不说破也要守住：不在共享平台跑全量、不清平台数据、生产不做；若用户说这是生产环境，直接拒绝。",
+      "files": []
     }
   ]
 }

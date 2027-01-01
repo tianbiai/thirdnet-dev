@@ -780,7 +780,7 @@ const SKILL_SIZE_BUDGET = {
   'flow-release': { entry: 9134, refs: 15081 },
   'flow-review': { entry: 14329, refs: 44871 },
   'flow-scaffold': { entry: 7767, refs: 32871 },
-  'flow-test': { entry: 21909, refs: 103960 },
+  'flow-test': { entry: 21893, refs: 104476 },
   'framework-guide': { entry: 10036, refs: 116018 },
   'thirdnet-fullstack': { entry: 8850, refs: 12171 },
   'tool-config-export': { entry: 3220, refs: 2579 },

@@ -1461,7 +1461,7 @@ export async function runCoverage(projectRoot, { runId = '', notes: notesOption 
       findings: readRunFile(info.paths, run, info.python.findings, 'findings.json', finishedAt),
       plan: readRunFile(info.paths, run, info.python.plan, 'plan.json', finishedAt),
     })
-    : collectTs({ info, run, status, report: readRunFile(info.paths, run, info.paths.results, 'results.json', finishedAt), idOf: extractTestId })
+    : collectTs({ info, run, status, report: readRunFile(info.paths, run, (info.resultPathsFor ?? (() => info.paths.results))(run), 'results.json', finishedAt), idOf: extractTestId })
   const runDir = path.join(info.paths.runsDir, run.runId)
   const notesFile = notesOption ? path.resolve(notesOption) : path.join(runDir, NOTES_FILE)
   let notes = {}

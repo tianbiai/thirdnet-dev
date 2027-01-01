@@ -1,14 +1,14 @@
 ---
 name: flow-test
 description: >
-  环节 5·测试。跑一轮 E2E 并出报告——补用例（先出用例清单确认）→ 起隔离环境 → 后台执行 → 报告与风险分级 → 覆盖对账 → 修复闭环；
-  ThirdNet 项目编排自带底座，其他项目生成 Playwright（Python）套件。
-  功能开发完成后的测试阶段、跑回归、出测试报告、在微信开发者工具里跑小程序，或问覆盖率 / 未覆盖清单时用，
-  用户没明说执行模式时，执行前先问自动修复还是只测不修；
+  环节 5·测试。跑 E2E 并出报告——补用例（先出用例清单确认）→ 起隔离环境 → 后台执行 → 报告与风险分级 → 覆盖对账 → 修复闭环；
+  ThirdNet 项目编排自带底座，其他项目生成 Playwright（Python）套件；点名时对测试平台跑部署后冒烟。
+  开发完成后的测试阶段、跑回归、出测试报告、在微信开发者工具里跑小程序，或问覆盖率 / 未覆盖清单时用，
+  没明说执行模式时，执行前先问自动修复还是只测不修；
   只编排不改产品代码（修复回 flow-backend / flow-frontend），不做代码审查与交付用测试文档（flow-review / flow-deliver）。
 license: MIT
 metadata:
-  version: "1.12.0"
+  version: "1.13.0"
   author: thirdnet
 ---
 
@@ -39,20 +39,17 @@ metadata:
    的 `exclude`，不删不改用例文件。项目端点登记在 `business/permission-matrix.mjs`，不去改框架的端点表
    `helpers/perm-matrix.mjs`（Admin 模板 0.0.81 起）。Python 通道：`lib/` 通用骨架只在生成时拷入，迭代改适配层（`selectors.py`、
    `web_crud.py`、用例文件），不改通用层的运行语义。
-2. **后台执行 + 轮询 + 结束必清理**（两通道）。全量是几百条的量级、远超执行环境单条命令的时限；底座随模板下发，规模与耗时随模板版本变
-   （现行数字只在 `references/ts-test-index.md` 的快照里，实际条数看 `start` 的提示、实际耗时看上一轮归档与结果附录，不要沿用记忆里的数）。
-   `start` 立即返回，`wait` 放进后台任务（带 web 入口闸：环境阶段管理后台起不来——转译错误或另一个 Vite dev 占着——就中止本轮、点名原因与处置），结束后依次 `report` → `coverage`（覆盖对账，只读、秒级）→ `cleanup`——
-   任何一步失败或会话被中断，恢复后第一件事是 `detect` 看残留（输出里的 `machineHygiene` 会带底座「机器卫生」预检的同一套行：
-   本套件没登记的 Playwright、过高的 CPU 基线）。嫌一轮慢，看 `report` 输出里的
-   `timings`（起环境 / Playwright 运行段 / 收尾，TS 通道再按项目拆用例耗时）：想少等就缩范围
+2. **后台执行 + 轮询 + 结束必清理**（两通道）。全量远超执行环境单条命令的时限；底座规模与耗时随模板版本变
+   （现行数字只在 `references/ts-test-index.md`，实际条数看 `start` 的提示、耗时看上一轮归档，不沿用记忆里的数）。
+   `start` 立即返回，`wait` 放进后台任务（带 web 入口闸：环境阶段管理后台起不来就中止本轮、点名原因与处置），结束后依次 `report` → `coverage`（只读、秒级）→ `cleanup`——
+   任何一步失败或会话被中断，恢复后第一件事是 `detect` 看残留（`machineHygiene` 带底座「机器卫生」预检的行）。嫌一轮慢，看 `report` 输出里的
+   `timings`（起环境 / Playwright 运行段 / 收尾，TS 通道再按项目拆）：想少等就缩范围
    （子集、`--grep`），不是加并发；环境阶段慢归 `tool-upgrade`，不在本技能里改底座。
-3. **同一个套件目录、同一时间只跑一轮**（两通道），本技能也只编排一轮。一轮的发布目录、日志、进程登记都落在
-   套件目录下的固定位置，同一套件并发两轮会互相停服务、删发布目录，成片假失败；上一轮还在跑时 `start` 直接拒绝
-   （`--force` 也越不过），要提前收掉一轮用 `cleanup`。**不同项目可以同时跑**（TS 通道，Admin 模板 0.0.78 起）：编排器给每个项目
-   分一个槽位（独立的应用端口、测试库、Redis 键前缀），数据层共用一套由编排器管理的 PostgreSQL / Redis，不需要人协调；未升级的老底座
-   同一台机器上一次只能有它这一轮。要测多个模块，同一项目仍合并成一轮、用多个 `--grep`；机器吃紧时缩范围或错开跑。一轮在跑时，本机也不要跑 `dotnet build` / 单测 / `npm run build` / lint / type-check（含 `flow-review` 的运行校验），
+3. **同一个套件目录、同一时间只跑一轮**（两通道），本技能也只编排一轮。同一套件并发两轮会互相停服务、删发布目录，成片假失败；上一轮还在跑时 `start` 直接拒绝
+   （`--force` 也越不过），要提前收掉一轮用 `cleanup`。**不同项目可以同时跑**（TS 通道，Admin 模板 0.0.78 起）：编排器给每个项目分一个槽位，数据层共用编排器管理的 PostgreSQL / Redis（细则见 `references/environment.md`）；未升级的老底座
+   一台机器一次只能有它这一轮。要测多个模块，同一项目仍合并成一轮、用多个 `--grep`。一轮在跑时，本机也不要跑 `dotnet build` / 单测 / `npm run build` / lint / type-check（含 `flow-review` 的运行校验），
    也不要起别的重负载——环境整体变慢的几秒里，界面用例会因等待超时而假失败；临时负载与探针的收尾见铁律 11。
-   注意端口变了：编排器接管的项目用槽位端口（公式与错开口径见 `references/environment.md`）——`detect` 输出的 `env.ports` 与 `start` 的 `hints` 里有本轮实际端口。
+   编排器接管的项目用槽位端口——`detect` 输出的 `env.ports` 与 `start` 的 `hints` 里有本轮实际端口。
 4. **被测项目零改动**（两通道）。不改项目源码、配置、依赖；TS 底座会在 `Admin/**/` 下写 `bin/`、`obj/`（正常
    构建产物），发布物、日志、报告都落 `e2e/` 下的运行产物目录。TS 测试库只能是 `thirdnet_e2e` 或受控后缀的
    项目测试库 `thirdnet_e2e_<后缀>`（多项目并行时每个项目一个），任何模式下不碰开发库；Python 套件只写带
@@ -63,8 +60,7 @@ metadata:
 6. **失败不许消音**（两通道）。不放宽断言、不写 `test.skip()`、不删用例。自动修复模式下，TS 查出产品缺陷按套件惯例
    `test.fixme(true, '<原因，日期，缺陷编号>')` 隔离并记进 `e2e/business/README.md`（只测不修不隔离，见铁律 9）；
    没写原因的跳过与未执行在风险分级里一律按 P1 起算。**底座自带的跳过不是本轮查出的**：没带 `--with-service` 时只在微服务里
-   才成立的用例、H5 运行时下的仅微信用例，会带原因跳过（原因分别以「未带 --with-service」「仅微信运行时」开头）；
-   框架用例里的 `test.fixme`（有没有、有几条随模板版本变）同样算底座自带的隔离，记在
+   才成立的用例、H5 运行时下的仅微信用例，会带原因跳过；框架用例里的 `test.fixme`（有几条随模板版本变）同样算底座自带的隔离，记在
    `e2e/README.md`「产品缺陷记录」。这些不修、不解除、不登记、不计入分级，报告里按附录第 5 节的
    【底座自带的隔离】【本轮未纳入】标签单列交代（见 `references/fix-loop.md` 第 0 节）。
 7. **先归因，再动手，每轮修复前过确认门**。两种模式都先归因，失败分三类（用例自身 / 产品缺陷 / 环境与负载）；
@@ -79,7 +75,7 @@ metadata:
 10. **每轮都出覆盖对账，未覆盖项逐条有原因与手工测试建议**（两通道）。`report` 之后跑 `coverage`：分母是可枚举的测点
     （Controller 端点、界面入口、业务流程 / `TEST_PLAN.md` 功能点），分子是本轮**通过**的用例；数字只从 `coverage.md` 取，
     「已覆盖」必须指得到本轮通过的用例。还有未覆盖项没写原因编码与手工测试建议的，对账不算完成（退出码 1）。口径是
-    功能覆盖、不是代码行覆盖，不设硬阈值、不用它定风险级别——它回答的是「哪些还没测到、为什么、怎么手工补」。细则见
+    功能覆盖、不是代码行覆盖，不设硬阈值、不用它定风险级别。细则见
     `references/coverage.md`。
 11. **自己起的后台进程自己收**（两通道；`cleanup` 只管底座登记在 `processes.json` 的进程，管不到这里说的临时负载与探针）。
     临时负载、探针这类后台脚本，由启动它的同一个脚本在退出时按进程树结束干净（Windows `taskkill /PID <pid> /T /F`——在 Git Bash 里
@@ -87,12 +83,11 @@ metadata:
     两次调用相撞时，后一次的清空会让前一次的 PID 无人认领。给进程本身设自毁时限兜底，启动它的会话被中断、收尾没跑到时也活不过时限。
     中止过后台任务，先列一遍进程确认没有残留：按 PID 文件逐个查，再按脚本名过滤命令行列一遍（Windows 用
     `Get-CimInstance Win32_Process`，其它平台用 `ps`）；`detect` 的 `machineHygiene` 可作旁证，但它只在机器负载高时才列进程。
-    起因：2026-12-22 一批没回收的负载进程烧了约 10 个核近 5 小时，期间六轮全量出假失败。
 
 ## 何时进入
 
 - **流程内**：③ 前端开发、④ 后端开发完成后进本环节。带测试底座（Admin 解决方案根有 `e2e/`）或项目里有 `testing/`（Python 通道）才做；没有就跳过，直接进 ⑥ 审查，并在交付说明写明「项目无测试底座，未补用例」——不要为了跑测试去引入底座。底座怎么找前端工程（模板版本差异）只在 `flow-scaffold` 写全。
-- **单独使用**：跑一轮、补业务用例、出报告、起测试环境、在微信开发者工具里跑小程序、给非 ThirdNet 代码库生成 E2E 套件，都直接用本技能。
+- **单独使用**：跑一轮、补业务用例、出报告、起测试环境、跑小程序、给非 ThirdNet 代码库生成 E2E 套件，都直接用本技能。
 
 ### 何时用 / 何时不用
 
@@ -156,6 +151,10 @@ metadata:
   读文档、`detect` 只读探测或 `deploy` 一键部署（不跑用例）。其余阻断项（Node / .NET 缺失、外部模式配置不全等）
   先照提示处理，处理完、进执行前再问。
 - 模式确认一次后在本次会话内沿用，续跑 / 补跑不再重复问；用户中途改口（如只测不修后要求修复）按新要求走。
+- **远程目标**（Admin 模板 0.0.89 起）只在用户明确要求「测测试平台 / 部署后冒烟」并给出地址时启用，默认仍是本地隔离：把三项确认
+  （平台测试专用且已获授权、平台版本与本地源码一致、只跑 `@remote` 只读档且结论是部署后冒烟）并进**这一次** AskUserQuestion。
+  三条边界：不在共享平台跑全量、不清平台数据、生产不做。口令由用户写进被忽略的凭据文件或环境变量，**不要用户贴进对话**；
+  命令、凭据文件格式、临时写盘与底座前提见 `references/environment.md`「远程目标」。
 
 ### 用例清单确认门（阶段 2，落 spec 之前）
 
@@ -201,11 +200,8 @@ node <技能目录>/scripts/e2e-orchestrator.mjs detect <项目根>    # <技能
   `node $ORCH env <项目根> external --pg-host … --redis-host … [端口 / 账号 / 密码]`——输出里密码打码；
   文件已存在时拒绝，`--force` 先备份再只覆盖给定的键。**不替用户编凭据**，凭据来自用户、只能测试专用——
   命令行传入的密码会留在会话记录里，向用户要凭据时说明这一点。
-- **多个项目同时跑（Admin 模板 0.0.78 起，`isolation.enabled` = `true`）**：不用为并行做任何配置——每个项目一个槽位，派生互不冲突的
-  应用端口、测试库、Redis 键前缀（写进 `e2e/.e2e-runtime/e2e.isolated.env`，幂等重写、勿手改）；数据层是共享的 PostgreSQL / Redis，
-  `start` / `deploy` 自动创建或复用。`cleanup` 不停共享实例，只有 `infra down [--purge]` 停（`--purge` 连数据卷一起删、不可恢复，
-  执行前向用户确认）。绕过编排器手跑前先 `infra up`；被编排器接管过的项目手跑用的也是槽位端口。槽位公式、端口表、清理边界、
-  并发预算与兼容限制见 `references/environment.md`。
+- **多个项目同时跑**（Admin 模板 0.0.78 起）：不用配置，编排器给每个项目一个槽位、数据层共用一套 PostgreSQL / Redis；`cleanup` 不停共享实例，只有 `infra down [--purge]` 停（`--purge` 删数据卷、不可恢复，先确认）。槽位公式、清理边界与并发预算见 `references/environment.md`。
+- **远程目标**（用户点名测测试平台时）：`detect --remote-target` 只 GET 探活；`start --remote-target --remote-credentials <文件>` 临时写 `e2e.local.env`（`cleanup` 恢复）后跑 `@remote` 只读档，不起本地环境、不需要 Docker。凭据文件格式、确认门与底座前提见 `references/environment.md`「远程目标」。
 - **Python 通道**：被测系统要可达——用户自己起、compose 接管（`start --compose`）或现成环境都行；
   账密在阶段 2 生成时填进 `config.py` 或 `--env KEY=VALUE` 传给本轮。带 `--compose` 时接管在套件
   起跑之前完成：起依赖失败直接报错，不留轮次目录、不留已在跑的套件进程，按提示处理后重跑即可。
@@ -245,6 +241,10 @@ node $ORCH start <项目根> --with-service         # 本次改动涉及 Service
 # 用户主动提出或确认用 H5 时：
 node $ORCH start <项目根> --mp-runtime h5
 
+# 远程目标（用户点名「测测试平台」、过了确认门后）：只跑 @remote 只读档、并发 1；口令在被忽略的凭据文件里，不走命令行
+node $ORCH detect <项目根> --remote-target --remote-credentials <文件>   # 只 GET 探活，不试登
+node $ORCH start  <项目根> --remote-target --remote-credentials <文件> [--grep 编号]
+
 # Python：全量 / 从第 N 阶段 / 只跑某些模块 / compose 起依赖
 node $ORCH start <项目根>
 node $ORCH start <项目根> --stage 2
@@ -277,10 +277,8 @@ node $ORCH cleanup <项目根>                     # TS：先结束本项目在�
 ```
 
 `report` 产出**结果附录**（只陈述结果 + 自动风险分级；Python 通道「按项目」变「按阶段」，未执行按模块计）。
-附录概览与 `report` 的输出里都有**耗时构成** `timings`（整轮 / 起环境 / Playwright 运行段 / 收尾 + 实际 worker 数；
-TS 通道另带 `projects`：各项目的用例耗时合计与占比、起止——哪类用例慢一眼可见；Python 套件不记录分段，只有整轮）。
-环境表里多两行：「预检 · 机器卫生」（底座机器卫生预检的行；底座没带这一步时写「底座没带」）与被拦时的「预检失败」。
-多项目并行的一轮，环境表还有一行「测试环境隔离」（槽位、端口、测试库、Redis 前缀，取自 `run.json` 的 `isolation`；`start` 的 `hints` 里也有本轮隔离身份与共享实例的拉起 / 复用情况）。
+附录概览与 `report` 的输出里都有**耗时构成** `timings`（整轮 / 起环境 / Playwright 运行段 / 收尾 + 实际 worker 数；TS 通道另按项目拆用例耗时）。
+环境表有「预检 · 机器卫生」与被拦时的「预检失败」；多项目并行的一轮还有「测试环境隔离」（取自 `run.json` 的 `isolation`），远程目标的一轮写「远程目标（非隔离）」与平台地址。
 
 `coverage` 产出**覆盖对账**（功能覆盖，不是代码行覆盖）：测点覆盖率与模块覆盖率、按模块、用例台账、**未覆盖清单**。
 编排器机械地把测点（Controller 端点、views / pages.json 的界面入口、notes 补的流程）对到本轮用例并标证据级别；你做的只有三件——
@@ -290,10 +288,8 @@ TS 通道另带 `projects`：各项目的用例耗时合计与占比、起止—
 
 在其基础上写正式报告 `report.md`（同目录）：结论（风险级别与执行模式放第一屏）、范围与环境、覆盖率与未覆盖清单、执行结果
 （含跳过项及原因）、被动发现、风险分级与阻断结论；自动修复模式有修复轮次再加修复过程，只测不修模式第 7 节写
-失败归因与建议——写法与四级风险判定见 `references/report-format.md`。多项目并行的一轮，「范围与环境」里写上本轮的
-隔离身份（槽位、端口、测试库、Redis 前缀）与是否和其他项目同时跑（影响默认 worker 数）。`cleanup` 在 `report` / `coverage`
-之后做，只关本项目自己的环境（共享的 PostgreSQL / Redis 不停，`notes` 里说明）；清不干净退出码 1，按 `notes` 处理并写进报告
-（Python 通道本轮起的 compose 服务没停成——stop 失败或 compose 不可用——也是 1）。
+失败归因与建议——写法与四级风险判定见 `references/report-format.md`。「范围与环境」里写上本轮的隔离身份（多项目并行时）或平台地址与「部署后冒烟、不替代本地全量」（远程目标时）。`cleanup` 在 `report` / `coverage`
+之后做，只关本项目自己的环境（共享的 PostgreSQL / Redis 不停）；清不干净退出码 1，按 `notes` 处理并写进报告。
 
 ### 阶段 5——修复闭环（自动修复模式）/ 失败归因建议（只测不修模式）
 
@@ -310,7 +306,7 @@ TS 通道另带 `projects`：各项目的用例耗时合计与占比、起止—
 | 子命令 | 作用 |
 |---|---|
 | `detect <项目根>` | 只读探测：通道、依赖、Docker、残留、隔离与共享实例状态 |
-| `start <项目根> [选项]` | 预检后后台起一轮，立即返回 `runId`；子集 `--grep/--project`，连微服务 `--with-service`，`--mp-runtime h5` |
+| `start <项目根> [选项]` | 预检后后台起一轮，立即返回 `runId`；子集 `--grep/--project`，连微服务 `--with-service`，`--mp-runtime h5`；远程目标 `--remote-target --remote-credentials <文件>` |
 | `deploy <项目根>` | 一键部署小程序测试环境（起环境 + 测试数据 + 在开发者工具打开），不跑用例 |
 | `status / wait` | 查一轮状态 / 阻塞到结束 |
 | `report` / `coverage` | 结果附录 `results.md`（带耗时构成）/ 覆盖对账 `coverage.md` |
@@ -330,7 +326,7 @@ TS 通道另带 `projects`：各项目的用例耗时合计与占比、起止—
   未覆盖清单、全量测点台账）与 `coverage-notes.json`（你写的判定：原因编码、手工测试建议、补的流程）。
 - **正式报告**：同目录 `report.md`（按 `report-format.md` 写）；第 1 节写明执行模式（自动修复 / 只测不修），
   小程序用例本轮用的运行时（`wechat` / `h5` / 无小程序）写进「范围与环境」，第 3 节是「覆盖率与未覆盖清单」
-  （数字与清单取自 `coverage.md`，不自己数）；多项目并行时「范围与环境」带本轮隔离身份。只测不修模式第 7 节是「失败归因与建议」。
+  （数字与清单取自 `coverage.md`，不自己数）。只测不修模式第 7 节是「失败归因与建议」。
 - **交付说明里的测试结论**（交给入口技能与 `flow-review`）：执行模式、本轮范围、通过 / 失败 / 隔离数、风险级别、
   覆盖率（测点与模块，注明是功能覆盖）、未覆盖项与原因、需要用户手工验证的清单（测点 + 原因 + 手工测试建议；`todo`
   类单独点名问要不要现在补）、隔离中的产品缺陷清单（只测不修为「无（未隔离）」；底座自带的隔离另列一句「框架已知缺陷 D 系列，不计入」）、
@@ -368,15 +364,13 @@ TS 通道另带 `projects`：各项目的用例耗时合计与占比、起止—
 ## 参考索引（到了对应阶段再读，别一次全读）
 
 **共用**：
-- `references/environment.md`——阶段 1：Docker 优先的决策树、外部组件要求、compose 接管三点确认、组件边界。
+- `references/environment.md`——阶段 1：Docker 优先的决策树、外部组件要求、compose 接管三点确认、组件边界、远程目标（凭据文件、确认门、底座前提）。
 - `references/report-format.md`——阶段 4：正式报告七节结构、四级风险判定、阻断结论怎么下（含只测不修模式的写法）。
 - `references/coverage.md`——阶段 4：覆盖对账的口径（功能覆盖，不是代码行覆盖）、证据级别、`coverage-notes.json` 的格式、
   原因编码表、两条通道各补什么、未覆盖清单怎么交给用户手工测。
 - `references/fix-loop.md`——阶段 5：两类执行模式的边界、三类归因判据、确认门、重跑顺序、何时停下回报；另有「dev server 的锁」（Vite 8 同一工程只能开一个 dev server、孤儿进程与锁文件残留、Git Bash 里 taskkill 的写法）。
 - `references/orchestrator-commands.md`——编排器全表：各子命令的选项、退出码与产物位置。
-- `scripts/e2e-orchestrator.mjs`——编排器；`e2e-isolation.mjs`（槽位 / 端口 / 库名 / 键前缀的派生与机器级状态）与
-  `e2e-shared-infra.mjs`（共享 PostgreSQL / Redis 的起停）是多项目并行的实现，`e2e-coverage.mjs` 是覆盖对账的实现；
-  同目录的 `*.test.mjs` 是它们的单测（`node --test`）。
+- `scripts/e2e-orchestrator.mjs`——编排器；`e2e-isolation.mjs`（槽位 / 端口 / 库名 / 键前缀）、`e2e-shared-infra.mjs`（共享 PostgreSQL / Redis）是多项目并行的实现，`e2e-coverage.mjs` 是覆盖对账；同目录 `*.test.mjs` 是单测（`node --test`）。
 
 **ThirdNet 通道**：
 - `references/wechat-devtools.md`——微信运行时：开发者工具的安装三步、各状态引导、运行时选择与一键部署。
@@ -389,19 +383,18 @@ TS 通道另带 `projects`：各项目的用例耗时合计与占比、起止—
 
 **Python 通道**：
 - `references/python-bootstrap.md`——首次生成四步、迭代补用例、变体选择、正确落点。
-- `references/principles.md`——5 条原则深入讲解 + 为什么负向用例是「按钮不存在」而非「403」。
-- `references/discovery.md`——探索操作手册（「按项目自动生成」的引擎）。
-- `references/architecture.md`——`lib/` 分层、每文件职责、命名约定。
+- `references/principles.md`——5 条原则 + 为什么负向用例是「按钮不存在」而非「403」。
+- `references/discovery.md`——探索操作手册（「按项目自动生成」的引擎）；`architecture.md`——`lib/` 分层与命名。
 - `references/web-element-plus.md` / `mobile-uniapp.md`——两个快速通道变体。
 - `references/negative-testing.md`——权限按钮 / 菜单不存在；冲突 toast + `expect_response` 兜底。
-- `references/verification.md`——py_compile、活校准门（可达即强制）、降级标注 UNVERIFIED、交付。
-- `examples/worked-example.md`——一套完整建好的参考套件。
-- `assets/`——lib-skeletons（通用层）+ adapt-skeletons（适配层）+ testing.gitignore。
+- `references/verification.md`——py_compile、活校准门、降级标注、交付。
+- `examples/worked-example.md`——一套完整建好的参考套件；`assets/`——lib-skeletons + adapt-skeletons + testing.gitignore。
 
 ## 非目标
 
 - 不写框架用例、不改页面对象与夹具、不维护底座副本。
 - 不跑单元 / 组件测试，不做性能压测；不做 CI 接入；不做老项目旧测试代码的迁移。
+- 远程目标不做：生产环境、清空或迁移平台库、在共享平台跑全量。
 - 不做代码行 / 分支覆盖：那要给被测项目插桩，违反「被测项目零改动」，Python 通道纯 UI 也拿不到。覆盖率一律是功能覆盖
   （测点 × 本轮用例对账），不设硬阈值。
 - 不替用户编造凭据；不为任意技术栈生成 compose（Python 通道只用项目已有的 compose 文件）。

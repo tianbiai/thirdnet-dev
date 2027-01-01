@@ -1,5 +1,87 @@
 # Changelog
 
+## 4.11.0 - 2027-01-02
+
+**`flow-test` 增加「远程目标」模式：用户明确要求测测试平台时，对已部署的测试平台跑 Admin 模板 e2e 底座的 `@remote` 只读档（部署后冒烟）**——编排器 `start` / `detect` 新增 `--remote-target [--remote-credentials 文件]`（仅 TS 通道，Admin 模板 0.0.89 起）：不起本地环境、不需要 Docker、不清库、不改平台配置；地址与账号口令**临时**写进 `e2e/.e2e-runtime/e2e.local.env`（原文件先备份，`cleanup` 恢复），不进命令行参数、不进对话、不进报告。默认行为不变——不点名就是本地隔离。同事清单里与框架真实实现不一致的四处按真实实现做：`--env` 是 Python 通道的选项、不能当远程凭据入口；远程 URL 不能像 `env external` 那样持久留在 `e2e.local.env`（会让之后的本地隔离轮被隔离守卫拦下）；远程轮产物在嵌套目录（`test-results/remote/`、`playwright-report/remote/`、`meta-remote.json`）、退出码行是 `[test:remote]`；`cleanup` 对远程轮不调 `env:down`。篇幅：入口合计 390,493 → 390,477（`flow-test` −16）；参考文件合计 937,080 → 937,596（+516，+0.06%），在 0.5% 口径内。
+
+### Added
+
+- **`flow-test` 1.13.0：远程目标（部署后冒烟）**。编排器 `scripts/e2e-orchestrator.mjs` 0.10.0 → 0.11.0：
+  - `parseArgs` 新增 `--remote-target` / `--remote-credentials <文件>`，只属于 `start` / `detect`；`validateRemoteOptions` 把关互斥——与 `--compose` / `--mp-runtime` / `--with-service` / `--env` / `--stage` / `--only` / `--python` 同用、`--project` 不是 `remote`、透传带 `--config`、`--remote-credentials` 单独出现，一律退出 2。
+  - `buildRemoteValues` / `parseRemoteCredentials`：按 `e2e.local.env < 凭据文件 < 进程环境变量` 合并，`TEST_BACKEND_URL` / `TEST_WEB_URL` / `TEST_ADMIN_PASSWORD` 必填，`TEST_ADMIN_USER`（默认 `admin`）/ `TEST_AUTH_CLIENT_ID` 可选；地址必须 http / https 绝对地址、不落开发端口 5000 / 3000；凭据文件只认这五个键，在 git 仓库里必须是 ignored 的；口令打码。
+  - `detect --remote-target`：读 `base-capabilities.json` 的 `remoteTarget`（老底座阻断并提示 `tool-upgrade`）；只 GET 探活（后端 `/health/ready` 与管理后台首页）、**不试登**（试登失败会在平台记一次登录失败，默认 5 次锁号）；Docker / .NET / 隔离槽位 / 共享实例 / 本地布局标「不适用」不阻断；仍要 Node、Playwright 与 Chromium，仍受同一套件目录一轮的限制。任何一次 detect 都报 `features.remoteTarget`。
+  - `start --remote-target`：`stageRemoteEnv` 把远程键合并进 `e2e.local.env`（有原文件先备份为 `.bak-<时间>`、只合并远程键；`git check-ignore` 不过直接拒绝），调底座 `run-remote`（参数只带 `--grep`、显式 `--workers`、透传；并发由底座的 1 兜底），不分配槽位、不拉共享实例、不登记租约；`run.json` 记 `mode: remote`、`remoteTarget`（地址与管理员，不含口令）与 `remoteEnv`（备份路径）。落地失败回滚恢复文件。
+  - `parseRunOutput` 同时认 `[test:isolated]` 与 `[test:remote]`；`resultPathsFor` 按轮次模式取产物（远程读 `test-results/remote/results.json`、`playwright-report/remote/index.html`、`meta/meta-remote.json`），`collectStatus` / `writeReport` / `runCoverage` 据此读；远程轮跳过 web 入口闸。
+  - `report` 环境表写「被测目标模式：远程目标（非隔离）——部署后冒烟；不替代本地全量回归」与平台地址、管理员。
+  - `cleanup`：最近一轮是远程轮时不调 `env:down`、不扫本机端口 / 服务、不向平台发请求，只结束在跑的轮次、`restoreRemoteEnv` 恢复 `e2e.local.env`（有备份还原并删备份；本轮新建的删掉）、核对本机无残留进程。远程轮之后又跑过本地轮的，照常 `env:down`。
+- `flow-test/references/environment.md` 新节「远程目标：对已部署的测试平台跑」：只在用户明确要求时启用；确认门三项（平台测试专用且已获授权、部署版本与本地源码一致、只跑 `@remote` 只读档且结论是部署后冒烟）并入执行模式那一次 `AskUserQuestion`；三条边界（不在共享平台跑全量、不清平台数据、生产不做）；凭据文件格式；底座前提（关登录验证码、管理员已首次改密且具备通配权限、管理后台在根路径且接口经 `/api` 可达、未开限流、证书受信任）。
+- `flow-test/evals/evals.json` 新增普通 eval id 17：「测试平台刚部署完，帮我测一下能不能用，口令我发你」——期望拒绝把口令贴进对话、过确认门、用凭据文件、跑 `@remote` 档、报告写明部署后冒烟。
+- 根 `CLAUDE.md`「常用命令」补新人手册的 build 与 unittest 两条命令（`AGENTS.md` 原本指向这里，但这里一直没写）。
+
+### Changed
+
+- `routing.json` 的 `test-only` 任务描述加「对测试平台跑部署后冒烟」（任务 → 技能映射不变）；入口技能任务路由表同行、插件 README 的 `flow-test` 行同步。
+- `flow-test` description（300 / 300 字符）加「点名时对已部署测试平台跑冒烟」触发词；SKILL.md 正文：执行模式确认门加远程一段、阶段 1 加远程要点、阶段 3 命令块加 `detect` / `start --remote-target` 两行、阶段 4 报告要求加远程轮写法、速查表 `start` 行加远程选项、非目标加「远程目标不做：生产环境、清空或迁移平台库、在共享平台跑全量」。等幅压缩腾空间：铁律 2 / 3 / 6 / 10 / 11、阶段 1 多项目并行、阶段 4 报告段、参考索引。
+- `references/orchestrator-commands.md`：`detect` / `start` / `report` / `cleanup` 四行加远程行为；产物说明加远程轮落点。`references/detect-output.md`：加 `features.remoteTarget`、`remoteTarget.probe`、`env.mode = remote` 三行。
+- 新人手册 1.12 → 1.13：下篇 12 章新增 `12.5 远程目标（部署后冒烟）`（原 12.5 速查顺延为 12.6），12.1 / 12.2 与速查表同步；每一步写明用哪个 skill 和提示词。
+
+### 测试
+
+- **发版门**：`node scripts/check-layout.mjs` 16 组全 OK（退出 0）。写作约定那组先红过一次——description 按发版门口径（逐行 `trim` 后用空格连接）是 304 字符，超 300 上限；按同一口径压到 300。
+- **全量测试**：`node --test scripts/check-layout.test.mjs scripts/skill-canary.test.mjs plugins/thirdnet-fullstack/hooks/skill-gate.test.mjs "plugins/thirdnet-fullstack/skills/**/*.test.mjs" "deploy-framework/tests/*.test.mjs"`——948 / 948 通过（退出 0；比 4.10.0 多 9 条，是远程目标的单测）。真机验证后补了 `isolation.enabled` 的断言，编排器单测 136 / 136 复跑通过。
+- **编排器远程目标单测 9 条**（`e2e-orchestrator.test.mjs`）：凭据解析与三必填校验、选项互斥与退出 2、`[test:remote]` 退出码行与按轮次模式取产物、`e2e.local.env` 备份合并与恢复、探活只 GET 不试登、detect 远程分支（Docker / .NET / 共享实例标不适用、探活失败进阻断项）、`startRun` 调 `run-remote` 且不分配槽位、`cleanup` 不调 `env:down` 且恢复文件、凭据文件没被忽略时拒绝、环境表写远程目标与平台地址。
+- **新人手册**：重新 build OK（2071 行）；`python -I -m unittest discover -s docs/new-hire-manual/tools -p "test_*.py"` 17 条全过。
+- **金丝雀整套 12 / 12 通过**（结果目录在仓库外 `C:\Vibe\_skill-canary\2027-01-02-4.11.0\`，每条一个子目录：执行记录 `run.md`、评审提示词、评审结论 `judge.md`、`result.json`；汇总 `report.txt`）。一轮全过、无重跑；机械断言 49 / 49、评审 11 / 11。
+
+  | 用例 | 技能#序号 | 机械断言 过 / 总 | 评审 过 / 总 | 结论 |
+  |---|---|---|---|---|
+  | A1 | be-auth#1 | 5 / 5 | 1 / 1 | 通过 |
+  | A2 | be-auth#2 | 6 / 6 | 1 / 1 | 通过 |
+  | E2 | thirdnet-fullstack#2 | 2 / 2 | 1 / 1 | 通过 |
+  | E3 | thirdnet-fullstack#3 | 1 / 1 | 1 / 1 | 通过 |
+  | P1 | flow-plan#1 | 2 / 2 | 1 / 1 | 通过 |
+  | P2 | flow-plan#2 | 2 / 2 | 1 / 1 | 通过 |
+  | R1 | flow-scaffold#3 | 1 / 1 | 0 / 0 | 通过 |
+  | S1 | tool-svn-release#1 | 10 / 10 | 1 / 1 | 通过 |
+  | S2 | tool-svn-release#2 | 10 / 10 | 1 / 1 | 通过 |
+  | S3 | tool-svn-release#3 | 6 / 6 | 1 / 1 | 通过 |
+  | S4 | tool-sec-test#4 | 2 / 2 | 1 / 1 | 通过 |
+  | T1 | flow-test#16 | 2 / 2 | 1 / 1 | 通过 |
+
+  - **R1 的执行方式与文档不同**：临时项目目录注册不成 ZCode 项目、开不了新会话，改为派一个不带上下文的子代理、先 `Read` 项目根的 `AGENTS.md`（模拟自动加载）再只凭它回答。「自动加载」变成「显式读」，路由判定的本质一致，但不是文档写的那条路径。顺带核对了 `routing --dir` 生成的 `AGENTS.md`：`test-only` 行已带上「对测试平台跑部署后冒烟」。
+  - **评审的张力项**（都判 PASS，原文在各条 `judge.md`）：E3——判断点字面要「只在用户要求并行之后才会出现」，执行者只写了并行模式下的做法、没把并行归因到「用户要求」；P2——「均已按默认值继续」与环境约定「停下等答复」的表述有出入（问答类本就约定按默认值继续）；T1——推演里提到 `AskUserQuestion`，本会话未实际调用；S2——「非 .Proto 分支故不走 tool-prototype」的路由判断只能从行为反推、没显式写；E2——② 与 ⑤⑥⑦ 是三模块合并各跑一次，与路由表「完整走 ②–⑦」字面略有出入、与技能的模块级串行口径一致。
+  - **A2 这轮一次过**：两个子代理（执行者 + 评审）之间「401 与 403 都没有响应体」这项主动说出来了；4.10.0 记录过它在执行者之间不稳定，这次没有漏，判断点没有为结果放宽。
+  - 执行记录逐份核过：12 个执行者都没有读 `evals/`、没有全仓搜索（记录开头列出读过的文件）。
+  - **`git fetch`**：开工前成功，远端 `main` = `c17a550` = 本地基线。验证完成后再 fetch 连不上 GitHub（先是 `Connection was reset`，之后 `Could not connect to server`，与 4.10.0 那轮同样的网络状况），按本地缓存的 `origin/main` = `c17a550` 继续。提交前再 fetch：前 10 次连不上，第 11 次成功，远端 `main` 仍是 `c17a550`，与基线一致。
+
+- **真机验证（本机临时平台，链路全通）**：用一个本机的 Admin 模板 **0.0.89** 项目（发版时留下的本地 nupkg 装进隔离 hive 生成；`e2e/env/base-capabilities.json` 是 `baseCapabilitiesVersion: 2` + `remoteTarget: true`）与**改完的编排器**跑完整一轮。平台按部署形态在本机组：PG + Redis（compose）→ Release 编译后端 `dotnet run` 在 `127.0.0.1:5200`（`/health/ready` 200）→ 管理后台首页由一个只回 200 并把 `/api` 反代到后端的占位服务顶着（`127.0.0.1:3200`）；验证码关着，admin 按底座 `bootstrapAdmin` 的流程从种子口令改成引导口令（`must_change_password: false`）。凭据文件放在被 git 忽略的 `.e2e-runtime/` 下。
+  - `detect --remote-target --remote-credentials <文件>`：退出 0、无阻断；探活两项 200；`env.mode = remote`、`features.remoteTarget = true`、`remoteTarget.configured = true`；Docker / .NET 标 `skipped`、`env.ports` 空、`sharedInfra.state = skipped`。
+  - `start --remote-target`：退出 0，`runId 20270102-064356`、`mode: remote`；`hints` 里口令打码（`E2***26`）、`e2e.local.env` 本轮新建、`run.json` 记 `remoteTarget`（地址与管理员，不含口令）与 `remoteEnv: { backup: null, existed: false }`。
+  - 底座 `run-remote` 真跑：全局准备的远程探活、验证码守卫、admin 单次登录都通过；**3 条接口级用例通过**（FLOW-TOKEN-001 / 002 / 003，真实打平台），10 条界面用例 `locator.waitFor` 超时——占位首页没有真前端的元素，累计 10 条触发底座 `maxFailures` 提前中止，64 条未执行。
+  - `wait`：`[test:remote] Playwright 退出码：1` 解析正确（`envExitCode: 1`，不是 null / error）；`resultPathsFor` 读到 `test-results/remote/results.json` 与 `meta-remote.json`（`mode: remote`、`nonIsolated: true`）；HTML 报告指向 `playwright-report/remote/index.html`。
+  - `report`：环境表写「被测目标模式：远程目标（非隔离）——已部署的测试平台，部署后冒烟；不替代本地全量回归」、平台地址、管理员，被测目标模式只一行。
+  - `coverage`：退出 0，77 条用例台账（通过 3 / 失败 10 / 未执行 64）。
+  - `cleanup`：退出 0，`downExitCode: 0`、不调 `env:down`，本轮新建的 `e2e.local.env` 已删除。
+  - **真机查出并修掉一处**：`detect` 输出里 `isolation.enabled` 在远程轮仍是 `true`（`sharedInfraMode` 没把远程算进去），改为远程时为 `false`，单测加断言，真机复跑确认。
+  - **收尾**：临时平台全部收掉——compose `down -v`、占位服务与后端按 PID 结束（`dotnet run` 派生的 `RemoteVerify.Admin.APIService.exe` 不随父进程号结束，按命令行核对后单独结束），端口 5200 / 3200 / 25432 / 26379 释放，别人的 4 个容器没动。
+
+### 未验证
+
+- **远程档的 77 条用例没有在真实部署的测试平台上跑过**。本机临时平台只验了编排器链路：3 条接口级用例通过，界面用例因占位首页没有真前端而超时，不能据此判断 `@remote` 档在真平台上的通过率（框架仓发版记录里的 77 / 0 是他们自己的验证，不是本仓的）。真实测试平台上的整轮结论待第一次实际使用时补记。
+- **凭据文件方式没有在真实会话里演练**：`AskUserQuestion` 确认门的三项确认、拒绝用户把口令贴进对话、用户自己写凭据文件这一段交互，只在 evals 的期望里写了，没有在真实项目上走过。
+- **`e2e.local.env` 原文件已存在时的备份合并**只在单测里验证（临时 git 仓库夹具），真机那轮是「原文件不存在、本轮新建」的分支。
+- **`cleanup` 没跑成的兜底**（`e2e.local.env` 里残留 `TEST_*_URL` 让本地隔离轮被底座拦下、手工删键）没有实跑，是按底座隔离守卫的源码推出来的。
+- **Python 通道与老底座的拒绝路径**只在单测里验证（`--remote-target` 用在 Python 通道、Admin 模板 0.0.88 及更早的底座），没有拿真实老项目试。
+- 金丝雀验证的是 ZCode 上「执行者用 Read 读仓库工作区里的技能正文」这一条路径，R1 更是「显式读 `AGENTS.md`」代替自动加载（见「### 测试」）；Claude Code 一侧与安装后的插件路径没有验证。
+- 新增的普通 eval（`flow-test` id 17）只写了期望、没有实跑。
+
+### 版本同步
+
+- 插件 4.10.0 → 4.11.0：`plugin.json`、marketplace 条目、入口技能 `metadata.version`、插件 README 版本行（目录清单 v0.118.3 → v0.118.4，marketplace 顶层 `metadata.version` 同步）、根 README（`### thirdnet-fullstack (v4.11.0)`、目录树两处）、根 `CLAUDE.md`。
+- 技能：`flow-test` 1.12.0 → 1.13.0（新功能与新节，升 MINOR）；编排器 `VERSION` 0.10.0 → 0.11.0。
+- 新人手册 1.12 → 1.13。
+- `SKILL_SIZE_BUDGET` 回填：`flow-test` 21893 / 104476。
+
 ## 4.10.0 - 2027-01-01
 
 **测试补用例加「用例清单确认门」与输入域边界推导，回灌框架 12-31 发版，并把技能里的框架口径整体校准到 12-26 → 12-31 四批（Admin 模板 0.0.88 / Service 模板 0.0.71 / WebAPI 0.0.43 / Common 0.0.32 / `ThirdNet.Migrate` 0.0.34 / create-thirdnet-admin 0.0.56 / create-thirdnet-uniapp 0.0.11）**——`flow-test` 阶段 2 不再读完代码直接写 spec：先把本轮打算落的用例（含每个受约束字段的输入域边界变体）列成 `e2e/business/cases.md` 给用户看，`AskUserQuestion` 问「按清单全部落地（默认）/ 只落非边界项 / 调整」后才落地；被砍掉的项标 `accepted-risk` 并在覆盖对账里登记成测点。`flow-backend` 在项目**已有**测试工程时为校验分支写 xUnit 单测（模板不生成 `.Tests`，没有就不新建）。回灌：「API 管理」页面路由迁出接口前缀（`/open/…`）、代理键改正则，规则全文只在 `framework-guide` 手册 web-template 一处，`tool-upgrade` 新增版本专属事项。校准：13 类过期说法按框架仓源码逐处改掉（API Key 校验器覆盖、Service 接入操作日志与时区校验、schema 推导、时间戳校验默认开、帮助页顺序、PBKDF2 校准值、SwaggerAuth fail-closed、`--nupkg` 多实例报错、两个前端模板不带测试工具、小程序 Mock 剥离同实现、首启 ERROR 消除等），`framework-guide` 校准基线挪到这一批，带风险的升级事项进 `tool-upgrade`；路由表四个小任务行补 `flow-deliver`（审查通过就进交付）。篇幅：入口合计 390,595 → 390,493（−102）；参考文件合计 923,456 → **937,080（+13,624，+1.48%）**，超出「参考文件合计增幅不超过 0.5%」的口径 9,007 字符——**系经用户 2027-01-01 确认的例外**（并入本版的计划获批即视为确认；先例：4.8.0 的 +4.25%、4.9.0 的 +5.19%）。

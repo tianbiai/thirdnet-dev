@@ -16,6 +16,10 @@
 //       先做 detect 的全部检查，再后台起一轮并立即返回 runId。
 //       输出落到套件目录下 .e2e-runtime/orchestrator/<runId>/output.log。
 //       TS 通道默认 4 个 worker（--workers 覆盖；Python 通道不认这个选项）。
+//   node e2e-orchestrator.mjs start|detect <项目根> --remote-target [--remote-credentials 文件]
+//       远程目标（仅 TS 通道，底座带 remoteTarget 能力标记起）：对已部署的测试平台跑只读的 @remote 档
+//       （部署后冒烟）。不起本地环境、不需要 Docker；地址与账号口令临时写进 e2e/.e2e-runtime/e2e.local.env
+//       （先备份，cleanup 恢复），口令不进命令行、不进输出。detect 只做 GET 探活、不试登。
 //   node e2e-orchestrator.mjs status  <项目根> [--run-id ID]
 //       查一轮的状态，不等待。
 //   node e2e-orchestrator.mjs wait    <项目根> [--run-id ID] [--timeout 秒] [--interval 秒]
@@ -66,6 +70,9 @@
 //   e2e/package.json 的 test:isolated / env:down 脚本、e2e/env/e2e-env.mjs、e2e/env/base-capabilities.json、
 //   e2e/.e2e-runtime/{e2e.local.env, e2e.isolated.env, meta/meta.json, processes.json}、e2e/test-results/results.json、
 //   用例标题开头的编号（数字后可跟一个小写字母，基号后可跟字母后缀）。
+//   远程目标（Admin 模板 0.0.89 起）另有：子命令 run-remote、出口行「[test:remote] Playwright 退出码：N」、
+//   配置键 TEST_BACKEND_URL / TEST_WEB_URL / TEST_ADMIN_USER / TEST_ADMIN_PASSWORD（+ 可选 TEST_AUTH_CLIENT_ID）、
+//   产物 test-results/remote/results.json、playwright-report/remote/、meta/meta-remote.json。
 //   任何一样对不上都按「底座版本不匹配」报出来，不猜。
 // 另可选借用 e2e/env/lib/machine-hygiene.mjs（底座的机器卫生预检模块，随较新的模板下发）：detect / start 借它
 //   查「本套件没登记的 Playwright」与过高的 CPU 基线（probeMachine + assessMachine，只看不动）；模块不在、
@@ -101,13 +108,32 @@ import {
 } from './e2e-isolation.mjs'
 import { ensureSharedInfra, sharedInfraStatus, stopSharedInfra } from './e2e-shared-infra.mjs'
 
-export const VERSION = '0.10.0'
+export const VERSION = '0.11.0'
 
 /** 底座的固定测试端口（契约默认值；e2e.local.env 里的 E2E_*_PORT 会覆盖） */
 const DEFAULT_PORTS = { backend: 5100, web: 3100, minigram: 5273, pg: 55432, redis: 56379 }
 
 /** 底座 compose 项目的默认名 */
 const DEFAULT_COMPOSE_PROJECT = 'thirdnet-e2e'
+
+/**
+ * 远程目标（底座契约，Admin 模板 0.0.89 起）：只读的 @remote 档，对已部署的测试平台做部署后冒烟。
+ * 入口子命令与出口行、产物落点都与本地轮分开；配置键三个必填、两个可选，经 e2e.local.env 或进程环境变量交给底座。
+ */
+const REMOTE = {
+  command: 'run-remote',
+  label: 'test:remote',
+  project: 'remote',
+  requiredKeys: ['TEST_BACKEND_URL', 'TEST_WEB_URL', 'TEST_ADMIN_PASSWORD'],
+  optionalKeys: ['TEST_ADMIN_USER', 'TEST_AUTH_CLIENT_ID'],
+  order: ['TEST_BACKEND_URL', 'TEST_WEB_URL', 'TEST_ADMIN_USER', 'TEST_ADMIN_PASSWORD', 'TEST_AUTH_CLIENT_ID'],
+  results: 'test-results/remote/results.json',
+  htmlReportDir: 'playwright-report/remote',
+  metaName: 'meta-remote.json',
+  // 开发端口连的是共享开发库，两种模式下底座都拒；编排器在写盘前先拦一道
+  devPorts: [5000, 3000],
+  probeTimeoutMs: 10_000,
+}
 
 /**
  * TS 通道的默认 worker 数。Playwright 的默认值是逻辑核数的一半（常见 6 ~ 10 个）；机器吃紧时
@@ -136,10 +162,13 @@ const COMMANDS = ['detect', 'start', 'status', 'wait', 'report', 'coverage', 'cl
 const USAGE = [
   '用法：',
   '  node e2e-orchestrator.mjs detect  <项目根>',
+  '                                    （远程目标：加 --remote-target [--remote-credentials 文件] 探测已部署的测试平台，只 GET 探活、不试登）',
   '  node e2e-orchestrator.mjs start   <项目根> [--grep 文本]... [--project 名]... [--workers N] [--with-service] [--force] [-- <playwright 参数>]',
   '                                    （Python 通道：[--stage N] [--only 模块[,模块]] [--compose [--compose-service a,b]] [--env KEY=VALUE]... [--python 解释器]）',
   '                                    （微信运行时：[--mp-runtime wechat|h5]，要放在 -- 之前）',
   '                                    （TS 通道默认 4 个 worker，--workers N 覆盖；Python 通道不认）',
+  '                                    （远程目标：[--remote-target [--remote-credentials 文件]]——仅 TS 通道，只跑 @remote 只读档、并发 1，',
+  '                                      不起本地环境；与 --compose / --mp-runtime / --with-service / --env 等同用退出 2）',
   '  node e2e-orchestrator.mjs deploy  <项目根> [--mp-runtime wechat|h5|auto]',
   '                                    一键部署：同步起好隔离环境与测试数据并在开发者工具里打开小程序（底座的人读卡片原样转出）；',
   '                                    环境保持运行、不跑用例，测完执行 cleanup',
@@ -170,7 +199,7 @@ export function stripAnsi(text) {
 
 /**
  * 从一轮运行的输出里取 Playwright 的汇总行（底座重定向到文件时，Playwright 会自动附带列表报告器）。
- * 底座的环境脚本在 Playwright 退出后会打印「[test:isolated] Playwright 退出码：N」，以它为准。
+ * 底座的环境脚本在 Playwright 退出后会打印「[test:isolated] Playwright 退出码：N」（远程轮是 [test:remote]），以它为准。
  */
 export function parseRunOutput(text) {
   const plain = stripAnsi(text)
@@ -180,7 +209,7 @@ export function parseRunOutput(text) {
     const hit = line.match(/^\s*(\d+)\s+(did not run|passed|failed|skipped|flaky)\b/)
     if (hit) summary[keyOf[hit[2]]] = Number(hit[1])
   }
-  const exit = plain.match(/\[test:isolated\] Playwright 退出码：(-?\d+)/)
+  const exit = plain.match(/\[test:(?:isolated|remote)\] Playwright 退出码：(-?\d+)/)
   return { summary, envExitCode: exit ? Number(exit[1]) : null }
 }
 
@@ -763,13 +792,21 @@ export function renderResultsMarkdown({ run, output, results, risk, meta, channe
       .filter(([, version]) => version)
       .map(([name, version]) => `${name} ${version}`)
       .join('，') || '（无）'
-    lines.push(`| 被测目标模式 | ${meta.mode === 'project' ? '项目（模板生成的项目）' : meta.mode === 'reference' ? '参考实现（框架仓）' : meta.mode ?? '（未知）'} |`)
+    // 远程轮的被测目标模式在下面单独写（带平台地址），这里不重复
+    if (run.mode !== 'remote') lines.push(`| 被测目标模式 | ${meta.mode === 'project' ? '项目（模板生成的项目）' : meta.mode === 'reference' ? '参考实现（框架仓）' : meta.mode ?? '（未知）'} |`)
     lines.push(`| 模板版本 | ${cell(templates)} |`)
     if (typeof meta.mpRuntime === 'string') lines.push(`| 小程序运行时 | ${cell(meta.mpRuntime)} |`)
     lines.push(`| 操作系统 / Node | ${cell(meta.os)} / ${cell(meta.node)} |`)
     lines.push(`| 未纳入本次运行 | ${cell((meta.excluded ?? []).join('、') || '（无）')} |`)
   } else {
     lines.push('| 运行元数据 | 这一轮没有写出 meta.json（环境没走到 Playwright，或底座版本不带这一项） |')
+  }
+  // 远程目标轮（run.json 的 remoteTarget，start 时就定了）：写明平台地址与「部署后冒烟」定位，不含口令
+  if (channel !== 'python' && run.mode === 'remote') {
+    const target = run.remoteTarget ?? {}
+    lines.push(`| 被测目标模式 | 远程目标（非隔离）——已部署的测试平台，部署后冒烟；不替代本地全量回归 |`)
+    lines.push(`| 平台地址 | 后端 ${cell(target.backendUrl)}；管理后台 ${cell(target.webUrl)} |`)
+    lines.push(`| 管理员 | ${cell(target.adminUser ?? 'admin')}（只试登一次，不回退种子口令、不改密） |`)
   }
   // 底座机器卫生预检的行（detect / start 借底座的模块带出来；被拦的说明见下一行）。老底座没有这一步，日志里也就没有这些行
   if (channel !== 'python') {
@@ -892,6 +929,8 @@ export function parseArgs(argv) {
     env: [],
     python: '',
     notes: '',
+    remoteTarget: false,
+    remoteCredentials: '',
   }
   if (!COMMANDS.includes(options.command)) {
     throw new Error(`缺少或无法识别的子命令「${options.command}」。\n${USAGE}`)
@@ -930,6 +969,11 @@ export function parseArgs(argv) {
     }
     if (arg === '--force') {
       options.force = true
+      continue
+    }
+    // 远程目标只属于 start / detect（两个子命令之外的在 parseRemoteOptions 里拦）
+    if (arg === '--remote-target') {
+      options.remoteTarget = true
       continue
     }
     if (arg.startsWith('--')) {
@@ -971,6 +1015,7 @@ export function parseArgs(argv) {
       else if (flag === '--env') options.env.push(read())
       else if (flag === '--python') options.python = read()
       else if (flag === '--notes') options.notes = read()
+      else if (flag === '--remote-credentials') options.remoteCredentials = read()
       else if (flag === '--workers' || flag === '--timeout' || flag === '--interval') {
         const value = Number(read())
         if (!Number.isFinite(value) || value <= 0) throw new Error(`${flag} 要跟一个正数，收到的是「${rest[i]}」。\n${USAGE}`)
@@ -995,7 +1040,39 @@ export function parseArgs(argv) {
   if (interactive.length > 0) {
     throw new Error(`后台轮次不能带 ${interactive.join(' / ')}（它们要人盯着调试界面，挂上就不会结束）。要保留现场用 -- --trace on，失败用例自带截图、录像与页面快照。`)
   }
+  validateRemoteOptions(options)
   return options
+}
+
+/**
+ * 远程目标的选项约束（纯函数，供单测）：只属于 start / detect；远程档是底座的独立配置
+ * （单工程 remote、不起本地环境），与本地轮的子集 / 运行时 / 数据层选项互斥，同用就说不清跑的是哪一份。
+ * --env 是 Python 通道的选项，不能拿来传远程凭据（口令会留在命令行与进程清单里）。
+ */
+export function validateRemoteOptions(options) {
+  if (options.remoteCredentials && !options.remoteTarget) {
+    throw new Error(`--remote-credentials 要和 --remote-target 一起用（远程目标的凭据文件）。收到它的子命令是「${options.command}」。`)
+  }
+  if (!options.remoteTarget) return
+  if (options.command !== 'start' && options.command !== 'detect') {
+    throw new Error(`--remote-target 只属于 start / detect（远程目标由 start 起一轮、detect 探测平台），收到它的子命令是「${options.command}」。wait / report / coverage / cleanup 按轮次自动识别远程轮，不用带它。`)
+  }
+  const conflicts = []
+  if (options.compose || options.composeService) conflicts.push('--compose / --compose-service')
+  if (options.mpRuntime) conflicts.push('--mp-runtime')
+  if (options.withService) conflicts.push('--with-service')
+  if (options.stage != null || options.only || (options.env?.length > 0) || options.python) conflicts.push('--stage / --only / --env / --python')
+  if (conflicts.length > 0) {
+    throw new Error(`--remote-target 与 ${conflicts.join('、')} 不能同用：远程目标不起本地环境、不跑小程序、不连微服务，凭据经 --remote-credentials 文件或进程环境变量给出。`)
+  }
+  const badProjects = (options.project ?? []).filter(name => name !== REMOTE.project)
+  if (badProjects.length > 0) {
+    throw new Error(`远程档只有一个工程「${REMOTE.project}」，--project 收到的是「${badProjects.join('、')}」（admin / minigram / *-config 是本地全量的工程名）。要只跑几条用 --grep。`)
+  }
+  const configArg = (options.passthrough ?? []).find(arg => arg === '--config' || arg.startsWith('--config='))
+  if (configArg) {
+    throw new Error(`远程目标不能带 --config：底座固定用 playwright.remote.config.ts（只放行 @remote 用例），换配置会越过只读档的保证。要只跑几条用 --grep 或 -- -g "<编号>"。`)
+  }
 }
 
 /**
@@ -1036,14 +1113,15 @@ export function parseDeployArgs(argv) {
   return { root, mpRuntime }
 }
 
-/** 组装交给底座环境脚本的参数（run-isolated 之后的部分）。--mp-runtime 是底座契约旗标，放在最前、第一个 -- 之前 */
+/** 组装交给底座环境脚本的参数（run-isolated 之后的部分）。--mp-runtime 是底座契约旗标，放在最前、第一个 -- 之前
+ * 远程轮（options.remoteTarget）只带子集与并发：远程档是独立配置，没有 --mp-runtime / --with-service / --project 这些本地轮的选项 */
 export function buildBaseArgs(options) {
   const args = []
   if (options.mpRuntime) args.push(`--mp-runtime=${options.mpRuntime}`)
   if (options.grep.length > 0) args.push(`--grep=${options.grep.join('|')}`)
-  for (const project of options.project) args.push(`--project=${project}`)
+  if (!options.remoteTarget) for (const project of options.project) args.push(`--project=${project}`)
   if (options.workers) args.push(`--workers=${options.workers}`)
-  if (options.withService) args.push('--with-service')
+  if (options.withService && !options.remoteTarget) args.push('--with-service')
   return [...args, ...options.passthrough]
 }
 
@@ -1261,6 +1339,8 @@ export async function enforceWebGate(paths, run, {
   kill = killRunTree,
 } = {}) {
   if ((run.channel ?? 'ts') !== 'ts') return false
+  // 远程轮不起本地管理后台，没有 web 日志可看
+  if (run.mode === 'remote') return false
   let output
   try {
     output = stripAnsi(readFile(run.logFile))
@@ -1815,6 +1895,84 @@ export function buildExternalValues(options = {}) {
   return { values, masked }
 }
 
+/** 远程目标的凭据文件（--remote-credentials）：KEY=VALUE 每行一条，# 开头是注释。只认 REMOTE.order 里的键，别的键报错 */
+export function parseRemoteCredentials(text) {
+  const values = {}
+  for (const rawLine of String(text ?? '').split(/\r?\n/)) {
+    const line = rawLine.trim()
+    if (!line || line.startsWith('#')) continue
+    const equals = line.indexOf('=')
+    if (equals <= 0) throw new Error(`凭据文件里有一行不是 KEY=VALUE：「${line}」。`)
+    const key = line.slice(0, equals).trim()
+    if (!REMOTE.order.includes(key)) {
+      throw new Error(`凭据文件里出现了远程目标不认的键「${key}」。只认 ${REMOTE.order.join(' / ')}；本地外部模式的 E2E_PG_* / E2E_REDIS_* 不属于远程目标。`)
+    }
+    values[key] = line.slice(equals + 1).trim()
+  }
+  return values
+}
+
+/**
+ * 远程目标这一轮生效的配置（纯函数，供单测）：按 e2e.local.env < 凭据文件 < 进程环境变量 合并，
+ * 三个必填键缺哪个报哪个，地址必须是 http / https 的绝对地址、不能落在开发端口上，口令与账号名不做换行 / 引号。
+ * 返回 { values, masked, remoteTarget }：values 是要写进 e2e.local.env 的键（只含远程键），
+ * masked 是口令掩码，remoteTarget 是记进 run.json 与报告的公开信息（不含口令）。
+ */
+export function buildRemoteValues({ localEnv = {}, credentials = {}, processEnv = {} } = {}) {
+  const merged = {}
+  for (const key of REMOTE.order) {
+    const value = processEnv[key] ?? credentials[key] ?? localEnv[key]
+    if (value !== undefined && value !== null && String(value) !== '') merged[key] = String(value)
+  }
+  const missing = REMOTE.requiredKeys.filter(key => merged[key] === undefined)
+  if (missing.length > 0) {
+    throw new Error(`远程目标缺必填项：${missing.join('、')}。地址与账号口令经 --remote-credentials 文件或进程环境变量给出（不要写进命令行、不要贴进对话）；文件里每行 KEY=VALUE。`)
+  }
+  const values = {}
+  for (const key of REMOTE.order) {
+    if (merged[key] === undefined) continue
+    const value = merged[key]
+    if (/[\r\n]/.test(value)) throw new Error(`${key} 的值不能包含换行（e2e.local.env 每行一条 KEY=VALUE）。`)
+    if (value !== value.trim()) throw new Error(`${key} 的值不能以空白开头或结尾：底座读取时会 trim，写进去会对不上。`)
+    if (/^["']|["']$/.test(value)) throw new Error(`${key} 的值不能以引号开头或结尾：本仓库解析器会脱引号而底座不会，两边会对不上。`)
+    values[key] = value
+  }
+  for (const key of ['TEST_BACKEND_URL', 'TEST_WEB_URL']) {
+    let url
+    try {
+      url = new URL(values[key])
+    } catch {
+      throw new Error(`${key}「${values[key]}」不是合法的地址：远程目标要 http / https 的绝对地址。`)
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      throw new Error(`${key}「${values[key]}」只认 http / https。`)
+    }
+    if (REMOTE.devPorts.includes(Number(url.port))) {
+      throw new Error(`${key}「${values[key]}」指向开发端口（${url.port}）：那连的是共享开发库，底座在两种模式下都拒绝。远程目标只能指已部署的测试平台。`)
+    }
+  }
+  if (!values.TEST_ADMIN_USER) values.TEST_ADMIN_USER = 'admin'
+  const masked = { TEST_ADMIN_PASSWORD: maskValue(values.TEST_ADMIN_PASSWORD) }
+  const remoteTarget = {
+    backendUrl: values.TEST_BACKEND_URL,
+    webUrl: values.TEST_WEB_URL,
+    adminUser: values.TEST_ADMIN_USER,
+    ...(values.TEST_AUTH_CLIENT_ID ? { authClientId: values.TEST_AUTH_CLIENT_ID } : {}),
+  }
+  return { values, masked, remoteTarget }
+}
+
+/** 凭据文件在 git 仓库里时必须是 ignored 的；返回 { warnings }，没被忽略直接抛错（非 git 仓库只警告） */
+export function assertCredentialsIgnored(file) {
+  const dir = path.dirname(path.resolve(file))
+  const check = spawnSync('git', ['-C', dir, 'check-ignore', '-q', path.resolve(file)], { windowsHide: true })
+  if (check.status === 0) return { warnings: [] }
+  if (check.status === 1) {
+    throw new Error(`凭据文件「${file}」会被 git 跟踪：口令不能放进版本库。移到仓库外，或加进 .gitignore 后重试。`)
+  }
+  return { warnings: [`凭据文件所在目录不是 git 仓库（check-ignore 不可用）：确认「${file}」不会进版本库后再继续。`] }
+}
+
 /**
  * 被测项目根下两层内依赖了指定包的目录（契约里的自动识别规则）；target.json 指定了目录就只认它。
  * 两层内扫不到时回退到解决方案根上两级的 frontend/<nestedName>（嵌套布局，底座 0.0.72 起同款）。
@@ -1858,7 +2016,19 @@ export function e2ePaths(e2eDir) {
     results: path.join(e2eDir, 'test-results', 'results.json'),
     htmlReport: path.join(e2eDir, 'playwright-report', 'index.html'),
     meta: path.join(runtimeDir, 'meta', 'meta.json'),
+    // 远程目标轮（run.mode === 'remote'）的产物与本地轮分开落、互不覆盖，见 e2ePathsFor
+    remoteResults: path.join(e2eDir, ...REMOTE.results.split('/')),
+    remoteHtmlReport: path.join(e2eDir, ...REMOTE.htmlReportDir.split('/'), 'index.html'),
+    remoteMeta: path.join(runtimeDir, 'meta', REMOTE.metaName),
   }
+}
+
+/** 按轮次取产物落点：远程轮读嵌套目录与 meta-remote.json，本地轮与 Python 轮照旧 */
+export function resultPathsFor(paths, run) {
+  if (run?.mode === 'remote') {
+    return { results: paths.remoteResults, htmlReport: paths.remoteHtmlReport, meta: paths.remoteMeta }
+  }
+  return { results: paths.results, htmlReport: paths.htmlReport, meta: paths.meta }
 }
 
 /**
@@ -1943,6 +2113,8 @@ function inspectProject(projectRoot) {
     // 底座能力标记（契约）：env/base-capabilities.json 声明它支持隔离配置与受控派生库名；老底座没有这个文件
     baseCapabilities,
     supportsIsolation: channel === 'ts' && baseCapabilities?.isolatedEnv === true && baseCapabilities?.scopedTestDatabase === true,
+    // 远程目标能力（契约，Admin 模板 0.0.89 起）：baseCapabilitiesVersion 2 带 remoteTarget，且有 run-remote 入口脚本
+    supportsRemote: channel === 'ts' && baseCapabilities?.remoteTarget === true && typeof scripts['test:remote'] === 'string',
     // 手工外部模式：e2e.local.env / 进程环境里自己给了数据层地址，编排器不再接管数据层
     manualExternal: Boolean(localEnv.E2E_PG_HOST || localEnv.E2E_REDIS_HOST),
     layout,
@@ -2101,8 +2273,10 @@ function describeViteDevLocks(locks) {
 
 /** 只读探测。返回 JSON 结构；blocking 非空表示不能开跑。
  * deps 可注入（单测）：sharedInfraStatus 换掉对共享基础设施的真实探测，stateDir 换掉机器级状态目录，
- * machineHygiene 换掉底座机器卫生模块的借用探测（不注入且底座没有该模块时静默跳过） */
-export async function detectProject(projectRoot, { python: customInterpreter = '', sharedInfraStatus: probe = sharedInfraStatus, stateDir: stateDirPath, machineHygiene: hygieneProbe = probeMachineHygiene } = {}) {
+ * machineHygiene 换掉底座机器卫生模块的借用探测（不注入且底座没有该模块时静默跳过）；
+ * remoteTarget = true 时按远程目标探测（只 GET 探活、不试登；Docker / 隔离 / 共享实例 / 本地起环境前提标「不适用」），
+ * remoteProbe 换掉真实探活（单测注入） */
+export async function detectProject(projectRoot, { python: customInterpreter = '', sharedInfraStatus: probe = sharedInfraStatus, stateDir: stateDirPath, machineHygiene: hygieneProbe = probeMachineHygiene, remoteTarget: wantRemote = false, remoteProbe = probeRemoteTarget, remoteOptions = {} } = {}) {
   const info = inspectProject(projectRoot)
   const { root, paths, scripts, baseComplete, target, layout, channel } = info
   const blocking = []
@@ -2115,6 +2289,30 @@ export async function detectProject(projectRoot, { python: customInterpreter = '
   const frameworkSpecs = specs.filter(file => !file.startsWith('business/')).length
   const businessSpecs = specs.length - frameworkSpecs
 
+  // 远程目标（仅请求时才做；没请求时只在输出里报能力标记）
+  const remote = { supported: info.supportsRemote, requested: wantRemote }
+  if (wantRemote) {
+    if (channel !== 'ts') {
+      blocking.push(`--remote-target 只适用于 TS 底座（e2e/）：${channel === 'python' ? 'Python 通道' : '这个项目'}没有远程目标能力。`)
+    } else if (!info.supportsRemote) {
+      blocking.push('底座版本不支持远程目标（没有 env/base-capabilities.json 的 remoteTarget 标记，或 package.json 没有 test:remote 脚本）：升级模板后可用（tool-upgrade，Admin 模板 0.0.89 起）。')
+    } else {
+      try {
+        // detect 不落盘：只把凭据文件 / 环境变量 / 现有 e2e.local.env 里的远程键读出来校验并探活
+        const values = loadRemoteValues({ remoteCredentials: remoteOptions.remoteCredentials ?? '' }, info)
+        remote.target = values.remoteTarget
+        remote.configured = true
+        remote.probe = await remoteProbe(values.remoteTarget)
+        if (!remote.probe.ready) {
+          blocking.push(...[remote.probe.backend, remote.probe.web].filter(item => !item.ok).map(item => item.detail))
+        }
+      } catch (error) {
+        // 配置不齐 / 格式不对 / 凭据文件没被忽略：detect 阶段就拦下，别等到 start 才报
+        blocking.push(error.message)
+        remote.configProblem = error.message
+      }
+    }
+  }
   if (channel === 'ts' && !baseComplete && specs.length > 0) {
     blocking.push(
       `e2e/ 目录里有 ${specs.length} 个 spec，但不是完整的测试底座（缺 env/e2e-env.mjs，或 package.json 里没有 test:isolated / env:down 脚本）。` +
@@ -2135,7 +2333,9 @@ export async function detectProject(projectRoot, { python: customInterpreter = '
   // 本机仍要 Docker，残留检查只看本项目的槽位端口与进程登记，不看容器（共享容器不是谁的残留）
   const effectiveEnv = info.effectiveEnv
   const external = Boolean(effectiveEnv.E2E_PG_HOST || effectiveEnv.E2E_REDIS_HOST)
-  const sharedInfraMode = channel === 'ts' && info.supportsIsolation && !info.manualExternal
+  // 远程目标不起本地环境：隔离槽位与共享实例都不适用
+  const remoteRun = wantRemote && channel === 'ts'
+  const sharedInfraMode = channel === 'ts' && info.supportsIsolation && !info.manualExternal && !remoteRun
   const stateRoot = stateDirPath ?? stateDir()
   const projectKey = canonicalPath(paths.e2eDir)
   const claim = listSlotClaims(stateRoot).find(item => item.projectKey === projectKey) ?? null
@@ -2152,9 +2352,10 @@ export async function detectProject(projectRoot, { python: customInterpreter = '
     && fs.readdirSync(browsersDir).some(name => name.startsWith('chromium-'))
 
   const nodeMajor = Number(process.versions.node.split('.')[0])
-  const dotnet = await capture('dotnet', ['--version'])
+  // 远程目标不起本地环境：不查 Docker 与 .NET，也不起任何本地服务
+  const dotnet = remoteRun ? { ok: false, skipped: true, stdout: '', stderr: '远程目标不需要' } : await capture('dotnet', ['--version'])
   // 手工外部模式不需要 Docker（库连现成的测试服务器）；共享基础设施模式仍要本机 Docker
-  const docker = channel === 'ts' && external && !sharedInfraMode ? { ok: false, skipped: true } : await capture('docker', ['version', '--format', '{{.Server.Version}}'], 15000)
+  const docker = remoteRun || (channel === 'ts' && external && !sharedInfraMode) ? { ok: false, skipped: true } : await capture('docker', ['version', '--format', '{{.Server.Version}}'], 15000)
   const composePlugin = docker.ok ? await capture('docker', ['compose', 'version', '--short'], 15000) : { ok: false }
   const composeStandalone = docker.ok && !composePlugin.ok ? await capture('docker-compose', ['version', '--short'], 15000) : { ok: false }
   const vcs = fs.existsSync(path.join(root, '.git')) ? 'git' : fs.existsSync(path.join(root, '.svn')) ? 'svn' : '无'
@@ -2183,6 +2384,13 @@ export async function detectProject(projectRoot, { python: customInterpreter = '
 
   if (channel === 'ts') {
     if (nodeMajor < 22) blocking.push(`Node 版本是 ${process.version}，底座要求 22 及以上。请升级 Node 后重试。`)
+    if (remoteRun) {
+      // 远程目标：.NET、Docker、本地布局与外部模式配置都是起本地环境的前提，这一轮都不需要
+      if (!playwrightPkg) warnings.push('e2e/ 里还没装依赖：远程轮也要在 e2e/ 下执行 npm install（Playwright 在本机跑）。')
+      if (!chromiumReady) warnings.push('还没安装 Playwright 的 Chromium：开跑前先在 e2e/ 下执行 npx playwright install chromium。')
+      if (target?.exclude?.length) notes.push(`e2e/target.json 排除了 ${target.exclude.length} 组框架用例，远程轮同样生效（平台删了菜单、改了授权后不再适用的用例从那里退出）。`)
+      notes.push('远程目标：不起本地环境、不需要 Docker 与 .NET、不分配隔离槽位、不动共享实例；本机只跑 Playwright。验证码开关、须改密状态由底座的全局准备在起跑前拦下。')
+    } else {
     if (!dotnet.ok) blocking.push(`没有可用的 .NET SDK（dotnet --version 失败：${dotnet.stderr || '命令不存在'}）。底座要 dotnet publish 被测后端，请安装 .NET 10 SDK 并确认 NuGet 源已配置。`)
     if (!external) {
       const dockerProblem = describeDockerProblem(docker)
@@ -2201,6 +2409,7 @@ export async function detectProject(projectRoot, { python: customInterpreter = '
     else notes.push('没找到小程序前端：只跑 admin 与 admin-config 两个项目，小程序用例不执行。')
     if (target?.exclude?.length) notes.push(`e2e/target.json 排除了 ${target.exclude.length} 组框架用例（${target.exclude.slice(0, 3).join('、')}${target.exclude.length > 3 ? '…' : ''}），全量结果不包含它们。`)
     if (external && !sharedInfraMode) notes.push(`外部模式：测试库与 Redis 用的是现成的测试服务器（e2e.local.env / 进程环境里配置），本机不起容器；每次 env:up 仍会清空配置的测试库 ${effectiveEnv.E2E_PG_DB ?? 'thirdnet_e2e'} 与键前缀范围内的 Redis 数据。`)
+    }
   }
 
   // 多项目并行：本项目的隔离身份与共享基础设施状态（只读——占用文件与隔离配置到 start / deploy 才落）
@@ -2216,7 +2425,9 @@ export async function detectProject(projectRoot, { python: customInterpreter = '
     ports: identity ? portEntries(slot, effectiveEnv, { withMinigram: Boolean(layout.minigram) }) : [],
   }
   let sharedInfra = null
-  if (channel === 'ts' && !info.supportsIsolation && baseComplete) {
+  if (remoteRun) {
+    sharedInfra = { state: 'skipped', ready: false, detail: '远程目标：不起本地环境，数据层与共享实例都不适用' }
+  } else if (channel === 'ts' && !info.supportsIsolation && baseComplete) {
     notes.push('底座不支持多项目并行隔离（没有 env/base-capabilities.json）：同一台机器上仍只按一轮编排。用 tool-upgrade 升级模板后，编排器会为这个项目分配独立的端口 / 测试库 / Redis 键前缀，可与其他项目同时跑。')
   } else if (info.supportsIsolation) {
     if (info.manualExternal) {
@@ -2241,14 +2452,15 @@ export async function detectProject(projectRoot, { python: customInterpreter = '
     }
   }
 
+  // 远程轮没有本机端口与容器可查（不分配槽位、不起 compose），只看仍在跑的编排轮次
   const leftovers = fs.existsSync(paths.runtimeDir)
-    ? await findLeftovers(paths, { ports, composeProject, external, channel })
+    ? await findLeftovers(paths, remoteRun ? { ports: [], external: true, channel } : { ports, composeProject, external, channel })
     : { liveProcesses: [], ports: [], runningRuns: [], containers: [], containersUnknown: false, empty: true }
   if (!leftovers.empty) warnings.push(`发现上一轮的残留——${describeLeftovers(leftovers)}。开跑前先执行 cleanup。`)
 
   // 管理后台工程上另一个 Vite dev（上一轮残留的，或使用者自己开着的 npm run dev）：底座起的管理后台会因它起不来。
-  // 本项目有轮次在跑时那个 dev 就是那一轮的，不算
-  const viteDevLocks = channel === 'ts' && layout.web && leftovers.runningRuns.length === 0
+  // 本项目有轮次在跑时那个 dev 就是那一轮的，不算；远程轮不起本地管理后台，与它无关
+  const viteDevLocks = channel === 'ts' && !remoteRun && layout.web && leftovers.runningRuns.length === 0
     ? listViteDevLocks(path.resolve(root, layout.web))
     : []
   if (viteDevLocks.length > 0) warnings.push(describeViteDevLocks(viteDevLocks))
@@ -2273,12 +2485,12 @@ export async function detectProject(projectRoot, { python: customInterpreter = '
     }
   }
 
-  // 微信运行时：能力判定 + quick 探测（--quick 档无副作用；探测失败不抛错，落到 error 分支）
+  // 微信运行时：能力判定 + quick 探测（--quick 档无副作用；探测失败不抛错，落到 error 分支）。远程轮不跑小程序，不探测
   let mp = { features: { mpRuntime: false }, prerequisites: { wechatDevtools: null }, mpRuntime: { requested: 'auto', effective: null }, notes: [] }
   if (channel === 'ts') {
     let doctor = null
     let probeError = ''
-    if (info.mpFeature && layout.minigram) {
+    if (info.mpFeature && layout.minigram && !remoteRun) {
       // quick 探测可能触发注册表/进程只读查询（首次启动 PowerShell 约数秒），留足 15s；超时/非 JSON 不猜
       const probed = await capture(process.execPath, ['env/e2e-env.mjs', 'mp-doctor', '--quick', '--json'], 15000, paths.e2eDir)
       if (probed.ok) {
@@ -2329,14 +2541,16 @@ export async function detectProject(projectRoot, { python: customInterpreter = '
       ? { runAll: info.python.runAll, hasExitCodeLine: /\[run_all\] 退出码：/.test(runAllText), interpreter: interpreter?.version.split('\n')[0] ?? null, playwrightImportOk, composeFile: info.composeFile }
       : null,
     layout: { backend: info.mode === 'project' && channel === 'ts' ? layout.backend : null, web: layout.web, minigram: layout.minigram },
-    features: mp.features,
+    features: { ...mp.features, remoteTarget: info.supportsRemote },
     mpRuntime: mp.mpRuntime,
+    // 远程目标：supported 读能力标记（任何一次 detect 都报）；requested 时带配置与探活结果
+    remoteTarget: remote,
     env: {
-      mode: channel === 'python' ? (info.composeFile ? 'compose-available' : 'none') : external ? 'external' : 'docker',
+      mode: remoteRun ? 'remote' : channel === 'python' ? (info.composeFile ? 'compose-available' : 'none') : external ? 'external' : 'docker',
       composeProject,
-      ports,
+      ports: remoteRun ? [] : ports,
       // true = 数据层走编排器管理的共享 PostgreSQL / Redis（多项目并行）
-      sharedInfra: sharedInfraMode,
+      sharedInfra: sharedInfraMode && !remoteRun,
     },
     // 多项目并行的隔离身份与共享基础设施状态（不支持隔离的底座 / Python 通道：supported=false、sharedInfra=null）
     isolation,
@@ -2344,13 +2558,13 @@ export async function detectProject(projectRoot, { python: customInterpreter = '
     testing: { dir: testingDir, exists: fs.existsSync(testingDir), testFiles: pythonTests },
     prerequisites: {
       node: { version: process.version, ok: nodeMajor >= 22 },
-      dotnet: { version: dotnet.ok ? dotnet.stdout : null, ok: dotnet.ok, detail: dotnet.ok ? '' : dotnet.stderr || '命令不存在' },
+      dotnet: { version: dotnet.ok ? dotnet.stdout : null, ok: dotnet.ok, skipped: Boolean(dotnet.skipped), detail: dotnet.ok ? '' : dotnet.stderr || '命令不存在' },
       wechatDevtools: mp.prerequisites.wechatDevtools,
       docker: {
         version: docker.ok ? docker.stdout : null,
         ok: docker.ok,
         state: docker.ok ? 'ok' : docker.skipped ? 'skipped' : describeDockerProblem(docker)?.state ?? 'unknown',
-        detail: docker.skipped ? '外部模式不需要' : docker.ok ? '' : docker.stderr || '命令不存在',
+        detail: docker.skipped ? (remoteRun ? '远程目标不需要' : '外部模式不需要') : docker.ok ? '' : docker.stderr || '命令不存在',
       },
       compose: composePlugin.ok ? `docker compose ${composePlugin.stdout}` : composeStandalone.ok ? `docker-compose ${composeStandalone.stdout}` : null,
       python: channel === 'python'
@@ -2427,6 +2641,131 @@ function envExternal(options) {
 }
 
 // ----------------------------------------------------------------------------
+// 远程目标 —— 地址与账号口令临时写进 e2e.local.env，cleanup 恢复
+// ----------------------------------------------------------------------------
+
+/** 远程轮的注释头：说明这些键只在远程轮期间存在、cleanup 会恢复，口令别外传 */
+function renderRemoteEnvHead(values) {
+  return [
+    '# e2e/.e2e-runtime/e2e.local.env —— 远程目标（部署后冒烟）的地址与账号，由 flow-test 的编排器临时写入',
+    '# 只跑带 @remote 标签的只读用例：不起本地环境、不清库、不改平台配置；cleanup 会把本文件恢复成远程轮之前的样子。',
+    '# 本文件被 .gitignore 忽略，不会入库；口令不要贴进对话、不要写进报告。',
+    `# 远程轮结束后若本地隔离轮读到下面的 TEST_*_URL，会被底座的隔离守卫拦下（地址不在本机）——cleanup 没跑成时手工删掉这几个键。`,
+  ]
+}
+
+/**
+ * 远程轮的 e2e.local.env 内容（纯函数）：没有原文件就新建一份只含远程键的；有原文件时把远程键合并进去
+ * （同名替换、其余键与注释保留）。返回 { content, existed }。
+ */
+export function renderRemoteLocalEnv(existingText, values) {
+  if (existingText === null || existingText === undefined) {
+    return { content: `${[...renderRemoteEnvHead(), ...REMOTE.order.filter(key => values[key] !== undefined).map(key => `${key}=${values[key]}`)].join('\n')}\n`, existed: false }
+  }
+  const lines = mergeLocalEnvLines(String(existingText).split(/\r?\n/), values)
+  return { content: `${lines.join('\n').replace(/\n*$/, '\n')}`, existed: true }
+}
+
+/**
+ * 读远程凭据：--remote-credentials 文件（必须是 ignored 的）→ 与现有 e2e.local.env、进程环境变量合并校验。
+ * 返回 buildRemoteValues 的结果，外加 warnings（非 git 仓库时的一条）。
+ */
+export function loadRemoteValues(options, info) {
+  let credentials = {}
+  const warnings = []
+  if (options.remoteCredentials) {
+    const file = path.resolve(options.remoteCredentials)
+    if (!fs.existsSync(file)) throw new Error(`--remote-credentials 指向的文件不存在：${file}`)
+    warnings.push(...assertCredentialsIgnored(file).warnings)
+    credentials = parseRemoteCredentials(fs.readFileSync(file, 'utf8'))
+  }
+  const built = buildRemoteValues({ localEnv: info.fileEnv, credentials, processEnv: pickRemoteProcessEnv(process.env) })
+  return { ...built, warnings }
+}
+
+/** 进程环境变量里的远程键（只取 REMOTE.order 里的，别的键不碰） */
+function pickRemoteProcessEnv(env) {
+  const out = {}
+  for (const key of REMOTE.order) {
+    if (env[key]) out[key] = env[key]
+  }
+  return out
+}
+
+/**
+ * 为远程轮准备 e2e.local.env：备份原文件 → 写入远程键 → 确认 .e2e-runtime/ 被 git 忽略。
+ * 返回 { values, masked, remoteTarget, backup, existed, warnings }；记进 run.json 供 cleanup 恢复。
+ * 写入前的检查失败时不落盘（备份文件也不留）。
+ */
+export function stageRemoteEnv(info, options) {
+  const { paths } = info
+  const loaded = loadRemoteValues(options, info)
+  // 写入前确认 .e2e-runtime/ 不会被 git 跟踪：底座的 .gitignore 在 npm install 的 postinstall 或 env:up 时才补写
+  const check = spawnSync('git', ['-C', paths.e2eDir, 'check-ignore', '-q', path.join('.e2e-runtime', 'e2e.local.env')], { windowsHide: true })
+  if (check.status === 1) {
+    throw new Error('e2e/.gitignore 还没有忽略 .e2e-runtime/（多半是依赖没装、底座的 postinstall 没跑）：凭据不能在未忽略时落盘。先在 e2e/ 下执行 npm install，再重跑本命令。')
+  } else if (check.status !== 0) {
+    loaded.warnings.push('这里不是 git 仓库（check-ignore 不可用）：确认 .e2e-runtime/ 不进版本库后再继续。')
+  }
+  const existing = fs.existsSync(paths.localEnv) ? fs.readFileSync(paths.localEnv, 'utf8') : null
+  const { content, existed } = renderRemoteLocalEnv(existing, valuesOf(loaded))
+  let backup = null
+  if (existed) {
+    backup = `${paths.localEnv}.bak-${stamp()}`
+    fs.writeFileSync(backup, existing)
+  }
+  fs.mkdirSync(path.dirname(paths.localEnv), { recursive: true })
+  fs.writeFileSync(paths.localEnv, content)
+  return { ...loaded, backup, existed }
+}
+
+function valuesOf(loaded) {
+  return loaded.values
+}
+
+/** 远程轮收尾：把 e2e.local.env 恢复成远程轮之前的样子（有备份就还原并删备份；本轮新建的就删掉）。
+ * 返回 { restored, note }；文件已不在或已被恢复过时什么都不做 */
+export function restoreRemoteEnv(info, record) {
+  if (!record) return { restored: false, note: '' }
+  const { paths } = info
+  if (record.backup && fs.existsSync(record.backup)) {
+    fs.copyFileSync(record.backup, paths.localEnv)
+    fs.rmSync(record.backup)
+    return { restored: true, note: 'e2e.local.env 已恢复成远程轮之前的内容。' }
+  }
+  if (!record.existed && !record.backup && fs.existsSync(paths.localEnv)) {
+    fs.rmSync(paths.localEnv)
+    return { restored: true, note: '远程轮新建的 e2e.local.env 已删除。' }
+  }
+  return { restored: false, note: record.existed ? 'e2e.local.env 原有的内容还在（本轮没有留备份）' : '' }
+}
+
+/**
+ * 远程目标探活（只 GET、不试登——试登失败会在平台记一次登录失败，默认 5 次锁号）：
+ * 后端 /health/ready 与管理后台首页各 200 一次即就绪。与底座 global-setup 的远程探活同一口径，
+ * 这里只提前把「地址不通」在 detect 阶段暴露，省得白起一轮。
+ * @returns {Promise<{ready: boolean, backend: {ok, status, detail}, web: {ok, status, detail}}>}
+ */
+export async function probeRemoteTarget({ backendUrl, webUrl }, { fetchImpl = fetch, timeoutMs = REMOTE.probeTimeoutMs } = {}) {
+  const probeOne = async (label, url) => {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), timeoutMs)
+    try {
+      const res = await fetchImpl(url, { method: 'GET', redirect: 'manual', signal: controller.signal })
+      return { ok: res.status === 200, status: res.status, detail: res.status === 200 ? '' : `${label} ${url} 回的是 HTTP ${res.status}（要 200）` }
+    } catch (error) {
+      const reason = error?.name === 'AbortError' ? `超过 ${timeoutMs} 毫秒没有响应` : String(error?.cause?.code ?? error?.message ?? error)
+      return { ok: false, status: null, detail: `${label} ${url} 连不上：${reason}——确认地址、网络与证书（自签名证书首版不支持），平台是否在跑` }
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+  const backend = await probeOne('后端', `${backendUrl.replace(/\/+$/, '')}/health/ready`)
+  const web = await probeOne('管理后台', webUrl)
+  return { ready: backend.ok && web.ok, backend, web }
+}
+
+// ----------------------------------------------------------------------------
 // start / status / wait / report / cleanup
 // ----------------------------------------------------------------------------
 
@@ -2460,7 +2799,7 @@ async function fullRunScaleText(e2eDir, templateVersion, { countTests = countPla
  * deps 可注入（单测）：detect / countTests / lastFull 换掉真实探测 */
 export async function checkBeforeStart(projectRoot, options, deps = {}) {
   const detect = deps.detect ?? detectProject
-  const detected = await detect(projectRoot, { python: options.python })
+  const detected = await detect(projectRoot, { python: options.python, remoteTarget: options.remoteTarget, remoteProbe: deps.remoteProbe, remoteOptions: { remoteCredentials: options.remoteCredentials } })
   if (detected.blocking.length > 0) {
     throw new Error(`项目还不具备开跑条件，先处理下面 ${detected.blocking.length} 项：\n- ${detected.blocking.join('\n- ')}`)
   }
@@ -2477,6 +2816,15 @@ export async function checkBeforeStart(projectRoot, options, deps = {}) {
   }
   const hints = [...detected.warnings, ...detected.notes]
   let discoveredTotal = null
+  if (options.remoteTarget) {
+    // 远程轮：只读档、并发 1、没有本地环境可起，也没有「先子集后全量」——它本身就是部署后冒烟，不替代本地全量
+    hints.push('远程目标轮：只跑带 @remote 标签的只读用例（部署后冒烟），默认并发 1；不起本地环境、不清库、不改平台配置，结论不能替代本地全量回归。')
+    if (detected.remoteTarget?.probe) {
+      const probe = detected.remoteTarget.probe
+      if (!probe.ready) hints.push(`平台探活未就绪（${probe.detail}）：这一轮多半在全局准备阶段就失败，看日志里的原因。`)
+    }
+    return { hints, detected, discoveredTotal }
+  }
   if (detected.channel === 'ts') {
     if (options.grep.length > 0 && options.project.length === 0) {
       hints.push('只给了 --grep：命中的用例只要落在 admin-config / minigram-config 里（标题多含「登录」），Playwright 会把它们依赖的 admin / minigram 整体拉进来，等于全量。只想跑子集请加 --project=admin 或 --project=minigram。')
@@ -2612,6 +2960,16 @@ export async function preparePythonRun(info, options, hints, runCompose) {
 /** 选项按通道校验：两边的子集写法不同，给错了立刻说清（不能静默跑成全量）。
  * info 是 detectProject 的结果（可选）：给了才校验 --mp-runtime 的四条——通道、底座能力、要微信但没装、没装又没显式选 H5 */
 export function validateOptionsForChannel(channel, options, info) {
+  // 远程轮的选项约束由 validateRemoteOptions 在 parseArgs 里把关（只属于 TS 通道）；这里只拦「Python 通道要远程」
+  if (options.remoteTarget) {
+    if (channel !== 'ts') {
+      throw new Error(`--remote-target 只适用于 TS 底座（e2e/）：远程目标是 Admin 模板 e2e 底座的能力，${channel === 'python' ? 'Python 通道' : '这个项目'}没有。`)
+    }
+    if (info && info.features?.remoteTarget !== true) {
+      throw new Error('底座版本不支持远程目标（没有 remoteTarget 能力标记或 test:remote 脚本）：升级模板后可用（tool-upgrade，Admin 模板 0.0.89 起）。')
+    }
+    return
+  }
   if (options.mpRuntime != null && channel !== 'ts') {
     throw new Error('--mp-runtime 只适用于 TS 底座（e2e/）的 start：Python 通道没有小程序运行时。')
   }
@@ -2718,9 +3076,10 @@ export async function startRun(projectRoot, options, deps = {}) {
   const { check = checkBeforeStart, spawnImpl = spawn } = deps
   let info = inspectProject(projectRoot)
   validateOptionsForChannel(info.channel, options)
-  // 多项目并行：支持隔离的底座先定槽位、写隔离配置，再重读一遍——后面的预检与参数都按新配置走
+  const remoteRun = Boolean(options.remoteTarget)
+  // 多项目并行：支持隔离的底座先定槽位、写隔离配置，再重读一遍——后面的预检与参数都按新配置走（远程轮不起本地环境，不分配槽位）
   let isolation = null
-  if (info.channel === 'ts' && info.supportsIsolation) {
+  if (info.channel === 'ts' && info.supportsIsolation && !remoteRun) {
     isolation = await prepareIsolation(info, { isPortBusy: deps.isPortBusy, stateDirPath: deps.stateDir })
     info = inspectProject(projectRoot)
   }
@@ -2741,14 +3100,21 @@ export async function startRun(projectRoot, options, deps = {}) {
     const ensured = deps.ensureInfra ? await deps.ensureInfra() : await ensureSharedInfra({ runCompose: deps.runCompose })
     hints.push(`共享测试基础设施已就绪（${ensured.reused ? '复用正在运行的实例' : '已创建'}）。`)
   }
+  // 远程轮：地址与账号口令临时写进 e2e.local.env（先备份、只合并远程键），run.json 记下备份路径供 cleanup 恢复
+  let remoteStage = null
+  if (remoteRun) {
+    remoteStage = stageRemoteEnv(info, options)
+    hints.push(`远程目标：后端 ${remoteStage.remoteTarget.backendUrl}，管理后台 ${remoteStage.remoteTarget.webUrl}，管理员 ${remoteStage.remoteTarget.adminUser}（口令 ${remoteStage.masked.TEST_ADMIN_PASSWORD}）；配置临时写进 e2e.local.env${remoteStage.existed ? '（原文件已备份，cleanup 恢复）' : '（本轮新建，cleanup 删除）'}。`)
+    hints.push(...remoteStage.warnings)
+  }
   // 并发预算：所有 TS 轮次（含未升级的老底座）都在机器级状态目录留一份租约，
-  // 默认 worker 数按「其他项目在跑几轮」分摊；显式 --workers 优先
+  // 默认 worker 数按「其他项目在跑几轮」分摊；显式 --workers 优先。远程轮不占预算（底座默认并发 1），也不登记租约
   const stateRoot = deps.stateDir ?? stateDir()
   const projectKey = channel === 'ts' ? canonicalPath(paths.e2eDir) : ''
   let otherActive = 0
   let defaultWorkers = DEFAULT_TS_WORKERS
   let isolationTrace = null
-  if (channel === 'ts') {
+  if (channel === 'ts' && !remoteRun) {
     const alive = pruneRunLeases(stateRoot, { isAlive: leaseAlive })
     otherActive = alive.filter(lease => lease.projectKey !== projectKey).length
     if (otherActive > 0) defaultWorkers = defaultWorkersForConcurrency(otherActive)
@@ -2770,7 +3136,31 @@ export async function startRun(projectRoot, options, deps = {}) {
   let child
   let run
   try {
-    if (channel === 'ts') {
+    if (channel === 'ts' && remoteRun) {
+      // 远程轮：底座的 run-remote 不起环境、不查 Docker、不写进程登记；参数只有子集、显式并发与透传，并发默认由底座的 1 兜底
+      const args = buildBaseArgs({ ...options, workers: options.workers })
+      child = spawnImpl(process.execPath, [paths.entry, REMOTE.command, ...args], {
+        cwd: paths.e2eDir,
+        detached: true,
+        stdio: ['ignore', output, output],
+        windowsHide: true,
+        env: { ...process.env },
+      })
+      run = {
+        runId,
+        pid: child.pid,
+        startedAt: new Date().toISOString(),
+        finishedAt: null,
+        channel: 'ts',
+        mode: 'remote',
+        args,
+        logFile,
+        cwd: paths.e2eDir,
+        // 公开的远程目标信息（不含口令）+ e2e.local.env 的备份记录（cleanup 恢复用）
+        remoteTarget: remoteStage.remoteTarget,
+        remoteEnv: { backup: remoteStage.backup, existed: remoteStage.existed },
+      }
+    } else if (channel === 'ts') {
       // 默认 worker 数（DEFAULT_TS_WORKERS，有其他项目在跑时下调）：只在这一处补，parseArgs / buildBaseArgs 不带默认值——
       // Python 通道的选项校验见不得 workers；run.json 的 args 也因此如实记下这一轮实际用了几个
       const workers = options.workers ?? defaultWorkers
@@ -2845,16 +3235,17 @@ export async function startRun(projectRoot, options, deps = {}) {
       }
     }
   } catch (error) {
-    // 落地失败：run.json 还没写——关日志、拆掉刚建的轮次目录、回停本轮接管的服务，再原样抛出。
+    // 落地失败：run.json 还没写——关日志、拆掉刚建的轮次目录、回停本轮接管的服务、恢复远程轮的 e2e.local.env，再原样抛出。
     // 不回滚的话这轮就成了 cleanup 找不到的孤儿进程（listRuns 只认带 run.json 的目录）。
     fs.closeSync(output)
     fs.rmSync(runDir, { recursive: true, force: true })
     if (prepared?.compose) await undoComposeTakeOver(prepared.compose, deps.runCompose)
+    if (remoteStage) restoreRemoteEnv(info, remoteStage)
     throw error
   }
   fs.writeFileSync(path.join(runDir, 'run.json'), `${JSON.stringify(run, null, 2)}\n`)
-  // 并发租约（TS 轮次）：别的项目按它下调默认 worker。写不进去不拖累这一轮，只是少了预算分摊的依据
-  if (channel === 'ts' && Number.isInteger(run.pid) && run.pid > 0) {
+  // 并发租约（TS 本地轮次）：别的项目按它下调默认 worker。写不进去不拖累这一轮，只是少了预算分摊的依据。远程轮不占预算，不登记
+  if (channel === 'ts' && !remoteRun && Number.isInteger(run.pid) && run.pid > 0) {
     try {
       writeRunLease(stateRoot, { projectKey, pid: run.pid, runId, workers: options.workers ?? defaultWorkers, startedAt: run.startedAt })
     } catch {
@@ -2984,10 +3375,12 @@ export async function collectStatus(paths, run) {
   }
   const rawLog = readOutput(run)
   const output = parseRunOutput(rawLog)
-  const sharedFresh = isWithinRun(paths.results, run, finishedAt)
-  const report = readRunFile(paths, run, paths.results, 'results.json', finishedAt)
+  // 本地轮与远程轮的产物落在不同位置（远程在嵌套目录、meta-remote.json），按这一轮的模式取
+  const artifacts = resultPathsFor(paths, run)
+  const sharedFresh = isWithinRun(artifacts.results, run, finishedAt)
+  const report = readRunFile(paths, run, artifacts.results, 'results.json', finishedAt)
   const results = summarizeResults(report, { rootDir: paths.e2eDir })
-  const meta = readRunFile(paths, run, paths.meta, 'meta.json', finishedAt)
+  const meta = readRunFile(paths, run, artifacts.meta, run.mode === 'remote' ? REMOTE.metaName : 'meta.json', finishedAt)
   const { summary, envExitCode } = output
   const verdict = judgeVerdict({ envExitCode, summary })
   // 底座机器卫生预检的行与被拦的说明（老底座 / 没走到预检的轮次两块都空）；被拦的行排在 logTail 最前面——
@@ -3011,7 +3404,7 @@ export async function collectStatus(paths, run) {
     actualWorkers: results.actualWorkers ?? null,
     projectTiming: results.projectTiming ?? {},
     reportAvailable: results.total > 0,
-    htmlReport: sharedFresh && fs.existsSync(paths.htmlReport) ? paths.htmlReport : null,
+    htmlReport: sharedFresh && fs.existsSync(artifacts.htmlReport) ? artifacts.htmlReport : null,
     projects: results.projects,
     failures: results.failures,
     skipped: results.skipped,
@@ -3331,6 +3724,27 @@ export async function cleanupProject(projectRoot, {
   }
   // 1. 本项目还在跑的编排轮次：先结束（在它的日志里留标记），等它真退出再关环境
   const stoppedRuns = await stopLiveRuns(paths, { kill, pause })
+  // 远程轮（最近一轮 run.json 的 mode === 'remote'）：没有本地环境可关——不调 env:down、不扫本机端口 / 服务、不向平台发任何请求，
+  // 只结束在跑的轮次、把 e2e.local.env 恢复成远程轮之前的样子、核对本机无残留进程。
+  // 只看最近一轮：远程轮之后又跑过本地轮的，环境是本地轮的，照常 env:down
+  const latest = listRuns(paths.runsDir).at(-1)
+  if (latest?.mode === 'remote') {
+    const restored = restoreRemoteEnv(info, latest.remoteEnv)
+    const leftovers = await findLeftovers(paths, { ports: [], external: true, channel: 'ts' })
+    const notes = []
+    if (stoppedRuns.length > 0) notes.push(`已先结束本项目还在跑的远程轮次（${stoppedRuns.join('、')}）：它们的 output.log 里有「${CLEANUP_MARK}」标记，不算故障。`)
+    if (restored.note) notes.push(restored.note)
+    notes.push('远程目标轮没有本地环境：不调 env:down、不碰共享实例、不向平台发请求；本机只确认没有残留的编排进程。')
+    if (leftovers.liveProcesses.length > 0) notes.push(`底座登记的进程还活着（${leftovers.liveProcesses.join('、')}）：多半是别的本地轮留下的，与远程轮无关；确认后手动结束。`)
+    return {
+      downExitCode: 0,
+      stoppedRuns,
+      killedProcesses: [],
+      leftovers,
+      notes,
+      empty: leftovers.empty,
+    }
+  }
   // 2. 底座的 env:down：按登记停服务
   const down = spawnSync(process.execPath, [paths.entry, 'down'], { cwd: paths.e2eDir, stdio: 'inherit', windowsHide: true })
   // 3. 登记之外的残留：按底座的启动签名结束本项目的服务进程（两轮并发时登记互相覆盖留下的）；使用者自己起的 dev 服务器不在签名之内
@@ -3435,7 +3849,11 @@ export async function main(argv, { stdout = emit, webGate = enforceWebGate } = {
   }
   const options = parseArgs(argv)
   if (options.command === 'detect') {
-    const detected = await detectProject(options.projectRoot, { python: options.python })
+    const detected = await detectProject(options.projectRoot, {
+      python: options.python,
+      remoteTarget: options.remoteTarget,
+      remoteOptions: { remoteCredentials: options.remoteCredentials },
+    })
     stdout(detected)
     process.exitCode = detected.blocking.length > 0 ? 2 : 0
     return detected
@@ -3467,7 +3885,7 @@ export async function main(argv, { stdout = emit, webGate = enforceWebGate } = {
   }
   if (options.command === 'coverage') {
     // 覆盖对账的实现都在 e2e-coverage.mjs；这里只把它要用的几个内部函数交过去（读项目、挑轮次、取结果）
-    const covered = await runCoverage(options.projectRoot, { runId: options.runId, notes: options.notes }, { inspectProject, pickRun, collectStatus, readRunFile, extractTestId })
+    const covered = await runCoverage(options.projectRoot, { runId: options.runId, notes: options.notes }, { inspectProject, pickRun, collectStatus, readRunFile, extractTestId, resultPathsFor })
     stdout(covered)
     process.exitCode = covered.exitCode
     return covered
