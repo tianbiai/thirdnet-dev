@@ -31,7 +31,7 @@ metadata:
 | 线上热修或多版本并行：切发布分支、合回主干、打标签 | `svn-release` | 分支命名、合并、标签的做法只在 `tool-svn-release` 的 svn-conventions |
 | 上线前准备配置：生成填写件、查未填项、导出配置交接单 | `deploy-config` | 键清单由 `tool-env-config-extract` 生成，填写件与交接单由 `tool-config-export` 出 |
 | 把改动发到测试环境 | `svn-release`、`deploy-config`、`release` | 提交 → 配置就绪 → 构建钉住修订号 → 部署 test；成功的 test 部署留下测试门槛证据 |
-| 上线前对已部署的测试环境做安全测试（可选，审批之前） | `sec-test` | 用 `tool-sec-test`：非回环目标先过授权确认，默认不跑主动扫描；报告的 Critical / Major 修完再点审批 |
+| 上线前对已部署的测试环境做安全测试（可选，审批之前） | `sec-test` | 用 `tool-sec-test`：非回环目标先过授权确认，默认不跑主动扫描；报告的 Critical / Major 修完（或经用户同意延后）再点审批 |
 | 测试验收后发正式环境 | `release` | 构建 →（构建时配置前端先按 prod 重建）→ 部署 prod → 审批人在 Jenkins 页面点击 → 回执 |
 | 发布微信小程序（`appType=miniapp-wechat`） | `release` | 构建 → `upload test` → 项目负责人在小程序后台验证 → `upload prod`；没有部署、没有审批，提审与发布在小程序后台人工完成 |
 | 正式发布出问题，要回到上一个版本 | `release-rollback` | Jenkins 回滚 Job；Jenkins 或 Agent 不可用时给目标机应急回滚的命令清单 |
@@ -43,7 +43,7 @@ metadata:
 
 ## 前置条件
 
-- **项目已接入发布标准**：`ci/release-manifest.json`（项目、组件、默认分支、Job 名）、`deploy/project.json`、`ci/Jenkinsfile[.<component>]` 齐全。没有就先走「新项目第一次接入发布标准」场景（`tool-deploy-standard` 生成，`tool-jenkins-admin` 供给），再回到本环节。
+- **项目已接入发布标准**：`ci/release-manifest.json`（项目、组件、默认分支、Job 名）、`deploy/project.json`、`ci/Jenkinsfile[.<component>]` 齐全。没有就先走「新项目第一次接入发布标准」场景，再回到本环节。
 - **Jenkins 侧已供给**（一次性，管理员做）：必需插件与脚本批准、SVN 只读凭据、每个组件的 Job（普通组件 build / deploy / rollback，小程序 build / upload）、节点在线、`FRAMEWORK_ROOT` 下有项目钉的框架版本、`inventory/<project>/<env>.json` 环境清单、审批人名单 `RELEASE_APPROVERS` / `RELEASE_ENGINEERS`（小程序还有上传密钥凭据与装了 `miniprogram-ci` 的上传节点）。用 `tool-jenkins-admin` 的 `doctor` 体检。
 - **凭据在手**：SVN 客户端能认证；发布账号的 `JENKINS_URL` / `JENKINS_USER` / `JENKINS_TOKEN` 以环境变量或用户级文件提供。任何密钥都不在对话、项目文件、日志里出现。
 - **目标机已就绪**（运维做）：`init-target` 已执行、`config/app.env` 按配置交接单落盘、Agent 在线。本技能不检查目标机；发布失败时按 [scenarios](references/scenarios.md) 的排障表给命令，由运维执行。
