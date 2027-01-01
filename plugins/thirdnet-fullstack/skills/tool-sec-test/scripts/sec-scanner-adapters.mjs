@@ -13,7 +13,8 @@
 //              （级别与置信度按字符串规范化）；endpointCoverage——URL 树对端点表的覆盖率；zapMessagesToHistory——
 //              历史压成「请求行 + 状态 + rtt」，头与体一律不输出
 //   脱敏       sanitizeScannerText / tokenHits——先复用 sec-probe 的 maskText 再抹 Authorization / Cookie /
-//              Set-Cookie 头行；tokenHits 只计数，给落盘前自查用
+//              Set-Cookie 头行；tokenHits 只计数，给落盘前自查用；maskLocalPaths 把原因文本里的本机绝对路径
+//              （Windows 盘符 / UNC / Git Bash / 常见 Unix 根）整体打码成 <路径>，URL 与接口路径不误伤
 //   完成判定   EXPECTED_401 / expected401For / assessZapRun——扫描 status 到 100 且四项全过才算完成：
 //              排除端点 0 次、受保护端点都有 200、401 只落在预期端点、覆盖率 ≥ 80%
 // 只 import sec-target（isLoopbackHost）、sec-probe（maskText）与 Node 内置模块；不发请求、不起进程、不碰磁盘。
@@ -535,6 +536,32 @@ export function tokenHits(text, token) {
   const needle = String(token ?? '')
   if (!needle) return 0
   return String(text ?? '').split(needle).length - 1
+}
+
+/**
+ * 本机路径形态的正则（maskLocalPaths 的唯一出处）：四类整体匹配——
+ *   Windows 盘符  C:\… / C:/…（盘符前不是词字符、点或冒号，免得咬住 http:// 的 scheme；内容把挂载参数的
+ *                 「盘符后那截 :/zap/wrk」一并吞掉——整段都是挂载形态，打码成 <路径> 正合适）
+ *   UNC           \\host\share\…
+ *   Git Bash      /c/…（小写盘符 + 第二段斜杠：/help / /e2e / /health 这类多字符段打不着）
+ *   常见 Unix 根  /home /Users /root /tmp /private/var /var/folders（带不带尾段都算）
+ * 匹配起点的前一个字符不能是词字符、点或冒号：URL 路径段（http://host/tmp/x 的 /tmp 前是主机字符）与
+ * 127.0.0.1:8090/JSON/…（冒号前是数字、JSON 大写不在小写盘符内）因此不误伤；接口路径（/api/manager/…、
+ * /help/1.0/swagger.json）不落在名单与盘符形态里。内容在空白 / 引号 / 尖括号等处停。<路径> 本身不再被
+ * 匹配——替换幂等，同一输入过两遍结果一致。
+ */
+const LOCAL_PATH_PATTERN = /(?<![\w.:])[A-Za-z]:[/\\][^\s"';<>|]*|\\\\[^\s"';<>|]+|(?<![\w.:])\/[c-z]\/[^\s"';<>|]*|(?<![\w.:])(?:\/home|\/Users|\/root|\/tmp|\/private\/var|\/var\/folders)(?:\/[^\s"';<>|]*)?/g
+
+/**
+ * 文本里的本机绝对路径整体替换成 <路径>：扫描器失败 / 未完成的原因是自由文本（容器起不来时 docker 的
+ * stderr 首行常带 -v 的挂载源路径），它会经 outcome.reason 流进 scan.json / scan.md / coverage 与 stdout，
+ * 再经 report 的「扫描器与版本」行与未执行清单一路带进交付说明——交接产物不写本机绝对路径。编排器在落盘
+ * 边界对每个 reason / note 统一过它（一处收口）；非字符串输入按空串处理（与 sanitizeScannerText 同一口径）。
+ * @param {string} text
+ * @returns {string}
+ */
+export function maskLocalPaths(text) {
+  return String(text ?? '').replace(LOCAL_PATH_PATTERN, '<路径>')
 }
 
 // ----------------------------------------------------------------------------

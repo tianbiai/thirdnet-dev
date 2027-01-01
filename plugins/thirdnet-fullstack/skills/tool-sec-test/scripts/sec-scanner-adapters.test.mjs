@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
-import { assessZapRun, compareScannerIds, contextRegexes, contextXml, DEFAULT_EXCLUDE, DEFAULT_ZAP_RULES, deriveExcludePaths, enabledScannerIds, endpointCoverage, EXPECTED_401, expected401For, OAST_ZAP_RULES, parseNucleiJsonl, parseZapAlerts, planZapPolicy, rewriteTargetForDocker, sanitizeScannerText, tokenHits, ZAP_PLUGIN_CATEGORY, zapMessagesToHistory } from './sec-scanner-adapters.mjs'
+import { assessZapRun, compareScannerIds, contextRegexes, contextXml, DEFAULT_EXCLUDE, DEFAULT_ZAP_RULES, deriveExcludePaths, enabledScannerIds, endpointCoverage, EXPECTED_401, expected401For, maskLocalPaths, OAST_ZAP_RULES, parseNucleiJsonl, parseZapAlerts, planZapPolicy, rewriteTargetForDocker, sanitizeScannerText, tokenHits, ZAP_PLUGIN_CATEGORY, zapMessagesToHistory } from './sec-scanner-adapters.mjs'
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 /** fixtures/ 下的夹具文本 */
@@ -201,6 +201,31 @@ test('sanitizeScannerText：Cookie 头整行抹值、裸 JWT 形态串抹掉；t
   assert.equal(tokenHits(dirty, 'abcdef123456'), 1)
   assert.equal(tokenHits('x ty ty x', 'ty'), 2)
   assert.equal(tokenHits('anything', ''), 0)
+})
+
+// ---- 本机路径打码 ----
+
+test('maskLocalPaths：Windows 盘符（两种斜杠）、UNC、Git Bash、常见 Unix 根整体替换成 <路径>', () => {
+  assert.equal(maskLocalPaths('容器起不来：C:\\Users\\someone\\run\\zap-mount: no such file'), '容器起不来：<路径> no such file')
+  assert.equal(maskLocalPaths('docker: create C:/Users/someone/run/zap-mount: 另一种盘符形态'), 'docker: create <路径> 另一种盘符形态')
+  assert.equal(maskLocalPaths('共享不可达 \\\\host\\share\\dir'), '共享不可达 <路径>')
+  assert.equal(maskLocalPaths('Git Bash 的挂载源 /c/Users/someone/run/zap-mount 也打掉'), 'Git Bash 的挂载源 <路径> 也打掉')
+  for (const root of ['/home/u/e2e', '/Users/u/e2e', '/root/x', '/tmp/sec-x', '/private/var/folders/ab/x', '/var/folders/ab/x']) {
+    assert.equal(maskLocalPaths(`跑不了 ${root}`), '跑不了 <路径>', root)
+  }
+  assert.equal(maskLocalPaths('C:\\Users\\x:/zap/wrk:rw 的挂载参数整段算路径'), '<路径> 的挂载参数整段算路径')
+  assert.equal(maskLocalPaths(null), '', '非字符串输入按空串口径')
+})
+
+test('maskLocalPaths：不误伤 URL 路径段与接口路径；替换幂等', () => {
+  assert.equal(maskLocalPaths('http://host.docker.internal:5000/api/manager/demo/list?page=2'), 'http://host.docker.internal:5000/api/manager/demo/list?page=2')
+  assert.equal(maskLocalPaths('POST /JSON/core/view/version/ -> http://127.0.0.1:8090/JSON/core/view/alerts/'), 'POST /JSON/core/view/version/ -> http://127.0.0.1:8090/JSON/core/view/alerts/')
+  assert.equal(maskLocalPaths('/api/manager/auth/info 与 /help/1.0/swagger.json 不动'), '/api/manager/auth/info 与 /help/1.0/swagger.json 不动')
+  assert.equal(maskLocalPaths('context /e2e/.e2e-runtime 与 /health 不动'), 'context /e2e/.e2e-runtime 与 /health 不动')
+  assert.equal(maskLocalPaths('zap.sh -daemon -host 0.0.0.0 -port 8090 -config api.disablekey=true'), 'zap.sh -daemon -host 0.0.0.0 -port 8090 -config api.disablekey=true')
+  const once = maskLocalPaths('起不来：C:\\Users\\someone\\run\\zap-mount 与 /c/Users/someone/run/zap-mount')
+  assert.equal(maskLocalPaths(once), once, '幂等：<路径> 不会被再次替换')
+  assert.equal(maskLocalPaths('混着来：C:\\x 与 /home/u 与 /api/manager/list'), '混着来：<路径> 与 <路径> 与 /api/manager/list')
 })
 
 // ---- 完成判定 ----

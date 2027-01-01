@@ -36,7 +36,8 @@
 //            （令牌只在内存里交给 runZapScan 写 zap-mount/repl.txt 与 writeNucleiHeader 写 hdr-nuclei.txt，
 //            判定与原因文案照 baselineCommand）→ ZAP 经 runZapScan（ZAP_API / ZAP_POLICY 在它内部转成
 //            failed，不冒泡）→ nuclei 经 runNuclei（有令牌先写头文件，ZAP 被跳过时也要写）→ findings /
-//            coverage / scan.json / scan.md 幂等并入；skipped / incomplete / failed 都不是 CLI 错误——
+//            coverage / scan.json / scan.md 幂等并入（原因 / 备注统一过 maskLocalPaths——失败原因常带本机
+//            绝对路径，交接产物不写）；skipped / incomplete / failed 都不是 CLI 错误——
 //            除用法 / 门的问题退 2 外一律退 0，report 据此给 P1；report 读 scan.json 经 scannerLines 填
 //            meta.scanners（「扫描器与版本」一行，不在保持占位文案）
 //   提醒     ignoreWarning——运行根落在仓库里而 .gitignore 没盖住时提醒一句（不替用户改忽略规则）
@@ -56,7 +57,7 @@ import { CATEGORY_OF, PROBE_IDS, executeBaseline, loadEndpointRows, mergeEndpoin
 import { DEPS_CATEGORY, classifyDependencyFindings, renderDepsMarkdown, runDependencyScans } from './sec-deps.mjs'
 import { CONCLUSION_NOTE_FIELD, conclude, countFindings, notDoneFromCoverage, validateFindings, writeReport } from './sec-report.mjs'
 import { CONTAINER_ID_PATTERN, RESIDUE_KINDS, executeCleanup, planCleanup, processStartedAt, renderCleanupMarkdown } from './sec-cleanup.mjs'
-import { DEFAULT_ZAP_RULES, deriveExcludePaths, expected401For } from './sec-scanner-adapters.mjs'
+import { DEFAULT_ZAP_RULES, deriveExcludePaths, expected401For, maskLocalPaths } from './sec-scanner-adapters.mjs'
 import { proposeSeverity } from './sec-severity.mjs'
 import { runNuclei } from './sec-nuclei.mjs'
 import { runZapScan, writeNucleiHeader } from './sec-zap.mjs'
@@ -1911,6 +1912,9 @@ export function renderScanMarkdown({ runId, startedAt, finishedAt, outcomes, can
  * 退出码：用法 / 门的问题退 2（SecError 照 baselineCommand 的接法），其余一律 0——skipped / incomplete /
  * failed 都不是 CLI 错误，report 据此给 P1；ran 列跑过的工具（completed / incomplete / failed 都算）。
  * stdout：{ runId, ran, skipped, incomplete, failed, candidates: { zap, nuclei } }。
+ * 落盘边界：写进 scan.json / coverage.json / scan.md 与 stdout 的每个 reason / 备注统一过 maskLocalPaths
+ * （本机绝对路径 → <路径>——失败原因是自由文本，常带挂载源路径），coverage 未完成 / 没跑成的备注以工具名
+ * 开头（与 completed 的备注、scannerLines 同一写法）。
  * deps 可注入 capture / fetch / home / tools / sleep / now / platform（tools / sleep / now / platform 直达
  * detectTools / runZapScan / runNuclei）。
  */
@@ -2041,7 +2045,13 @@ export async function scanCommand({ projectRoot, options, deps = {} } = {}) {
       ranCandidates.push({ tool: 'nuclei', candidates: result.candidates })
     }
 
+    // 落盘边界的收口：每个 reason / 备注统一过 maskLocalPaths——扫描器失败 / 未完成的原因是自由文本
+    // （容器起不来时 docker 的 stderr 首行常带挂载源路径），不冲进 scan.json / coverage.json / scan.md 与
+    // stdout（交接产物不写本机绝对路径）；<令牌原因> 是固定短语，一并过一道是防御。findings 的候选不在这里
+    // 打码——候选的脱敏由扫描器驱动负责（落盘自查 + 候选与落盘同源）
     const outcomes = want.map(tool => outcomesByTool.get(tool)).filter(entry => entry !== undefined)
+      .map(entry => ({ ...entry, reason: entry.reason === null ? null : maskLocalPaths(entry.reason) }))
+    const safeTokenReason = tokenReason === null ? null : maskLocalPaths(tokenReason)
     const candidates = { zap: 0, nuclei: 0 }
     for (const { tool, candidates: list } of ranCandidates) candidates[tool] = list.length
 
@@ -2053,20 +2063,21 @@ export async function scanCommand({ projectRoot, options, deps = {} } = {}) {
     const coverageFile = path.join(dir, 'coverage.json')
     const existingCoverage = readRunArrayFile(coverageFile, readFile, 'coverage.json') ?? []
     const coverageEntries = want.map(tool => {
-      const outcome = outcomesByTool.get(tool)
+      const outcome = outcomes.find(entry => entry.tool === tool)
       if (outcome.status === 'completed') {
         const stats = outcome.stats ?? {}
         const note = tool === 'zap'
           ? `ZAP：${stats.urls ?? 0} 个 URL、${stats.requests ?? 0} 次请求、${stats.alerts ?? 0} 条告警`
-          : `nuclei：${stats.requests ?? 0} 次请求、${stats.findings ?? 0} 条${token === null ? `；未认证（${tokenReason}）` : ''}`
+          : `nuclei：${stats.requests ?? 0} 次请求、${stats.findings ?? 0} 条${token === null ? `；未认证（${safeTokenReason}）` : ''}`
         return coverageEntryFor(tool, 'completed', note)
       }
-      return coverageEntryFor(tool, outcome.status, `工具：${outcome.reason ?? ''}`)
+      // 未完成 / 没跑成的备注以工具名开头（与 completed 的备注、scannerLines 的「ZAP：…」同一写法）
+      return coverageEntryFor(tool, outcome.status, `${SCANNER_DISPLAY_NAMES[tool] ?? tool}：${outcome.reason ?? ''}`)
     })
     writeFile(coverageFile, `${JSON.stringify(mergeCoverage(existingCoverage, coverageEntries), null, 2)}\n`, 'utf8')
 
     const finishedAt = now().toISOString()
-    const scanData = { runId: scope.runId, startedAt, finishedAt, tokenReason, outcomes, candidates }
+    const scanData = { runId: scope.runId, startedAt, finishedAt, tokenReason: safeTokenReason, outcomes, candidates }
     writeFile(path.join(dir, 'scan.json'), `${JSON.stringify(scanData, null, 2)}\n`, 'utf8')
     writeFile(path.join(dir, 'scan.md'), renderScanMarkdown({ runId: scope.runId, startedAt, finishedAt, outcomes, candidates }), 'utf8')
 

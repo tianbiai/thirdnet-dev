@@ -24,6 +24,7 @@ import {
   reportCommand,
   scanCommand,
   targetSources,
+  toFinding,
 } from './sec-orchestrator.mjs'
 import { executeBaseline, loadEndpointRows } from './sec-baseline-probes.mjs'
 import { parseZapAlerts, tokenHits } from './sec-scanner-adapters.mjs'
@@ -603,13 +604,7 @@ test('orchestratorPorts：env.ports 原样返回；起不了 / 解析不了 / �
 
 test('已实现的命令都出现在 SKILL.md 的编排器速查里', () => {
   const skill = fs.readFileSync(new URL('../SKILL.md', import.meta.url), 'utf8')
-  // scan 的速查行随计划 03 Task 6（SKILL.md 接入「扫描器」一行与 scan 速查行）补上；在那之前对 scan 暂放行
-  // （实现先于文档一个任务）——Task 6 落地后把 scan 从这个名单里去掉，恢复全量把关
-  const pendingQuickRef = new Set(['scan'])
-  for (const command of IMPLEMENTED_COMMANDS) {
-    if (pendingQuickRef.has(command)) continue
-    assert.match(skill, new RegExp(`sec-orchestrator\\.mjs\\s+${command}\\s`))
-  }
+  for (const command of IMPLEMENTED_COMMANDS) assert.match(skill, new RegExp(`sec-orchestrator\\.mjs\\s+${command}\\s`))
 })
 
 // ---- detect：候选发现（与 target 共用）+ 工具探测，产出「能不能开始、缺什么」----
@@ -2273,6 +2268,16 @@ test('toFinding / mergeScannerFindings：候选进 findings 为未确认；只�
   const again = mergeScannerFindings(both, [{ tool: 'zap', candidates: zap }, { tool: 'nuclei', candidates: nuc }], 'r1')
   assert.equal(again.length, 3); assert.equal(again.filter(x => x.source === 'nuclei').length, 1)
 })
+test('toFinding：evidence 非空原样进 request、空 / 空白则占位文本——扫描器没给证据的候选也要能进报告', () => {
+  // report 的校验要求 evidence 的 request / response 至少一个非空：占位兜底是这条主链路的守门
+  const withEvidence = toFinding({ id: 'zap:40012:/a', source: 'zap', category: 'xss', title: 't', endpoint: '/a', evidence: 'GET /a inputVector=param attack=<x>', confidence: 'Medium', rawSeverity: 'High' }, 'rx', 1)
+  assert.equal(withEvidence.evidence.request, 'GET /a inputVector=param attack=<x>'); assert.equal(withEvidence.evidence.response, '')
+  const empty = toFinding({ id: 'zap:6:/b', source: 'zap', category: 'path-traversal', title: 'u', endpoint: '/b', evidence: '', confidence: 'Unknown', rawSeverity: 'High' }, 'rx', 2)
+  assert.equal(empty.evidence.request, '<扫描器未给出证据文本>'); assert.equal(empty.category, 'A03')
+  const blank = toFinding({ id: 'nuclei:tpl:/c', source: 'nuclei', category: 'other', title: 'v', endpoint: '/c', evidence: '   ', confidence: 'Unknown', rawSeverity: 'Unknown' }, 'rx', 3)
+  assert.equal(blank.evidence.request, '<扫描器未给出证据文本>')
+  assert.equal(blank.proposedSeverity, 'Info', '原始级别认不出落 Info——validateFindings 的四级之内')
+})
 test('scan：非测试库 → ZAP skipped（固定文案）、nuclei 带头文件照跑、退出 0、coverage 记 scanner 行、report 给 P1', async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-home-')); const dir = path.join(runDirOf('/p', home), 'r1')
   writeScope(dir, buildScope({ runId: 'r1', projectRoot: '/p', target: { url: 'http://127.0.0.1:5000', tier: 'local', environment: 'Development' }, database: { known: true, names: ['app_dev'], isTest: false, placeholder: false }, credentialsFile: credFile }))
@@ -2304,6 +2309,15 @@ test('scan --only zap（隔离测试库）：ZAP 经 runZapScan 跑通——候�
   assert.ok(fs.existsSync(path.join(dir, 'zap-mount', 'repl.txt'))); assert.ok(!fs.existsSync(path.join(dir, 'hdr-nuclei.txt')))
   for (const name of ['zap-api.log', 'zap-history.txt', 'zap.log', 'scan.json', 'scan.md']) assert.equal(tokenHits(fs.readFileSync(path.join(dir, name), 'utf8'), 'T0K'), 0, name)
   assert.ok(docker.order.lastIndexOf('rm') > docker.order.lastIndexOf('logs'))
+  // 修正轮 1：候选 → report 的全链路——findings.json 里的扫描器候选要能进报告（未确认线索条数对上候选数、
+  // 「扫描器与版本」一行按 scannerLines 的词汇写）；报告非 P3 退 1
+  const rep = await reportCommand({ projectRoot: '/p', options: { runId: 'r4' }, deps: { home } })
+  assert.equal(rep.code, 1)
+  assert.equal(rep.output.level, 'P1'); assert.equal(rep.output.verdict, '未完成')
+  const reportMd = fs.readFileSync(rep.output.reportPath, 'utf8')
+  assert.match(reportMd, new RegExp(`未确认线索（${r.output.candidates.zap} 条）`))
+  assert.match(reportMd, /- \*\*SEC-r4-S001\*\*/, '第一条候选进未确认线索清单')
+  assert.match(reportMd, /扫描器与版本：ZAP 2\.17\.1：完成/)
 })
 test('scan --only nuclei：nuclei 不可用 → skipped、不登录（没有要跑的工具就不取令牌）、什么都没跑、退出 0；没有 scope.json → 退 2', async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-home-')); const dir = path.join(runDirOf('/p', home), 'r2')
@@ -2337,8 +2351,11 @@ test('scan：生产只读不登录（防锁号）——ZAP 被环境门挡下，
   assert.deepEqual(calls, [['nuclei', false]], 'capture 收到 nuclei 调用时 hdr-nuclei.txt 不存在（没令牌就不写头文件）')
   const scan = JSON.parse(fs.readFileSync(path.join(dir, 'scan.json'), 'utf8'))
   assert.equal(scan.tokenReason, '生产只读模式下不发登录请求（防锁号）')
-  const nucleiRow = JSON.parse(fs.readFileSync(path.join(dir, 'coverage.json'), 'utf8')).filter(c => c.by === 'scanner' && String(c.note).startsWith('nuclei'))
+  const scannerRows = JSON.parse(fs.readFileSync(path.join(dir, 'coverage.json'), 'utf8')).filter(c => c.by === 'scanner' && c.area === 'all')
+  const nucleiRow = scannerRows.filter(c => String(c.note).startsWith('nuclei'))
   assert.match(nucleiRow[0].note, /未认证/)
+  const zapRow = scannerRows.filter(c => String(c.note).startsWith('ZAP：'))
+  assert.match(zapRow[0].note, /^ZAP：ZAP 接口扫描只在隔离测试库环境跑/, 'coverage 未完成 / 没跑成的备注以工具名开头（与 completed 的备注、scannerLines 同一写法）')
 })
 test('scan --only zap：Docker 不可用 / 镜像缺失 / 只有本机 ZAP / 没有凭据文件 → 各自的固定文案，什么都没跑', async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-home-')); const dir = path.join(runDirOf('/p', home), 'r3')
@@ -2375,5 +2392,39 @@ test('scan --only nuclei（隔离测试库）：令牌只在 hdr-nuclei.txt—�
   assert.equal(fs.readFileSync(path.join(dir, 'hdr-nuclei.txt'), 'utf8'), 'Authorization: Bearer T0K\n', '唯一的令牌载体是 nuclei 的头文件')
   for (const name of ['findings.json', 'coverage.json', 'scan.json', 'scan.md']) {
     assert.equal(tokenHits(fs.readFileSync(path.join(dir, name), 'utf8'), 'T0K'), 0, `${name} 0 命中（旧条目里的令牌被整组替换掉）`)
+  }
+})
+test('scan：门按序第一条命中——Docker 门 / 镜像门与环境门同时成立时，skipped 只有工具门那一条', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-home-')); const dir = path.join(runDirOf('/p', home), 'r8')
+  // 库门与环境门也命中（environment 'Production' 且 isTest false）——按序 Docker 门 / 镜像门在前，第一条命中即定
+  for (const [tools, re] of [
+    [{ docker: 'daemon-down', zap: 'image', nuclei: 'ok' }, /^Docker 不可用（daemon-down）：本轮不跑 ZAP$/],
+    [{ docker: 'ok', zap: 'missing', nuclei: 'ok' }, /^ZAP 未安装（Docker 里没有镜像）：本轮不跑 ZAP$/],
+  ]) {
+    writeScope(dir, buildScope({ runId: 'r8', projectRoot: '/p', target: { url: 'http://127.0.0.1:5000', tier: 'local', environment: 'Production' }, database: { known: true, names: ['app_prod'], isTest: false, placeholder: false }, credentialsFile: credFile }))
+    const r = await scanCommand({ projectRoot: '/p', options: { runId: 'r8', only: 'zap' }, deps: { capture: async () => { throw new Error('不该跑') }, fetch: fakeLogin, home, tools } })
+    assert.equal(r.code, 0); assert.deepEqual(r.output.ran, [])
+    assert.equal(r.output.skipped.length, 1, '只记按序第一条命中的门')
+    assert.match(r.output.skipped[0].reason, re)
+  }
+})
+test('scan --only zap：容器起不来且 stderr 带本机绝对路径——scan.json / scan.md / coverage.json / stdout 四处都打码成 <路径>', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-home-')); const dir = path.join(runDirOf('/p', home), 'r7')
+  writeScope(dir, buildScope({ runId: 'r7', projectRoot: '/p', target: { url: 'http://127.0.0.1:5000', tier: 'local', environment: 'Development' }, database: { known: true, names: ['app_e2e'], isTest: true, placeholder: false }, credentialsFile: credFile }))
+  // 假 docker 的 run 失败、stderr 首行同时带两种形态的本机路径（Windows 盘符与 Git Bash 风格）——
+  // fixtures/fake-zap-docker.mjs 的 startFails 是固定文案，这里包一层只改 run 的回答，其余交给夹具
+  const docker = fakeDocker()
+  const capture = async (cmd, args) => args[0] === 'run'
+    ? { ok: false, code: 125, stdout: '', stderr: 'docker: Error response from daemon: create C:\\Users\\someone\\run\\zap-mount: "/c/Users/someone/run/zap-mount" includes invalid characters for a local volume name', timedOut: false }
+    : docker.capture(cmd, args)
+  const r = await scanCommand({ projectRoot: '/p', options: { runId: 'r7', only: 'zap' }, deps: { capture, fetch: fakeLogin, home, tools: { docker: 'ok', zap: 'image', nuclei: 'ok' }, sleep: async () => {}, platform: 'win32' } })
+  assert.equal(r.code, 0, r.stdout)
+  assert.equal(r.output.incomplete.length, 1); assert.match(r.output.incomplete[0].reason, /容器起不来/); assert.match(r.output.incomplete[0].reason, /<路径>/)
+  const stdout = JSON.stringify(r.output)
+  assert.ok(!stdout.includes('Users'), 'stdout 不含本机路径段'); assert.ok(stdout.includes('<路径>'))
+  for (const name of ['scan.json', 'scan.md', 'coverage.json']) {
+    const text = fs.readFileSync(path.join(dir, name), 'utf8')
+    assert.ok(!text.includes('Users'), `${name} 不含本机路径段`)
+    assert.ok(text.includes('<路径>'), `${name} 带占位`)
   }
 })
