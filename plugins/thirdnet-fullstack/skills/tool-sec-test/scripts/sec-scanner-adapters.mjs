@@ -33,7 +33,9 @@ const DOCKER_HOST_NAME = 'host.docker.internal'
 /**
  * 扫描容器里访问目标的地址：回环主机（isLoopbackHost 判定）在 win32 / darwin 上改写成 host.docker.internal
  * （容器跑 --add-host host-gateway），linux 不改写（容器跑 --network host，回环就是宿主回环）；非回环一律原样。
- * 协议、端口、路径、查询串都保留；地址解析不了按「没改写」返回 mode 'none'。
+ * 改写从解析结果重组 URL（协议 + 主机 + 端口 + 路径 + 查询串 + 锚点）——不拿原文做字符串替换：输入主机大写、
+ * 带 userinfo 这类原文与 WHATWG 规范形不一致时替换会落空，mode 说改写了、URL 里还是原主机。WHATWG 的规范化
+ * （主机小写化、丢默认端口与 userinfo）是接受的副作用；裸主机根不补尾斜杠。地址解析不了按「没改写」返回 mode 'none'。
  * @param {string} url
  * @param {{ platform?: string }} [options] platform 默认 process.platform，测试显式传
  * @returns {{ containerUrl: string, mode: 'host-gateway'|'network-host'|'none' }}
@@ -48,9 +50,10 @@ export function rewriteTargetForDocker(url, { platform = process.platform } = {}
   }
   if (!isLoopbackHost(parsed.hostname)) return { containerUrl: text, mode: 'none' }
   if (platform !== 'win32' && platform !== 'darwin') return { containerUrl: text, mode: 'network-host' }
-  // host 含端口（IPv6 带方括号）；只换 origin（协议 + 主机 + 端口），其余原样
+  // host 含端口（IPv6 带方括号）；裸主机根的 pathname 是 '/'，重组时不补尾斜杠
   const host = parsed.host.replace(parsed.hostname, DOCKER_HOST_NAME)
-  return { containerUrl: text.replace(parsed.origin, `${parsed.protocol}//${host}`), mode: 'host-gateway' }
+  const path = parsed.pathname === '/' ? '' : parsed.pathname
+  return { containerUrl: `${parsed.protocol}//${host}${path}${parsed.search}${parsed.hash}`, mode: 'host-gateway' }
 }
 
 // ----------------------------------------------------------------------------
@@ -84,12 +87,15 @@ export function deriveExcludePaths({ endpointRows = null, extra = [] } = {}) {
   return [...new Set(paths)]
 }
 
-/** 正则里只转义点号（host 的每一段之间），其余按 context 正则的写法原样 */
-function escapeRegexDots(text) {
-  return text.replace(/\./g, '\\.')
+/** 正则元字符（host 段与路径段共用）：点号、IPv6 主机的方括号——[::1] 不转义会成字符类、include 匹配不到任何 URL */
+const REGEX_SPECIALS = /[.*+?^${}()|[\]\\]/g
+
+/** 文本里的正则元字符全部转义 */
+function escapeRegexSpecials(text) {
+  return String(text).replace(REGEX_SPECIALS, '\\$&')
 }
 
-/** containerUrl 的「主机:端口」正则段（点号转义；没有端口只出主机）；解析不了返回空串 */
+/** containerUrl 的「主机:端口」正则段（元字符转义；没有端口只出主机）；解析不了返回空串 */
 function authorityPattern(containerUrl) {
   let parsed
   try {
@@ -97,7 +103,7 @@ function authorityPattern(containerUrl) {
   } catch {
     return ''
   }
-  const host = escapeRegexDots(parsed.hostname)
+  const host = escapeRegexSpecials(parsed.hostname)
   return parsed.port ? `${host}:${parsed.port}` : host
 }
 
@@ -136,6 +142,7 @@ function xmlEscape(text) {
  * ZAP 2.17.1 的 context XML（结构照原型导出的 context.xml）：include / exclude 正则、tech 清单、URL 与 POST
  * 解析器、手动认证（authentication/type 0）+ 一个启用的用户（认证由 Replacer 注入令牌，context 不含令牌）、
  * forceduser -1。 userName 编码成 base64 进 <users>（ZAP 的 user 行格式 0;true;<名 base64>;0;）。
+ * name 与正则行都过 xmlEscape——ZAP 按实体解码（原型 <config> 里的 &amp; 同款），路径带 & 时才不生成非法 XML。
  * @param {{ name: string, containerUrl: string, excludePaths?: string[], userName: string }} options
  * @returns {string}
  */
@@ -148,9 +155,9 @@ export function contextXml({ name, containerUrl, excludePaths = [], userName } =
     `        <name>${xmlEscape(name)}</name>`,
     '        <desc/>',
     '        <inscope>true</inscope>',
-    `        <incregexes>${include}</incregexes>`,
+    `        <incregexes>${xmlEscape(include)}</incregexes>`,
   ]
-  for (const regex of exclude) lines.push(`        <excregexes>${regex}</excregexes>`)
+  for (const regex of exclude) lines.push(`        <excregexes>${xmlEscape(regex)}</excregexes>`)
   lines.push('        <tech>')
   for (const tech of CONTEXT_TECH) lines.push(`            <include>${xmlEscape(tech)}</include>`)
   const userLine = `0;true;${Buffer.from(String(userName ?? ''), 'utf8').toString('base64')};0;`
@@ -390,9 +397,10 @@ export function parseNucleiJsonl(text, { rewriteHost = null } = {}) {
     if (item === null || typeof item !== 'object' || Array.isArray(item)) continue
     if (typeof item['template-id'] !== 'string' || typeof item['matched-at'] !== 'string') continue
     const matchedAt = item['matched-at']
-    const target = rewriteHost !== null && typeof rewriteHost?.from === 'string' && typeof rewriteHost?.to === 'string'
-      ? matchedAt.split(rewriteHost.from).join(rewriteHost.to)
-      : matchedAt
+    // from 必须是非空字符串：split('') 会把 matched-at 拆成字符逐个插 to；to 不是字符串（undefined）会插字面量
+    const rewriteFrom = typeof rewriteHost?.from === 'string' && rewriteHost.from !== '' ? rewriteHost.from : null
+    const rewriteTo = typeof rewriteHost?.to === 'string' ? rewriteHost.to : null
+    const target = rewriteFrom !== null && rewriteTo !== null ? matchedAt.split(rewriteFrom).join(rewriteTo) : matchedAt
     const endpoint = pathOfUrl(target)
     const lower = typeof item.info?.severity === 'string' ? item.info.severity.trim().toLowerCase() : ''
     candidates.push({
@@ -418,7 +426,7 @@ const PLACEHOLDER_SENTINEL = '\u0000'
 function pathPatternSource(path) {
   return String(path)
     .replace(ID_PLACEHOLDER, PLACEHOLDER_SENTINEL)
-    .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    .replace(REGEX_SPECIALS, '\\$&')
     .split(PLACEHOLDER_SENTINEL)
     .join('[^/]+')
 }
@@ -642,7 +650,7 @@ export function assessZapRun({ historyText, excludePaths = [], protectedPaths = 
   const coverageOk = coverage === null || coverage === undefined || !Number.isFinite(rows) || rows <= 0
     ? true
     : Number.isFinite(covered) && covered / rows >= MIN_ENDPOINT_COVERAGE
-  if (!coverageOk) problems.push(`端点表覆盖率不足（${coverage.covered}/${coverage.rows}，低于 ${MIN_ENDPOINT_COVERAGE * 100}%）`)
+  if (!coverageOk) problems.push(`端点表覆盖率不足（${Number.isFinite(covered) ? covered : '?'}/${coverage.rows}，低于 ${MIN_ENDPOINT_COVERAGE * 100}%）`)
   return {
     complete: problems.length === 0,
     checks: { excluded, protected: protectedOk, unauthorized, coverage: coverageOk },

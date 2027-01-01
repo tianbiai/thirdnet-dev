@@ -32,6 +32,14 @@ test('rewriteTargetForDocker：::1 / 0.0.0.0 也算回环；协议、端口与�
   assert.deepEqual(rewriteTargetForDocker('不是地址', { platform: 'win32' }), { containerUrl: '不是地址', mode: 'none' })
 })
 
+test('rewriteTargetForDocker：从解析结果重组 URL——大写主机、userinfo、路径与查询串都不落空', () => {
+  // WHATWG 把主机与协议小写化：不能拿原文做字符串替换，否则 mode 说改写了、URL 里还是原主机
+  assert.deepEqual(rewriteTargetForDocker('HTTP://LocalHost:5000', { platform: 'win32' }), { containerUrl: 'http://host.docker.internal:5000', mode: 'host-gateway' })
+  // userinfo 不进重组结果（扫描目标的凭据不属于地址；令牌只经文件进容器）
+  assert.deepEqual(rewriteTargetForDocker('http://user:pass@127.0.0.1:5000', { platform: 'win32' }), { containerUrl: 'http://host.docker.internal:5000', mode: 'host-gateway' })
+  assert.deepEqual(rewriteTargetForDocker('http://localhost:5000/api/manager/demo/list?page=2#top', { platform: 'win32' }), { containerUrl: 'http://host.docker.internal:5000/api/manager/demo/list?page=2#top', mode: 'host-gateway' })
+})
+
 // ---- 排除集合 ----
 
 test('deriveExcludePaths：无端点表也有默认排除；有端点表时并上 destructive 行', () => {
@@ -67,6 +75,14 @@ test('contextRegexes / contextXml：linux 回环主机同样出 include；XML �
   assert.match(xml, /<forceduser>-1<\/forceduser>/)
   assert.match(xml, /<include>Db<\/include>/)
   assert.match(xml, /StandardParameterParser/)
+})
+
+test('contextRegexes / contextXml：IPv6 主机的方括号转义；正则行过 XML 转义（路径含 & 不生成非法 XML）', () => {
+  // [::1] 不转义会变成字符类，include 匹配不到任何真实 URL
+  assert.equal(contextRegexes('http://[::1]:5000', []).include, 'https?://\\[::1\\]:5000.*')
+  const xml = contextXml({ name: 'sec', containerUrl: 'http://host.docker.internal:5000', excludePaths: ['/api/manager/demo/list?type=a&b=1'], userName: 'sec' })
+  assert.match(xml, /<excregexes>https\?:\/\/host\\\.docker\\\.internal:5000\/api\/manager\/demo\/list\?type=a&amp;b=1\.\*<\/excregexes>/)
+  assert.equal(/type=a&b=1/.test(xml), false, '裸 & 不出现在正则行里')
 })
 
 // ---- 策略 ----
@@ -135,6 +151,8 @@ test('parseNucleiJsonl / endpointCoverage：坏行跳过、rewriteHost 不改路
   assert.equal(parsed[0].rawSeverity, 'High'); assert.equal(parsed[0].title, 'A'); assert.equal(parsed[0].evidence, 'x'); assert.equal(parsed[0].category, 'other'); assert.equal(parsed[0].confidence, 'Unknown')
   const rewritten = parseNucleiJsonl(jsonl, { rewriteHost: { from: 'host.docker.internal', to: '127.0.0.1' } })
   assert.deepEqual(rewritten.map(c => c.endpoint), parsed.map(c => c.endpoint))
+  const shredded = parseNucleiJsonl(jsonl, { rewriteHost: { from: '', to: 'x' } })
+  assert.deepEqual(shredded.map(c => c.endpoint), parsed.map(c => c.endpoint), 'from 是空串时不改写（split(\'\') 会把 matched-at 拆碎）')
   const urls = JSON.parse(fs.readFileSync(fixture('zap-urls-sample.json'), 'utf8')).urls
   assert.deepEqual(endpointCoverage([{ method: 'GET', path: '/api/manager/demo' }], urls), { rows: 1, covered: 0 }, '父路径 /api/manager/demo 不覆盖子路径')
   assert.deepEqual(endpointCoverage([{ method: 'GET', path: '/api/manager/demo/echo' }], urls), { rows: 1, covered: 1 })
@@ -223,6 +241,13 @@ test('expected401For：只收名单里的 kind；{id} 整行匹配；extra 追�
   assert.match(r.reason, /provider\/key\/3\/sub/, '整行锚定：子路径不算预期')
   assert.match(r.reason, /user\/list/, 'kind 不在名单里的行不进预期表')
   assert.doesNotMatch(r.reason, /ops\/reload/, 'extra 追加的路径算预期')
+})
+
+test('assessZapRun：coverage 的 covered 缺失 / 非数时 reason 不出现 undefined', () => {
+  const r = assessZapRun({ historyText: 'GET 200 5 /api/manager/demo\n', excludePaths: [], protectedPaths: [], coverage: { rows: 10 } })
+  assert.equal(r.checks.coverage, false)
+  assert.doesNotMatch(r.reason, /undefined/)
+  assert.match(r.reason, /\?\/10/)
 })
 
 test('ZAP_PLUGIN_CATEGORY：设计点名的 id 归类，其余按 other', () => {
