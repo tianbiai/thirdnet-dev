@@ -49,7 +49,7 @@ metadata:
 | 1 目标与授权门 | `target <项目根> [--url <地址>]`：两问式授权（授权、环境类型）；生产 → 只读模式；账号——有底座的隔离环境用底座夹具账号（须跨部门），否则向用户要：**两个各带数据的账号（甲、乙，分属不同部门）** + 可选一个低权限账号；只给一个时越权类标「未执行」；不替用户编凭据、不回显 | 脚本 + AskUserQuestion | `scope.json`（地址、来源、环境模式、本轮授权记录、是否测试库、开发库写类是否放开、回环直连或经代理；无密码。不叫 `target.json`——底座里已有同名的模板文件） |
 | 2 攻击面清单 | 只读：端点清单（`PROJECT_MATRIX_ROWS` / Controller 路由与权限标注 / 前端 `src/api/**`）、认证方案（`be-auth` 口径）、配置事实（帮助页 / Swagger 开关、CORS 允许源、限流、上传策略、调试开关）、依赖清单 | AI | `attack-surface.md` |
 | 3 自动基线与依赖 | `baseline <项目根> --run-id <id>`：「自动基线探针」的探针；`deps <项目根> --run-id <id>`：依赖漏洞（D01，不碰实例、不需要 scope） | 脚本 | `baseline.json` / `baseline.md`、`deps.json` / `deps.md` |
-| 4 扫描器 | `scan <目标>`：`detect` 发现可用的才跑；**ZAP 的接口扫描（含 `-S`）只在隔离测试库环境**；非隔离 → 只跑 nuclei 与基线探针 | 脚本 | `scan.json` / `scan.md`（本轮结果）、`zap-alerts.json`（`core/view/alerts` 只留取证要用的键）、`zap-history.txt`（请求行 + 状态码）、`nuclei.jsonl`（已脱敏的候选；原始产物与令牌载体 cleanup 删） |
+| 4 扫描器 | `scan <目标>`：`detect` 发现可用的才跑；**ZAP 的接口扫描（含 `-S`）只在隔离测试库环境**；非隔离 → 只跑 nuclei 与基线探针 | 脚本 | `scan.json` / `scan.md`（本轮结果）、`zap-alerts.json`（`core/view/alerts` 只留取证要用的键）、`zap-history.txt`（请求行 + 状态码）、`zap-api.log` / `zap.log`（REST 调用记录与容器日志，已脱敏，cleanup 不删）、`nuclei.jsonl`（已脱敏的候选；原始产物与令牌载体 cleanup 删） |
 | 5 AI 清单探测 | 按「AI 清单探测与适用范围」逐类、按其中的业务逻辑一节挑业务流程；请求经 `probe` 子命令 | AI + 脚本 | 候选追加进 `findings.json` |
 | 6 验证与定级 | 每个候选复现一次；对照 spec 排除「设计如此」；按「级别与结论」的映射定级 | AI | `findings.json`（发现 / 已排除 / 未确认线索 / 已修 / 延后） |
 | 7 报告 | `report` 渲染 + AI 写结论与建议；`.json` 供 `flow-review` 并入 Critical / Major | 脚本 + AI | `security-report.md` / `.json` |

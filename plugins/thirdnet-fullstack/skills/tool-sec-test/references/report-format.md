@@ -124,7 +124,7 @@ Finding = {
   source: 'baseline'|'deps'|'zap'|'nuclei'|'ai',
   type,                     // 级别映射表的类型键；扫描器候选先放适配器的类别名
   category,                 // OWASP 编号 A01–A10
-  title, endpoint,          // endpoint 形如 'POST /api/manager/…'，路由参数保持 {id}
+  title, endpoint,          // endpoint 形如 'POST /api/manager/…'（扫描器候选只有路径、无方法），路由参数保持 {id}
   evidence: { request, response },   // 已脱敏
   proposedSeverity,         // 候选级别：'Critical'|'Major'|'Minor'|'Info'
   verified: boolean,        // 发现必须为 true（基线为 true：请求 / 响应即复现）
