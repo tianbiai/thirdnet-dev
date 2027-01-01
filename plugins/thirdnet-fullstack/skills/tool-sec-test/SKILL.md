@@ -49,13 +49,12 @@ metadata:
 | 1 目标与授权门 | `target <项目根> [--url <地址>]`：两问式授权（授权、环境类型）；生产 → 只读模式；账号——有底座的隔离环境用底座夹具账号（须跨部门），否则向用户要：**两个各带数据的账号（甲、乙，分属不同部门）** + 可选一个低权限账号；只给一个时越权类标「未执行」；不替用户编凭据、不回显 | 脚本 + AskUserQuestion | `scope.json`（地址、来源、环境模式、本轮授权记录、是否测试库、开发库写类是否放开、回环直连或经代理；无密码。不叫 `target.json`——底座里已有同名的模板文件） |
 | 2 攻击面清单 | 只读：端点清单（`PROJECT_MATRIX_ROWS` / Controller 路由与权限标注 / 前端 `src/api/**`）、认证方案（`be-auth` 口径）、配置事实（帮助页 / Swagger 开关、CORS 允许源、限流、上传策略、调试开关）、依赖清单 | AI | `attack-surface.md` |
 | 3 自动基线与依赖 | `baseline <项目根> --run-id <id>`：「自动基线探针」的探针；`deps <项目根> --run-id <id>`：依赖漏洞（D01，不碰实例、不需要 scope） | 脚本 | `baseline.json` / `baseline.md`、`deps.json` / `deps.md` |
+| 4 扫描器 | `scan <目标>`：`detect` 发现可用的才跑；**ZAP 的接口扫描（含 `-S`）只在隔离测试库环境**；非隔离 → 只跑 nuclei 与基线探针 | 脚本 | `scan.json` / `scan.md`（本轮结果）、`zap-alerts.json`（`core/view/alerts` 只留取证要用的键）、`zap-history.txt`（请求行 + 状态码）、`nuclei.jsonl`（已脱敏的候选；原始产物与令牌载体 cleanup 删） |
 | 5 AI 清单探测 | 按「AI 清单探测与适用范围」逐类、按其中的业务逻辑一节挑业务流程；请求经 `probe` 子命令 | AI + 脚本 | 候选追加进 `findings.json` |
 | 6 验证与定级 | 每个候选复现一次；对照 spec 排除「设计如此」；按「级别与结论」的映射定级 | AI | `findings.json`（发现 / 已排除 / 未确认线索 / 已修 / 延后） |
 | 7 报告 | `report` 渲染 + AI 写结论与建议；`.json` 供 `flow-review` 并入 Critical / Major | 脚本 + AI | `security-report.md` / `.json` |
 | 8 修复闭环 | 自动修复 → 回开发环节 → 重验受影响的发现 → 更新报告；只测不修 → 报告即止 | AI | 报告第 7 节 |
 | 9 清理 | `cleanup`：停容器、收进程、删 `SEC_` 数据、删 context 与原始扫描产物、列残留 | 脚本 | `cleanup.md` |
-
-第 4 步「扫描器」（ZAP / nuclei 编排）后续接入时补一行；现行流程没有这一步，`scan` 子命令尚不存在。
 
 **运行目录** `<运行根>/sec/<runId>/`（`runId` 同编排器的时间戳格式）：
 
@@ -134,12 +133,13 @@ node <技能目录>/scripts/sec-orchestrator.mjs detect   <项目根>
 node <技能目录>/scripts/sec-orchestrator.mjs target   <项目根> [--url <地址>] [--authorization-file <文件>] [--credentials-file <文件>] [--run-id <id>]
 node <技能目录>/scripts/sec-orchestrator.mjs baseline <项目根> --run-id <id> [--endpoints-file <文件>]
 node <技能目录>/scripts/sec-orchestrator.mjs deps     <项目根> --run-id <id>
+node <技能目录>/scripts/sec-orchestrator.mjs scan     <项目根> --run-id <id> [--only zap|nuclei] [--zap-rules <id,id,…>] [--zap-timeout <分钟>] [--nuclei-timeout <分钟>]
 node <技能目录>/scripts/sec-orchestrator.mjs probe    <项目根> --run-id <id> --as <A|B|low> --method <GET|POST> --path <路径> [--body-file <文件>] [--created] [--read-only] [--max-body-chars <n>]
 node <技能目录>/scripts/sec-orchestrator.mjs report   <项目根> --run-id <id> [--conclusion-file <文件>]
 node <技能目录>/scripts/sec-orchestrator.mjs cleanup  <项目根> --run-id <id>
 ```
 
-退出码：0 完成；1 完成但有发现或结论非 P3；2 用法错误或被门拦（stdout 输出 `{ code, message, … }`）。`意外失败：` 开头的是内部错误——报 bug，不要改命令重试。账号别名：`A` = 甲、`B` = 乙、`low` = 低权限；令牌经 `--credentials-file` 传入、只存脚本内存，不进命令行参数与任何输出。
+退出码：0 完成；1 完成但有发现或结论非 P3；2 用法错误或被门拦（stdout 输出 `{ code, message, … }`）。`意外失败：` 开头的是内部错误——报 bug，不要改命令重试。`scan` 的退出 0 只表示命令跑完：`skipped` / `incomplete` / `failed` 看输出，都是报告里要写清的事；只有用法错误与没有 `scope.json` 退 2。取值：分钟数 1–180，`--only` 只认 zap / nuclei，`--zap-rules` 只认数字列表，细节见 [scanners](references/scanners.md)。账号别名：`A` = 甲、`B` = 乙、`low` = 低权限；令牌经 `--credentials-file` 传入、只存脚本内存，不进命令行参数与任何输出。
 
 ## 产出文档
 

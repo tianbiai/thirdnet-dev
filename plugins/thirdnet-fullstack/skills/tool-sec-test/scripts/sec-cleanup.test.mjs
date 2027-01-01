@@ -70,6 +70,35 @@ test('planCleanup：容器、存活进程、created.json、原始产物与令牌
   } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 })
 
+test('planCleanup：zap-mount/ 子目录里的令牌载体与 context 也在产物清单——target 用相对运行目录的路径', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-clean-mount-'))
+  try {
+    fs.mkdirSync(path.join(dir, 'zap-mount'))
+    fs.writeFileSync(path.join(dir, 'zap-mount', 'repl.txt'), '')
+    fs.writeFileSync(path.join(dir, 'zap-mount', 'context.xml'), '')
+    fs.writeFileSync(path.join(dir, 'hdr-nuclei.txt'), '')
+    const { plan } = planCleanup({ runDir: dir, scope: { runId: 'r13', mode: 'write' }, endpointRows: [], listPidFilesImpl: () => [] })
+    const targets = plan.filter(p => p.kind === 'artifact').map(p => p.target).sort()
+    assert.deepEqual(targets, ['hdr-nuclei.txt', 'zap-mount/context.xml', 'zap-mount/repl.txt'])
+    assert.ok(targets.every(t => !path.isAbsolute(t)), 'target 是相对运行目录的路径')
+    assert.ok(!targets.some(t => t.includes(dir)), 'target 不带本机绝对路径')
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('planCleanup：zap-mount 本身是符号链接时不跟（没有假目录项就靠 readdir 的真实形态）、读不了也不炸', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-clean-mnt2-'))
+  try {
+    // 假 readdir：顶层只有符号链接形态的 zap-mount（isDirectory false）——不跟进去，也没有产物
+    const dirent = name => ({ name, isFile: () => false, isDirectory: () => false, isSymbolicLink: () => true })
+    const { plan, residue } = planCleanup({ runDir: dir, scope: { runId: 'r14', mode: 'write' }, listPidFilesImpl: () => [], readdirSyncImpl: () => [dirent('zap-mount')] })
+    assert.equal(plan.filter(p => p.kind === 'artifact').length, 0)
+    assert.equal(residue.filter(r => r.kind === 'artifact').length, 0, '符号链接目录本身不命中通配，不进残留')
+    // readdir 抛错（目录不存在 / 权限）——静默返回空，不炸
+    const quiet = planCleanup({ runDir: path.join(dir, 'missing'), scope: { runId: 'r15', mode: 'write' }, listPidFilesImpl: () => [] })
+    assert.equal(quiet.plan.filter(p => p.kind === 'artifact').length, 0)
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+})
+
 test('planCleanup：scope 为 null——容器按 runId 选项算、产物与进程照计划、数据项进残留「没有 scope，未删」', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-clean-noscope-'))
   try {
@@ -268,6 +297,24 @@ test('executeCleanup：产物只在运行目录内删——外面的目标不碰
   } finally { outer.cleanup(); inner.cleanup(); sibling.cleanup() }
 })
 
+test('executeCleanup：相对 target 按 runDir 落位删除（done 带回相对路径）；`..` 越出运行目录的不删进残留', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-clean-rel-'))
+  const outside = makeDir('sec-clean-rel-out-')
+  try {
+    fs.mkdirSync(path.join(dir, 'zap-mount'))
+    const inside = path.join(dir, 'zap-mount', 'repl.txt')
+    fs.writeFileSync(inside, 'SECRET')
+    const r = await executeCleanup([{ kind: 'artifact', action: 'delete', target: 'zap-mount/repl.txt' }], { runDir: dir })
+    assert.equal(fs.existsSync(inside), false, '相对 target 落在运行目录内，删掉')
+    assert.deepEqual(r.done, [{ kind: 'artifact', action: 'delete', target: 'zap-mount/repl.txt' }], 'done 带回相对路径，cleanup.md 里子目录看得见')
+    const siblingFile = path.join(outside.dir, 'repl.txt')
+    fs.writeFileSync(siblingFile, 'SECRET')
+    const r2 = await executeCleanup([{ kind: 'artifact', action: 'delete', target: `../${path.basename(outside.dir)}/repl.txt` }], { runDir: dir })
+    assert.equal(fs.existsSync(siblingFile), true, '`..` 越出运行目录的相对 target 不删')
+    assert.ok(r2.residue.some(x => x.kind === 'artifact' && x.note.includes('不在运行目录内') && x.note.includes('repl.txt')))
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); outside.cleanup() }
+})
+
 test('executeCleanup：数据项删除回 404 / 410 记「已不存在」进 done（不计 failed）；其它非 2xx 仍 failed', async () => {
   const item = { kind: 'data', action: 'delete', method: 'POST', target: '/api/manager/order/delete/1', alias: 'A' }
   const gone404 = await executeCleanup([item], { session: { request: async () => ({ status: 404 }) } })
@@ -329,7 +376,7 @@ test('renderCleanupMarkdown：固定种类逐类写「无」或说明、isTestDa
     done: [
       { kind: 'data', action: 'delete', method: 'POST', target: '/api/manager/order/delete/7', alias: 'A' },
       { kind: 'data', action: 'delete', method: 'POST', target: '/api/manager/order/delete/9', note: '已不存在（HTTP 404）' },
-      { kind: 'artifact', action: 'delete', target: '<runDir>/token.txt' },
+      { kind: 'artifact', action: 'delete', target: 'zap-mount/repl.txt' },
     ],
     failed: [{ kind: 'container', action: 'rm', target: 'abc123def456', error: 'no such container' }],
     residue: [{ kind: 'process', note: 'PID 42 可能被复用 / 无法核对启动时刻，未杀' }],
@@ -340,7 +387,7 @@ test('renderCleanupMarkdown：固定种类逐类写「无」或说明、isTestDa
   assert.match(result, /操作日志（OperLog）：本轮调用删除接口 1 次/, '删过数据 → OperLog 写说明')
   assert.match(result, /- \[数据\] POST \/api\/manager\/order\/delete\/7（以 A 身份）/)
   assert.match(result, /- \[数据\] POST \/api\/manager\/order\/delete\/9：已不存在（HTTP 404）/, '「已不存在」随条目写明')
-  assert.match(result, /- \[产物\] 删除 token\.txt/, '产物只写文件名')
+  assert.match(result, /- \[产物\] 删除 zap-mount\/repl\.txt/, '产物按相对运行目录的路径写，子目录看得见')
   assert.match(result, /## 失败（1 项）/)
   assert.match(result, /- \[容器\] docker rm -f abc123def456：no such container/)
   assert.match(result, /## 残留清单（1 条）/)

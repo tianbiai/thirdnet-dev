@@ -5,7 +5,8 @@
 // 按 created.json 的对象 ID 调删除接口（不重放创建请求——那是再建一个对象）、删原始扫描产物与含令牌的文件。
 // 清不掉的按固定种类（RESIDUE_KINDS）如实列出，只在隔离测试库上才宣称「干净」。
 //   deleteRequestFor       created.json 条目 → 删除请求（同模块前缀 + /delete/{id} 行，代入对象 ID）
-//   planCleanup            计划四类动作（容器 / 进程 / 数据 / 产物），推不出的、不让删的进 residue
+//   planCleanup            计划四类动作（容器 / 进程 / 数据 / 产物，产物扫顶层与 zap-mount/ 子目录一层、
+//                          target 用相对运行目录的路径），推不出的、不让删的进 residue
 //   executeCleanup         执行计划：进程先核对 PID 文件的 bornAt 与进程启动时刻对得上（容差 2 秒）才杀——
 //                          PID 可能被复用，核对不了宁可留残留；数据项经注入的 Session 发；产物只删运行目录内的
 //   renderCleanupMarkdown  cleanup.md：固定种类逐类写「无」或说明，再列 done / failed / 残留
@@ -28,8 +29,8 @@ const BORN_AT_TOLERANCE_MS = 2000
 /** 容器 ID 的形状：docker 的 64 位十六进制（短 ID 从 12 位起）。校验过了才交给 docker rm——绝不把别的字符串传下去 */
 export const CONTAINER_ID_PATTERN = /^[0-9a-f]{12,64}$/i
 
-/** 原始扫描产物与令牌载体的文件名通配（只对运行目录顶层的文件名匹配）：头文件与 Replacer 参数文件含令牌，
- *  原型实测令牌经挂载目录里这两类文件进容器——漏删会把令牌留在运行目录 */
+/** 原始扫描产物与令牌载体的文件名通配（对运行目录顶层与 zap-mount/ 子目录的文件名匹配）：头文件与
+ *  Replacer 参数文件含令牌，原型实测令牌经挂载目录里这两类文件进容器——漏删会把令牌留在运行目录 */
 const ARTIFACT_PATTERNS = [
   /^context.*\.(?:xml|json)$/i,
   /^zap-alerts.*\.json$/i,
@@ -87,25 +88,44 @@ function insideRunDir(target, runDir) {
 const isCreatedEntry = entry => entry !== null && typeof entry === 'object' && !Array.isArray(entry)
 
 /**
- * 运行目录顶层命中产物通配的目录项（原始扫描产物 + 三类令牌载体），按名字排序。
- * 不筛文件类型——符号链接也带回来，由 planCleanup 区分：文件进删除计划，符号链接不跟（不知道指向哪）。
- * readdirSyncImpl 可注入（测试用它给假目录项——建符号链接要特权，不是每台机器都行得通）。
+ * 命中产物通配的目录项（原始扫描产物 + 三类令牌载体）：运行目录顶层 + `zap-mount/` 子目录多看一层
+ * （挂载目录里的 repl.txt / context.xml 也是令牌载体 / 原始产物，Task 6 起 planCleanup 覆盖它）。
+ * 返回 { rel, entry }：rel 是相对运行目录的路径（顶层就是文件名，子目录形如 `zap-mount/repl.txt`），
+ * 按名字排序。不筛文件类型——符号链接也带回来，由 planCleanup 区分：文件进删除计划，符号链接不跟
+ * （不知道指向哪）。zap-mount 本身是符号链接或读不了时不跟。readdirSyncImpl 可注入（测试用它给假目录项
+ * ——建符号链接要特权，不是每台机器都行得通）。
  */
 function listArtifactEntries(runDir, readdirSyncImpl) {
-  let entries
-  try {
-    entries = readdirSyncImpl(runDir, { withFileTypes: true })
-  } catch {
-    return []
+  const dir = path.resolve(String(runDir ?? ''))
+  const collected = []
+  const scan = (current, prefix) => {
+    let entries
+    try {
+      entries = readdirSyncImpl(current, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const entry of Array.isArray(entries) ? entries : []) {
+      if (entry === null || typeof entry !== 'object') continue
+      const name = String(entry.name)
+      if (ARTIFACT_PATTERNS.some(pattern => pattern.test(name))) {
+        collected.push({ rel: `${prefix}${name}`, entry })
+        continue
+      }
+      // 只对顶层的 zap-mount 目录多看一层（挂载子目录）；符号链接形态的 zap-mount 不跟
+      if (prefix === '' && name === 'zap-mount' && typeof entry.isDirectory === 'function' && entry.isDirectory()) {
+        scan(path.join(current, name), `${name}/`)
+      }
+    }
   }
-  return (Array.isArray(entries) ? entries : [])
-    .filter(entry => entry !== null && typeof entry === 'object' && ARTIFACT_PATTERNS.some(pattern => pattern.test(String(entry.name))))
-    .sort((a, b) => String(a.name).localeCompare(String(b.name)))
+  scan(dir, '')
+  return collected.sort((a, b) => a.rel.localeCompare(b.rel))
 }
 
 /**
  * 清理计划：容器（sec-<runId>，ZAP 容器）、进程（pids/*.pid 里仍存活的）、数据（created.json 每条经
- * deleteRequestFor 推删除请求）、产物（原始扫描产物与令牌载体）四类。推不出、不让删的进 residue：
+ * deleteRequestFor 推删除请求）、产物（原始扫描产物与令牌载体——运行目录顶层与 zap-mount/ 子目录一层，
+ * target 是相对运行目录的路径，如 `zap-mount/repl.txt`）四类。推不出、不让删的进 residue：
  *   scope 为 null            数据项全部进残留「没有 scope，未删」（进程 / 容器 / 产物照计划）
  *   scope.mode !== 'write'   数据项全部进残留「只读模式不删」（参考文件第 7 节）
  *   推不出删除请求           逐条进残留「无法确定删除接口 / 对象 ID」
@@ -188,12 +208,12 @@ export function planCleanup({ runDir, scope = null, endpointRows = [], runId = n
     }
   }
 
-  // 产物：原始扫描产物与令牌载体（运行目录顶层、通配匹配；executeCleanup 再按运行目录核对一遍）。
+  // 产物：原始扫描产物与令牌载体（运行目录顶层 + zap-mount/ 子目录一层、通配匹配；target 是相对运行目录
+  // 的路径——cleanup.md 里一眼看得出在子目录；executeCleanup 再按运行目录落位并核对一遍）。
   // 符号链接不跟——链接指向哪里核对不了，留下并记残留让用户手工核对
-  for (const entry of listArtifactEntries(dir, readdirSyncImpl)) {
-    const name = String(entry.name)
-    if (typeof entry.isFile === 'function' && entry.isFile()) plan.push({ kind: 'artifact', action: 'delete', target: path.join(dir, name) })
-    else if (typeof entry.isSymbolicLink === 'function' && entry.isSymbolicLink()) residue.push({ kind: 'artifact', note: `符号链接，未删（请手工核对指向）：${name}` })
+  for (const { rel, entry } of listArtifactEntries(dir, readdirSyncImpl)) {
+    if (typeof entry.isFile === 'function' && entry.isFile()) plan.push({ kind: 'artifact', action: 'delete', target: rel })
+    else if (typeof entry.isSymbolicLink === 'function' && entry.isSymbolicLink()) residue.push({ kind: 'artifact', note: `符号链接，未删（请手工核对指向）：${rel}` })
   }
 
   return { plan, residue, pidFiles }
@@ -215,7 +235,8 @@ export function planCleanup({ runDir, scope = null, endpointRows = [], runId = n
  *           已经不在了（上轮删过或服务端自己清了）——进 done 带 note「已不存在（HTTP 4xx）」，不算 failed
  *           （重跑 cleanup 对已删对象重发删除是常态，不是出错）；其它非 2xx 进 failed（带状态码）；发包
  *           失败按错误类别进 failed；session 为 null 全部进残留「无法登录，未删」
- *   产物    只删运行目录内的：runDir 是这道闸的必需输入——缺了就无法核对目录归属，一律不删、记残留
+ *   产物    只删运行目录内的：planCleanup 的相对 target（`zap-mount/repl.txt` 这类）按 runDir 落位，绝对
+ *           target 原样核对——runDir 是这道闸的必需输入，缺了就无法核对目录归属，一律不删、记残留
  *           （不做「调用方大概传了」的假设；编排器路径恒传）；运行目录外的目标是别处的文件，不碰、记残留；
  *           文件已不在算删成
  * 返回 { done, failed, residue }：residue 以固定种类（RESIDUE_KINDS，每类 note「无」）开头，动态条目按
@@ -324,20 +345,23 @@ export async function executeCleanup(plan, { captureImpl = capture, session = nu
     }
 
     if (item.kind === 'artifact') {
-      const target = String(item.target ?? '')
-      // 产物删除的安全闸：runDir 是必需输入——缺了就无法核对目录归属，一律不删（宁可残留，不靠调用纪律）
-      if (runDir === null || !insideRunDir(target, runDir)) {
+      const raw = String(item.target ?? '')
+      // planCleanup 的 target 是相对运行目录的路径（zap-mount/repl.txt 这类）；绝对路径（旧调用方 / 测试）按
+      // 原样核对。产物删除的安全闸：runDir 是必需输入——缺了就无法核对目录归属，一律不删（宁可残留，不靠调用纪律）
+      const target = path.isAbsolute(raw) ? raw : (runDir === null ? null : path.join(String(runDir), raw))
+      const display = path.isAbsolute(raw) ? path.basename(raw) : raw
+      if (target === null || !insideRunDir(target, runDir)) {
         residue.push({ kind: 'artifact', note: runDir === null
-          ? `无法核对目录归属，未删（${path.basename(target)}）`
-          : `产物不在运行目录内，未删（${path.basename(target)}）` })
+          ? `无法核对目录归属，未删（${display}）`
+          : `产物不在运行目录内，未删（${display}）` })
         continue
       }
       try {
         fs.unlinkSync(target)
-        done.push({ kind: 'artifact', action: 'delete', target })
+        done.push({ kind: 'artifact', action: 'delete', target: raw })
       } catch (error) {
-        if (error?.code === 'ENOENT') done.push({ kind: 'artifact', action: 'delete', target })
-        else failed.push({ kind: 'artifact', action: 'delete', target, error: String(error?.code ?? error?.message ?? '删除失败') })
+        if (error?.code === 'ENOENT') done.push({ kind: 'artifact', action: 'delete', target: raw })
+        else failed.push({ kind: 'artifact', action: 'delete', target: raw, error: String(error?.code ?? error?.message ?? '删除失败') })
       }
       continue
     }
@@ -351,14 +375,15 @@ export async function executeCleanup(plan, { captureImpl = capture, session = nu
 // 渲染：cleanup.md
 // ----------------------------------------------------------------------------
 
-/** done / failed 条目的一行人话描述：容器 / 进程 / 数据 / 产物各有写法；产物只写文件名 */
+/** done / failed 条目的一行人话描述：容器 / 进程 / 数据 / 产物各有写法；产物绝对路径只写文件名、
+ *  相对路径原样（zap-mount/repl.txt 这类，子目录看得见） */
 function describeItem(item) {
   const target = String(item?.target ?? '')
   switch (item?.kind) {
     case 'container': return `[容器] docker rm -f ${target}`
     case 'process': return `[进程] 结束 PID ${target}`
     case 'data': return `[数据] ${String(item?.method ?? 'DELETE')} ${target}${item?.alias ? `（以 ${item.alias} 身份）` : ''}${typeof item?.note === 'string' && item.note !== '' ? `：${item.note}` : ''}`
-    case 'artifact': return `[产物] 删除 ${path.basename(target)}`
+    case 'artifact': return `[产物] 删除 ${path.isAbsolute(target) ? path.basename(target) : target}`
     default: return `[${String(item?.kind ?? '?')}] ${target}`
   }
 }
