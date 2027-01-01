@@ -15,10 +15,15 @@
 //              不另起一次 `nuclei -version`：启动横幅形如 [INF] Nuclei Engine Version: v3.11.1（原文未实测，
 //              正则先写宽：大小写不敏感、v 可有可无、只要 X.Y.Z）；stderr 先找、stdout 兜底，统计 JSON 行
 //              不参与，找不到记 null
-//   编排       runNuclei——capture 的超时上限比 -mt 多 2 分钟（给 nuclei 收尾留时间）；status 按序判定，
-//              任何分支都读 -o 文件做令牌自查（自查令牌从 headerFile 读进内存，只在内存比对）后解析成
-//              候选（未完成 ≠ 无发现）；stdout 不落盘（-o 已把发现写进文件，stdout 只有进度统计）；
-//              nuclei 的任何异常都转成 outcome，不抛到 CLI
+//   编排       runNuclei——capture 的超时上限比 -mt 多 2 分钟（给 nuclei 收尾留时间；-mt 用清洗后的分钟数）；
+//              status 按序判定，完成证据优先（控制器修订 2027-01-01）：末条统计 percent 100 就算跑满、
+//              不再看 stderr——MAX_TIME_REACHED 很宽，会命中 Go 常见的 Client.Timeout exceeded 之类的单请求
+//              报错文案，把真跑满的轮次误判成未完成；到点正则只在拿不到统计行（percent null）时当「被 -mt
+//              截断」的证据。统计解析与判定无关、任何分支都做（超时 / 非零退出也留「跑到哪」）；任何分支都
+//              读 -o 文件做令牌自查（自查令牌从 headerFile 读进内存，只在内存比对）后解析成候选（未完成
+//              ≠ 无发现）；stdout 不落盘（-o 已把发现写进文件，stdout 只有进度统计）；脱敏写回失败就尽力
+//              删掉该文件（含令牌的未脱敏结果不能留在盘上），删不掉在 reason 里点名手工删除；nuclei 的任何
+//              异常都转成 outcome，不抛到 CLI
 // 头文件（hdr-nuclei.txt）由编排器在跑之前经 sec-zap.mjs 的 writeNucleiHeader 写好，本模块只读它做自查。
 // 只 import sec-process（capture）、sec-scanner-adapters（脱敏 / 计数 / 解析）与 Node 内置模块；零依赖。
 // ============================================================================
@@ -182,29 +187,36 @@ function firstLine(text) {
 }
 
 /**
- * 跑一轮 nuclei（一次性子进程）：capture 到点上限 (maxMinutes + 2) 分钟、cwd 是运行目录；status 按序判定
- * （第一条命中即定）：
- *   1. capture 到时（timedOut）        → incomplete「超时：<maxMinutes + 2> 分钟仍未退出」
- *   2. 退出码 0：统计先看 stdout，没有统计行再看 stderr——
+ * 跑一轮 nuclei（一次性子进程）：capture 到点上限 (minutes + 2) 分钟、cwd 是运行目录、-mt 用清洗后的分钟数；
+ * status 按序判定（第一条命中即定）：
+ *   1. capture 到时（timedOut）        → incomplete「超时：<minutes + 2> 分钟仍未退出」
+ *   2. 退出码 0（完成证据优先——控制器修订 2027-01-01，统计先看 stdout，没有统计行再看 stderr）：
+ *      percent === 100                 → completed（这时不再看 stderr——MAX_TIME_REACHED 很宽，会命中 Go
+ *                                        常见的 Client.Timeout exceeded 之类单请求报错文案）
  *      percent 非 null 且 < 100        → incomplete「没跑完：末条统计 percent <p>（-mt 上限 <n> 分钟）」
- *      stderr 命中 MAX_TIME_REACHED    → incomplete「到 -mt 上限（<n> 分钟）没跑完」
- *      其余                            → completed
+ *      percent 为 null 且 stderr 命中 MAX_TIME_REACHED → incomplete「到 -mt 上限（<n> 分钟）没跑完」
+ *      其余（percent null 且不中正则）  → completed（退出码是完成的权威信号）
  *   3. 退出码 2 → failed「退出码 2（参数或配置被拒）：<stderr 首行>」；其它非零（含命令没起来 code null）
- *      → failed「退出码 <code>：<stderr 首行>」；首行先过 sanitizeScannerText
+ *      → failed「退出码 <code|null>：<stderr 首行>」；首行先过 sanitizeScannerText
+ * 统计解析与判定无关、任何分支都做——超时 / 非零退出也把 requests / templates / percent / errors 记进
+ * stats（保留「跑到哪」的排查信息）。
  * 判定之后（任何分支）读 -o 文件（没有当空、读不到不回写）：令牌自查——tokenHits > 0 就替换成 <REDACTED>、
- * 过 sanitizeScannerText、覆盖写回同一路径，次数记 stats.redacted——再解析成候选（未完成 ≠ 无发现）。
+ * 过 sanitizeScannerText、覆盖写回同一路径，次数记 stats.redacted——写回成功才解析成候选（未完成 ≠ 无发现）。
+ * 写回失败时盘上还是 nuclei 写的未脱敏原文（可能含令牌）：尽力删掉该文件（reason「结果文件脱敏失败，已删除」）；
+ * 删不掉就在 reason 点名手工删除（只写文件名，不写绝对路径）；两种失败下候选都为空。
  * stdout 不落盘（-o 已把发现写进文件，stdout 只有进度统计）。stats 键：findings / seconds / requests /
  * templates / percent / errors / redacted / version——version 是启动横幅里的版本号（parseNucleiVersion），
- * 统计里没有的记 null。nuclei 的任何异常（captureImpl 抛错、文件读写失败）都转成 outcome，不抛到 CLI；
- * 脱敏后的结果写不回时按 failed 记原因，候选仍来自内存里的脱敏文本。
+ * 统计里没有的记 null。nuclei 的任何异常（captureImpl 抛错、文件读写失败）都转成 outcome，不抛到 CLI。
+ * fsImpl 只替换 -o 文件的读 / 写 / 删三个方法（默认 node:fs；测试注入假替身用，不靠平台权限差异）。
  * @param {{ runDir: string, targetUrl: string, headerFile?: string|null, maxMinutes?: number,
- *          captureImpl?: Function, now?: Function }} options
+ *          captureImpl?: Function, now?: Function, fsImpl?: { readFileSync: Function, writeFileSync: Function, unlinkSync: Function } }} options
  * @returns {Promise<{ outcome: { tool: string, status: string, reason: string|null, startedAt: string, finishedAt: string|null, stats: Record<string, number|string|null> }, candidates: object[] }>}
  */
-export async function runNuclei({ runDir, targetUrl, headerFile = null, maxMinutes = 10, captureImpl = capture, now = Date.now } = {}) {
+export async function runNuclei({ runDir, targetUrl, headerFile = null, maxMinutes = 10, captureImpl = capture, now = Date.now, fsImpl = fs } = {}) {
   const dir = String(runDir ?? '')
   const outputFile = path.join(dir, 'nuclei.jsonl')
-  // maxMinutes 只用来算 capture 上限与 reason 文案：非正 / 非数时退回默认 10，不能让 timeoutMs 变成 NaN（setTimeout(NaN) 立即到时）
+  // maxMinutes 非正 / 非数时退回默认 10：capture 上限、reason 文案与 -mt 的值都用清洗后的数，
+  // 不能让 timeoutMs 变成 NaN（setTimeout(NaN) 立即到时），也不能让 argv 里出现 -mt 0m / -mt 2.5m
   const parsed = Number(maxMinutes)
   const minutes = Number.isFinite(parsed) && parsed > 0 ? parsed : 10
   const stats = { findings: 0, seconds: 0, requests: null, templates: null, percent: null, errors: null, redacted: 0, version: null }
@@ -212,30 +224,32 @@ export async function runNuclei({ runDir, targetUrl, headerFile = null, maxMinut
   const outcome = { tool: 'nuclei', status: 'incomplete', reason: null, startedAt: new Date(startedAt).toISOString(), finishedAt: null, stats }
   let candidates = []
   try {
-    const res = await captureImpl('nuclei', nucleiArgs({ targetUrl, headerFile, outputFile, maxMinutes }), {
+    const res = await captureImpl('nuclei', nucleiArgs({ targetUrl, headerFile, outputFile, maxMinutes: minutes }), {
       timeoutMs: (minutes + 2) * 60000,
       cwd: dir,
     })
     const stderrText = String(res?.stderr ?? '')
     // 版本号只从这一轮的输出取（启动横幅在 stderr 侧、stdout 兜底）；找不到（如到时前没打出横幅）记 null
     stats.version = parseNucleiVersion(stderrText) ?? parseNucleiVersion(res?.stdout)
+    // 统计解析与 status 判定无关，任何分支都做——超时 / 非零退出也留「跑到哪」的排查信息
+    // （统计行在 stdout 侧（6A-2 实测）；stdout 没有统计行时再看 stderr，两处都没有就全 null）
+    const fromStdout = parseNucleiStats(res?.stdout)
+    const s = fromStdout.requests === null ? parseNucleiStats(stderrText) : fromStdout
+    stats.requests = s.requests
+    stats.templates = s.templates
+    stats.percent = s.percent
+    stats.errors = s.errors
     let status = 'completed'
     let reason = null
     if (res?.timedOut) {
       status = 'incomplete'
       reason = `超时：${minutes + 2} 分钟仍未退出`
     } else if (res?.code === 0) {
-      // 统计行在 stdout 侧（6A-2 实测）；stdout 没有统计行时再看 stderr，两处都没有就按完成处理
-      const s0 = parseNucleiStats(res?.stdout)
-      const s = s0.requests === null ? parseNucleiStats(stderrText) : s0
-      stats.requests = s.requests
-      stats.templates = s.templates
-      stats.percent = s.percent
-      stats.errors = s.errors
+      // 完成证据优先：percent 100 就是跑满，不再看 stderr；到点正则只在拿不到统计行时当「被 -mt 截断」的证据
       if (s.percent !== null && s.percent < 100) {
         status = 'incomplete'
         reason = `没跑完：末条统计 percent ${s.percent}（-mt 上限 ${minutes} 分钟）`
-      } else if (MAX_TIME_REACHED.test(stderrText)) {
+      } else if (s.percent === null && MAX_TIME_REACHED.test(stderrText)) {
         status = 'incomplete'
         reason = `到 -mt 上限（${minutes} 分钟）没跑完`
       }
@@ -248,7 +262,7 @@ export async function runNuclei({ runDir, targetUrl, headerFile = null, maxMinut
     const token = readHeaderToken(headerFile)
     let text = null
     try {
-      text = fs.readFileSync(outputFile, 'utf8')
+      text = fsImpl.readFileSync(outputFile, 'utf8')
     } catch {
       text = null
     }
@@ -260,13 +274,27 @@ export async function runNuclei({ runDir, targetUrl, headerFile = null, maxMinut
         stats.redacted = hits
         output = sanitizeScannerText(output)
       }
+      // 写回失败时盘上还是 nuclei 写的未脱敏原文（matched-at 查询串里可能带令牌）——尽力删掉该文件；
+      // 删不掉就在 reason 点名手工删除（只写文件名，不写绝对路径）。候选只在写回成功后解析：
+      // 两种失败下都为空——含令牌的原文不能变成候选（控制器修订 2027-01-01）
+      let writeFailure = null
       try {
-        fs.writeFileSync(outputFile, output, 'utf8')
-      } catch (error) {
-        status = 'failed'
-        reason = `脱敏后的结果写不回 ${path.basename(outputFile)}：${String(error?.message ?? error)}`
+        fsImpl.writeFileSync(outputFile, output, 'utf8')
+      } catch {
+        try {
+          fsImpl.unlinkSync(outputFile)
+          writeFailure = '结果文件脱敏失败，已删除'
+        } catch {
+          writeFailure = `结果文件脱敏失败且删不掉：${path.basename(outputFile)}——手工删除，它含令牌`
+        }
       }
-      candidates = parseNucleiJsonl(output)
+      if (writeFailure === null) {
+        candidates = parseNucleiJsonl(output)
+      } else {
+        status = 'failed'
+        reason = writeFailure
+        candidates = []
+      }
     }
     stats.findings = candidates.length
     outcome.status = status

@@ -36,6 +36,18 @@ const STATS = k => JSON.stringify({
   templates: 7343,
   total: 17809,
 })
+/** fs 替身：只包 runNuclei 用到的读 / 写 / 删三个方法，failWrite / failUnlink 时抛错（审阅 I-2 用，不靠平台权限差异） */
+const makeFs = ({ failWrite = false, failUnlink = false } = {}) => ({
+  readFileSync: (file, encoding) => fs.readFileSync(file, encoding),
+  writeFileSync: (file, text, encoding) => {
+    if (failWrite) throw new Error('EACCES: 写入被拒（假替身）')
+    fs.writeFileSync(file, text, encoding)
+  },
+  unlinkSync: file => {
+    if (failUnlink) throw new Error('EBUSY: 删除被拒（假替身）')
+    fs.unlinkSync(file)
+  },
+})
 
 // ---- nucleiArgs / parseNucleiStats（简报 Step 1 的测试，逐字保留） ----
 
@@ -205,4 +217,61 @@ test('runNuclei：命令没起来（code null、非到时）→ failed「退出�
   assert.equal(leaky.outcome.status, 'failed')
   assert.equal(leaky.outcome.reason.includes('T0K'), false, 'stderr 首行先过 sanitizeScannerText 才进 reason')
   assert.match(leaky.outcome.reason, /Authorization: \*\*\*/)
+})
+
+// ---- 修正轮 1（审阅 I-1 / I-2 / M-1 / M-2） ----
+
+test('runNuclei：percent 100 完成证据优先——stderr 的 Client.Timeout 字样不再翻成未完成（审阅 I-1）', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-nu-'))
+  const r = await runNuclei({ runDir: dir, targetUrl: 'http://127.0.0.1:5000', captureImpl: async () => ({ ok: true, code: 0, stdout: STATS(100), stderr: '[ERR] Get "http://127.0.0.1:5000/x": context deadline exceeded (Client.Timeout exceeded while awaiting headers)', timedOut: false }), now: makeClock() })
+  assert.equal(r.outcome.status, 'completed', '跑满的轮次不看 stderr 的到点正则（它很宽，会命中单请求超时文案）')
+  assert.equal(r.outcome.reason, null)
+  assert.equal(r.outcome.stats.percent, 100)
+})
+
+test('runNuclei：写回失败尽力删文件、候选为空；删不掉时 reason 点名手工删除（审阅 I-2，fsImpl 注入不靠平台权限）', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-nu-'))
+  fs.writeFileSync(path.join(dir, 'hdr-nuclei.txt'), 'Authorization: Bearer T0K\n')
+  const writeDirty = () => fs.writeFileSync(path.join(dir, 'nuclei.jsonl'), fixtureText('nuclei-sample.jsonl').trimEnd() + '\n' + JSON.stringify({ 'template-id': 'echo-token', info: { name: 'x', severity: 'high' }, 'matched-at': 'http://127.0.0.1:5000/x?T0K=1' }) + '\n')
+  const capture = async () => {
+    writeDirty()
+    return { ok: true, code: 0, stdout: STATS(100), stderr: '', timedOut: false }
+  }
+  const removed = await runNuclei({ runDir: dir, targetUrl: 'http://127.0.0.1:5000', headerFile: path.join(dir, 'hdr-nuclei.txt'), captureImpl: capture, fsImpl: makeFs({ failWrite: true }), now: makeClock() })
+  assert.equal(removed.outcome.status, 'failed')
+  assert.equal(removed.outcome.reason, '结果文件脱敏失败，已删除')
+  assert.equal(fs.existsSync(path.join(dir, 'nuclei.jsonl')), false, '含令牌的未脱敏原文件已被删掉')
+  assert.deepEqual(removed.candidates, [])
+  assert.equal(removed.outcome.stats.findings, 0)
+  const kept = await runNuclei({ runDir: dir, targetUrl: 'http://127.0.0.1:5000', headerFile: path.join(dir, 'hdr-nuclei.txt'), captureImpl: capture, fsImpl: makeFs({ failWrite: true, failUnlink: true }), now: makeClock() })
+  assert.equal(kept.outcome.status, 'failed')
+  assert.equal(kept.outcome.reason, '结果文件脱敏失败且删不掉：nuclei.jsonl——手工删除，它含令牌')
+  assert.equal(fs.existsSync(path.join(dir, 'nuclei.jsonl')), true, '删不掉时文件还在，reason 点名手工删（不写绝对路径）')
+  assert.deepEqual(kept.candidates, [])
+  const clean = await runNuclei({ runDir: dir, targetUrl: 'http://127.0.0.1:5000', headerFile: path.join(dir, 'hdr-nuclei.txt'), captureImpl: capture, fsImpl: makeFs(), now: makeClock() })
+  assert.equal(clean.outcome.status, 'completed', 'fsImpl 不注入失败时一切照旧')
+  assert.equal(clean.outcome.stats.redacted, 1)
+})
+
+test('runNuclei：maxMinutes 非法时 -mt 与 capture 上限都用清洗后的值（审阅 M-1）', async () => {
+  const seen = []
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-nu-'))
+  await runNuclei({ runDir: dir, targetUrl: 'http://127.0.0.1:5000', maxMinutes: 0, captureImpl: async (command, args, options) => {
+    seen.push({ args, options })
+    return { ok: true, code: 0, stdout: STATS(100), stderr: '', timedOut: false }
+  }, now: makeClock() })
+  assert.deepEqual(seen[0].args.slice(seen[0].args.indexOf('-mt'), seen[0].args.indexOf('-mt') + 2), ['-mt', '10m'], 'argv 里不能出现清洗前的 -mt 0m')
+  assert.equal(seen[0].options.timeoutMs, 12 * 60000)
+})
+
+test('runNuclei：超时分支也把统计记进 stats（审阅 M-2，保留「跑到哪」的排查信息）', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sec-nu-'))
+  const r = await runNuclei({ runDir: dir, targetUrl: 'http://127.0.0.1:5000', captureImpl: async () => ({ ok: false, code: null, stdout: STATS(71), stderr: '', timedOut: true }), now: makeClock() })
+  assert.equal(r.outcome.status, 'incomplete')
+  assert.match(r.outcome.reason, /超时/)
+  assert.equal(r.outcome.stats.requests, 12690)
+  assert.equal(r.outcome.stats.percent, 71)
+  assert.equal(r.outcome.stats.templates, 7343)
+  assert.equal(r.outcome.stats.errors, 61)
+  assert.equal(r.outcome.stats.version, null)
 })
