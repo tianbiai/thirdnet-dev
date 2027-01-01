@@ -187,6 +187,7 @@ node <技能目录>/scripts/sec-orchestrator.mjs cleanup  <项目根> --run-id <
 
 - [target-and-authorization](references/target-and-authorization.md)——第 0–1 步：目标发现顺序、回环直连判定、测试库判定、两问式授权与 `--authorization-file`、模式矩阵、账号与数据守则。
 - [baseline](references/baseline.md)——第 3 步：每条探针怎么发、怎么判、默认级别与是否计入结论、环境标注、常见误报；依赖漏洞的分诊；不做自动探针的项。
+- [scanners](references/scanners.md)——第 4 步：跑 `scan` 前读——ZAP / nuclei 的门、跑法、完成判定、排障。
 - [pentest-checklist](references/pentest-checklist.md)——第 5 步：OWASP Top 10 逐类的测法与证据、业务逻辑漏洞怎么找怎么证、已知弱覆盖。
 - [report-format](references/report-format.md)——第 6–7 步：七节结构、级别映射表、P0–P3 口径、覆盖矩阵与数据文件形状、交给交付说明的安全结论。
 
