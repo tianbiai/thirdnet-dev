@@ -46,6 +46,8 @@
 // ============================================================================
 
 import fs from 'node:fs'
+import http from 'node:http'
+import https from 'node:https'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -836,8 +838,9 @@ function appendCreated(dirPath, entry, readFile = fs.readFileSync, writeFile = f
 
 /**
  * probe 子命令：AI 清单探测的唯一发包口——先过授权门（requireScope），再由 Session 登录（令牌只进脚本内存）
- * 并发一条请求；审计逐条脱敏追加进 audit.jsonl，写类请求带 --created 记 created.json（条目带从创建响应取的
- * 对象 ID）。响应体出 stdout 前过 maskText（登录路径的响应带令牌——令牌不进任何输出）。
+ * 并发一条请求；审计逐条脱敏追加进 audit.jsonl，写类请求带 --created 只在创建成功（2xx 且取到非空对象 ID）
+ * 时记 created.json，没记成时输出带 createdNote 提示行。响应体出 stdout 前过 maskText（登录路径的响应带
+ * 令牌——令牌不进任何输出）。
  * 模式闸分两层：need 按请求性质算——非 GET 且非登录且没声明 --read-only 的请求要 write 模式，其余 read；
  * isLogin 按凭据文件的 loginPath 算（--as 给了才读凭据；没给或没有凭据文件用默认登录路径），与 Session 的
  * 登录路径一个口径。requireScope 过了之后，Session 的 guardWrite 再拦一道（production-readonly 下
@@ -857,7 +860,11 @@ export async function probeCommand({ projectRoot, options, deps = {} } = {}) {
     const method = String(options.method ?? '').trim().toUpperCase()
     if (method !== 'GET' && method !== 'POST') throw new SecError('USAGE', `--method 只能是 GET 或 POST：${String(options.method ?? '')}`)
     const requestPath = String(options.path ?? '')
-    if (!requestPath.startsWith('/')) throw new SecError('USAGE', '--path 必须是以 / 开头的相对路径——origin 由本轮 scope 决定，不带在路径里')
+    // Git Bash 的 MSYS 路径转换会把 /api/... 改写成 Git 安装路径——形如盘符路径或含 Git/ 的值照实点破并给解法
+    const msysRewrote = /^[A-Za-z]:[\\/]/.test(requestPath) || /git\//i.test(requestPath)
+    if (!requestPath.startsWith('/')) {
+      throw new SecError('USAGE', `--path 必须是以 / 开头的相对路径——origin 由本轮 scope 决定，不带在路径里${msysRewrote ? '；参数被 Git Bash 的 MSYS 路径转换改写了：命令前加 MSYS_NO_PATHCONV=1 再跑' : ''}`)
+    }
     const maxBodyChars = options.maxBodyChars === undefined ? 4000 : Number(options.maxBodyChars)
     if (!Number.isInteger(maxBodyChars) || maxBodyChars < 0) throw new SecError('USAGE', `--max-body-chars 必须是非负整数：${String(options.maxBodyChars)}`)
 
@@ -920,10 +927,20 @@ export async function probeCommand({ projectRoot, options, deps = {} } = {}) {
       readOnly: options.readOnly === true,
     })
 
+    let createdNote = null
     if (options.created === true) {
-      // 响应正文不落盘，只从中取一个对象 ID（cleanup 按它推删除接口）；取不到记 null
+      // 响应正文不落盘，只从中取一个对象 ID（cleanup 按它推删除接口）。只有创建成功（2xx）且取到了非空 ID
+      // 才记 created.json——失败响应记 id: null 只会让 cleanup 报一条「无法确定对象 ID」的假残留；没记时
+      // 在输出里写一行原因（createdNote）
       const id = extractCreatedId(response.fullBody)
-      appendCreated(dir, { method, path: requestPath, at: now().toISOString(), id }, readFile, writeFile)
+      const usable = id !== null && `${id}`.trim() !== ''
+      if (response.status >= 200 && response.status < 300 && usable) {
+        appendCreated(dir, { method, path: requestPath, at: now().toISOString(), id }, readFile, writeFile)
+      } else {
+        createdNote = response.status >= 200 && response.status < 300
+          ? `创建响应里取不到对象 ID（HTTP ${response.status}），未记入 created.json`
+          : `创建未成功（HTTP ${response.status}），未记入 created.json`
+      }
     }
     const headers = {}
     for (const key of PROBE_OUTPUT_HEADERS) {
@@ -932,7 +949,14 @@ export async function probeCommand({ projectRoot, options, deps = {} } = {}) {
     return {
       code: 0,
       // body 出 stdout 前过一次掩码（登录路径的响应会带令牌——铁律 8「令牌不进上下文」的纵深，与审计同一套规则）
-      output: { status: response.status, headers, body: maskText(response.body), truncated: response.truncated, durationMs: response.durationMs },
+      output: {
+        status: response.status,
+        headers,
+        body: maskText(response.body),
+        truncated: response.truncated,
+        durationMs: response.durationMs,
+        ...(createdNote !== null ? { createdNote } : {}),
+      },
     }
   } catch (error) {
     if (error instanceof SecError) return { code: 2, output: { code: error.code, message: error.message } }
@@ -959,6 +983,33 @@ function collectBaselineHeaders(headers) {
     out[String(key).toLowerCase()] = value
   }
   return out
+}
+
+/**
+ * 基线的原始传输：node:http / node:https 的 request——fetch（undici）按规范禁发 TRACE，B02 的 TRACE
+ * 改走这里（方法名不受限），OPTIONS 与其余请求仍走 fetch。返回 { status, headers, bodyText }：headers
+ * 是小写键的普通对象（数组值按 fetch 的口径 join 成逗号串，set-cookie 由 collectBaselineHeaders 去掉）；
+ * 失败 reject 原生 Error（ECONNREFUSED 等直接在 code 上，与 fetch 的 cause.code 同一段归类）；signal
+ * 是外层发送方的到点 destroy（超时语义与 fetch 路径同一个 timer）。
+ */
+export function rawHttpRequest(url, { method, headers, body } = {}, { signal } = {}) {
+  return new Promise((resolve, reject) => {
+    const target = new URL(url)
+    const transport = target.protocol === 'https:' ? https : http
+    const request = transport.request(target, { method, headers, signal }, response => {
+      const chunks = []
+      response.on('data', chunk => chunks.push(chunk))
+      response.on('error', reject)
+      response.on('end', () => {
+        const collected = {}
+        for (const [key, value] of Object.entries(response.headers)) collected[key] = Array.isArray(value) ? value.join(', ') : value
+        resolve({ status: typeof response.statusCode === 'number' ? response.statusCode : null, headers: collected, bodyText: Buffer.concat(chunks).toString('utf8') })
+      })
+    })
+    request.on('error', reject)
+    if (typeof body === 'string' && body !== '') request.write(body)
+    request.end()
+  })
 }
 
 /** URL 的 host（含端口）；解不出返回 null——absoluteUrl 的同主机检查用 */
@@ -1022,13 +1073,15 @@ function loginFailureReason(error) {
  *          没有令牌；不传退回「没有账号」）；auth 'login' 不照计划里的占位 path 发——baselineCommand 已用
  *          Session.login 登录一次，登录响应经 loginResponse 交进来，没有就 SEC_NO_TOKEN：令牌在手而
  *          loginResponse 没有 → reason「登录响应正文捕获失败」，否则同 noTokenReason。
- *   顺序   凭据换头 → 目标检查 → 限速（limiter.wait）→ fetch（redirect 一律 'manual'，超时 timeoutMs）。
+ *   顺序   凭据换头 → 目标检查 → 限速（limiter.wait）→ 发送（redirect 一律 'manual'，超时 timeoutMs）——
+ *          method TRACE 的请求走 rawRequestImpl（node:http / node:https 原始请求，fetch 禁发 TRACE），
+ *          其余走 fetchImpl。
  *   审计   每条请求（含发失败的，status null）经 sanitizeEntry 记进 audit；不记响应体。
- *   错误   fetch 失败把 cause.code 带出来再抛（连接被拒 → code 'ECONNREFUSED'，executeBaseline 只对 B08 记不适用）。
+ *   错误   发送失败把 cause.code / code 带出来再抛（连接被拒 → code 'ECONNREFUSED'，executeBaseline 只对 B08 记不适用）。
  * 返回 { status, headers, bodyText, truncated }——headers 小写键、set-cookie 不带；bodyText 截到
  * BASELINE_MAX_BODY_CHARS。
  */
-export function makeSender({ baseUrl, scope, fetchImpl = fetch, timeoutMs = 5000, limiter = null, audit = null, tokenOf = () => null, loginResponse = null, noTokenReason = null } = {}) {
+export function makeSender({ baseUrl, scope, fetchImpl = fetch, timeoutMs = 5000, limiter = null, audit = null, tokenOf = () => null, loginResponse = null, noTokenReason = null, rawRequestImpl = rawHttpRequest } = {}) {
   const base = String(baseUrl ?? '').replace(/\/+$/, '')
   if (base === '') throw new TypeError('baseUrl 不能为空')
   const doFetch = typeof fetchImpl === 'function' ? fetchImpl : fetch
@@ -1074,12 +1127,22 @@ export function makeSender({ baseUrl, scope, fetchImpl = fetch, timeoutMs = 5000
     let responseHeaders = {}
     let text = ''
     try {
-      const response = await doFetch(url, init)
-      status = typeof response?.status === 'number' ? response.status : null
-      responseHeaders = collectBaselineHeaders(response?.headers)
-      text = String(await response?.text?.() ?? '')
+      if (init.method.toUpperCase() === 'TRACE') {
+        // fetch（undici）禁发 TRACE——只有这一条走原始请求，目标检查 / 限速 / 超时（signal 到点 destroy）/
+        // 截断 / 审计 / 错误归类都与 fetch 路径共用同一段
+        const raw = await rawRequestImpl(url, { method: init.method, headers, body: init.body }, { signal: controller.signal })
+        status = raw.status
+        responseHeaders = collectBaselineHeaders(raw.headers)
+        text = String(raw.bodyText ?? '')
+      } else {
+        const response = await doFetch(url, init)
+        status = typeof response?.status === 'number' ? response.status : null
+        responseHeaders = collectBaselineHeaders(response?.headers)
+        text = String(await response?.text?.() ?? '')
+      }
     } catch (error) {
-      // fetch 的失败原因在 cause（undici 的连接被拒是 TypeError: fetch failed，cause.code 才是 ECONNREFUSED）
+      // fetch 的失败原因在 cause（undici 的连接被拒是 TypeError: fetch failed，cause.code 才是 ECONNREFUSED）；
+      // node:http 的失败原因直接在 code 上——两者都归到同一个出口
       const code = error?.cause?.code ?? error?.code
       const wrapped = new Error(code !== undefined && code !== null ? `${code}：${error?.message ?? String(error)}` : String(error?.message ?? error))
       if (code !== undefined && code !== null) wrapped.code = code
@@ -1176,7 +1239,8 @@ function baselineCoverageRow({ id, plan, result, runId }) {
  * 生产只读不调登录（防锁号）：带凭据的子项按未执行、原因写明模式。
  * 没有凭据文件 / 没有 A / 登录失败都不抛错——tokenOf 回 null，带 auth 的请求由发送方抛 SEC_NO_TOKEN，
  * executeBaseline 把子项记未执行。
- * deps 可注入：home、fetch、readFile / writeFile / appendFile、perSecond / timeoutMs。
+ * deps 可注入：home、fetch、rawRequest（TRACE 的 node:http 原始传输，缺省用真实现）、readFile / writeFile /
+ * appendFile、perSecond / timeoutMs。
  */
 export async function baselineCommand({ projectRoot, options, deps = {} } = {}) {
   try {
@@ -1251,7 +1315,7 @@ export async function baselineCommand({ projectRoot, options, deps = {} } = {}) 
     }
 
     const limiter = new RateLimiter({ perSecond: deps.perSecond ?? 5 })
-    const send = makeSender({ baseUrl: scope.target.url, scope, fetchImpl: deps.fetch, timeoutMs: deps.timeoutMs, limiter, audit, tokenOf, loginResponse, noTokenReason })
+    const send = makeSender({ baseUrl: scope.target.url, scope, fetchImpl: deps.fetch, timeoutMs: deps.timeoutMs, limiter, audit, tokenOf, loginResponse, noTokenReason, rawRequestImpl: deps.rawRequest })
     const result = await executeBaseline(plan, { send, scope, environment: scope.target.environment })
 
     // 登录抛错时给 notes 加一条归因（id 用 'B07'：登录是 B07 自己的请求、受影响子项最多；B06 只有变体 2

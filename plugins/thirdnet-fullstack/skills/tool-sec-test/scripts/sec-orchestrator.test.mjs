@@ -4,6 +4,7 @@
 // 判定规则本身在 sec-target / sec-scope，各自的测试文件里已钉。
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -21,6 +22,7 @@ import {
   orchestratorPorts,
   parseArgs,
   protectedPathsOf,
+  rawHttpRequest,
   reportCommand,
   scanCommand,
   targetSources,
@@ -102,9 +104,16 @@ function writeVite(projectDir, port, proxyTarget) {
     `export default { server: { port: ${port}, proxy: { '/api': { target: '${proxyTarget}' } } } }\n`)
 }
 
-/** 编排器的 deps：home 指到临时目录，capture / fetch / listPorts 全是假的（默认探活都活） */
-function depsFor(homeDir, { capture = async () => DETECT_DEAD, fetch = async () => alive(200), listPorts = async () => [{ port: 5000, process: 'Demo.APIService.exe' }] } = {}) {
-  return { home: homeDir, capture, fetch, listPorts }
+/** 编排器的 deps：home 指到临时目录，capture / fetch / listPorts 全是假的（默认探活都活）；
+ * rawRequest（TRACE 的 node:http 原始传输）也是假的——默认回 405 无 Allow（不构成发现也不构成建议），
+ * 防旧用例的假目标把 TRACE 发到真网络上去 */
+function depsFor(homeDir, {
+  capture = async () => DETECT_DEAD,
+  fetch = async () => alive(200),
+  listPorts = async () => [{ port: 5000, process: 'Demo.APIService.exe' }],
+  rawRequest = async () => ({ status: 405, headers: {}, bodyText: '' }),
+} = {}) {
+  return { home: homeDir, capture, fetch, listPorts, rawRequest }
 }
 
 /** 运行目录：<运行根>/sec（简报口径：第一参项目根、第二参 home——计划 03 Task 4 的 scan 用例按这个顺序传） */
@@ -746,8 +755,9 @@ function probeFetch(calls, { loginStatus = 200, loginBody = null, status = 200, 
   }
 }
 
-/** probe 用例的公共准备：建项目、写凭据文件（可带自定义 loginPath）、跑 target 写 scope.json（授权文件可选） */
-async function prepareProbeRun(homeDir, { runId, appsettings = {}, credentials = true, url = 'http://127.0.0.1:5000', authorizationFile = null, loginPath = null } = {}) {
+/** probe 用例的公共准备：建项目、写凭据文件（可带自定义 loginPath）、跑 target 写 scope.json（授权文件可选）；
+ * listPorts 传给 depsFor——目标端口不在监听清单里会被判成 remote（探测用例的假端口要与它对上） */
+async function prepareProbeRun(homeDir, { runId, appsettings = {}, credentials = true, url = 'http://127.0.0.1:5000', authorizationFile = null, loginPath = null, listPorts = null } = {}) {
   const project = makeProject({ appsettings })
   const credsFile = path.join(project.dir, 'creds.json')
   const accounts = { A: { userName: 'user-a-probe', password: PROBE_PW }, B: { userName: 'user-b-probe', password: 'pw-b-probe' } }
@@ -755,7 +765,7 @@ async function prepareProbeRun(homeDir, { runId, appsettings = {}, credentials =
   const args = ['target', project.dir, '--url', url, '--run-id', runId]
   if (credentials) args.push('--credentials-file', credsFile)
   if (authorizationFile !== null) args.push('--authorization-file', authorizationFile)
-  const r = await main(args, depsFor(homeDir))
+  const r = await main(args, listPorts === null ? depsFor(homeDir) : depsFor(homeDir, { listPorts }))
   assert.equal(r.code, 0, `target 准备应成功：${r.stdout}`)
   return { project, runDir: path.join(runDirOf(project.dir, homeDir), runId) }
 }
@@ -898,14 +908,14 @@ test('probe：生产只读下 --as 也拦在登录（登录尝试就是锁号风
   }
 })
 
-test('probe：写模式 POST 带 --created——created.json 记 { method, path, at }；GET 带 --created 退 2 USAGE', async () => {
+test('probe：写模式 POST 带 --created——created.json 记 { method, path, at, id }；GET 带 --created 退 2 USAGE', async () => {
   const home = makeDir('sec-orch-home-')
   const testDb = { appsettings: { 'appsettings.json': JSON.stringify({ ConnectionString: 'Server=127.0.0.1;Database=thirdnet_e2e;User Id=<占位符>;Password=<占位符>;' }) } }
   const { project, runDir } = await prepareProbeRun(home.dir, { runId: 'pw1', appsettings: testDb.appsettings })
   try {
     const calls = []
     const r = await main(['probe', project.dir, '--run-id', 'pw1', '--as', 'A', '--method', 'POST', '--path', '/api/manager/secobj/create', '--created'],
-      { ...depsFor(home.dir), fetch: probeFetch(calls), perSecond: 1000 })
+      { ...depsFor(home.dir), fetch: probeFetch(calls, { body: '{"data":{"id":42}}' }), perSecond: 1000 })
     assert.equal(r.code, 0, r.stdout)
     const created = JSON.parse(fs.readFileSync(path.join(runDir, 'created.json'), 'utf8'))
     assert.equal(created.length, 1)
@@ -1029,6 +1039,32 @@ test('probe：--max-body-chars 截断大响应；非法值退 2 USAGE；--path �
   }
 })
 
+test('probe：--path 被 Git Bash 的 MSYS 路径转换改写（盘符形态 / 含 Git/）→ USAGE 带改写说明与 MSYS_NO_PATHCONV=1 提示', async () => {
+  const home = makeDir('sec-orch-home-')
+  const { project } = await prepareProbeRun(home.dir, { runId: 'pm1' })
+  try {
+    const calls = []
+    // 真机现象：Git Bash 里 --path /api/... 被改写成 <Git 安装路径>/api/...，报 USAGE 时要告诉使用者怎么解
+    const r = await main(['probe', project.dir, '--run-id', 'pm1', '--as', 'A', '--method', 'GET', '--path', 'C:/Program Files/Git/api/manager/order/list'],
+      { ...depsFor(home.dir), fetch: probeFetch(calls), perSecond: 1000 })
+    assert.equal(r.code, 2)
+    const out = JSON.parse(r.stdout)
+    assert.equal(out.code, 'USAGE')
+    assert.match(out.message, /--path 必须是以 \/ 开头的相对路径/)
+    assert.match(out.message, /参数被 Git Bash 的 MSYS 路径转换改写了：命令前加 MSYS_NO_PATHCONV=1 再跑/)
+    const r2 = await main(['probe', project.dir, '--run-id', 'pm1', '--as', 'A', '--method', 'GET', '--path', 'Git/api/manager/order/list'],
+      { ...depsFor(home.dir), fetch: probeFetch(calls), perSecond: 1000 })
+    assert.equal(r2.code, 2)
+    assert.match(JSON.parse(r2.stdout).message, /MSYS_NO_PATHCONV=1/, '含 Git/ 的形态同样提示')
+    const r3 = await main(['probe', project.dir, '--run-id', 'pm1', '--as', 'A', '--method', 'GET', '--path', '/api/manager/order/list'],
+      { ...depsFor(home.dir), fetch: probeFetch(calls), perSecond: 1000 })
+    assert.equal(r3.code, 0, r3.stdout, '正常的 / 开头路径不受影响')
+    assert.equal(JSON.parse(r3.stdout).createdNote, undefined, '非 --created 请求没有 createdNote 字段')
+  } finally {
+    project.cleanup(); home.cleanup()
+  }
+})
+
 // ---- 修正轮 1：--created 记录对象 ID、need 按凭据文件的 loginPath 算 ----
 
 test('probe：--created 从创建响应取对象 ID——{"data":{"id":42}} → 42；{"ok":true} → null；不是 JSON → null', () => {
@@ -1044,22 +1080,48 @@ test('probe：--created 从创建响应取对象 ID——{"data":{"id":42}} → 
   assert.equal(extractCreatedId('不是 JSON'), null)
 })
 
-test('probe：--created 落盘的条目带 id（响应 {"data":{"id":42}} → 42；{"ok":true} 与非 JSON → null）', async () => {
+test('probe：--created 落盘的条目带 id——只在创建成功（2xx 且取到非空对象 ID）时记', async () => {
+  const home = makeDir('sec-orch-home-')
+  try {
+    const testDb = { appsettings: { 'appsettings.json': JSON.stringify({ ConnectionString: 'Server=127.0.0.1;Database=thirdnet_e2e;User Id=<占位符>;Password=<占位符>;' }) } }
+    const { project, runDir } = await prepareProbeRun(home.dir, { runId: 'pi1', appsettings: testDb.appsettings })
+    try {
+      const calls = []
+      const r = await main(['probe', project.dir, '--run-id', 'pi1', '--as', 'A', '--method', 'POST', '--path', '/api/manager/secobj/create', '--created'],
+        { ...depsFor(home.dir), fetch: probeFetch(calls, { body: '{"data":{"id":42}}' }), perSecond: 1000 })
+      assert.equal(r.code, 0, r.stdout)
+      const created = JSON.parse(fs.readFileSync(path.join(runDir, 'created.json'), 'utf8'))
+      assert.equal(created[0].id, 42, '2xx 且取到 ID → 记对象 ID')
+      assert.equal(created[0].method, 'POST')
+      assert.match(created[0].at, /^20\d{2}-/, 'at 是 ISO 时间')
+      assert.ok(!JSON.stringify(created).includes('{"data":{"id":42}}'), '响应正文本身不落盘，只留对象 ID')
+      assert.equal(JSON.parse(r.stdout).createdNote, undefined, '记了就不加提示行')
+    } finally {
+      project.cleanup()
+    }
+  } finally {
+    home.cleanup()
+  }
+})
+
+test('probe：--created 创建未成功不记 created.json——4xx 输出「创建未成功（HTTP 400）」；2xx 取不到 ID 同样不记并输出提示行', async () => {
   const home = makeDir('sec-orch-home-')
   const projects = []
   try {
     const testDb = { appsettings: { 'appsettings.json': JSON.stringify({ ConnectionString: 'Server=127.0.0.1;Database=thirdnet_e2e;User Id=<占位符>;Password=<占位符>;' }) } }
-    for (const [runId, body, expected] of [['pi1', '{"data":{"id":42}}', 42], ['pi2', '{"ok":true}', null], ['pi3', '不是 JSON', null]]) {
+    for (const [runId, fetchOpts, notePattern] of [
+      ['pi2', { status: 400, body: '{"message":"参数无效"}' }, /创建未成功（HTTP 400），未记入 created\.json/],
+      ['pi3', { body: '{"ok":true}' }, /创建响应里取不到对象 ID（HTTP 200），未记入 created\.json/],
+      ['pi4', { body: '不是 JSON' }, /创建响应里取不到对象 ID（HTTP 200），未记入 created\.json/],
+    ]) {
       const { project, runDir } = await prepareProbeRun(home.dir, { runId, appsettings: testDb.appsettings })
       projects.push(project)
       const calls = []
       const r = await main(['probe', project.dir, '--run-id', runId, '--as', 'A', '--method', 'POST', '--path', '/api/manager/secobj/create', '--created'],
-        { ...depsFor(home.dir), fetch: probeFetch(calls, { body }), perSecond: 1000 })
+        { ...depsFor(home.dir), fetch: probeFetch(calls, fetchOpts), perSecond: 1000 })
       assert.equal(r.code, 0, r.stdout)
-      const created = JSON.parse(fs.readFileSync(path.join(runDir, 'created.json'), 'utf8'))
-      assert.equal(created[0].id, expected, `响应 ${body} → id ${expected}`)
-      assert.equal(created[0].method, 'POST')
-      assert.ok(!JSON.stringify(created).includes(body), '响应正文本身不落盘，只留对象 ID')
+      assert.equal(fs.existsSync(path.join(runDir, 'created.json')), false, `HTTP ${fetchOpts.status ?? 200} + ${fetchOpts.body} → 不写 created.json`)
+      assert.match(String(JSON.parse(r.stdout).createdNote), notePattern, '输出里写明为什么没记')
     }
   } finally {
     for (const project of projects) project.cleanup()
@@ -1173,6 +1235,51 @@ test('makeSender：没有账号抛 SEC_NO_TOKEN；同主机换 scheme 的 absolu
   assert.ok(calls.includes('http://x@127.0.0.1:5000/'), 'userinfo 在前但 host 是本轮目标——不被白名单拦')
 })
 
+/** 本地 node:http 服务：TRACE 按 handler 回、其余按 defaultResponder；listen(0) 取临时端口 */
+async function startLocalHttpServer(handler) {
+  const server = http.createServer(handler)
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  const url = `http://127.0.0.1:${server.address().port}`
+  const close = () => {
+    server.closeAllConnections?.()
+    server.closeIdleConnections?.()
+    server.close()
+  }
+  return { server, url, close }
+}
+
+test('makeSender：TRACE 走 node:http 原始请求——200 与标记回显进 bodyText、审计同记；连接被拒与超时的错误归类同 fetch 路径', async () => {
+  const { url, close } = await startLocalHttpServer((req, res) => {
+    if (req.url === '/hold') return                       // 收到但不回——给超时用
+    if (req.method === 'TRACE') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end(JSON.stringify(req.headers)) }
+    res.writeHead(200, { allow: 'GET, HEAD, OPTIONS' }); res.end()
+  })
+  try {
+    const audit = []
+    const send = makeSender({ baseUrl: url, scope: { target: { url } }, timeoutMs: 5000, limiter: { wait: async () => {} }, audit, tokenOf: () => null })
+    const trace = await send({ method: 'TRACE', path: '/', headers: { 'X-SEC-Marker': 'sec-marker-1' } })
+    assert.equal(trace.status, 200, 'fetch 禁发的 TRACE 经原始请求发得出去')
+    assert.ok(trace.bodyText.includes('sec-marker-1'), '正文回显了请求头里的标记（judgeHttpMethods 判回显的依据）')
+    assert.ok(audit.some(entry => entry.method === 'TRACE' && entry.path === '/' && entry.status === 200), '审计照记这条原始请求')
+    const closed = await startLocalHttpServer(() => {})
+    closed.close()
+    const refused = makeSender({ baseUrl: closed.url, scope: { target: { url: closed.url } }, timeoutMs: 5000, limiter: { wait: async () => {} }, audit: [], tokenOf: () => null })
+    await assert.rejects(() => refused({ method: 'TRACE', path: '/' }), error => error.code === 'ECONNREFUSED', '连接被拒带出 code')
+    const { url: holdUrl, close: holdClose } = await startLocalHttpServer((req, res) => {
+      if (req.url === '/hold') return
+      res.writeHead(200); res.end()
+    })
+    try {
+      const holdSend = makeSender({ baseUrl: holdUrl, scope: { target: { url: holdUrl } }, timeoutMs: 60, limiter: { wait: async () => {} }, audit: [], tokenOf: () => null })
+      await assert.rejects(() => holdSend({ method: 'TRACE', path: '/hold' }), undefined, '超时到点 destroy 并抛错')
+    } finally {
+      holdClose()
+    }
+  } finally {
+    close()
+  }
+})
+
 // ---- baseline 集成：账号、令牌不落盘、只读端点、coverage、重跑幂等 ----
 
 /** baseline 的假 fetch：登录路径回令牌、其余回带安全头的 401（默认不构成任何发现）；calls 记录每次调用 */
@@ -1185,26 +1292,114 @@ function baselineFetch(calls, { loginStatus = 200, loginBody = JSON.stringify({ 
   }
 }
 
-/** baseline 用例的公共准备：prepareProbeRun + 混合端点表（只读 list 在前——create / refresh-all 不该被打到） */
-async function prepareBaselineRun(homeDir, { runId, endpoints = null, credentials = true, url = 'http://127.0.0.1:5000', authorizationFile = null } = {}) {
+/** baseline 用例的公共准备：prepareProbeRun + 混合端点表（只读 list 在前——create / refresh-all 不该被打到）；
+ * listPorts 原样传给 prepareProbeRun（本地真服务的用例要把服务端口写进监听清单，否则被判 remote） */
+async function prepareBaselineRun(homeDir, { runId, endpoints = null, credentials = true, url = 'http://127.0.0.1:5000', authorizationFile = null, listPorts = null } = {}) {
   const rows = endpoints ?? [
     { domain: 'api', method: 'GET', path: '/api/manager/order/list', kind: 'permission', probe: { expect: 200 } },
     { domain: 'api', method: 'POST', path: '/api/manager/order/create', kind: 'permission', probe: { expect: 400, body: {} } },
     { domain: 'sys', method: 'POST', path: '/api/manager/cache/refresh-all', kind: 'permission', probe: { expect: 200 }, destructive: true },
     { domain: 'api', method: 'GET', path: '/api/manager/order/public', kind: 'anonymous', probe: { expect: 200 } },
   ]
-  const { project, runDir } = await prepareProbeRun(homeDir, { runId, credentials, url, authorizationFile })
+  const { project, runDir } = await prepareProbeRun(homeDir, { runId, credentials, url, authorizationFile, listPorts })
   const endpointsFile = path.join(project.dir, 'endpoints.json')
   fs.writeFileSync(endpointsFile, JSON.stringify(rows))
   return { project, runDir, endpointsFile }
 }
+
+/** B02 集成用例的 deps：fetch 用真的（回包前记 calls——OPTIONS 与其余探针照走 fetch）；TRACE 走真原始传输
+ * （显式传 rawHttpRequest，盖掉 depsFor 默认的假 rawRequest） */
+function b02Deps(homeDir, calls) {
+  return { ...depsFor(homeDir), fetch: async (url, init) => { calls.push({ url: String(url), init }); return fetch(url, init) }, rawRequest: rawHttpRequest, perSecond: 1000 }
+}
+
+test('baseline：B02 的 TRACE 经 node:http 原始请求打到真服务——200 且回显标记 → 记发现（需部署后复核）、coverage done、OPTIONS 照走 fetch', async () => {
+  const home = makeDir('sec-orch-home-')
+  const seenTraceHeaders = []
+  const { url, close } = await startLocalHttpServer((req, res) => {
+    if (req.method === 'OPTIONS') { res.writeHead(200, { allow: 'GET, HEAD, OPTIONS' }); return res.end() }
+    if (req.method === 'TRACE') { seenTraceHeaders.push(req.headers); res.writeHead(200, { 'content-type': 'text/plain' }); return res.end(JSON.stringify(req.headers)) }
+    // 401 带齐安全头（CSP / XFO / Referrer-Policy / nosniff）——B01 不产生发现也不产生建议，别混进 B02 的断言
+    res.writeHead(401, { 'content-type': 'application/json', 'x-content-type-options': 'nosniff', 'content-security-policy': "frame-ancestors 'none'", 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer' })
+    res.end('{"message":"需要登录"}')
+  })
+  try {
+    const { port } = new URL(url)
+    const { project, runDir, endpointsFile } = await prepareBaselineRun(home.dir, { runId: 'b02h', credentials: false, url, listPorts: async () => [{ port: Number(port), process: 'Demo.APIService.exe' }] })
+    try {
+      const calls = []
+      const r = await main(['baseline', project.dir, '--run-id', 'b02h', '--endpoints-file', endpointsFile], b02Deps(home.dir, calls))
+      assert.equal(r.code, 1, r.stdout)
+      const data = JSON.parse(fs.readFileSync(path.join(runDir, 'baseline.json'), 'utf8'))
+      assert.equal(data.findings.length, 1, `只有 B02 命中一条发现（其余探针的 401 不构成发现）：${JSON.stringify(data.findings.map(f => f.type))}`)
+      const b02 = data.findings[0]
+      assert.match(b02.id, /-B02$/)
+      assert.equal(b02.type, 'trace-enabled')
+      assert.equal(b02.endpoint, 'TRACE /')
+      assert.equal(b02.status, 'finding')
+      assert.equal(b02.needsDeployRecheck, true, '直连测得的 TRACE 可用带网关注与需部署后复核')
+      assert.match(b02.evidence.response, /TRACE 200/)
+      assert.ok(seenTraceHeaders.length === 1 && seenTraceHeaders[0]['x-sec-marker'] !== undefined, '标记头经原始请求真的到了服务')
+      assert.ok(data.notDone.length > 0 && data.notDone.every(entry => entry.id === 'B06' || entry.id === 'B07'), '无凭据的带令牌子项照旧未执行')
+      const coverage = JSON.parse(fs.readFileSync(path.join(runDir, 'coverage.json'), 'utf8'))
+      const row = coverage.find(entry => entry.id === 'B02')
+      assert.equal(row.status, 'done')
+      assert.match(row.note, /计划 2 个请求/); assert.match(row.note, /发现 1 条/)
+      assert.ok(calls.some(call => call.init.method === 'OPTIONS'), 'OPTIONS 照走 fetch')
+      assert.ok(!calls.some(call => call.init.method === 'TRACE'), 'TRACE 不走 fetch（undici 禁发——真机会报 method unsupported）')
+      const audit = fs.readFileSync(path.join(runDir, 'audit.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line))
+      assert.ok(audit.some(entry => entry.method === 'TRACE' && entry.status === 200), 'TRACE 的原始请求也落审计')
+    } finally {
+      project.cleanup()
+    }
+  } finally {
+    home.cleanup(); close()
+  }
+})
+
+test('baseline：B02 的 TRACE 被真服务 405 拒、OPTIONS 的 Allow 列了 TRACE → 记加固建议不记发现，coverage done', async () => {
+  const home = makeDir('sec-orch-home-')
+  const { url, close } = await startLocalHttpServer((req, res) => {
+    if (req.method === 'OPTIONS') { res.writeHead(200, { allow: 'GET, HEAD, TRACE' }); return res.end() }
+    if (req.method === 'TRACE') { res.writeHead(405, { 'content-type': 'text/plain' }); return res.end('Method Not Allowed') }
+    // 401 带齐安全头（CSP / XFO / Referrer-Policy / nosniff）——B01 不产生发现也不产生建议，别混进 B02 的断言
+    res.writeHead(401, { 'content-type': 'application/json', 'x-content-type-options': 'nosniff', 'content-security-policy': "frame-ancestors 'none'", 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer' })
+    res.end('{"message":"需要登录"}')
+  })
+  try {
+    const { port } = new URL(url)
+    const { project, runDir, endpointsFile } = await prepareBaselineRun(home.dir, { runId: 'b02r', credentials: false, url, listPorts: async () => [{ port: Number(port), process: 'Demo.APIService.exe' }] })
+    try {
+      const calls = []
+      const r = await main(['baseline', project.dir, '--run-id', 'b02r', '--endpoints-file', endpointsFile], b02Deps(home.dir, calls))
+      assert.equal(r.code, 1, r.stdout)
+      const data = JSON.parse(fs.readFileSync(path.join(runDir, 'baseline.json'), 'utf8'))
+      assert.equal(data.findings.length, 0, '被拒不记发现')
+      assert.equal(data.advice.length, 1)
+      assert.equal(data.advice[0].id, 'B02')
+      assert.match(data.advice[0].advice, /Allow 里列了 TRACE 但实际被拒/)
+      const coverage = JSON.parse(fs.readFileSync(path.join(runDir, 'coverage.json'), 'utf8'))
+      const row = coverage.find(entry => entry.id === 'B02')
+      assert.equal(row.status, 'done')
+      assert.match(row.note, /发现 0 条/); assert.match(row.note, /加固建议 1 条/)
+      const audit = fs.readFileSync(path.join(runDir, 'audit.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line))
+      assert.ok(audit.some(entry => entry.method === 'TRACE' && entry.status === 405), '被拒的原始请求同样落审计')
+    } finally {
+      project.cleanup()
+    }
+  } finally {
+    home.cleanup(); close()
+  }
+})
 
 test('baseline：没有凭据文件——B06 变体 2 与 B07 带令牌子项记未执行（原因含「没有账号」），其余探针照发；有未执行退 1', async () => {
   const home = makeDir('sec-orch-home-')
   const { project, runDir, endpointsFile } = await prepareBaselineRun(home.dir, { runId: 'bn1', credentials: false })
   try {
     const calls = []
-    const r = await main(['baseline', project.dir, '--run-id', 'bn1', '--endpoints-file', endpointsFile], { ...depsFor(home.dir), fetch: baselineFetch(calls), perSecond: 1000 })
+    const traceCalls = []
+    const r = await main(['baseline', project.dir, '--run-id', 'bn1', '--endpoints-file', endpointsFile],
+      { ...depsFor(home.dir), fetch: baselineFetch(calls), rawRequest: async (url, init) => { traceCalls.push({ url: String(url), init }); return { status: 405, headers: {}, bodyText: '' } }, perSecond: 1000 })
     assert.equal(r.code, 1, '有未执行 → 1（退出码契约「完成但有发现或未执行」）')
     const data = JSON.parse(fs.readFileSync(path.join(runDir, 'baseline.json'), 'utf8'))
     const b06 = data.notDone.filter(entry => entry.id === 'B06')
@@ -1216,7 +1411,9 @@ test('baseline：没有凭据文件——B06 变体 2 与 B07 带令牌子项记
     const urls = calls.map(call => call.url)
     assert.ok(urls.some(url => url.includes('/api/manager/order/list')), 'B01 / B03 / B05 / B06 照发（打到只读列表端点）')
     assert.ok(urls.some(url => url.includes('/health')), 'B04 照发')
-    assert.ok(calls.some(call => call.init.method === 'TRACE'), 'B02 照发')
+    assert.ok(traceCalls.some(call => call.init.method === 'TRACE'), 'B02 的 TRACE 照发（走原始请求传输）')
+    assert.ok(!calls.some(call => call.init.method === 'TRACE'), 'TRACE 不走 fetch（undici 禁发）')
+    assert.ok(calls.some(call => call.init.method === 'OPTIONS'), 'B02 的 OPTIONS 照走 fetch')
     assert.ok(!urls.some(url => url.includes('refresh-all')), 'destructive 端点不发')
   } finally {
     project.cleanup(); home.cleanup()

@@ -58,6 +58,30 @@ test('coverageMatrix：同一格多行先聚合——有未执行就是未执行
   assert.equal(a05.status, 'not_done'); assert.match(a05.note, /B04/)
 })
 
+test('矩阵格渲染：同格既有 done 又有 not_done → 「做了（…）；没做：…」不自相矛盾；只有没做的仍「没做：…」；coverage 行的 note 不变', () => {
+  const coverage = [
+    { id: 'B06', area: 'A01', by: 'baseline', status: 'done', note: 'B06 变体全 403' },
+    { id: 'B01', area: 'A01', by: 'baseline', status: 'not_done', note: 'B01 端点不可达' },
+    { area: 'A02', by: 'scanner', status: 'not_done', note: '扫描器不可用' },
+  ]
+  const matrix = coverageMatrix({ checks: coverage })
+  const a01 = matrix.find(cell => cell.area === 'A01' && cell.by === 'baseline')
+  assert.equal(a01.status, 'not_done')
+  assert.equal(a01.note, '做了（B06 变体全 403）；未执行：B01 端点不可达', '聚合格的 note 信息完整、写法不变（coverage.json 与 security-report.json 里原样）')
+  const md = renderReportMarkdown({
+    scope: SAMPLE_SCOPE,
+    findings: [],
+    conclusion: { level: 'P1', verdict: '未完成', reasons: ['未执行 1 项'] },
+    coverage,
+    notDone: notDoneFromCoverage({ checks: coverage }),
+    meta: { runId: 'r1', generatedAt: '2027-01-01T08:00:00.000Z', skillVersion: '1.0.0', scanners: [] },
+  })
+  const row = md.split('\n').find(line => line.startsWith('| A01 '))
+  assert.match(row, /做了（B06 变体全 403）；没做：B01 端点不可达/, '有做了的部分 → 先「做了」再「没做」，不自相矛盾')
+  assert.ok(!md.includes('没做：做了'), '全文不再出现「没做：做了」')
+  assert.match(md.split('\n').find(line => line.startsWith('| A02 ')), /没做：扫描器不可用/, '只有没做的部分 → 仍「没做：…」')
+})
+
 // ---- 控制器裁定补的用例 ----
 
 test('re-export：TYPE_SEVERITY / SCANNER_SEVERITY 与 sec-severity 是同一个对象——不写第二份级别表', () => {

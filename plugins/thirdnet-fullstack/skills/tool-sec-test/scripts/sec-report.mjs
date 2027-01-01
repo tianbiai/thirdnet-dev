@@ -294,10 +294,21 @@ function findingLines(finding) {
   return lines
 }
 
-/** 矩阵列的格文本：做了 / 没做及原因 / 不适用（report-format 第 4 节的表） */
+/** 矩阵列的格文本：做了 / 没做及原因 / 不适用（report-format 第 4 节的表）。聚合格的 note 既有做了又有
+ * 没做的部分时（coverageMatrix 写成「做了（…）；未执行：…」），渲染成「做了（…）；没做：…」——前缀
+ * 「没做：」会跟开头的「做了」自相矛盾；只有没做的部分时渲染「没做：<原因>」（聚合格模板里的
+ * 「未执行：」前缀渲染时去掉，不出现「没做：未执行：…」的叠话）；note 本身（coverage.json 与
+ * security-report.json 里）不动。 */
 function matrixCell(cell) {
   if (cell.status === 'done') return cell.note !== '' ? `做了（${cell.note}）` : '做了'
-  if (cell.status === 'not_done') return `没做：${cell.note !== '' ? cell.note : '未执行'}`
+  if (cell.status === 'not_done') {
+    const note = String(cell.note ?? '')
+    const mixed = /^做了（(.*)）；未执行：([\s\S]*)$/.exec(note)
+    if (mixed !== null) return `做了（${mixed[1]}）；没做：${mixed[2]}`
+    const plain = /^未执行：([\s\S]*)$/.exec(note)
+    if (plain !== null) return `没做：${plain[1] !== '' ? plain[1] : '未执行'}`
+    return `没做：${note !== '' ? note : '未执行'}`
+  }
   return `—（${cell.note !== '' ? cell.note : '不适用'}）`
 }
 
